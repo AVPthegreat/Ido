@@ -1,5 +1,3 @@
-@import "tailwindcss";
-
 @font-face {
     font-family: "Helvetica Regular";
     src: url("https://db.onlinewebfonts.com/t/a64ff11d2c24584c767f6257e880dc65.eot");
@@ -10,8 +8,16 @@
     url("https://db.onlinewebfonts.com/t/a64ff11d2c24584c767f6257e880dc65.svg#Helvetica Regular")format("svg");
 }
 
+@import "tailwindcss";
+
 @theme {
-  --font-sans: "Helvetica Regular", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Helvetica Regular", sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
 }
 
 body {
