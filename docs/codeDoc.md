@@ -36,3 +36,8 @@ resolution/ — User finding resolution service (/ido dismiss).
 Under infra/, create docker/, compose/, caddy/, and prometheus/.
 Under eval/, create datasets/, harness/, and reports/.
 Inside Python folders, place an empty file named __init__.py (or .gitkeep for non-python empty folders). In Python, an __init__.py file tells Python that the directory should be treated as an importable module package.
+
+--------------------
+
+Why pyproject.toml?
+In modern Python development, pyproject.toml is the single source of truth for project metadata, dependencies (FastAPI, SQLAlchemy, LiteLLM, Celery, tree-sitter, etc.), and code quality tools like ruff (linter/formatter) and mypy (type checker). 
