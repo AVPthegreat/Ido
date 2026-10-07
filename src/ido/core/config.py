@@ -1,0 +1,58 @@
+"""Central configuration via pydantic-settings.
+
+Every value maps to an environment variable prefixed IDO_ (e.g. IDO_DATABASE_URL)
+or to a key in a local .env file. Secrets are never hardcoded; see .env.example.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="IDO_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Environment
+    app_env: str = "dev"  # dev | test | prod
+    log_level: str = "INFO"
+    log_format: str = "text"  # text | json
+
+    # Infrastructure
+    database_url: str = "postgresql+psycopg://ido:ido@localhost:5432/ido"
+    redis_url: str = "redis://localhost:6379/0"
+    api_host: str = "0.0.0.0"
+    api_port: int = 8000
+
+    # GitHub App (used from Phase 1; declared now so .env has one home)
+    github_webhook_secret: str = ""
+    github_app_id: str = ""
+    github_private_key_path: str = ""
+
+    # LLM provider (used from Phase 1)
+    llm_api_key: str = ""
+    llm_base_url: str = ""
+    llm_model: str = ""
+
+    # Budget & resource caps (enforced from Phase 1)
+    max_usd_per_run: float = 0.75
+    max_usd_per_installation_day: float = 5.00
+    max_changed_lines: int = 1500
+    max_files: int = 60
+    llm_fallback_model: str = ""  # optional, e.g. ollama/codellama
+
+    # Ops
+    admin_token: str = ""
+    worker_queues: str = "review"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Cached settings accessor — override in tests by clearing the cache."""
+    return Settings()

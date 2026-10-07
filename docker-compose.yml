@@ -1,0 +1,79 @@
+name: ido
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ido
+      POSTGRES_PASSWORD: ido
+      POSTGRES_DB: ido
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ido -d ido"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile
+    command: ["uvicorn", "ido.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      IDO_DATABASE_URL: postgresql+psycopg://ido:ido@postgres:5432/ido
+      IDO_REDIS_URL: redis://redis:6379/0
+      IDO_LOG_FORMAT: text
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys,httpx; sys.exit(0 if httpx.get('http://localhost:8000/healthz', timeout=3).status_code==200 else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  worker:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile
+    command: ["python", "-m", "ido.queue.worker"]
+    environment:
+      IDO_DATABASE_URL: postgresql+psycopg://ido:ido@postgres:5432/ido
+      IDO_REDIS_URL: redis://redis:6379/0
+      IDO_WORKER_QUEUES: review
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
