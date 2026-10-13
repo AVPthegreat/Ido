@@ -1,0 +1,232 @@
+"""The vertical slice end-to-end: webhook rows → job runner → pipeline → poster.
+
+All externals faked (LLM, GitHub); sqlite for state. This is the DoD test:
+- bad-anchor draft rejected by G0, provably not posted
+- every step present in audit_events
+- re-run at the same SHA posts nothing new
+"""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import select
+
+from ido.db.models import (
+    AuditEvent,
+    Finding,
+    GateCheck,
+    Installation,
+    JobStatus,
+    PullRequest,
+    Repository,
+    Review,
+    ReviewJob,
+    ReviewStatus,
+)
+from ido.github.fake import FakeGitHubClient
+from ido.llm.client import FakeLLM
+
+FILES = [
+    {
+        "filename": "src/retry.py",
+        "status": "modified",
+        "patch": """\
+--- a/src/retry.py
++++ b/src/retry.py
+@@ -1,4 +1,7 @@
+ MAX_RETRIES = 3
+ # helper below
+ def run(task):
+-    for i in range(0, MAX_RETRIES + 1):
++    for i in range(0, MAX_RETRIES + 1):
++        try:
++            return task()
++        except Exception:
++            continue
+""",
+    }
+]
+
+PULL = {
+    "number": 7,
+    "title": "Add retry helper",
+    "body": "Fixes #12",
+    "state": "open",
+    "head": {"sha": "aaa111bbb222ccc333ddd444eee555fff666aaa", "ref": "feature/x"},
+    "base": {"sha": "0000000000000000000000000000000000000000", "ref": "main"},
+}
+
+LLM_RESPONSE = {
+    "findings": [
+        {
+            "file_path": "src/retry.py",
+            "line_start": 3,
+            "line_end": 4,
+            "category": "correctness",
+            "severity": "high",
+            "title": "Retry loop runs MAX_RETRIES + 1 times",
+            "description": (
+                "range(0, MAX_RETRIES + 1) makes MAX_RETRIES + 1 attempts, one too many."
+            ),
+            "evidence": ["for i in range(0, MAX_RETRIES + 1):"],
+            "suggested_fix": "Use range(0, MAX_RETRIES).",
+            "confidence": 0.92,
+        },
+        {
+            "file_path": "src/retry.py",
+            "line_start": 500,
+            "line_end": 600,
+            "category": "security",
+            "severity": "critical",
+            "title": "Imaginary vulnerability far outside the diff",
+            "description": "This draft anchors at lines that do not exist in any hunk.",
+            "evidence": [],
+            "suggested_fix": "",
+            "confidence": 0.99,
+        },
+        {
+            "file_path": "src/retry.py",
+            "line_start": 6,
+            "line_end": 7,
+            "category": "style",
+            "severity": "low",
+            "title": "Missing docstring on run",
+            "description": "Consider adding a docstring.",
+            "evidence": [],
+            "suggested_fix": "",
+            "confidence": 0.8,
+        },
+    ],
+    "injection_flag": False,
+    "summary": "One verified correctness issue.",
+}
+
+
+def _seed(session):
+    installation = Installation(installation_id=1, account_login="org", account_type="Organization")
+    session.add(installation)
+    session.flush()
+    repo = Repository(github_repo_id=10, installation_id=installation.id, full_name="org/repo")
+    session.add(repo)
+    session.flush()
+    pr = PullRequest(repository_id=repo.id, number=7, head_sha=PULL["head"]["sha"])
+    session.add(pr)
+    session.flush()
+    job = ReviewJob(pull_request_id=pr.id, trigger="webhook", commit_sha=PULL["head"]["sha"])
+    session.add(job)
+    session.commit()
+    return job, pr, repo
+
+
+class TestPipelineFlow:
+    def test_full_slice(self, db_session, monkeypatch: pytest.MonkeyPatch) -> None:
+        job, pr, repo = _seed(db_session)
+        fake_llm = FakeLLM([LLM_RESPONSE])
+        fake_gh = FakeGitHubClient(pull=PULL, files=FILES)
+
+        from ido.review.jobs import run_review_job
+
+        monkeypatch.setattr("ido.review.jobs.OpenAICompatibleClient", lambda: fake_llm)
+        monkeypatch.setattr(
+            "ido.review.jobs.build_github_client", lambda session, repository: fake_gh
+        )
+        run_review_job(str(job.id))
+        db_session.expire_all()
+
+        # job lifecycle
+        job = db_session.get(ReviewJob, job.id)
+        assert job.status == JobStatus.succeeded.value
+        assert job.attempt == 1
+        assert job.usage["model"] == "fake-model"
+
+        # review posted exactly once
+        review = db_session.scalar(select(Review))
+        assert review.status == ReviewStatus.posted.value
+        assert review.comment_id == 42424242
+
+        # findings: one passed+posted, two rejected (bad anchor, nitpick)
+        findings = list(db_session.scalars(select(Finding).order_by(Finding.id)))
+        assert len(findings) == 3
+        by_title = {f.title: f for f in findings}
+        good = by_title["Retry loop runs MAX_RETRIES + 1 times"]
+        bad_anchor = by_title["Imaginary vulnerability far outside the diff"]
+        nitpick = by_title["Missing docstring on run"]
+        assert good.gate_status == "passed" and good.comment_id is not None
+        assert bad_anchor.gate_status == "rejected" and bad_anchor.comment_id is None
+        assert nitpick.gate_status == "rejected"
+        assert bad_anchor.gate_reason == {"rejection": "lines outside changed hunk"}
+
+        # gate checks recorded for every finding
+        checks = list(db_session.scalars(select(GateCheck)))
+        assert len(checks) >= 3 + 4  # rejected: 1-2 checks; passed: 6
+        check_names = {c.check_name for c in checks}
+        assert {
+            "file_in_diff",
+            "anchor_in_hunk",
+            "duplicate_claim",
+            "comment_budget",
+        } <= check_names
+
+        # posted inline comment anchors at the good finding only
+        post = next(c for c in fake_gh.calls if c["op"] == "post_review")
+        assert len(post["comments"]) == 1
+        assert post["comments"][0]["path"] == "src/retry.py"
+        assert post["comments"][0]["line"] == 3
+        assert "MAX_RETRIES" in post["comments"][0]["body"]
+        assert "HIGH · correctness" in post["comments"][0]["body"]
+
+        # audit trail: every step of Section 3 present, in order
+        actions = [a.action for a in db_session.scalars(select(AuditEvent).order_by(AuditEvent.id))]
+        expected_prefix = [
+            "job_started",
+            "pr_fetched",
+            "context_built",
+            "review_produced",
+            "gate_completed",
+            "review_posted",
+            "job_finished",
+        ]
+        assert actions == expected_prefix
+
+    def test_rerun_same_sha_posts_nothing_new(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        job, pr, repo = _seed(db_session)
+        fake_llm = FakeLLM([LLM_RESPONSE, LLM_RESPONSE])
+        fake_gh = FakeGitHubClient(pull=PULL, files=FILES)
+        from ido.review.jobs import run_review_job
+
+        monkeypatch.setattr("ido.review.jobs.OpenAICompatibleClient", lambda: fake_llm)
+        monkeypatch.setattr(
+            "ido.review.jobs.build_github_client", lambda session, repository: fake_gh
+        )
+        run_review_job(str(job.id))
+        job2 = ReviewJob(pull_request_id=pr.id, trigger="retry", commit_sha=PULL["head"]["sha"])
+        db_session.add(job2)
+        db_session.commit()
+        run_review_job(str(job2.id))
+        db_session.expire_all()
+
+        reviews = list(db_session.scalars(select(Review)))
+        assert len(reviews) == 2
+        statuses = sorted(r.status for r in reviews)
+        assert statuses == ["posted", "skipped"]
+        posts = [c for c in fake_gh.calls if c["op"] == "post_review"]
+        assert len(posts) == 1  # no duplicate posting
+
+    def test_job_failure_marks_and_reraises(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        job, pr, repo = _seed(db_session)
+        from ido.review.jobs import run_review_job
+
+        def boom() -> None:
+            raise RuntimeError("llm exploded")
+
+        monkeypatch.setattr("ido.review.jobs.OpenAICompatibleClient", boom)
+        with pytest.raises(RuntimeError):
+            run_review_job(str(job.id))
+        db_session.expire_all()
+        job = db_session.get(ReviewJob, job.id)
+        assert job.status == JobStatus.failed.value
+        assert "llm exploded" in (job.error or "")

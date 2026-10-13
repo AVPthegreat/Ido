@@ -18,6 +18,22 @@ def main() -> None:
 
     sub.add_parser("check-config", help="Print resolved settings with secrets masked")
 
+    review_local = sub.add_parser(
+        "review-local", help="Run the full review pipeline on a local git diff (no GitHub)"
+    )
+    review_local.add_argument("--repo", default=".", help="Path to the git repo (default: cwd)")
+    review_local.add_argument("--base", default="main", help="Base ref (default: main)")
+    review_local.add_argument("--head", default="HEAD", help="Head ref (default: HEAD)")
+    review_local.add_argument(
+        "--out", default=None, help="Also write the markdown report to this file"
+    )
+    review_local.add_argument(
+        "--cache", action="store_true", help="Use the LLM disk cache (free re-runs)"
+    )
+    review_local.add_argument(
+        "--fake", action="store_true", help="Use a canned FakeLLM (offline demo, no API key)"
+    )
+
     args = parser.parse_args()
 
     if args.command == "check-config":
@@ -37,6 +53,27 @@ def main() -> None:
         print(f"llm.base_url          = {settings.llm_base_url or '<unset>'}")
         print(f"llm.model             = {settings.llm_model or '<unset>'}")
         print(f"admin_token           = {_mask(settings.admin_token)}")
+
+    elif args.command == "review-local":
+        from ido.llm.client import FakeLLM, OpenAICompatibleClient
+        from ido.review.local import run_local_review
+
+        llm: OpenAICompatibleClient | FakeLLM
+        if args.fake:
+            from ido.llm.canned import CANNED_REVIEWER
+
+            llm = CANNED_REVIEWER()
+        else:
+            llm = OpenAICompatibleClient(cache=args.cache or None)
+        _, report = run_local_review(
+            repo_path=args.repo, base=args.base, head=args.head, llm_client=llm
+        )
+        print(report)
+        if args.out:
+            from pathlib import Path
+
+            Path(args.out).write_text(report, encoding="utf-8")
+            print(f"\nreport written to {args.out}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,106 @@
+"""Sanitizer + poster formatting: nothing dangerous or noisy leaves Ido."""
+
+from __future__ import annotations
+
+from ido.github.fake import FakeGitHubClient
+from ido.github.sanitize import sanitize_comment
+from ido.llm.schema import FindingDraft
+from ido.review.poster import format_inline_comment, format_summary, post_review
+from ido.verify.gate import GatedFinding
+
+
+class TestSanitize:
+    def test_strips_html(self) -> None:
+        assert "<script>" not in sanitize_comment("hi <script>alert(1)</script> there")
+
+    def test_strips_images_and_links(self) -> None:
+        out = sanitize_comment("see ![img](http://x/y.png) and [click](http://evil)")
+        assert "http://" not in out
+        assert "click" in out
+
+    def test_strips_mentions(self) -> None:
+        out = sanitize_comment("hey @someone look at @user-1")
+        assert "@" not in out
+
+    def test_caps_length(self) -> None:
+        out = sanitize_comment("x" * 5000, max_chars=100)
+        assert len(out) == 100
+        assert out.endswith("…")
+
+    def test_keeps_safe_markdown(self) -> None:
+        out = sanitize_comment("**bold** and `code` and:\n- item")
+        assert "**bold**" in out and "`code`" in out
+
+
+def _gated(**kw) -> GatedFinding:
+    base = dict(
+        file_path="src/a.py",
+        line_start=3,
+        line_end=4,
+        category="security",
+        severity="high",
+        title="SQL injection in query()",
+        description="User input is interpolated into the SQL string.",
+        evidence=["cur.execute(f'SELECT {user_input}')"],
+        suggested_fix="Use parameterized query.",
+        confidence=0.9,
+    )
+    base.update(kw)
+    return GatedFinding(draft=FindingDraft(**base), external_key="F-TEST1", gate_status="passed")
+
+
+class TestPoster:
+    def test_inline_comment_shape(self) -> None:
+        body = format_inline_comment(_gated())
+        assert "HIGH · security" in body
+        assert "SQL injection" in body
+        assert "> cur.execute" in body
+        assert "F-TEST1" in body
+
+    def test_inline_comment_sanitized(self) -> None:
+        body = format_inline_comment(_gated(description='Bug <img src="http://x"> @admin was here'))
+        assert "<img" not in body and "http" not in body and "@" not in body
+
+    def test_summary_clean_and_noisy_pr(self) -> None:
+        summary = format_summary(
+            postable=[_gated()],
+            rejected_count=2,
+            truncated=False,
+            skipped=[("package-lock.json", "lockfile")],
+            injection_flag=True,
+            model_summary="Found one injection issue.",
+            prompt_version="v1",
+            model_id="test-model",
+        )
+        assert "1 high" in summary
+        assert "rejected or" in summary
+        assert "lockfiles/vendored" in summary
+        assert "Instruction-like content" in summary
+        assert "reviewer prompt v1" in summary
+
+    def test_summary_no_findings(self) -> None:
+        summary = format_summary(
+            postable=[],
+            rejected_count=0,
+            truncated=False,
+            skipped=[],
+            injection_flag=False,
+            model_summary="",
+            prompt_version="v1",
+            model_id="m",
+        )
+        assert "No verified findings" in summary
+
+    def test_post_review_via_fake(self) -> None:
+        fake = FakeGitHubClient()
+        outcome = post_review(
+            fake,
+            repo_full_name="o/r",
+            pr_number=1,
+            summary="s",
+            inline=[("a.py", 3, "body")],
+        )
+        assert outcome.posted is True
+        assert outcome.review_id == 42424242
+        assert fake.calls[0]["op"] == "post_review"
+        assert fake.calls[0]["comments"] == [{"path": "a.py", "line": 3, "body": "body"}]

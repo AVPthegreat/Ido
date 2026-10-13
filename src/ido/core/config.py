@@ -39,6 +39,16 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_base_url: str = ""
     llm_model: str = ""
+    llm_timeout: float = 120.0
+    llm_temperature: float = 0.1
+    llm_cache: bool = False  # disk cache keyed by prompt hash (dev loops)
+
+    # GitHub: App credentials, or a PAT for local dev (installation auth skipped)
+    github_token: str = ""
+
+    # Review knobs (plan Section 8/9)
+    review_min_confidence: float = 0.55
+    review_max_inline_comments: int = 8
 
     # Budget & resource caps (enforced from Phase 1)
     max_usd_per_run: float = 0.75

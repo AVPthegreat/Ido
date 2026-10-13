@@ -1,0 +1,239 @@
+"""SQLAlchemy 2.0 models — the Phase 0–1 core schema (plan Section 6).
+
+Status/category columns are TEXT validated in Python (pydantic enums), not
+native PG enums: altering PG enums later is painful, and app-level validation
+gives the same guarantee. JSON columns render as JSONB on Postgres and plain
+JSON on sqlite (tests) via the variant below.
+"""
+
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import UTC, datetime
+
+import sqlalchemy as sa
+from sqlalchemy import Numeric
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from ido.db.base import Base
+
+# JSONB on postgres, JSON elsewhere (sqlite in tests) — same Python behavior.
+JSONVariant = sa.JSON().with_variant(JSONB(), "postgresql")
+# BigInteger PKs don't autoincrement on sqlite; Integer does, and is fine for tests.
+BigIntPK = sa.BigInteger().with_variant(sa.Integer, "sqlite")
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class JobStatus(enum.StrEnum):
+    queued = "queued"
+    running = "running"
+    succeeded = "succeeded"
+    failed = "failed"
+    dead = "dead"
+
+
+class ReviewStatus(enum.StrEnum):
+    draft = "draft"
+    posted = "posted"
+    failed = "failed"
+    skipped = "skipped"
+
+
+class GateStatus(enum.StrEnum):
+    pending = "pending"
+    passed = "passed"
+    rejected = "rejected"
+    uncertain = "uncertain"
+
+
+class CheckResult(enum.StrEnum):
+    pass_ = "pass"
+    fail = "fail"
+    warn = "warn"
+    skipped = "skipped"
+
+
+class FindingCategory(enum.StrEnum):
+    correctness = "correctness"
+    security = "security"
+    concurrency = "concurrency"
+    performance = "performance"
+    contract = "contract"
+    tests = "tests"
+    style = "style"
+
+
+class FindingSeverity(enum.StrEnum):
+    critical = "critical"
+    high = "high"
+    medium = "medium"
+    low = "low"
+
+
+class Installation(Base):
+    __tablename__ = "installations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    installation_id: Mapped[int] = mapped_column(sa.BigInteger, unique=True, index=True)
+    account_login: Mapped[str] = mapped_column(sa.Text)
+    account_type: Mapped[str] = mapped_column(sa.Text, default="Organization")
+    created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=sa.func.now(), onupdate=utcnow)
+
+
+class Repository(Base):
+    __tablename__ = "repositories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    github_repo_id: Mapped[int] = mapped_column(sa.BigInteger, unique=True, index=True)
+    installation_id: Mapped[int] = mapped_column(
+        sa.ForeignKey("installations.id", ondelete="CASCADE")
+    )
+    full_name: Mapped[str] = mapped_column(sa.Text, unique=True, index=True)
+    default_branch: Mapped[str] = mapped_column(sa.Text, default="main")
+    is_active: Mapped[bool] = mapped_column(default=True)
+    config: Mapped[dict] = mapped_column(JSONVariant, default=dict)
+    created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=sa.func.now(), onupdate=utcnow)
+
+
+class PullRequest(Base):
+    __tablename__ = "pull_requests"
+    __table_args__ = (sa.UniqueConstraint("repository_id", "number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    repository_id: Mapped[int] = mapped_column(
+        sa.ForeignKey("repositories.id", ondelete="CASCADE"), index=True
+    )
+    number: Mapped[int] = mapped_column(sa.Integer)
+    head_sha: Mapped[str] = mapped_column(sa.Text)
+    base_sha: Mapped[str] = mapped_column(sa.Text, default="")
+    head_ref: Mapped[str] = mapped_column(sa.Text, default="")
+    base_ref: Mapped[str] = mapped_column(sa.Text, default="")
+    state: Mapped[str] = mapped_column(sa.Text, default="open")
+    author_login: Mapped[str] = mapped_column(sa.Text, default="")
+    title: Mapped[str] = mapped_column(sa.Text, default="")
+    opened_at: Mapped[datetime | None] = mapped_column(default=None)
+    updated_at: Mapped[datetime] = mapped_column(server_default=sa.func.now(), onupdate=utcnow)
+
+
+class ReviewJob(Base):
+    __tablename__ = "review_jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    pull_request_id: Mapped[int] = mapped_column(
+        sa.ForeignKey("pull_requests.id", ondelete="CASCADE"), index=True
+    )
+    trigger: Mapped[str] = mapped_column(sa.Text, default="webhook")  # webhook|manual|retry
+    github_delivery_id: Mapped[str | None] = mapped_column(sa.Text, default=None)
+    commit_sha: Mapped[str] = mapped_column(sa.Text, default="")
+    status: Mapped[str] = mapped_column(sa.Text, default=JobStatus.queued.value, index=True)
+    attempt: Mapped[int] = mapped_column(sa.Integer, default=0)
+    error: Mapped[str | None] = mapped_column(sa.Text, default=None)
+    worker_id: Mapped[str | None] = mapped_column(sa.Text, default=None)
+    enqueued_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+    started_at: Mapped[datetime | None] = mapped_column(default=None)
+    finished_at: Mapped[datetime | None] = mapped_column(default=None)
+    usage: Mapped[dict | None] = mapped_column(JSONVariant, default=None)
+
+
+class Delivery(Base):
+    """Webhook idempotency: one row per processed delivery GUID."""
+
+    __tablename__ = "deliveries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    delivery_guid: Mapped[str] = mapped_column(sa.Text, unique=True, index=True)
+    event: Mapped[str] = mapped_column(sa.Text)
+    action: Mapped[str | None] = mapped_column(sa.Text, default=None)
+    payload_sha256: Mapped[str] = mapped_column(sa.Text)
+    received_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+    __table_args__ = (
+        sa.Index(
+            "ix_reviews_posted_unique",
+            "pull_request_id",
+            "commit_sha",
+            unique=True,
+            postgresql_where=sa.text("status = 'posted'"),
+            sqlite_where=sa.text("status = 'posted'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    review_job_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("review_jobs.id", ondelete="CASCADE"), index=True
+    )
+    pull_request_id: Mapped[int] = mapped_column(
+        sa.ForeignKey("pull_requests.id", ondelete="CASCADE"), index=True
+    )
+    commit_sha: Mapped[str] = mapped_column(sa.Text)
+    summary: Mapped[str] = mapped_column(sa.Text, default="")
+    models: Mapped[dict] = mapped_column(JSONVariant, default=dict)
+    comment_id: Mapped[int | None] = mapped_column(sa.BigInteger, default=None)
+    status: Mapped[str] = mapped_column(sa.Text, default=ReviewStatus.draft.value)
+    created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+
+
+class Finding(Base):
+    __tablename__ = "findings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    review_id: Mapped[int] = mapped_column(
+        sa.ForeignKey("reviews.id", ondelete="CASCADE"), index=True
+    )
+    external_key: Mapped[str] = mapped_column(sa.Text, unique=True, index=True)
+    category: Mapped[str] = mapped_column(sa.Text)
+    severity: Mapped[str] = mapped_column(sa.Text)
+    file_path: Mapped[str] = mapped_column(sa.Text)
+    line_start: Mapped[int] = mapped_column(sa.Integer)
+    line_end: Mapped[int] = mapped_column(sa.Integer)
+    anchor_sha: Mapped[str] = mapped_column(sa.Text, default="")
+    hunk_header: Mapped[str] = mapped_column(sa.Text, default="")
+    title: Mapped[str] = mapped_column(sa.Text)
+    description: Mapped[str] = mapped_column(sa.Text, default="")
+    evidence: Mapped[dict] = mapped_column(JSONVariant, default=dict)
+    suggested_fix: Mapped[str] = mapped_column(sa.Text, default="")
+    confidence: Mapped[float] = mapped_column(Numeric(4, 3), default=0.0)
+    gate_status: Mapped[str] = mapped_column(sa.Text, default=GateStatus.pending.value)
+    gate_reason: Mapped[dict | None] = mapped_column(JSONVariant, default=None)
+    comment_id: Mapped[int | None] = mapped_column(sa.BigInteger, default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+
+
+class GateCheck(Base):
+    """The gate's own audit trail: every G0 check result, pass or fail."""
+
+    __tablename__ = "gate_checks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    finding_id: Mapped[int] = mapped_column(
+        sa.ForeignKey("findings.id", ondelete="CASCADE"), index=True
+    )
+    check_name: Mapped[str] = mapped_column(sa.Text)
+    result: Mapped[str] = mapped_column(sa.Text)
+    detail: Mapped[dict] = mapped_column(JSONVariant, default=dict)
+    created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+
+
+class AuditEvent(Base):
+    """Append-only. No updates, no deletes — enforced by usage, not just intent."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=True)
+    occurred_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+    actor: Mapped[str] = mapped_column(sa.Text)  # ido-worker | api | user:<login>
+    action: Mapped[str] = mapped_column(sa.Text, index=True)
+    entity_type: Mapped[str] = mapped_column(sa.Text)
+    entity_id: Mapped[str] = mapped_column(sa.Text)
+    job_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, default=None, index=True)
+    payload: Mapped[dict] = mapped_column(JSONVariant, default=dict)

@@ -7,7 +7,11 @@ from ido.core.ids import short_id
 
 
 def test_defaults(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    monkeypatch.delenv("IDO_DATABASE_URL", raising=False)
+    import os
+
+    for key in list(os.environ):
+        if key.startswith("IDO_"):
+            monkeypatch.delenv(key, raising=False)
     settings = Settings(_env_file=None)
     assert settings.app_env == "dev"
     assert settings.worker_queues == "review"

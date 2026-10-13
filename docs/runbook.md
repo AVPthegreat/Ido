@@ -13,7 +13,7 @@ git clone <your-repo-url> && cd ido
 uv sync                       # creates .venv, installs deps + dev tools
 cp .env.example .env          # defaults point at localhost
 docker compose up -d postgres redis
-uv run alembic upgrade head   # baseline migration
+uv run alembic upgrade head   # baseline + Phase 1 schema
 ```
 
 Sanity check:
@@ -25,20 +25,74 @@ docker compose ps             # postgres + redis healthy
 curl http://localhost:8000/healthz   # after starting the API (below)
 ```
 
-## Daily loop
+## The primary iteration loop: `ido review-local` (Phase 1)
+
+The whole review pipeline runs against a local git diff — no GitHub, no
+webhook tunnel, no posting. This is how you develop and tune prompts.
+
+```bash
+# real LLM (set IDO_LLM_* in .env first)
+uv run ido review-local --repo . --base main --head feature
+
+# free re-runs: responses cached on disk keyed by prompt hash
+uv run ido review-local --repo . --base main --head feature --cache
+
+# fully offline demo (canned response, no API key)
+uv run ido review-local --repo . --base main --head feature --fake
+
+# also write the markdown report to a file
+uv run ido review-local --repo . --base main --head feature --out report.md
+```
+
+State (review, findings, gate checks, audit trail) lands in a local sqlite
+DB at `<repo>/.ido/local.db` — identical pipeline code to the GitHub path;
+only the posting step is skipped.
+
+## Daily loop with services
 
 ```bash
 # API with autoreload
 uv run uvicorn ido.api.app:app --reload --port 8000
 
-# Worker (separate terminal; does nothing useful until Phase 1 jobs exist,
-# but must boot, connect to Redis, and sit idle without crashing)
+# Worker (separate terminal) — consumes the review queue
 uv run python -m ido.queue.worker
 ```
 
 `make` equivalents (if you have make — on Windows without it, run the raw
 commands above): `make dev`, `make worker`, `make test`, `make lint`,
 `make fmt`, `make typecheck`, `make migrate`, `make compose-infra`.
+
+## Reviewing a PR without a webhook: manual trigger
+
+With API + worker + Postgres + Redis up, and the repo already known to Ido
+(from one delivered webhook), trigger a review directly:
+
+```bash
+curl -X POST http://localhost:8000/api/admin/reviews \
+  -H "Authorization: Bearer $IDO_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"repo": "your-org/your-repo", "pr_number": 7}'
+
+# then poll
+curl -H "Authorization: Bearer $IDO_ADMIN_TOKEN" \
+  http://localhost:8000/api/admin/jobs/<job_id>
+```
+
+## Wiring the real GitHub loop (demo setup)
+
+1. Create a GitHub App (Settings → Developer settings → GitHub Apps):
+   - Webhook URL: your smee.io / cloudflared tunnel URL + `/api/webhooks/github`
+   - Webhook secret: same value as `IDO_GITHUB_WEBHOOK_SECRET`
+   - Permissions: pull requests (read+write), contents (read), issues (write)
+   - Subscribe: pull_request
+2. Install the App on a test repo/org; note the installation id.
+3. Fill `.env`: `IDO_GITHUB_APP_ID`, `IDO_GITHUB_PRIVATE_KEY_PATH` (downloaded
+   `.pem`), and for token-free local dev you can instead set
+   `IDO_GITHUB_TOKEN` to a PAT (installation auth is skipped).
+4. Fill the LLM keys: `IDO_LLM_API_KEY`, `IDO_LLM_MODEL`, optionally
+   `IDO_LLM_BASE_URL` (any OpenAI-compatible provider).
+5. `docker compose up -d --build` → open a PR on the test repo → watch
+   `docker compose logs -f api worker` → comments appear within ~2 min.
 
 ## Full containerized stack
 
@@ -52,7 +106,7 @@ docker compose logs -f api worker
 
 ```bash
 uv run alembic upgrade head                    # apply
-uv run alembic revision -m "add findings"      # create (edit by hand; autogenerate comes with Phase 1 models)
+uv run alembic revision -m "add x"             # create (edit by hand)
 uv run alembic downgrade -1                    # rollback one
 ```
 
@@ -62,11 +116,13 @@ The URL comes from `IDO_DATABASE_URL` (env or `.env`) — never from alembic.ini
 
 ```bash
 uv run pytest                      # everything; no network, no services
-uv run pytest tests/unit -k signature
+uv run pytest tests/unit -k gate
+uv run pytest tests/integration -k review_local
 ```
 
-Integration tests fake the readiness dependencies, so Postgres/Redis are NOT
-required in CI or local test runs.
+All tests run against sqlite with fakes for GitHub/LLM/Redis — CI needs no
+services. Integration tests cover the full slice: webhook → job → pipeline →
+gate → poster, duplicate deliveries, bad-anchor rejection, audit trail.
 
 ## Troubleshooting
 
@@ -74,13 +130,17 @@ required in CI or local test runs.
 |---|---|
 | `readyz` says postgres down | Is `docker compose up -d postgres` running? Port 5432 free? |
 | `readyz` says redis down | Same for redis; port 6379 free? |
+| Webhook 401 | Signature mismatch: `IDO_GITHUB_WEBHOOK_SECRET` must equal the App's webhook secret exactly |
+| Webhook 503 | `IDO_GITHUB_WEBHOOK_SECRET` not set — fail closed by design |
+| Reviews never run | Worker up? `docker compose logs worker`. Job stuck queued = Redis/worker down |
+| `llm_model not configured` | Set `IDO_LLM_MODEL` (and provider key/base URL) in `.env` |
+| `installation auth needs ...` | Set App id + key path, or use `IDO_GITHUB_TOKEN` PAT for local dev |
 | Port already in use (Windows) | Stop the local service or change the host port in docker-compose.yml (`"5433:5432"`) and IDO_DATABASE_URL accordingly |
-| `uv: command not found` | Install: `pip install uv` or the installer at https://docs.astral.sh/uv/ |
-| Worker exits immediately | Check IDO_REDIS_URL; worker needs Redis at boot |
 | Alembic `FAILED: Connection refused` | Postgres not up yet — wait for healthy: `docker compose ps` |
 
-## What's intentionally missing (Phase 0)
+## What exists vs. what's next
 
-No webhook endpoint, no GitHub client, no agents, no worker jobs. Phase 0
-proves the skeleton only; the vertical slice arrives in Phase 1 per
-[DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
+Phase 1 = the full vertical slice (plan Section 3): webhook → dedupe → job →
+fetch → ReviewerAgent v1 → gate G0 → poster → audit, plus `ido review-local`.
+Phase 2 hardens trust: untrusted-content demarcation everywhere, G1 anchor
+staleness, backoff module, `.ido.yml` per-repo config, kill switch.

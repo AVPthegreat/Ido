@@ -1,0 +1,209 @@
+"""RQ job entrypoints — the worker side of the slice.
+
+Contract (plan Section 7): the queue carries ONLY the job UUID. Postgres is
+the source of truth; a retried job re-reads its state and stays correct.
+Retries are configured at enqueue time (see queue/enqueue.py); this module
+owns the job lifecycle marks and the permanent-failure path.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ido.audit.service import audit
+from ido.core.config import get_settings
+from ido.db.models import (
+    Installation,
+    JobStatus,
+    PullRequest,
+    Repository,
+    ReviewJob,
+    utcnow,
+)
+from ido.db.session import get_session_factory
+from ido.github.client import GitHubClient
+from ido.llm.client import OpenAICompatibleClient
+from ido.review.pipeline import run_pipeline
+
+logger = logging.getLogger("ido.jobs")
+
+ACTOR = "ido-worker"
+
+
+def build_github_client(session: Session, repository: Repository) -> GitHubClient:
+    settings = get_settings()
+    if settings.github_token:
+        return GitHubClient(pat_token=settings.github_token)
+    return GitHubClient(installation_id=_installation_github_id(session, repository))
+
+
+def run_review_job(job_id: str) -> None:
+    session = get_session_factory()()
+    try:
+        job = session.get(ReviewJob, uuid.UUID(job_id))
+        if job is None:
+            raise RuntimeError(f"review job {job_id} not found")
+        if job.status == JobStatus.succeeded.value:
+            logger.info("job %s already succeeded — idempotent skip", job_id)
+            return
+
+        job.status = JobStatus.running.value
+        job.attempt += 1
+        job.started_at = utcnow()
+        try:
+            from rq import get_current_job
+
+            rq_current = get_current_job()
+            job.worker_id = rq_current.id if rq_current else "inline"
+        except Exception:  # noqa: BLE001 - not running under RQ (direct call/tests)
+            job.worker_id = "inline"
+        audit(
+            session,
+            actor=ACTOR,
+            action="job_started",
+            entity_type="review_job",
+            entity_id=job.id,
+            job_id=job.id,
+            payload={"attempt": job.attempt},
+        )
+        session.commit()
+
+        pr = session.get(PullRequest, job.pull_request_id)
+        repo = session.get(Repository, pr.repository_id if pr else None)
+        if pr is None or repo is None:
+            raise RuntimeError(f"job {job_id} points at missing PR/repo rows")
+
+        result = run_pipeline(
+            session,
+            job=job,
+            pull_request=pr,
+            repository=repo,
+            llm=OpenAICompatibleClient(),
+            github=build_github_client(session, repo),
+        )
+        job.status = JobStatus.succeeded.value
+        job.finished_at = utcnow()
+        job.error = None
+        audit(
+            session,
+            actor=ACTOR,
+            action="job_finished",
+            entity_type="review_job",
+            entity_id=job.id,
+            job_id=job.id,
+            payload={
+                "review_id": result.review_id,
+                "posted": result.posted,
+                "inline": result.posted_inline,
+                "stored_findings": result.stored_findings,
+            },
+        )
+        session.commit()
+    except Exception as exc:
+        session.rollback()
+        job = session.get(ReviewJob, uuid.UUID(job_id))
+        if job is not None:
+            job.status = JobStatus.failed.value
+            job.error = f"{type(exc).__name__}: {exc}"[:2000]
+            job.finished_at = utcnow()
+            audit(
+                session,
+                actor=ACTOR,
+                action="job_failed",
+                entity_type="review_job",
+                entity_id=job.id,
+                job_id=job.id,
+                payload={"error": job.error, "attempt": job.attempt},
+            )
+            session.commit()
+        raise
+    finally:
+        session.close()
+
+
+def on_review_job_death(rq_job, connection, exc_type, exc_value, traceback) -> None:
+    """RQ on_failure callback: retries exhausted → dead + one polite note."""
+    session = get_session_factory()()
+    try:
+        job_id = rq_job.args[0]
+        job = session.get(ReviewJob, uuid.UUID(str(job_id)))
+        if job is None:
+            return
+        job.status = JobStatus.dead.value
+        job.error = f"{exc_type.__name__ if exc_type else 'unknown'}: {exc_value}"[:2000]
+        job.finished_at = utcnow()
+        audit(
+            session,
+            actor=ACTOR,
+            action="job_dead",
+            entity_type="review_job",
+            entity_id=job.id,
+            job_id=job.id,
+            payload={"error": job.error},
+        )
+        session.commit()
+
+        _post_failure_note(session, job)
+    except Exception:  # noqa: BLE001 - a broken death handler must never raise into RQ
+        logger.exception("death handler failed for job %s", rq_job.args)
+        session.rollback()
+    finally:
+        session.close()
+
+
+def _post_failure_note(session: Session, job: ReviewJob) -> None:
+    """One polite PR note per (PR, commit) — 'at most once' via audit check."""
+    from ido.db.models import AuditEvent
+    from ido.github.client import GitHubClient
+    from ido.github.sanitize import sanitize_comment
+
+    pr = session.get(PullRequest, job.pull_request_id)
+    if pr is None:
+        return
+    entity_id = f"{pr.id}:{job.commit_sha}"
+    already = session.scalar(
+        select(AuditEvent.id).where(
+            AuditEvent.action == "failure_note_posted",
+            AuditEvent.entity_type == "pull_request",
+            AuditEvent.entity_id == entity_id,
+        )
+    )
+    if already is not None:
+        return
+
+    repo = session.get(Repository, pr.repository_id)
+    if repo is None:
+        return
+    settings = get_settings()
+    github = (
+        GitHubClient(pat_token=settings.github_token)
+        if settings.github_token
+        else GitHubClient(installation_id=_installation_github_id(session, repo))
+    )
+    body = sanitize_comment(
+        "Ido could not complete this review after several attempts "
+        f"(`{job.error or 'unknown error'}`). No findings were posted.\n\n"
+        "Re-request with a new push, or comment `/ido review` once available."
+    )
+    github.post_issue_comment(repo.full_name, pr.number, body)
+    audit(
+        session,
+        actor=ACTOR,
+        action="failure_note_posted",
+        entity_type="pull_request",
+        entity_id=entity_id,
+        job_id=job.id,
+        payload={"commit_sha": job.commit_sha},
+    )
+    session.commit()
+
+
+def _installation_github_id(session: Session, repo: Repository) -> int:
+    installation = session.get(Installation, repo.installation_id)
+    if installation is None:
+        raise RuntimeError(f"repository {repo.full_name} has no installation row")
+    return installation.installation_id

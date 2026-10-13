@@ -208,8 +208,9 @@ Aur `random` module game ke liye hai, security ke liye `secrets` — kyunki
 ### English
 
 ```python
-def create_app() -> FastAPI:
-    ...
+def create_app() -> FastAPI: ...
+
+
 app = create_app()
 ```
 
@@ -321,7 +322,8 @@ nahi, simulator mein dete hain.
 Python classes and the ORM writes SQL for you:
 
 ```python
-class Base(DeclarativeBase): pass   # the registry — every model inherits this
+class Base(DeclarativeBase):
+    pass  # the registry — every model inherits this
 ```
 
 Phase 0 has zero models; `Base` exists because **Alembic reads `Base.metadata`**

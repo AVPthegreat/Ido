@@ -1,0 +1,223 @@
+"""Verification gate G0 — deterministic checks, no LLM (plan Section 9).
+
+Invariant: a finding is postable only if gate_status=passed, and every check
+result is recorded in gate_checks. Rejected findings are stored, not posted —
+they are the eval goldmine for precision tuning.
+
+Checks:
+  file_in_diff         — the file must exist in the reviewed diff
+  anchor_in_hunk       — [line_start, line_end] must sit inside one changed
+                         hunk's new side (GitHub can only anchor there)
+  confidence_threshold — calibrated self-report must clear the floor
+  nitpick_suppression  — style/low findings are default-off noise
+  duplicate_claim      — same file, overlapping lines, similar claim → keep one
+  comment_budget       — beyond max_inline, passed but not posted (warn)
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from ido.core.ids import short_id
+from ido.db.models import CheckResult, FindingCategory, FindingSeverity
+from ido.llm.schema import FindingDraft
+from ido.review.diffmodel import FileDiff
+
+_SEVERITY_ORDER = {
+    FindingSeverity.critical: 0,
+    FindingSeverity.high: 1,
+    FindingSeverity.medium: 2,
+    FindingSeverity.low: 3,
+}
+
+_WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+def _claim_words(text: str) -> set[str]:
+    return set(_WORD_RE.findall(text.lower()))
+
+
+def _claims_similar(a: str, b: str) -> bool:
+    """Jaccard >= 0.6, or one claim's words contain the other's (len >= 4)."""
+    wa, wb = _claim_words(a), _claim_words(b)
+    if not wa or not wb:
+        return False
+    union = wa | wb
+    jaccard = len(wa & wb) / len(union)
+    if jaccard >= 0.6:
+        return True
+    if len(wa) >= 4 and wa <= wb:
+        return True
+    return bool(len(wb) >= 4 and wb <= wa)
+
+
+def _ranges_near(s1: int, e1: int, s2: int, e2: int, slack: int = 3) -> bool:
+    return s1 <= e2 + slack and s2 <= e1 + slack
+
+
+@dataclass
+class CheckRecord:
+    check_name: str
+    result: CheckResult
+    detail: dict = field(default_factory=dict)
+
+
+@dataclass
+class GatedFinding:
+    draft: FindingDraft
+    external_key: str
+    checks: list[CheckRecord] = field(default_factory=list)
+    gate_status: str = "pending"  # passed | rejected
+    rejection_reason: str | None = None
+    hunk_header: str = ""
+
+    @property
+    def passed(self) -> bool:
+        return self.gate_status == "passed"
+
+
+@dataclass
+class GateResult:
+    gated: list[GatedFinding]
+
+    @property
+    def postable(self) -> list[GatedFinding]:
+        return sorted(
+            [g for g in self.gated if g.passed],
+            key=lambda g: (_SEVERITY_ORDER.get(g.draft.severity, 9), -g.draft.confidence),
+        )
+
+    @property
+    def rejected(self) -> list[GatedFinding]:
+        return [g for g in self.gated if not g.passed]
+
+
+def _hunk_header_for(fdiff: FileDiff, line_start: int, line_end: int) -> str | None:
+    for hunk in fdiff.hunks:
+        if line_start >= hunk.new_start and line_end <= hunk.new_start + hunk.new_lines - 1:
+            return hunk.header
+    return None
+
+
+def run_gate(
+    drafts: list[FindingDraft],
+    files: list[FileDiff],
+    *,
+    min_confidence: float,
+    max_inline_comments: int,
+) -> GateResult:
+    by_path = {f.new_path: f for f in files}
+    accepted: list[GatedFinding] = []
+    result = GateResult(gated=[])
+
+    for draft in drafts:
+        g = GatedFinding(draft=draft, external_key=short_id("F"))
+        fdiff = by_path.get(draft.file_path)
+
+        # 1. file exists in diff
+        if fdiff is None:
+            g.checks.append(
+                CheckRecord(
+                    "file_in_diff",
+                    CheckResult.fail,
+                    {"file_path": draft.file_path, "known_files": list(by_path)[:20]},
+                )
+            )
+            g.gate_status = "rejected"
+            g.rejection_reason = "file not in diff"
+        # 2. anchor inside a changed hunk (new side)
+        elif (header := _hunk_header_for(fdiff, draft.line_start, draft.line_end)) is None:
+            g.checks.append(
+                CheckRecord(
+                    "anchor_in_hunk",
+                    CheckResult.fail,
+                    {
+                        "file_path": draft.file_path,
+                        "line_start": draft.line_start,
+                        "line_end": draft.line_end,
+                        "hunk_ranges": [
+                            (h.new_start, h.new_start + h.new_lines - 1) for h in fdiff.hunks
+                        ],
+                    },
+                )
+            )
+            g.gate_status = "rejected"
+            g.rejection_reason = "lines outside changed hunk"
+        else:
+            g.hunk_header = header
+            g.checks.append(CheckRecord("file_in_diff", CheckResult.pass_))
+            g.checks.append(CheckRecord("anchor_in_hunk", CheckResult.pass_, {"hunk": header}))
+
+            # 3. confidence floor
+            if draft.confidence < min_confidence:
+                g.checks.append(
+                    CheckRecord(
+                        "confidence_threshold",
+                        CheckResult.fail,
+                        {"confidence": draft.confidence, "min": min_confidence},
+                    )
+                )
+                g.gate_status = "rejected"
+                g.rejection_reason = "confidence below threshold"
+            else:
+                g.checks.append(CheckRecord("confidence_threshold", CheckResult.pass_))
+
+                # 4. default-off nitpicks
+                if draft.category == FindingCategory.style and draft.severity in (
+                    FindingSeverity.low,
+                    FindingSeverity.medium,
+                ):
+                    g.checks.append(CheckRecord("nitpick_suppression", CheckResult.fail))
+                    g.gate_status = "rejected"
+                    g.rejection_reason = "nitpick (style/low) suppressed by default"
+                else:
+                    g.checks.append(CheckRecord("nitpick_suppression", CheckResult.pass_))
+
+                    # 5. duplicate against already-accepted findings
+                    dup = next(
+                        (
+                            a
+                            for a in accepted
+                            if a.draft.file_path == draft.file_path
+                            and _ranges_near(
+                                a.draft.line_start,
+                                a.draft.line_end,
+                                draft.line_start,
+                                draft.line_end,
+                            )
+                            and _claims_similar(
+                                a.draft.title + a.draft.description, draft.title + draft.description
+                            )
+                        ),
+                        None,
+                    )
+                    if dup is not None:
+                        g.checks.append(
+                            CheckRecord(
+                                "duplicate_claim",
+                                CheckResult.fail,
+                                {"duplicate_of": dup.external_key},
+                            )
+                        )
+                        g.gate_status = "rejected"
+                        g.rejection_reason = f"duplicate of {dup.external_key}"
+                    else:
+                        g.checks.append(CheckRecord("duplicate_claim", CheckResult.pass_))
+                        g.gate_status = "passed"
+                        accepted.append(g)
+
+        result.gated.append(g)
+
+    # 6. comment budget: passed findings beyond the cap stay stored, unposted
+    for i, g in enumerate(result.postable):
+        if i >= max_inline_comments:
+            g.checks.append(
+                CheckRecord("comment_budget", CheckResult.warn, {"max_inline": max_inline_comments})
+            )
+        else:
+            g.checks.append(CheckRecord("comment_budget", CheckResult.pass_))
+    for g in result.rejected:
+        g.checks.append(CheckRecord("comment_budget", CheckResult.skipped))
+
+    return result

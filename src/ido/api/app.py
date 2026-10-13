@@ -10,7 +10,9 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from ido import __version__
+from ido.api.routers.admin import router as admin_router
 from ido.api.routers.health import router as health_router
+from ido.api.routers.webhooks import router as webhook_router
 from ido.core.ids import new_request_id
 from ido.core.logging import setup_logging
 
@@ -25,6 +27,8 @@ def create_app() -> FastAPI:
         version=__version__,
     )
     app.include_router(health_router)
+    app.include_router(webhook_router)
+    app.include_router(admin_router)
 
     @app.middleware("http")
     async def request_context(
