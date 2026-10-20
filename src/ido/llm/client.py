@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, TypeVar
 
@@ -196,25 +198,43 @@ class OpenAICompatibleClient:
 
 
 class FakeLLM:
-    """Scripted client for tests: returns queued payloads, records every call."""
+    """Scripted client for tests: returns queued payloads, records every call.
 
-    def __init__(self, responses: list[str | dict | Exception]) -> None:
-        self.responses = list(responses)
+    `selector(call) -> str | dict` replaces the queue for order-independent
+    scripting (the multi pipeline calls the same client from several
+    threads); it receives the recorded call dict and returns the response.
+    """
+
+    def __init__(
+        self,
+        responses: list[str | dict | Exception] | None = None,
+        *,
+        selector: Callable[[dict], str | dict] | None = None,
+    ) -> None:
+        self.responses = list(responses or [])
+        self.selector = selector
         self.calls: list[dict] = []
         self.model = "fake-model"
+        self._lock = threading.Lock()
 
     def structured(
         self, *, system: str, user: str, schema: type[T], temperature: float | None = None
     ) -> tuple[T, LLMUsage]:
-        self.calls.append({"system": system, "user": user, "temperature": temperature})
-        if not self.responses:
-            raise AssertionError("FakeLLM ran out of scripted responses")
-        item = self.responses.pop(0)
+        item: str | dict | Exception
+        with self._lock:
+            call = {"system": system, "user": user, "temperature": temperature}
+            self.calls.append(call)
+            if self.selector is not None:
+                item = self.selector(call)
+            else:
+                if not self.responses:
+                    raise AssertionError("FakeLLM ran out of scripted responses")
+                item = self.responses.pop(0)
+        response: str | dict
         if isinstance(item, Exception):
             raise item
-        if isinstance(item, dict):
-            item = json.dumps(item)
-        parsed = schema.model_validate(_extract_json(item))
+        response = json.dumps(item) if isinstance(item, dict) else item
+        parsed = schema.model_validate(_extract_json(response))
         usage = LLMUsage(
             model=self.model, prompt_tokens=100, completion_tokens=50, total_tokens=150
         )

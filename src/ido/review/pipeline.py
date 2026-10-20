@@ -111,6 +111,34 @@ def _apply_reanchor(
         )
 
 
+def _kill_switch_skip(
+    session: Session, job: ReviewJob, pull_request: PullRequest, repository: Repository
+) -> PipelineResult:
+    """Shared `.ido.yml enabled: false` fast exit for both pipelines."""
+    review = Review(
+        review_job_id=job.id,
+        pull_request_id=pull_request.id,
+        commit_sha=pull_request.head_sha,
+        summary="Review skipped: repository disabled in .ido.yml",
+        models={},
+        status=ReviewStatus.skipped.value,
+    )
+    session.add(review)
+    job.status = JobStatus.succeeded.value
+    job.finished_at = utcnow()
+    audit(
+        session,
+        actor=ACTOR,
+        action="repo_disabled",
+        entity_type="repository",
+        entity_id=repository.id,
+        job_id=job.id,
+        payload={"review_id": None},
+    )
+    session.commit()
+    return PipelineResult(review_id=review.id)
+
+
 def run_pipeline(
     session: Session,
     *,
@@ -121,6 +149,56 @@ def run_pipeline(
     github: GitHubClient | FakeGitHubClient,
     post: bool = True,
     repo_config: RepoConfig | None = None,
+    triage_llm: LLMClient | None = None,
+    verifier_llm: LLMClient | None = None,
+    judge_llm: LLMClient | None = None,
+) -> PipelineResult:
+    """Dispatch by IDO_PIPELINE (settings.pipeline).
+
+    "single" (Phase 1, default) or "multi" (Phase 4).
+
+    The multi pipeline stays opt-in until the eval harness shows recall
+    >= the single baseline with precision not degraded — the A/B is the
+    point of having both behind one entry point.
+    """
+    if get_settings().pipeline == "multi":
+        from ido.review.multi import run_multi_pipeline
+
+        return run_multi_pipeline(
+            session,
+            job=job,
+            pull_request=pull_request,
+            repository=repository,
+            llm=llm,
+            github=github,
+            post=post,
+            repo_config=repo_config,
+            triage_llm=triage_llm,
+            verifier_llm=verifier_llm,
+            judge_llm=judge_llm,
+        )
+    return _run_single(
+        session,
+        job=job,
+        pull_request=pull_request,
+        repository=repository,
+        llm=llm,
+        github=github,
+        post=post,
+        repo_config=repo_config,
+    )
+
+
+def _run_single(
+    session: Session,
+    *,
+    job: ReviewJob,
+    pull_request: PullRequest,
+    repository: Repository,
+    llm: LLMClient,
+    github: GitHubClient | FakeGitHubClient,
+    post: bool,
+    repo_config: RepoConfig | None,
 ) -> PipelineResult:
     settings = get_settings()
     cfg = repo_config or RepoConfig()

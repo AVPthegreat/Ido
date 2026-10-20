@@ -1,0 +1,570 @@
+"""Phase 4 multi-agent pipeline: triage -> specialists -> G0 -> G2 -> judge.
+
+Owned by review/multi.py so the single-pipeline path (still the default)
+stays untouched until the eval harness proves non-regression. Shared
+helpers (_apply_reanchor, gate, poster) come from the single implementation.
+
+Post policy after G2 (plan Section 9):
+  CONFIRMED -> post (normal wording)
+  PLAUSIBLE -> post with softer wording, counts against budget
+  REJECTED  -> store rejected (verifier justification attached)
+  UNCERTAIN -> store, do not post
+The judge ranks and sets final severity; code enforces the comment budget —
+the model advises, code disposes.
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ido.audit.service import audit
+from ido.core.config import get_settings
+from ido.db.models import (
+    CheckResult,
+    Finding,
+    GateCheck,
+    JobStatus,
+    PullRequest,
+    Repository,
+    Review,
+    ReviewJob,
+    ReviewStatus,
+)
+from ido.github.client import GitHubClient, GitHubError
+from ido.github.fake import FakeGitHubClient
+from ido.llm.client import LLMClient
+from ido.repo_config import RepoConfig
+from ido.review.context import build_context
+from ido.review.diffmodel import parse_files
+from ido.review.pipeline import (
+    ACTOR,
+    InlineComment,
+    PipelineResult,
+    _apply_reanchor,
+    _kill_switch_skip,
+)
+from ido.review.poster import format_inline_comment, format_summary, post_review
+from ido.security.injection import scan as scan_injection
+from ido.verify.gate import CheckRecord, GatedFinding, run_gate
+from ido.verify.staleness import reanchor
+
+_VERDICT_CHECK = {
+    "CONFIRMED": CheckResult.pass_,
+    "PLAUSIBLE": CheckResult.warn,
+    "UNCERTAIN": CheckResult.warn,
+    "REJECTED": CheckResult.fail,
+}
+
+
+def run_multi_pipeline(
+    session: Session,
+    *,
+    job: ReviewJob,
+    pull_request: PullRequest,
+    repository: Repository,
+    llm: LLMClient,
+    github: GitHubClient | FakeGitHubClient,
+    post: bool,
+    repo_config: RepoConfig | None,
+    triage_llm: LLMClient | None,
+    verifier_llm: LLMClient | None,
+    judge_llm: LLMClient | None,
+) -> PipelineResult:
+    from ido.review.judge import run_judge
+    from ido.review.specialists import run_specialists
+    from ido.review.triage import run_triage, selected_specialists
+    from ido.verify.verifier import run_verifier
+
+    settings = get_settings()
+    cfg = repo_config or RepoConfig()
+    result = PipelineResult()
+    repo_full_name = repository.full_name
+
+    if not cfg.enabled:
+        return _kill_switch_skip(session, job, pull_request, repository)
+
+    triage_client = triage_llm or llm
+    verifier_client = verifier_llm or llm
+    judge_client = judge_llm or llm
+
+    # -- fetch ---------------------------------------------------------------
+    pr_data = github.get_pull(repo_full_name, pull_request.number)
+    files_data = github.get_pull_files(repo_full_name, pull_request.number)
+    head_sha: str = pr_data.get("head", {}).get("sha", pull_request.head_sha)
+    title: str = pr_data.get("title", pull_request.title)
+    description: str = pr_data.get("body") or ""
+    pull_request.head_sha = head_sha
+    pull_request.title = title
+    job.commit_sha = head_sha
+    audit(
+        session,
+        actor=ACTOR,
+        action="pr_fetched",
+        entity_type="pull_request",
+        entity_id=pull_request.id,
+        job_id=job.id,
+        payload={"head_sha": head_sha, "files": len(files_data), "pipeline": "multi"},
+    )
+    session.commit()
+
+    scan = scan_injection(title + "\n" + description)
+    if scan.detected:
+        audit(
+            session,
+            actor=ACTOR,
+            action="injection_detected",
+            entity_type="pull_request",
+            entity_id=pull_request.id,
+            job_id=job.id,
+            payload={
+                "names": [m["name"] for m in scan.matches],
+                "snippets": [m["snippet"] for m in scan.matches][:10],
+                "scanned": "title+description",
+                "neutralized": True,
+            },
+        )
+
+    files = parse_files(files_data)
+    ctx = build_context(
+        repo_full_name=repo_full_name,
+        pr_number=pull_request.number,
+        title=title,
+        description=scan.neutralized,
+        head_sha=head_sha,
+        files=files,
+        max_files=settings.max_files,
+        max_changed_lines=settings.max_changed_lines,
+        path_allowed=cfg.path_allowed,
+    )
+    audit(
+        session,
+        actor=ACTOR,
+        action="context_built",
+        entity_type="review_job",
+        entity_id=job.id,
+        job_id=job.id,
+        payload={
+            "files_included": len(ctx.included),
+            "files_skipped": len(ctx.skipped),
+            "truncated": ctx.truncated,
+            "token_estimate": ctx.token_estimate,
+            "repo_config_issues": cfg.issues,
+            "pipeline": "multi",
+        },
+    )
+    session.commit()
+
+    # -- TRIAGE ---------------------------------------------------------------
+    triage = run_triage(triage_client, ctx)
+    roles = selected_specialists(triage, ctx)
+    audit(
+        session,
+        actor=ACTOR,
+        action="triage_completed",
+        entity_type="review_job",
+        entity_id=job.id,
+        job_id=job.id,
+        payload={
+            "pr_type": triage.output.pr_type,
+            "risk_areas": triage.output.risk_areas,
+            "specialists": roles,
+            "usage": triage.usage.cost_dict(),
+        },
+    )
+    session.commit()
+
+    # -- SPECIALISTS (parallel; skipped entirely for docs-only PRs) -----------
+    specialist_results = run_specialists(llm, ctx, roles)
+    drafts = []
+    for agent in specialist_results.values():
+        drafts.extend(agent.output.findings)
+    injection_flag = triage.output.injection_flag or any(
+        a.output.injection_flag for a in specialist_results.values()
+    )
+    audit(
+        session,
+        actor=ACTOR,
+        action="specialists_completed",
+        entity_type="review_job",
+        entity_id=job.id,
+        job_id=job.id,
+        payload={
+            "roles": list(specialist_results),
+            "drafts": len(drafts),
+            "usage": {role: a.usage.cost_dict() for role, a in specialist_results.items()},
+        },
+    )
+    session.commit()
+
+    # -- G0 --------------------------------------------------------------------
+    max_inline = (
+        cfg.max_inline_comments
+        if cfg.max_inline_comments is not None
+        else settings.review_max_inline_comments
+    )
+    gate = run_gate(
+        drafts,
+        ctx.included,
+        min_confidence=settings.review_min_confidence,
+        max_inline_comments=max_inline,
+    )
+    for g in list(gate.postable):
+        if not cfg.severity_allowed(g.draft.severity):
+            g.gate_status = "rejected"
+            g.rejection_reason = f"below repo severity threshold ({cfg.severity_threshold})"
+            g.checks.append(
+                CheckRecord(
+                    "repo_severity_threshold",
+                    CheckResult.fail,
+                    {"threshold": cfg.severity_threshold},
+                )
+            )
+    audit(
+        session,
+        actor=ACTOR,
+        action="gate_completed",
+        entity_type="review_job",
+        entity_id=job.id,
+        job_id=job.id,
+        payload={"passed": len(gate.postable), "rejected": len(gate.rejected)},
+    )
+    session.commit()
+
+    # -- G2 SKEPTICAL VERIFIER (batched; cross-model when routed) ---------------
+    survivors = list(gate.postable)
+    verifier_result = None
+    if survivors:
+        verifier_result = run_verifier(verifier_client, ctx, survivors)
+        confirmed = plausible = rejected = uncertain = 0
+        for g in survivors:
+            verdict, justification = verifier_result.verdicts.get(
+                g.external_key, ("UNCERTAIN", "no verdict returned")
+            )
+            g.verifier = {"verdict": verdict, "justification": justification}
+            if verdict == "CONFIRMED":
+                confirmed += 1
+            elif verdict == "PLAUSIBLE":
+                plausible += 1
+                g.soften = True
+            elif verdict == "REJECTED":
+                rejected += 1
+                g.gate_status = "rejected"
+                g.rejection_reason = f"verifier: REJECTED — {justification[:200]}"
+            else:
+                uncertain += 1
+                g.gate_status = "uncertain"
+                g.rejection_reason = f"verifier: {verdict} — {justification[:200]}"
+        audit(
+            session,
+            actor=ACTOR,
+            action="verifier_completed",
+            entity_type="review_job",
+            entity_id=job.id,
+            job_id=job.id,
+            payload={
+                "confirmed": confirmed,
+                "plausible": plausible,
+                "rejected": rejected,
+                "uncertain": uncertain,
+                "usage": verifier_result.usage.cost_dict(),
+            },
+        )
+        session.commit()
+
+    keepers = [g for g in survivors if g.passed]
+
+    # -- JUDGE (rank/final severity/summary; code enforces the budget) -----------
+    judge_result = None
+    posted: list[GatedFinding] = []
+    if keepers:
+        judge_result = run_judge(judge_client, ctx, keepers)
+        by_key = {g.external_key: g for g in keepers}
+        posted_keys: list[str] = []
+        for decision in judge_result.output.decisions:
+            found = by_key.get(decision.external_key)
+            if found is None:
+                continue
+            if decision.severity and decision.severity != found.draft.severity.value:
+                found.draft = found.draft.__class__(
+                    **{**found.draft.model_dump(), "severity": decision.severity}
+                )
+            if not decision.post:
+                found.checks.append(
+                    CheckRecord("judge_post", CheckResult.warn, {"dropped_by": "judge"})
+                )
+                continue
+            found.soften = found.soften or decision.soften
+            posted_keys.append(decision.external_key)
+        posted = [by_key[k] for k in posted_keys if k in by_key][:max_inline]
+        audit(
+            session,
+            actor=ACTOR,
+            action="judge_completed",
+            entity_type="review_job",
+            entity_id=job.id,
+            job_id=job.id,
+            payload={
+                "post": [g.external_key for g in posted],
+                "usage": judge_result.usage.cost_dict(),
+            },
+        )
+        session.commit()
+
+    # -- STORE --------------------------------------------------------------------
+    review = Review(
+        review_job_id=job.id,
+        pull_request_id=pull_request.id,
+        commit_sha=head_sha,
+        summary="",
+        models=_models_meta(triage, specialist_results, verifier_result, judge_result),
+        status=ReviewStatus.draft.value,
+    )
+    session.add(review)
+    session.flush()
+
+    rows: dict[str, Finding] = {}
+    for g in gate.gated:
+        finding = Finding(
+            review_id=review.id,
+            external_key=g.external_key,
+            category=g.draft.category.value,
+            severity=g.draft.severity.value,
+            file_path=g.draft.file_path,
+            line_start=g.draft.line_start,
+            line_end=g.draft.line_end,
+            anchor_sha=head_sha,
+            hunk_header=g.hunk_header,
+            title=g.draft.title,
+            description=g.draft.description,
+            evidence={"quotes": g.draft.evidence, "verifier": g.verifier or None},
+            suggested_fix=g.draft.suggested_fix,
+            confidence=g.draft.confidence,
+            gate_status=g.gate_status,
+            gate_reason={"rejection": g.rejection_reason} if g.rejection_reason else {},
+        )
+        session.add(finding)
+        session.flush()
+        rows[g.external_key] = finding
+        for c in g.checks:
+            session.add(
+                GateCheck(
+                    finding_id=finding.id,
+                    check_name=c.check_name,
+                    result=c.result.value,
+                    detail=c.detail,
+                )
+            )
+        if g.verifier:
+            session.add(
+                GateCheck(
+                    finding_id=finding.id,
+                    check_name="g2_verifier",
+                    result=_VERDICT_CHECK.get(
+                        str(g.verifier.get("verdict")), CheckResult.warn
+                    ).value,
+                    detail={
+                        "verdict": g.verifier.get("verdict"),
+                        "justification": str(g.verifier.get("justification", ""))[:500],
+                    },
+                )
+            )
+    session.commit()
+    result.review_id = review.id
+    result.stored_findings = len(gate.gated)
+    result.rejected_findings = len(gate.rejected)
+
+    total_usage: dict = {"models": []}
+    usage_sources = [triage.usage]
+    usage_sources.extend(a.usage for a in specialist_results.values())
+    if verifier_result is not None:
+        usage_sources.append(verifier_result.usage)
+    if judge_result is not None:
+        usage_sources.append(judge_result.usage)
+    for usage_src in usage_sources:
+        u = usage_src.cost_dict()
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            total_usage[key] = total_usage.get(key, 0) + int(u.get(key, 0))
+        total_usage["models"].append(u.get("model", ""))
+
+    def compose_summary(now_posted: list[GatedFinding]) -> str:
+        return format_summary(
+            postable=now_posted,
+            rejected_count=result.rejected_findings,
+            truncated=ctx.truncated,
+            skipped=ctx.skipped,
+            injection_flag=injection_flag or scan.detected,
+            model_summary=(judge_result.output.summary if judge_result else ""),
+            prompt_version=(judge_result.prompt_version if judge_result else "n/a"),
+            model_id=(judge_result.usage.model if judge_result else "multi"),
+        )
+
+    summary = compose_summary(posted)
+    review.summary = summary
+    job.usage = total_usage
+    result.usage = total_usage
+
+    if not post:
+        audit(
+            session,
+            actor=ACTOR,
+            action="review_stored",
+            entity_type="review",
+            entity_id=review.id,
+            job_id=job.id,
+            payload={"posted": False, "mode": "local", "pipeline": "multi"},
+        )
+        session.commit()
+        result.summary = summary
+        return result
+
+    # -- G1: re-check head right before posting -----------------------------------
+    head_now = (
+        github.get_pull(repo_full_name, pull_request.number).get("head", {}).get("sha", head_sha)
+    )
+    if head_now != head_sha:
+        fresh_files = parse_files(github.get_pull_files(repo_full_name, pull_request.number))
+        audit(
+            session,
+            actor=ACTOR,
+            action="head_moved",
+            entity_type="review_job",
+            entity_id=job.id,
+            job_id=job.id,
+            payload={"was": head_sha, "now": head_now},
+        )
+        reanchor_outcome = reanchor(posted, fresh_files, current_head_sha=head_now)
+        _apply_reanchor(session, job, rows, reanchor_outcome, head_now, action="finding")
+        posted = reanchor_outcome.kept + reanchor_outcome.reanchored
+        head_sha = head_now
+        review.commit_sha = head_sha
+        pull_request.head_sha = head_sha
+        job.commit_sha = head_sha
+        summary = compose_summary(posted)
+        review.summary = summary
+        session.commit()
+
+    already = session.scalar(
+        select(Review).where(
+            Review.pull_request_id == pull_request.id,
+            Review.commit_sha == head_sha,
+            Review.status == ReviewStatus.posted.value,
+        )
+    )
+    if already is not None:
+        review.status = ReviewStatus.skipped.value
+        audit(
+            session,
+            actor=ACTOR,
+            action="review_skipped_duplicate",
+            entity_type="review",
+            entity_id=review.id,
+            job_id=job.id,
+            payload={"already_posted_review_id": already.id},
+        )
+        session.commit()
+        result.summary = summary
+        return result
+
+    posted_inline: list[InlineComment] = [
+        (g.draft.file_path, g.draft.line_start, format_inline_comment(g), g.external_key)
+        for g in posted
+    ]
+    try:
+        outcome = post_review(
+            github,
+            repo_full_name=repo_full_name,
+            pr_number=pull_request.number,
+            summary=summary,
+            inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
+        )
+    except GitHubError as exc:
+        if exc.status != 422:
+            raise
+        audit(
+            session,
+            actor=ACTOR,
+            action="post_stale_422",
+            entity_type="review",
+            entity_id=review.id,
+            job_id=job.id,
+            payload={"attempt": 1},
+        )
+        fresh_files = parse_files(github.get_pull_files(repo_full_name, pull_request.number))
+        reanchor_422 = reanchor(posted, fresh_files, current_head_sha=head_sha)
+        _apply_reanchor(session, job, rows, reanchor_422, head_sha, action="finding_422")
+        posted = reanchor_422.kept + reanchor_422.reanchored
+        summary = compose_summary(posted)
+        review.summary = summary
+        posted_inline = [
+            (g.draft.file_path, g.draft.line_start, format_inline_comment(g), g.external_key)
+            for g in posted
+        ]
+        session.commit()
+        outcome = post_review(
+            github,
+            repo_full_name=repo_full_name,
+            pr_number=pull_request.number,
+            summary=summary,
+            inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
+        )
+
+    if outcome.posted:
+        review.status = ReviewStatus.posted.value
+        review.comment_id = outcome.review_id
+        keys_posted = {k for _, _, _, k in posted_inline}
+        for key, row in rows.items():
+            if key in keys_posted:
+                row.comment_id = outcome.review_id
+        audit(
+            session,
+            actor=ACTOR,
+            action="review_posted",
+            entity_type="review",
+            entity_id=review.id,
+            job_id=job.id,
+            payload={
+                "github_review_id": outcome.review_id,
+                "inline_comments": len(posted_inline),
+                "commit_sha": head_sha,
+                "pipeline": "multi",
+            },
+        )
+    else:
+        review.status = ReviewStatus.failed.value
+    job.status = JobStatus.succeeded.value
+    session.commit()
+
+    result.posted = outcome.posted
+    result.posted_inline = len(posted_inline)
+    result.summary = summary
+    return result
+
+
+def _models_meta(triage, specialist_results, verifier_result, judge_result) -> dict:
+    """Full attribution: every role's prompt version + usage lands in the review."""
+    meta: dict = {"pipeline": "multi"}
+    meta["triage"] = {
+        "prompt_version": triage.prompt_version,
+        "pr_type": triage.output.pr_type,
+        "usage": triage.usage.cost_dict(),
+    }
+    meta["specialists"] = {
+        role: {
+            "prompt_version": a.prompt_version,
+            "drafts": len(a.output.findings),
+            "usage": a.usage.cost_dict(),
+        }
+        for role, a in specialist_results.items()
+    }
+    if verifier_result is not None:
+        meta["verifier"] = {
+            "prompt_version": verifier_result.prompt_version,
+            "usage": verifier_result.usage.cost_dict(),
+        }
+    if judge_result is not None:
+        meta["judge"] = {
+            "prompt_version": judge_result.prompt_version,
+            "usage": judge_result.usage.cost_dict(),
+        }
+    return meta

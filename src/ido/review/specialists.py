@@ -1,0 +1,79 @@
+"""SpecialistAgents: parallel focused reviewers (plan 8.3).
+
+In-process parallelism over threads: the LLM calls are I/O-bound and the
+worker stack is sync (RQ + sync SQLAlchemy), so a ThreadPoolExecutor is the
+honest fit — the plan's asyncio shape maps 1:1 if/when the pipeline goes
+async. G0 dedupe downstream is order-sensitive, so results are re-sorted
+into canonical role priority after gathering.
+"""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+
+from ido.llm.client import LLMClient
+from ido.llm.prompts import load_prompt
+from ido.llm.schema import ReviewerOutput
+from ido.review.agents import AgentResult
+from ido.review.context import ReviewContext
+
+PROMPT_NAME = "specialist"
+
+ROLES: dict[str, str] = {
+    "correctness": (
+        "Logic errors: wrong operators, off-by-one, inverted conditions, dead "
+        "branches, unhandled error paths, broken contracts with callers, "
+        "misuse of APIs, None/undefined dereferences, wrong argument order."
+    ),
+    "security": (
+        "Injection (SQL/command/path), hardcoded secrets, missing authz checks, "
+        "unsafe deserialization, traversal, SSRF-reachable fetches, crypto misuse."
+    ),
+    "concurrency": (
+        "Races, check-then-act windows, missing locks, shared mutable state, "
+        "thread/async safety of caches and singletons, deadlocks."
+    ),
+    "performance": (
+        "N+1 queries, work inside loops that hoists out, accidental O(n^2), "
+        "unbounded result sets, repeated allocation on hot paths."
+    ),
+    "tests": (
+        "Changed behavior with no corresponding test change, where the "
+        "untested path is risky (money, auth, parsing, migrations). Only "
+        "report when the gap is concrete and important."
+    ),
+    "style": (
+        "Only style that HIDES a bug: shadowed variables, misleading names on "
+        "security-relevant code, dead code that looks live. Pure formatting "
+        "belongs to linters — never report it."
+    ),
+}
+
+# canonical order for G0 dedupe determinism (higher priority first)
+ROLE_PRIORITY = ["security", "correctness", "concurrency", "performance", "tests", "style"]
+
+
+def _render_system(role: str) -> tuple[str, str]:
+    base, version = load_prompt(PROMPT_NAME)
+    focus = ROLES.get(role, "")
+    return base.replace("{ROLE}", role).replace("{FOCUS}", focus), version
+
+
+def run_specialist(client: LLMClient, role: str, ctx: ReviewContext) -> AgentResult:
+    system, version = _render_system(role)
+    output, usage = client.structured(
+        system=system, user=ctx.render_user_payload(), schema=ReviewerOutput
+    )
+    return AgentResult(output=output, prompt_version=version, usage=usage)
+
+
+def run_specialists(
+    client: LLMClient, ctx: ReviewContext, roles: list[str]
+) -> dict[str, AgentResult]:
+    """Run the selected specialists in parallel; deterministic order out."""
+    if not roles:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(4, len(roles))) as pool:
+        futures = {role: pool.submit(run_specialist, client, role, ctx) for role in roles}
+        results = {role: fut.result() for role, fut in futures.items()}
+    return {role: results[role] for role in ROLE_PRIORITY if role in results}

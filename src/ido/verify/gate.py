@@ -68,9 +68,12 @@ class GatedFinding:
     draft: FindingDraft
     external_key: str
     checks: list[CheckRecord] = field(default_factory=list)
-    gate_status: str = "pending"  # passed | rejected
+    gate_status: str = "pending"  # passed | rejected | uncertain
     rejection_reason: str | None = None
     hunk_header: str = ""
+    # G2 verifier output (multi pipeline): {verdict, justification}
+    verifier: dict = field(default_factory=dict)
+    soften: bool = False  # PLAUSIBLE findings post with softer wording
 
     @property
     def passed(self) -> bool:

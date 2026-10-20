@@ -56,3 +56,77 @@ class LLMUsage(BaseModel):
 
     def cost_dict(self) -> dict[str, int | str | bool]:
         return self.model_dump()
+
+
+# --- Phase 4 multi-agent pipeline contracts --------------------------------
+
+TRIAGE_TYPES = ("code", "docs", "config", "mixed")
+SPECIALIST_ROLES = ("correctness", "security", "concurrency", "performance", "tests", "style")
+VERDICTS = ("CONFIRMED", "PLAUSIBLE", "REJECTED")
+
+
+class TriageOutput(BaseModel):
+    """TriageAgent: cheap classification + specialist selection."""
+
+    pr_type: str = "code"
+    risk_areas: list[str] = Field(default_factory=list, max_length=10)
+    run_specialists: list[str] = Field(default_factory=list)
+    injection_flag: bool = False
+
+    @field_validator("pr_type")
+    @classmethod
+    def _type(cls, v: str) -> str:
+        if v not in TRIAGE_TYPES:
+            raise ValueError(f"pr_type must be one of {TRIAGE_TYPES}")
+        return v
+
+    @field_validator("run_specialists")
+    @classmethod
+    def _roles(cls, v: list[str]) -> list[str]:
+        unknown = [r for r in v if r not in SPECIALIST_ROLES]
+        if unknown:
+            raise ValueError(f"unknown specialists: {unknown}")
+        return v
+
+
+class VerdictItem(BaseModel):
+    index: int = Field(ge=1)
+    verdict: str
+    justification: str = Field(default="", max_length=1000)
+
+    @field_validator("verdict")
+    @classmethod
+    def _verdict(cls, v: str) -> str:
+        v = v.upper().strip()
+        if v not in VERDICTS:
+            raise ValueError(f"verdict must be one of {VERDICTS}")
+        return v
+
+
+class VerifierOutput(BaseModel):
+    """G2 skeptical verifier: one batched call over all G0 survivors."""
+
+    verdicts: list[VerdictItem] = Field(default_factory=list, max_length=32)
+
+
+class JudgeDecision(BaseModel):
+    external_key: str = Field(min_length=2, max_length=20)
+    post: bool = True
+    severity: str | None = None
+    soften: bool = False
+
+    @field_validator("severity")
+    @classmethod
+    def _sev(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        if v not in FindingSeverity._value2member_map_:
+            raise ValueError(f"severity must be one of {list(FindingSeverity)}")
+        return v
+
+
+class JudgeOutput(BaseModel):
+    """JudgeAgent: merge/rank/final say. Code still enforces the budget."""
+
+    summary: str = Field(default="", max_length=4000)
+    decisions: list[JudgeDecision] = Field(default_factory=list, max_length=32)

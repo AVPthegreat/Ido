@@ -108,14 +108,34 @@ def run_review_job(job_id: str) -> None:
                 payload={"issues": repo_config.issues},
             )
 
+        main_client = OpenAICompatibleClient()
+        settings_now = get_settings()
+        triage_client = (
+            OpenAICompatibleClient(model=settings_now.llm_model_triage)
+            if settings_now.llm_model_triage
+            else None
+        )
+        verifier_client = (
+            OpenAICompatibleClient(model=settings_now.llm_model_verifier)
+            if settings_now.llm_model_verifier
+            else None
+        )
+        judge_client = (
+            OpenAICompatibleClient(model=settings_now.llm_model_judge)
+            if settings_now.llm_model_judge
+            else None
+        )
         result = run_pipeline(
             session,
             job=job,
             pull_request=pr,
             repository=repo,
-            llm=OpenAICompatibleClient(),
+            llm=main_client,
             github=github,
             repo_config=repo_config,
+            triage_llm=triage_client,
+            verifier_llm=verifier_client,
+            judge_llm=judge_client,
         )
         job.status = JobStatus.succeeded.value
         job.finished_at = utcnow()

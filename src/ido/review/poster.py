@@ -17,22 +17,37 @@ from ido.verify.gate import GatedFinding
 _SEVERITY_ICON = {"critical": "🚨", "high": "⚠️", "medium": "◈", "low": "•"}
 
 
+def _verdict_label(g: GatedFinding) -> str:
+    verdict = g.verifier.get("verdict")
+    if verdict == "CONFIRMED":
+        return "verified: G0 + G2 CONFIRMED"
+    if verdict == "PLAUSIBLE":
+        return "verified: G0 + G2 PLAUSIBLE (possible issue)"
+    return "verified by G0"
+
+
 def format_inline_comment(g: GatedFinding) -> str:
     d = g.draft
     icon = _SEVERITY_ICON.get(d.severity.value if hasattr(d.severity, "value") else d.severity, "•")
     sev = d.severity.value if hasattr(d.severity, "value") else str(d.severity)
     cat = d.category.value if hasattr(d.category, "value") else str(d.category)
+    title_prefix = "Possible issue — " if g.soften else ""
     lines = [
-        f"**{icon} {sev.upper()} · {cat}** — {d.title}",
+        f"**{icon} {sev.upper()} · {cat}** — {title_prefix}{d.title}",
         "",
         sanitize_comment(d.description, max_chars=1500),
     ]
     if d.evidence:
         quoted = "\n".join(f"> {e}" for e in d.evidence[:4])
         lines += ["", f"> **Evidence**\n{quoted}"]
+    if g.verifier.get("justification"):
+        lines += [
+            "",
+            f"**Verifier**: {sanitize_comment(str(g.verifier['justification']), max_chars=400)}",
+        ]
     if d.suggested_fix:
         lines += ["", f"**Suggested fix**: {sanitize_comment(d.suggested_fix, max_chars=800)}"]
-    lines += ["", f"*{g.external_key} · confidence {d.confidence:.2f} · verified by G0*"]
+    lines += ["", f"*{g.external_key} · confidence {d.confidence:.2f} · {_verdict_label(g)}*"]
     return "\n".join(lines)[:MAX_COMMENT_CHARS]
 
 

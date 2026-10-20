@@ -43,6 +43,18 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.1
     llm_cache: bool = False  # disk cache keyed by prompt hash (dev loops)
 
+    # Model routing (Phase 4). Empty = reuse llm_model. Cross-model
+    # verification (verifier from a different family) avoids correlated
+    # errors — set e.g. IDO_LLM_MODEL_VERIFIER to another provider's model.
+    llm_model_triage: str = ""
+    llm_model_verifier: str = ""
+    llm_model_judge: str = ""
+
+    # Review pipeline: "single" (Phase 1 reviewer) or "multi" (Phase 4
+    # triage -> specialists -> G0 -> G2 verifier -> judge). Flip to multi
+    # once the eval harness shows non-regression vs the single baseline.
+    pipeline: str = "single"  # env: IDO_PIPELINE
+
     # GitHub: App credentials, or a PAT for local dev (installation auth skipped)
     github_token: str = ""
 
