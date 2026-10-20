@@ -269,3 +269,45 @@ class EvalCaseResult(Base):
     metrics: Mapped[dict] = mapped_column(JSONVariant, default=dict)
     findings_snapshot: Mapped[list] = mapped_column(JSONVariant, default=list)
     expected_snapshot: Mapped[list] = mapped_column(JSONVariant, default=list)
+
+
+class FixStatus(enum.StrEnum):
+    preview_pending = "preview_pending"
+    preview_ready = "preview_ready"
+    awaiting_approval = "awaiting_approval"
+    approved = "approved"
+    rejected = "rejected"
+    applied = "applied"
+    failed = "failed"
+    expired = "expired"
+
+
+class FixRequest(Base):
+    """One-click fix state machine (plan Section 12).
+
+    Ido never pushes to the PR branch — the only mutation is a new
+    `ido/fix/*` branch created AFTER explicit human approval, from the
+    exact validated patch bytes (never regenerated).
+    """
+
+    __tablename__ = "fix_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    external_key: Mapped[str] = mapped_column(sa.Text, unique=True, index=True)  # FX-XXXXX
+    finding_id: Mapped[int] = mapped_column(
+        sa.ForeignKey("findings.id", ondelete="CASCADE"), index=True
+    )
+    requested_by_login: Mapped[str] = mapped_column(sa.Text)
+    status: Mapped[str] = mapped_column(
+        sa.Text, default=FixStatus.preview_pending.value, index=True
+    )
+    preview_diff: Mapped[str] = mapped_column(sa.Text, default="")
+    validation: Mapped[dict] = mapped_column(JSONVariant, default=dict)
+    base_sha: Mapped[str] = mapped_column(sa.Text, default="")
+    branch: Mapped[str] = mapped_column(sa.Text, default="")
+    fix_pr_number: Mapped[int | None] = mapped_column(sa.Integer, default=None)
+    comment_id: Mapped[int | None] = mapped_column(sa.BigInteger, default=None)
+    error: Mapped[str | None] = mapped_column(sa.Text, default=None)
+    expires_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=sa.func.now(), onupdate=utcnow)

@@ -28,3 +28,21 @@ def enqueue_review_job(job_id: str) -> str:
         job_timeout=600,
     )
     return rq_job.id
+
+
+def enqueue_fix_request(fix_id: str) -> str:
+    """Enqueue one fix-request preview job on the fix queue."""
+    from ido.core.config import get_settings
+
+    settings = get_settings()
+    connection = redis_lib.Redis.from_url(settings.redis_url)
+    queues = [q.strip() for q in settings.worker_queues.split(",") if q.strip()]
+    queue_name = "fix" if "fix" in queues else queues[0]
+    queue = Queue(queue_name, connection=connection)
+    rq_job = queue.enqueue(
+        "ido.fixes.worker.run_fix_request",
+        fix_id,
+        retry=Retry(max=2, interval=[30, 120]),
+        job_timeout=300,
+    )
+    return rq_job.id

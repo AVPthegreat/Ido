@@ -1,0 +1,444 @@
+"""Fix workflow service: `/ido` command handling (plan Section 12, steps 1–7).
+
+The state machine:
+  preview_pending -> preview_ready -> awaiting_approval -> applied
+                                       |-> expired (TTL) / preview_pending (head moved)
+  any pre-applied state -> rejected | failed
+
+Guardrails (non-negotiable):
+  - authorization: PR author or repo write, re-checked at approve time
+  - head-move invalidation: approve re-checks base_sha against the live head
+  - Ido never pushes to the PR branch: the only ref it creates is
+    ido/fix/* (prefix configurable), after explicit approval, from the
+    exact validated preview bytes re-derived against base_sha
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import subprocess
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ido.audit.service import audit
+from ido.core.config import get_settings
+from ido.core.errors import IdoError
+from ido.core.ids import short_id
+from ido.db.models import (
+    Finding,
+    FixRequest,
+    FixStatus,
+    PullRequest,
+    Repository,
+    Review,
+    ReviewJob,
+)
+from ido.fixes.commands import IdoCommand
+from ido.github.client import GitHubClient
+from ido.github.fake import FakeGitHubClient
+from ido.github.sanitize import sanitize_comment
+from ido.queue.enqueue import enqueue_fix_request, enqueue_review_job
+
+logger = logging.getLogger("ido.fixes")
+
+ACTOR = "ido-api"
+WRITER_PERMISSIONS = {"admin", "write"}
+
+
+class FixCommandError(IdoError):
+    code = "fix_command_error"
+
+
+def _is_authorized(
+    github: GitHubClient | FakeGitHubClient,
+    repo_full_name: str,
+    commenter: str,
+    pr: PullRequest,
+) -> bool:
+    """PR author or repo write. API errors deny (fail closed)."""
+    if pr.author_login and commenter == pr.author_login:
+        return True
+    try:
+        return github.get_collaborator_permission(repo_full_name, commenter) in (WRITER_PERMISSIONS)
+    except Exception:  # noqa: BLE001 - any failure means "not proven"
+        return False
+
+
+def _finding_for(session: Session, pr: PullRequest, key: str) -> Finding | None:
+    return session.scalar(
+        select(Finding)
+        .join(Review, Finding.review_id == Review.id)
+        .where(
+            Review.pull_request_id == pr.id,
+            Finding.external_key == key,
+            Finding.gate_status == "passed",
+        )
+    )
+
+
+def _post_and_audit(
+    session: Session,
+    github: GitHubClient | FakeGitHubClient,
+    repo_full_name: str,
+    pr: PullRequest,
+    body: str,
+    *,
+    action: str,
+    fix: FixRequest | None = None,
+) -> None:
+    resp = github.post_issue_comment(repo_full_name, pr.number, body)
+    audit(
+        session,
+        actor=ACTOR,
+        action=action,
+        entity_type="pull_request",
+        entity_id=pr.id,
+        payload={
+            "comment_id": resp.get("id"),
+            "fix_key": fix.external_key if fix else None,
+        },
+    )
+
+
+def _active_fix_for_finding(session: Session, finding_id: int) -> FixRequest | None:
+    active = {
+        FixStatus.preview_pending.value,
+        FixStatus.preview_ready.value,
+        FixStatus.awaiting_approval.value,
+    }
+    return session.scalar(
+        select(FixRequest).where(FixRequest.finding_id == finding_id, FixRequest.status.in_(active))
+    )
+
+
+def handle_fix_command(
+    session: Session,
+    github: GitHubClient | FakeGitHubClient,
+    *,
+    command: IdoCommand,
+    repository: Repository,
+    pr: PullRequest,
+    commenter: str,
+) -> dict:
+    """Dispatch one parsed /ido command. Returns a status dict for the API."""
+    if command.name == "review":
+        job = ReviewJob(pull_request_id=pr.id, trigger="manual", commit_sha=pr.head_sha)
+        session.add(job)
+        session.flush()
+        audit(
+            session,
+            actor=f"user:{commenter}",
+            action="rerequest_review",
+            entity_type="pull_request",
+            entity_id=pr.id,
+            job_id=job.id,
+            payload={},
+        )
+        session.commit()
+        enqueue_review_job(str(job.id))
+        session.commit()
+        return {"status": "enqueued", "job_id": str(job.id)}
+
+    if command.name == "fix":
+        return _handle_fix_request(
+            session, github, command=command, repository=repository, pr=pr, commenter=commenter
+        )
+    if command.name in ("approve", "reject"):
+        return _handle_fix_decision(
+            session, github, command=command, repository=repository, pr=pr, commenter=commenter
+        )
+    return {"status": "ignored"}
+
+
+def _handle_fix_request(
+    session: Session,
+    github: GitHubClient | FakeGitHubClient,
+    *,
+    command: IdoCommand,
+    repository: Repository,
+    pr: PullRequest,
+    commenter: str,
+) -> dict:
+    repo_full_name = repository.full_name
+    if not command.target or command.target_kind != "F":
+        return {"status": "ignored", "reason": "/ido fix needs a finding key (F-XXXXX)"}
+
+    if not _is_authorized(github, repo_full_name, commenter, pr):
+        audit(
+            session,
+            actor=f"user:{commenter}",
+            action="fix_unauthorized",
+            entity_type="pull_request",
+            entity_id=pr.id,
+            payload={"command": command.name, "target": command.target},
+        )
+        session.commit()
+        _post_and_audit(
+            session,
+            github,
+            repo_full_name,
+            pr,
+            sanitize_comment(
+                f"Fix requests on this PR are limited to the PR author and repo "
+                f"writers (asked by {commenter}). Nothing was changed."
+            ),
+            action="fix_unauthorized_comment",
+        )
+        session.commit()
+        return {"status": "refused", "reason": "unauthorized"}
+
+    finding = _finding_for(session, pr, command.target)
+    if finding is None:
+        return {"status": "ignored", "reason": f"no passed finding {command.target} on this PR"}
+
+    existing = _active_fix_for_finding(session, finding.id)
+    if existing is not None:
+        return {
+            "status": "duplicate",
+            "fix_id": str(existing.id),
+            "fix_key": existing.external_key,
+        }
+
+    fix = FixRequest(
+        external_key=short_id("FX"),
+        finding_id=finding.id,
+        requested_by_login=commenter,
+        status=FixStatus.preview_pending.value,
+    )
+    session.add(fix)
+    session.flush()
+    audit(
+        session,
+        actor=f"user:{commenter}",
+        action="fix_requested",
+        entity_type="fix_request",
+        entity_id=fix.id,
+        payload={"finding": finding.external_key, "fix_key": fix.external_key},
+    )
+    session.commit()
+    enqueue_fix_request(str(fix.id))
+    audit(
+        session,
+        actor=ACTOR,
+        action="fix_enqueued",
+        entity_type="fix_request",
+        entity_id=fix.id,
+        payload={"queue": "fix"},
+    )
+    session.commit()
+    return {"status": "enqueued", "fix_id": str(fix.id), "fix_key": fix.external_key}
+
+
+def _handle_fix_decision(
+    session: Session,
+    github: GitHubClient | FakeGitHubClient,
+    *,
+    command: IdoCommand,
+    repository: Repository,
+    pr: PullRequest,
+    commenter: str,
+) -> dict:
+    repo_full_name = repository.full_name
+    if not command.target or command.target_kind != "FX":
+        return {"status": "ignored", "reason": f"/ido {command.name} needs a fix key (FX-XXXXX)"}
+
+    fix = session.scalar(select(FixRequest).where(FixRequest.external_key == command.target))
+    if fix is None:
+        return {"status": "ignored", "reason": f"unknown fix {command.target}"}
+
+    if command.name == "reject":
+        if fix.status in (FixStatus.applied.value, FixStatus.rejected.value):
+            return {"status": "ignored", "reason": f"fix already {fix.status}"}
+        fix.status = FixStatus.rejected.value
+        audit(
+            session,
+            actor=f"user:{commenter}",
+            action="fix_rejected",
+            entity_type="fix_request",
+            entity_id=fix.id,
+            payload={},
+        )
+        session.commit()
+        return {"status": "rejected", "fix_key": fix.external_key}
+
+    # --- approve --------------------------------------------------------------
+    if fix.status != FixStatus.awaiting_approval.value:
+        return {"status": "ignored", "reason": f"fix is {fix.status}, not awaiting approval"}
+
+    if not _is_authorized(github, repo_full_name, commenter, pr):
+        audit(
+            session,
+            actor=f"user:{commenter}",
+            action="fix_unauthorized",
+            entity_type="fix_request",
+            entity_id=fix.id,
+            payload={"command": "approve"},
+        )
+        session.commit()
+        return {"status": "refused", "reason": "unauthorized"}
+
+    expires_at = fix.expires_at
+    if expires_at is not None and expires_at.tzinfo is None:
+
+        expires_at = expires_at.replace(tzinfo=UTC)  # sqlite returns naive
+    if expires_at is not None and datetime.now(UTC) > expires_at:
+        fix.status = FixStatus.expired.value
+        audit(
+            session,
+            actor=ACTOR,
+            action="fix_expired",
+            entity_type="fix_request",
+            entity_id=fix.id,
+            payload={"at": "approve"},
+        )
+        session.commit()
+        _post_and_audit(
+            session,
+            github,
+            repo_full_name,
+            pr,
+            f"Preview {fix.external_key} expired — request it again with `/ido fix`.",
+            action="fix_expired_comment",
+            fix=fix,
+        )
+        session.commit()
+        return {"status": "expired", "fix_key": fix.external_key}
+
+    # head-move invalidation: the preview was validated against base_sha
+    head_now = github.get_pull(repo_full_name, pr.number).get("head", {}).get("sha", "")
+    if head_now and head_now != fix.base_sha:
+        fix.status = FixStatus.preview_pending.value
+        audit(
+            session,
+            actor=ACTOR,
+            action="fix_invalidated_head_moved",
+            entity_type="fix_request",
+            entity_id=fix.id,
+            payload={"was": fix.base_sha, "now": head_now},
+        )
+        session.commit()
+        enqueue_fix_request(str(fix.id))
+        session.commit()
+        _post_and_audit(
+            session,
+            github,
+            repo_full_name,
+            pr,
+            f"Preview {fix.external_key} is stale (the PR head moved). "
+            "Regenerating against the new head — nothing has been changed.",
+            action="fix_invalidated_comment",
+            fix=fix,
+        )
+        session.commit()
+        return {"status": "regenerating", "fix_key": fix.external_key}
+
+    # apply: derive the new file content from the validated preview bytes,
+    # push an ido/fix/* branch, open a PR stacked on the feature branch
+    finding = session.get(Finding, fix.finding_id)
+    if finding is None:
+        fix.status = FixStatus.failed.value
+        fix.error = "finding row missing"
+        session.commit()
+        return {"status": "failed", "reason": fix.error}
+    settings = get_settings()
+    branch = f"{settings.fix_branch_prefix}{finding.external_key}-{fix.base_sha[:7]}"
+    try:
+        original = github.get_file_contents(repo_full_name, finding.file_path, ref=fix.base_sha)
+        new_content = apply_preview(original, fix.preview_diff)
+    except Exception as exc:  # noqa: BLE001 - preview no longer applicable
+        fix.status = FixStatus.failed.value
+        fix.error = f"preview no longer applies: {exc}"[:500]
+        session.commit()
+        audit(
+            session,
+            actor=ACTOR,
+            action="fix_apply_failed",
+            entity_type="fix_request",
+            entity_id=fix.id,
+            payload={"error": fix.error},
+        )
+        session.commit()
+        return {"status": "failed", "reason": fix.error}
+
+    from ido.fixes.push import push_patch_branch
+
+    commit_sha = push_patch_branch(
+        github,
+        repo_full_name=repo_full_name,
+        head_sha=fix.base_sha,
+        branch=branch,
+        path=finding.file_path,
+        new_content=new_content,
+        message=(
+            f"Ido fix for {finding.external_key}: {finding.title}\n\n"
+            f"Requested by @{fix.requested_by_login} (preview {fix.external_key})."
+        ),
+    )
+    pull = github.create_pull(
+        repo_full_name,
+        title=f"Ido fix: {finding.title} ({finding.external_key})",
+        head=branch,
+        base=pr.head_ref or "main",
+        body=(
+            f"Fix for finding {finding.external_key} from preview {fix.external_key} "
+            f"(approved by @{commenter}).\n\nStacked on the feature branch — the "
+            "author merges or closes this. Nothing was pushed to their branch."
+        ),
+    )
+    fix.status = FixStatus.applied.value
+    fix.branch = branch
+    fix.fix_pr_number = pull["number"]
+    audit(
+        session,
+        actor=ACTOR,
+        action="fix_applied",
+        entity_type="fix_request",
+        entity_id=fix.id,
+        payload={
+            "branch": branch,
+            "commit_sha": commit_sha,
+            "fix_pr_number": pull["number"],
+            "approved_by": f"user:{commenter}",
+        },
+    )
+    session.commit()
+    return {
+        "status": "applied",
+        "fix_key": fix.external_key,
+        "branch": branch,
+        "fix_pr_number": pull["number"],
+    }
+
+
+def apply_preview(original: str, patch: str) -> str:
+    """Deterministically apply the validated preview to the original content.
+
+    Runs the patch through real `git apply` in a throwaway repo — the same
+    mechanism validation used — so the pushed bytes are exactly the previewed
+    bytes. Raises when the patch no longer applies.
+    """
+    m = re.search(r"^\+\+\+ b/(\S+)", patch, re.MULTILINE)
+    if m is None:
+        raise IdoError("preview patch has no target path")
+    rel_path = m.group(1)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+        target = root / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(original, encoding="utf-8", newline="\n")
+        (root / "preview.patch").write_text(patch, encoding="utf-8", newline="\n")
+        run = subprocess.run(
+            ["git", "apply", "--unidiff-zero", "--whitespace=nowarn", "preview.patch"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        )
+        if run.returncode != 0:
+            raise IdoError(f"patch does not apply: {run.stderr.strip()[:200]}")
+        return target.read_text(encoding="utf-8")

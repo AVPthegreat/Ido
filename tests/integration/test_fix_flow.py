@@ -1,0 +1,333 @@
+"""Phase 5 end-to-end: /ido fix -> preview -> /ido approve -> fix PR.
+
+Covers the DoD explicitly:
+  - find -> /ido fix -> preview -> /ido approve -> fix PR targeting the
+    feature branch
+  - head-push mid-flow invalidates the preview (regenerates)
+  - unprivileged user's /ido fix is refused + audited
+  - Ido NEVER writes to the PR branch (only ido/fix/* refs are created)
+"""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import select
+
+from ido.db.models import (
+    AuditEvent,
+    Finding,
+    FixRequest,
+    FixStatus,
+)
+from ido.fixes.commands import IdoCommand
+from ido.github.fake import FakeGitHubClient
+from ido.llm.client import FakeLLM
+from tests.integration.test_pipeline_flow import FILES, LLM_RESPONSE, PULL, _seed
+
+FILE_AT_HEAD = (
+    "MAX_RETRIES = 3\n"
+    "\n"
+    "def run(task):\n"
+    "    for i in range(0, MAX_RETRIES + 1):\n"
+    "        try:\n"
+    "            return task()\n"
+    "        except Exception:\n"
+    "            continue\n"
+)
+
+GOOD_PREVIEW_PATCH = (
+    "--- a/src/retry.py\n"
+    "+++ b/src/retry.py\n"
+    "@@ -4,1 +4,1 @@\n"
+    "-    for i in range(0, MAX_RETRIES + 1):\n"
+    "+    for i in range(0, MAX_RETRIES):\n"
+)
+
+PATCH_LLM = {
+    "patch": GOOD_PREVIEW_PATCH,
+}
+
+
+@pytest.fixture(autouse=True)
+def fake_fix_enqueue(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    enqueued: list[str] = []
+    monkeypatch.setattr(
+        "ido.fixes.service.enqueue_fix_request", lambda fix_id: enqueued.append(fix_id)
+    )
+    monkeypatch.setattr(
+        "ido.fixes.service.enqueue_review_job", lambda job_id: enqueued.append(job_id)
+    )
+    return enqueued
+
+
+@pytest.fixture
+def review_seeded(db_session):
+    """Pipeline run once so a passed finding exists; returns (job, pr, repo, finding)."""
+    from ido.review.pipeline import run_pipeline
+
+    job, pr, repo = _seed(db_session)
+    run_pipeline(
+        db_session,
+        job=job,
+        pull_request=pr,
+        repository=repo,
+        llm=FakeLLM([LLM_RESPONSE]),
+        github=FakeGitHubClient(pull=PULL, files=FILES),
+    )
+    db_session.expire_all()
+    finding = db_session.scalar(select(Finding).where(Finding.gate_status == "passed"))
+    pr.author_login = "test-author"
+    pr.head_ref = PULL["head"]["ref"]
+    db_session.commit()
+    return job, pr, repo, finding
+
+
+def _fake_gh() -> FakeGitHubClient:
+    gh = FakeGitHubClient(
+        pull=PULL,
+        files=FILES,
+        file_contents={f"src/retry.py@{PULL['head']['sha']}": FILE_AT_HEAD},
+    )
+    gh._permissions["writer-user"] = "write"  # noqa: SLF001 - test scripting
+    return gh
+
+
+def _run_worker(db_session, monkeypatch: pytest.MonkeyPatch, fix_id: str, gh) -> None:
+    from ido.fixes.worker import run_fix_request
+
+    monkeypatch.setattr("ido.fixes.worker.build_fix_github_client", lambda session, repository: gh)
+    monkeypatch.setattr("ido.fixes.worker.OpenAICompatibleClient", lambda: FakeLLM([PATCH_LLM]))
+    run_fix_request(fix_id)
+
+
+class TestFixFlow:
+    def test_full_flow_fix_preview_approve_pr(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+
+        # author requests the fix (no permission check needed for the author)
+        from ido.fixes.service import handle_fix_command
+
+        outcome = handle_fix_command(
+            db_session,
+            gh,
+            command=IdoCommand(name="fix", target=finding.external_key),
+            repository=repo,
+            pr=pr,
+            commenter="test-author",
+        )
+        assert outcome["status"] == "enqueued"
+        fix = db_session.scalar(select(FixRequest))
+        assert fix.status == FixStatus.preview_pending.value
+
+        # worker generates + validates the preview, posts it, arms the TTL
+        _run_worker(db_session, monkeypatch, fix.id, gh)
+        db_session.expire_all()
+        fix = db_session.get(FixRequest, fix.id)
+        assert fix.status == FixStatus.awaiting_approval.value
+        assert fix.preview_diff == GOOD_PREVIEW_PATCH
+        assert fix.base_sha == PULL["head"]["sha"]
+        assert fix.expires_at is not None
+        assert any(c["check"] == "git_apply_check" for c in fix.validation["checks"])
+
+        # approve by a writer
+        outcome = handle_fix_command(
+            db_session,
+            gh,
+            command=IdoCommand(name="approve", target=fix.external_key),
+            repository=repo,
+            pr=pr,
+            commenter="writer-user",
+        )
+        db_session.expire_all()
+        assert outcome["status"] == "applied"
+        fix = db_session.get(FixRequest, fix.id)
+        assert fix.status == FixStatus.applied.value
+        assert fix.fix_pr_number == 99
+        assert fix.branch.startswith("ido/fix/")
+
+        # the fix PR targets the feature branch, not main
+        create_pr = next(c for c in gh.calls if c["op"] == "create_pull")
+        assert create_pr["base"] == PULL["head"]["ref"]
+        assert create_pr["head"].startswith("ido/fix/")
+
+        # GUARDRAIL: the only ref created is ido/fix/*; no write to the PR branch
+        refs = [c for c in gh.calls if c["op"] == "create_ref"]
+        assert len(refs) == 1
+        assert refs[0]["ref"].startswith("refs/heads/ido/fix/")
+        branch_writes = [c for c in gh.calls if c["op"] in ("update_ref", "delete_ref", "merge")]
+        assert branch_writes == []
+        # the commit's parent is the PR head (stacked), tree touches one file
+        commit = next(c for c in gh.calls if c["op"] == "create_commit")
+        assert commit["parents"] == [PULL["head"]["sha"]]
+        tree = next(c for c in gh.calls if c["op"] == "create_tree")
+        assert tree["entries"][0]["path"] == "src/retry.py"
+
+        # audit chain for the whole flow
+        actions = [a.action for a in db_session.scalars(select(AuditEvent).order_by(AuditEvent.id))]
+        for expected in ("fix_requested", "fix_enqueued", "fix_preview_ready", "fix_applied"):
+            assert expected in actions
+
+    def test_unauthorized_user_refused_and_audited(self, db_session, review_seeded) -> None:
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()  # "random-user" has no permission entry -> none
+        from ido.fixes.service import handle_fix_command
+
+        outcome = handle_fix_command(
+            db_session,
+            gh,
+            command=IdoCommand(name="fix", target=finding.external_key),
+            repository=repo,
+            pr=pr,
+            commenter="random-user",
+        )
+        assert outcome["status"] == "refused"
+        actions = [a.action for a in db_session.scalars(select(AuditEvent))]
+        assert "fix_unauthorized" in actions
+        assert "fix_unauthorized_comment" in actions
+        assert db_session.scalar(select(FixRequest)) is None
+
+    def test_head_move_invalidates_preview_and_regenerates(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        from ido.fixes.service import handle_fix_command
+
+        outcome = handle_fix_command(
+            db_session,
+            gh,
+            command=IdoCommand(name="fix", target=finding.external_key),
+            repository=repo,
+            pr=pr,
+            commenter="test-author",
+        )
+        fix = db_session.scalar(select(FixRequest))
+        _run_worker(db_session, monkeypatch, fix.id, gh)
+        db_session.expire_all()
+        fix = db_session.get(FixRequest, fix.id)
+        assert fix.status == FixStatus.awaiting_approval.value
+
+        # author force-pushes: head moves
+        moved = {**PULL, "head": {**PULL["head"], "sha": "fff000aaa111bbb222ccc333ddd444ee"}}
+        gh._pull = moved  # noqa: SLF001 - test scripting
+
+        outcome = handle_fix_command(
+            db_session,
+            gh,
+            command=IdoCommand(name="approve", target=fix.external_key),
+            repository=repo,
+            pr=pr,
+            commenter="test-author",
+        )
+        db_session.expire_all()
+        assert outcome["status"] == "regenerating"
+        fix = db_session.get(FixRequest, fix.id)
+        assert fix.status == FixStatus.preview_pending.value
+        assert db_session.get(FixRequest, fix.id).fix_pr_number is None
+        actions = [a.action for a in db_session.scalars(select(AuditEvent))]
+        assert "fix_invalidated_head_moved" in actions
+        # nothing was applied
+        assert not any(c["op"] == "create_ref" for c in gh.calls)
+
+    def test_expired_preview_rejected_at_approve(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        from datetime import UTC, datetime, timedelta
+
+        from ido.fixes.service import handle_fix_command
+
+        handle_fix_command(
+            db_session,
+            gh,
+            command=IdoCommand(name="fix", target=finding.external_key),
+            repository=repo,
+            pr=pr,
+            commenter="test-author",
+        )
+        fix = db_session.scalar(select(FixRequest))
+        _run_worker(db_session, monkeypatch, fix.id, gh)
+        db_session.expire_all()
+        fix = db_session.get(FixRequest, fix.id)
+        fix.expires_at = datetime.now(UTC) - timedelta(days=1)
+        db_session.commit()
+
+        outcome = handle_fix_command(
+            db_session,
+            gh,
+            command=IdoCommand(name="approve", target=fix.external_key),
+            repository=repo,
+            pr=pr,
+            commenter="test-author",
+        )
+        db_session.expire_all()
+        assert outcome["status"] == "expired"
+        assert db_session.get(FixRequest, fix.id).status == FixStatus.expired.value
+
+    def test_validation_failure_marks_failed_and_comments(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        bad_llm = {"patch": "--- a/other.py\n+++ b/other.py\n@@ -1,1 +1,1 @@\n-a\n+b\n"}
+        from ido.fixes.worker import run_fix_request
+
+        monkeypatch.setattr(
+            "ido.fixes.worker.build_fix_github_client", lambda session, repository: gh
+        )
+        monkeypatch.setattr("ido.fixes.worker.OpenAICompatibleClient", lambda: FakeLLM([bad_llm]))
+        from ido.fixes.service import handle_fix_command
+
+        handle_fix_command(
+            db_session,
+            gh,
+            command=IdoCommand(name="fix", target=finding.external_key),
+            repository=repo,
+            pr=pr,
+            commenter="test-author",
+        )
+        fix = db_session.scalar(select(FixRequest))
+        with pytest.raises(RuntimeError):
+            run_fix_request(str(fix.id))
+        db_session.expire_all()
+        fix = db_session.get(FixRequest, fix.id)
+        assert fix.status == FixStatus.failed.value
+        assert "single_file" in fix.error
+        # explanatory comment posted
+        assert any(c["op"] == "post_issue_comment" for c in gh.calls)
+
+    def test_reject_flow(self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch) -> None:
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        from ido.fixes.service import handle_fix_command
+
+        handle_fix_command(
+            db_session,
+            gh,
+            command=IdoCommand(name="fix", target=finding.external_key),
+            repository=repo,
+            pr=pr,
+            commenter="test-author",
+        )
+        fix = db_session.scalar(select(FixRequest))
+        _run_worker(db_session, monkeypatch, fix.id, gh)
+        db_session.expire_all()
+        fix = db_session.get(FixRequest, fix.id)
+
+        outcome = handle_fix_command(
+            db_session,
+            gh,
+            command=IdoCommand(name="reject", target=fix.external_key),
+            repository=repo,
+            pr=pr,
+            commenter="test-author",
+        )
+        db_session.expire_all()
+        assert outcome["status"] == "rejected"
+        assert db_session.get(FixRequest, fix.id).status == FixStatus.rejected.value
+        actions = [a.action for a in db_session.scalars(select(AuditEvent))]
+        assert "fix_rejected" in actions

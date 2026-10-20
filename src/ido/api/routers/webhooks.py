@@ -15,11 +15,13 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ido.api.deps import get_session
 from ido.core.config import get_settings
+from ido.db.models import PullRequest, Repository
 from ido.github.webhook import verify_signature
 from ido.review.ingest import ingest_webhook, record_delivery
 
@@ -56,7 +58,7 @@ async def github_webhook(
     if event == "ping":
         session.close()
         return {"status": "pong"}
-    if event != "pull_request":
+    if event != "pull_request" and event != "issue_comment":
         session.commit()
         return {"status": "ignored", "event": event}
 
@@ -68,6 +70,9 @@ async def github_webhook(
         payload_sha256=hashlib.sha256(raw).hexdigest(),
     ):
         return {"status": "duplicate"}
+
+    if event == "issue_comment":
+        return _handle_issue_comment(session, payload)
 
     try:
         job = ingest_webhook(session, payload=payload, delivery_guid=delivery)
@@ -87,3 +92,55 @@ async def github_webhook(
         return {"status": "ignored", "reason": "action or draft PR"}
 
     return JSONResponse(status_code=202, content={"status": "enqueued", "job_id": str(job.id)})
+
+
+def _handle_issue_comment(session: Session, payload: dict) -> JSONResponse | dict[str, str]:
+    """/ido commands on PR comments (plan Section 12, step 1–2 + 5)."""
+    from ido.fixes.commands import parse_command
+    from ido.fixes.service import handle_fix_command
+    from ido.review.jobs import build_github_client
+
+    if payload.get("action") != "created":
+        session.commit()
+        return {"status": "ignored", "reason": "action"}
+    issue = payload.get("issue") or {}
+    if not issue.get("pull_request"):
+        session.commit()
+        return {"status": "ignored", "reason": "not a PR comment"}
+
+    command = parse_command((payload.get("comment") or {}).get("body") or "")
+    if command is None:
+        session.commit()
+        return {"status": "ignored", "reason": "not an /ido command"}
+
+    repo = session.scalar(
+        select(Repository).where(Repository.full_name == payload["repository"]["full_name"])
+    )
+    pr = (
+        session.scalar(
+            select(PullRequest).where(
+                PullRequest.repository_id == repo.id,
+                PullRequest.number == issue["number"],
+            )
+        )
+        if repo is not None
+        else None
+    )
+    if repo is None or pr is None:
+        session.commit()
+        return {"status": "ignored", "reason": "unknown repo/PR (deliver a PR webhook first)"}
+
+    commenter = (payload.get("comment") or {}).get("user", {}).get("login", "unknown")
+    github = build_github_client(session, repo)
+    outcome = handle_fix_command(
+        session,
+        github,
+        command=command,
+        repository=repo,
+        pr=pr,
+        commenter=commenter,
+    )
+    status = outcome.get("status", "ok")
+    if status in ("refused", "ignored"):
+        return {"status": status, "reason": outcome.get("reason", "")}
+    return JSONResponse(status_code=202, content=outcome)

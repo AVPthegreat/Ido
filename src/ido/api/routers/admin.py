@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ido.api.deps import get_session, require_admin
+from ido.audit.service import audit
 from ido.core.config import get_settings
 from ido.db.models import AuditEvent, Finding, PullRequest, Repository, Review, ReviewJob
 from ido.queue.enqueue import enqueue_review_job
@@ -166,3 +167,66 @@ def query_audit(
             for e in events
         ]
     }
+
+
+@router.get("/api/admin/fixes/{fix_id}")
+def get_fix(fix_id: str, session: Session = Depends(get_session)) -> dict:
+    from ido.db.models import FixRequest
+
+    try:
+        parsed = int(fix_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="bad fix id") from None
+    fix = session.get(FixRequest, parsed)
+    if fix is None:
+        raise HTTPException(status_code=404, detail="fix not found")
+    return {
+        "id": str(fix.id),
+        "external_key": fix.external_key,
+        "finding_id": fix.finding_id,
+        "requested_by": fix.requested_by_login,
+        "status": fix.status,
+        "base_sha": fix.base_sha,
+        "branch": fix.branch,
+        "fix_pr_number": fix.fix_pr_number,
+        "expires_at": fix.expires_at.isoformat() if fix.expires_at else None,
+        "error": fix.error,
+        "validation": fix.validation,
+        "preview_diff": fix.preview_diff,
+    }
+
+
+@router.post("/api/admin/fixes/{fix_id}/regenerate-preview", status_code=202)
+def regenerate_preview(fix_id: str, session: Session = Depends(get_session)) -> dict:
+    """Debug/ops: reset a failed/expired/stale fix back to preview_pending."""
+    from ido.db.models import FixRequest, FixStatus
+    from ido.queue.enqueue import enqueue_fix_request
+
+    try:
+        parsed = int(fix_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="bad fix id") from None
+    fix = session.get(FixRequest, parsed)
+    if fix is None:
+        raise HTTPException(status_code=404, detail="fix not found")
+    if fix.status == FixStatus.applied.value:
+        raise HTTPException(status_code=409, detail="fix already applied")
+    fix.status = FixStatus.preview_pending.value
+    fix.error = None
+    fix.expires_at = None
+    audit(
+        session,
+        actor="api",
+        action="fix_preview_regenerated",
+        entity_type="fix_request",
+        entity_id=fix.id,
+        payload={},
+    )
+    session.commit()
+    try:
+        enqueue_fix_request(str(fix.id))
+    except Exception:
+        session.rollback()
+        raise HTTPException(status_code=503, detail="queue unavailable") from None
+    session.commit()
+    return {"status": "enqueued", "fix_id": str(fix.id), "fix_key": fix.external_key}

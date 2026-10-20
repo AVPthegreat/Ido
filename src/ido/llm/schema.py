@@ -130,3 +130,9 @@ class JudgeOutput(BaseModel):
 
     summary: str = Field(default="", max_length=4000)
     decisions: list[JudgeDecision] = Field(default_factory=list, max_length=32)
+
+
+class PatchOutput(BaseModel):
+    """Fix generator: one minimal unified diff for one file."""
+
+    patch: str = Field(min_length=1, max_length=20000)

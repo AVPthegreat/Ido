@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     review_min_confidence: float = 0.55
     review_max_inline_comments: int = 8
 
+    # Fix workflow (plan Section 12)
+    fix_max_patch_lines: int = 200  # size cap for generated patches
+    fix_preview_days: int = 7  # preview approval window
+    fix_branch_prefix: str = "ido/fix/"  # the ONLY refs Ido ever creates
+
     # Budget & resource caps (enforced from Phase 1)
     max_usd_per_run: float = 0.75
     max_usd_per_installation_day: float = 5.00
@@ -71,7 +76,7 @@ class Settings(BaseSettings):
 
     # Ops
     admin_token: str = ""
-    worker_queues: str = "review"
+    worker_queues: str = "review,fix"
     paused: bool = False  # IDO_PAUSED=true: global kill switch, drops new jobs
 
 

@@ -23,6 +23,7 @@ class FakeGitHubClient:
         self._files_by_call = list(files_by_call or [])
         self._file_contents = file_contents or {}
         self._post_review_errors = list(post_review_errors or [])
+        self._permissions: dict[str, str] = {}
         self.calls: list[dict] = []
 
     def get_pull(self, repo_full_name: str, number: int) -> dict:
@@ -46,14 +47,6 @@ class FakeGitHubClient:
                 return self._files_by_call.pop(0)
             return self._files_by_call[0]
         return list(self._files)
-
-    def get_file_contents(self, repo_full_name: str, path: str, ref: str = "") -> str:
-        self.calls.append({"op": "get_file_contents", "repo": repo_full_name, "path": path})
-        if path not in self._file_contents:
-            from ido.github.client import GitHubError
-
-            raise GitHubError(404, "Not Found")
-        return self._file_contents[path]
 
     def post_review(
         self,
@@ -83,3 +76,78 @@ class FakeGitHubClient:
             {"op": "post_issue_comment", "repo": repo_full_name, "number": number, "body": body}
         )
         return {"id": 42424243}
+
+    # --- git data API (fix workflow) ---------------------------------------
+
+    def get_commit(self, repo_full_name: str, sha: str) -> dict:
+        self.calls.append({"op": "get_commit", "repo": repo_full_name, "sha": sha})
+        return {"sha": sha, "tree": {"sha": f"tree-{sha[:8]}"}}
+
+    def create_blob(self, repo_full_name: str, content: str) -> str:
+        self.calls.append({"op": "create_blob", "repo": repo_full_name, "content": content})
+        import hashlib
+
+        return "blob-" + hashlib.sha1(content.encode()).hexdigest()[:10]
+
+    def create_tree(self, repo_full_name: str, *, base_tree: str, entries: list[dict]) -> dict:
+        self.calls.append(
+            {
+                "op": "create_tree",
+                "repo": repo_full_name,
+                "base_tree": base_tree,
+                "entries": entries,
+            }
+        )
+        return {"sha": f"tree-for-{base_tree}"}
+
+    def create_commit(
+        self, repo_full_name: str, *, message: str, tree: str, parents: list[str]
+    ) -> dict:
+        self.calls.append(
+            {
+                "op": "create_commit",
+                "repo": repo_full_name,
+                "message": message,
+                "tree": tree,
+                "parents": parents,
+            }
+        )
+        return {"sha": f"commit-for-{tree}"}
+
+    def create_ref(self, repo_full_name: str, ref: str, sha: str) -> dict:
+        self.calls.append({"op": "create_ref", "repo": repo_full_name, "ref": ref, "sha": sha})
+        return {"ref": ref, "sha": sha}
+
+    def create_pull(
+        self, repo_full_name: str, *, title: str, head: str, base: str, body: str
+    ) -> dict:
+        self.calls.append(
+            {
+                "op": "create_pull",
+                "repo": repo_full_name,
+                "title": title,
+                "head": head,
+                "base": base,
+                "body": body,
+            }
+        )
+        return {"number": 99, "html_url": f"https://github.com/{repo_full_name}/pull/99"}
+
+    def get_collaborator_permission(self, repo_full_name: str, username: str) -> str:
+        self.calls.append(
+            {"op": "get_collaborator_permission", "repo": repo_full_name, "user": username}
+        )
+        return self._permissions.get(username, "none")
+
+    def get_file_contents(self, repo_full_name: str, path: str, ref: str = "") -> str:
+        self.calls.append(
+            {"op": "get_file_contents", "repo": repo_full_name, "path": path, "ref": ref}
+        )
+        key = f"{path}@{ref}" if ref else path
+        if key in self._file_contents:
+            return self._file_contents[key]
+        if path in self._file_contents:
+            return self._file_contents[path]
+        from ido.github.client import GitHubError
+
+        raise GitHubError(404, "Not Found")

@@ -132,3 +132,60 @@ class GitHubClient:
             json_body={"body": body},
             is_write=True,
         )
+
+    # --- git data API (fix workflow: the ONLY writes Ido ever performs,
+    # and only to new ido/fix/* refs, never to an author's branch) ----------
+
+    def get_commit(self, repo_full_name: str, sha: str) -> dict:
+        return self._request_json("GET", f"/repos/{repo_full_name}/git/commits/{sha}")
+
+    def create_blob(self, repo_full_name: str, content: str) -> str:
+        data = self._request_json(
+            "POST",
+            f"/repos/{repo_full_name}/git/blobs",
+            json_body={"content": content, "encoding": "utf-8"},
+            is_write=True,
+        )
+        return data["sha"]
+
+    def create_tree(self, repo_full_name: str, *, base_tree: str, entries: list[dict]) -> dict:
+        return self._request_json(
+            "POST",
+            f"/repos/{repo_full_name}/git/trees",
+            json_body={"base_tree": base_tree, "tree": entries},
+            is_write=True,
+        )
+
+    def create_commit(
+        self, repo_full_name: str, *, message: str, tree: str, parents: list[str]
+    ) -> dict:
+        return self._request_json(
+            "POST",
+            f"/repos/{repo_full_name}/git/commits",
+            json_body={"message": message, "tree": tree, "parents": parents},
+            is_write=True,
+        )
+
+    def create_ref(self, repo_full_name: str, ref: str, sha: str) -> dict:
+        return self._request_json(
+            "POST",
+            f"/repos/{repo_full_name}/git/refs",
+            json_body={"ref": ref, "sha": sha},
+            is_write=True,
+        )
+
+    def create_pull(
+        self, repo_full_name: str, *, title: str, head: str, base: str, body: str
+    ) -> dict:
+        return self._request_json(
+            "POST",
+            f"/repos/{repo_full_name}/pulls",
+            json_body={"title": title, "head": head, "base": base, "body": body},
+            is_write=True,
+        )
+
+    def get_collaborator_permission(self, repo_full_name: str, username: str) -> str:
+        data = self._request_json(
+            "GET", f"/repos/{repo_full_name}/collaborators/{username}/permission"
+        )
+        return data.get("permission", "none")
