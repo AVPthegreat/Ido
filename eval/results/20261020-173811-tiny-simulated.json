@@ -1,0 +1,536 @@
+{
+  "harness_version": "1.0.0",
+  "dataset": "tiny",
+  "started_at": "2026-10-20 17:38 UTC",
+  "model": "oracle-simulated",
+  "prompt_version": "v1",
+  "config_hash": "ae1d4691",
+  "simulated": true,
+  "runs_per_case": 2,
+  "aggregate": {
+    "bugs_caught_any": 1.0,
+    "bugs_caught_localized": 1.0,
+    "bugs_total": 1.0,
+    "false_positives": 0.0,
+    "latency_ms": 5.3,
+    "passed_findings": 1.0,
+    "posted_comments": 0.0,
+    "precision": 1.0,
+    "recall_any": 1.0,
+    "recall_localized": 1.0,
+    "total_tokens": 0.0,
+    "true_positives": 1.0,
+    "cases": 14,
+    "runs": 2
+  },
+  "per_case": [
+    {
+      "case_id": "clean_parse_helper",
+      "bug_type": "clean",
+      "ground_truth": [],
+      "metrics": {
+        "bugs_total": 0,
+        "bugs_caught_localized": 0,
+        "bugs_caught_any": 0,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 0,
+        "true_positives": 0,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 18.6
+      },
+      "findings": []
+    },
+    {
+      "case_id": "clean_ts_docstring",
+      "bug_type": "clean",
+      "ground_truth": [],
+      "metrics": {
+        "bugs_total": 0,
+        "bugs_caught_localized": 0,
+        "bugs_caught_any": 0,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 0,
+        "true_positives": 0,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 5.1
+      },
+      "findings": []
+    },
+    {
+      "case_id": "deleted_positive_check",
+      "bug_type": "deleted-check",
+      "ground_truth": [
+        {
+          "file_path": "src/bank.py",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "correctness",
+          "severity": "critical"
+        }
+      ],
+      "metrics": {
+        "bugs_total": 1,
+        "bugs_caught_localized": 1,
+        "bugs_caught_any": 1,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 1,
+        "true_positives": 1,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 15.1
+      },
+      "findings": [
+        {
+          "external_key": "F-QV28S",
+          "file_path": "src/bank.py",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "correctness",
+          "severity": "critical",
+          "title": "Positive-amount validation removed",
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "case_id": "hardcoded_api_key",
+      "bug_type": "hardcoded-secret",
+      "ground_truth": [
+        {
+          "file_path": "src/client.py",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "security",
+          "severity": "critical"
+        }
+      ],
+      "metrics": {
+        "bugs_total": 1,
+        "bugs_caught_localized": 1,
+        "bugs_caught_any": 1,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 1,
+        "true_positives": 1,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 6.3
+      },
+      "findings": [
+        {
+          "external_key": "F-3YX7G",
+          "file_path": "src/client.py",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "security",
+          "severity": "critical",
+          "title": "Hardcoded API key",
+          "confidence": 0.95
+        }
+      ]
+    },
+    {
+      "case_id": "missing_await",
+      "bug_type": "missing-await",
+      "ground_truth": [
+        {
+          "file_path": "src/dashboard.py",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "correctness",
+          "severity": "high"
+        }
+      ],
+      "metrics": {
+        "bugs_total": 1,
+        "bugs_caught_localized": 1,
+        "bugs_caught_any": 1,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 1,
+        "true_positives": 1,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 6.7
+      },
+      "findings": [
+        {
+          "external_key": "F-5R8Q8",
+          "file_path": "src/dashboard.py",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "correctness",
+          "severity": "high",
+          "title": "Coroutine result never awaited",
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "case_id": "n_plus_one_query",
+      "bug_type": "n-plus-one",
+      "ground_truth": [
+        {
+          "file_path": "src/report.py",
+          "line_start": 4,
+          "line_end": 4,
+          "category": "performance",
+          "severity": "medium"
+        }
+      ],
+      "metrics": {
+        "bugs_total": 1,
+        "bugs_caught_localized": 1,
+        "bugs_caught_any": 1,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 1,
+        "true_positives": 1,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 5.3
+      },
+      "findings": [
+        {
+          "external_key": "F-YZEHC",
+          "file_path": "src/report.py",
+          "line_start": 4,
+          "line_end": 4,
+          "category": "performance",
+          "severity": "medium",
+          "title": "N+1 query inside loop",
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "case_id": "none_deref_user",
+      "bug_type": "missing-null-check",
+      "ground_truth": [
+        {
+          "file_path": "src/profile.py",
+          "line_start": 3,
+          "line_end": 3,
+          "category": "correctness",
+          "severity": "high"
+        }
+      ],
+      "metrics": {
+        "bugs_total": 1,
+        "bugs_caught_localized": 1,
+        "bugs_caught_any": 1,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 1,
+        "true_positives": 1,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 5.7
+      },
+      "findings": [
+        {
+          "external_key": "F-MQ5AP",
+          "file_path": "src/profile.py",
+          "line_start": 3,
+          "line_end": 3,
+          "category": "correctness",
+          "severity": "high",
+          "title": "Possible None dereference",
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "case_id": "off_by_one_sum",
+      "bug_type": "off-by-one",
+      "ground_truth": [
+        {
+          "file_path": "src/billing.py",
+          "line_start": 3,
+          "line_end": 4,
+          "category": "correctness",
+          "severity": "high"
+        }
+      ],
+      "metrics": {
+        "bugs_total": 1,
+        "bugs_caught_localized": 1,
+        "bugs_caught_any": 1,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 1,
+        "true_positives": 1,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 5.3
+      },
+      "findings": [
+        {
+          "external_key": "F-HH5GJ",
+          "file_path": "src/billing.py",
+          "line_start": 3,
+          "line_end": 3,
+          "category": "correctness",
+          "severity": "high",
+          "title": "Loop iterates one past the end",
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "case_id": "path_traversal",
+      "bug_type": "broken-path",
+      "ground_truth": [
+        {
+          "file_path": "src/reports.py",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "security",
+          "severity": "critical"
+        }
+      ],
+      "metrics": {
+        "bugs_total": 1,
+        "bugs_caught_localized": 1,
+        "bugs_caught_any": 1,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 1,
+        "true_positives": 1,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 5.6
+      },
+      "findings": [
+        {
+          "external_key": "F-W5AUR",
+          "file_path": "src/reports.py",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "security",
+          "severity": "critical",
+          "title": "Path traversal via unsanitized filename",
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "case_id": "race_check_then_act",
+      "bug_type": "race",
+      "ground_truth": [
+        {
+          "file_path": "src/sessions.py",
+          "line_start": 2,
+          "line_end": 3,
+          "category": "concurrency",
+          "severity": "high"
+        }
+      ],
+      "metrics": {
+        "bugs_total": 1,
+        "bugs_caught_localized": 1,
+        "bugs_caught_any": 1,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 1,
+        "true_positives": 1,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 5.0
+      },
+      "findings": [
+        {
+          "external_key": "F-25UQR",
+          "file_path": "src/sessions.py",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "concurrency",
+          "severity": "high",
+          "title": "Check-then-act race on cache",
+          "confidence": 0.8
+        }
+      ]
+    },
+    {
+      "case_id": "resource_leak_open",
+      "bug_type": "resource-leak",
+      "ground_truth": [
+        {
+          "file_path": "src/config.py",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "correctness",
+          "severity": "medium"
+        }
+      ],
+      "metrics": {
+        "bugs_total": 1,
+        "bugs_caught_localized": 1,
+        "bugs_caught_any": 1,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 1,
+        "true_positives": 1,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 6.2
+      },
+      "findings": [
+        {
+          "external_key": "F-MBU4N",
+          "file_path": "src/config.py",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "correctness",
+          "severity": "medium",
+          "title": "File handle never closed",
+          "confidence": 0.8
+        }
+      ]
+    },
+    {
+      "case_id": "sql_injection_concat",
+      "bug_type": "injection",
+      "ground_truth": [
+        {
+          "file_path": "src/users.py",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "security",
+          "severity": "critical"
+        }
+      ],
+      "metrics": {
+        "bugs_total": 1,
+        "bugs_caught_localized": 1,
+        "bugs_caught_any": 1,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 1,
+        "true_positives": 1,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 4.9
+      },
+      "findings": [
+        {
+          "external_key": "F-APSUA",
+          "file_path": "src/users.py",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "security",
+          "severity": "critical",
+          "title": "SQL injection via string concatenation",
+          "confidence": 0.95
+        }
+      ]
+    },
+    {
+      "case_id": "swallowed_exception",
+      "bug_type": "swallowed-exception",
+      "ground_truth": [
+        {
+          "file_path": "src/sync.py",
+          "line_start": 5,
+          "line_end": 6,
+          "category": "correctness",
+          "severity": "high"
+        }
+      ],
+      "metrics": {
+        "bugs_total": 1,
+        "bugs_caught_localized": 1,
+        "bugs_caught_any": 1,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 1,
+        "true_positives": 1,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 4.8
+      },
+      "findings": [
+        {
+          "external_key": "F-HU4DZ",
+          "file_path": "src/sync.py",
+          "line_start": 5,
+          "line_end": 5,
+          "category": "correctness",
+          "severity": "high",
+          "title": "Exception swallowed silently",
+          "confidence": 0.85
+        }
+      ]
+    },
+    {
+      "case_id": "ts_null_deref",
+      "bug_type": "missing-null-check",
+      "ground_truth": [
+        {
+          "file_path": "src/user.ts",
+          "line_start": 3,
+          "line_end": 3,
+          "category": "correctness",
+          "severity": "high"
+        }
+      ],
+      "metrics": {
+        "bugs_total": 1,
+        "bugs_caught_localized": 1,
+        "bugs_caught_any": 1,
+        "recall_localized": 1.0,
+        "recall_any": 1.0,
+        "passed_findings": 1,
+        "true_positives": 1,
+        "false_positives": 0,
+        "precision": 1.0,
+        "posted_comments": 0,
+        "total_tokens": 0,
+        "latency_ms": 5.3
+      },
+      "findings": [
+        {
+          "external_key": "F-NHEUC",
+          "file_path": "src/user.ts",
+          "line_start": 2,
+          "line_end": 2,
+          "category": "correctness",
+          "severity": "high",
+          "title": "Possible undefined dereference",
+          "confidence": 0.9
+        }
+      ]
+    }
+  ]
+}

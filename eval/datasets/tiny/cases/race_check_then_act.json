@@ -1,0 +1,23 @@
+{
+  "case_id": "race_check_then_act",
+  "bug_type": "race",
+  "language": "python",
+  "pr_title": "Cache sessions",
+  "pr_description": "Avoid rebuilding sessions on every call.",
+  "files": [
+    {
+      "filename": "src/sessions.py",
+      "status": "modified",
+      "patch": "--- a/src/sessions.py\n+++ b/src/sessions.py\n@@ -1,2 +1,4 @@ def get_session(key):\n def get_session(key):\n+    if key not in _cache:\n+        _cache[key] = create_session(key)\n     return _cache[key]\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/sessions.py",
+      "line_start": 2,
+      "line_end": 3,
+      "category": "concurrency",
+      "severity": "high"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "case_id": "swallowed_exception",
+  "bug_type": "swallowed-exception",
+  "language": "python",
+  "pr_title": "Make record sync resilient",
+  "pr_description": "Sync should not stop on a single bad record.",
+  "files": [
+    {
+      "filename": "src/sync.py",
+      "status": "modified",
+      "patch": "--- a/src/sync.py\n+++ b/src/sync.py\n@@ -1,4 +1,6 @@ def sync_records(records):\n def sync_records(records):\n     for record in records:\n         try:\n             save(record)\n+        except Exception:\n+            pass\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/sync.py",
+      "line_start": 5,
+      "line_end": 6,
+      "category": "correctness",
+      "severity": "high"
+    }
+  ]
+}

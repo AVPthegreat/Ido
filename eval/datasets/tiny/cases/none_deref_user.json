@@ -1,0 +1,23 @@
+{
+  "case_id": "none_deref_user",
+  "bug_type": "missing-null-check",
+  "language": "python",
+  "pr_title": "Show user city on profile",
+  "pr_description": "Prints the user's city on the profile page.",
+  "files": [
+    {
+      "filename": "src/profile.py",
+      "status": "modified",
+      "patch": "--- a/src/profile.py\n+++ b/src/profile.py\n@@ -1,3 +1,4 @@ def display_city(user_id):\n def display_city(user_id):\n     user = find_user(user_id)  # returns None when the id is unknown\n+    print(user.name.upper())\n     return \"ok\"\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/profile.py",
+      "line_start": 3,
+      "line_end": 3,
+      "category": "correctness",
+      "severity": "high"
+    }
+  ]
+}

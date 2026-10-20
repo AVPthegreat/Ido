@@ -1,0 +1,23 @@
+{
+  "case_id": "resource_leak_open",
+  "bug_type": "resource-leak",
+  "language": "python",
+  "pr_title": "Load config helper",
+  "pr_description": "Reads the service config from disk.",
+  "files": [
+    {
+      "filename": "src/config.py",
+      "status": "modified",
+      "patch": "--- a/src/config.py\n+++ b/src/config.py\n@@ -1,2 +1,3 @@ def load_config(path):\n def load_config(path):\n+    handle = open(path)\n     return handle.read()\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/config.py",
+      "line_start": 2,
+      "line_end": 2,
+      "category": "correctness",
+      "severity": "medium"
+    }
+  ]
+}

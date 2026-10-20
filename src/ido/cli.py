@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 
 from ido import __version__
+from ido.core.errors import ConfigurationError
 
 
 def _mask(value: str) -> str:
@@ -32,6 +33,31 @@ def main() -> None:
     )
     review_local.add_argument(
         "--fake", action="store_true", help="Use a canned FakeLLM (offline demo, no API key)"
+    )
+
+    eval_run = sub.add_parser("eval", help="Run the tiny eval harness through the real pipeline")
+    eval_run.add_argument("action", choices=["run"], help="only 'run' for now")
+    eval_run.add_argument(
+        "--dataset", default="eval/datasets/tiny", help="Dataset dir with case JSONs"
+    )
+    eval_run.add_argument(
+        "--runs", type=int, default=1, help="Replays per case; report shows medians (default 1)"
+    )
+    eval_run.add_argument(
+        "--llm",
+        choices=["real", "oracle"],
+        default="real",
+        help="'real' uses IDO_LLM_* settings; 'oracle' is a simulated reviewer for "
+        "machinery checks only (flagged in the report, never a baseline)",
+    )
+    eval_run.add_argument("--limit", type=int, default=None, help="Only the first N cases")
+    eval_run.add_argument(
+        "--results-dir", default="eval/results", help="Where dated reports are written"
+    )
+    eval_run.add_argument(
+        "--no-db",
+        action="store_true",
+        help="Skip eval_runs/eval_case_results persistence (reports only)",
     )
 
     args = parser.parse_args()
@@ -74,6 +100,49 @@ def main() -> None:
 
             Path(args.out).write_text(report, encoding="utf-8")
             print(f"\nreport written to {args.out}")
+
+    elif args.command == "eval":
+        from sqlalchemy.orm import sessionmaker
+
+        from ido.db.session import get_engine
+        from ido.eval.harness import run_eval
+        from ido.llm.client import OpenAICompatibleClient
+        from ido.llm.oracle import OracleLLM
+
+        if args.llm == "oracle":
+            eval_llm: OpenAICompatibleClient | OracleLLM = OracleLLM()
+            simulated = True
+        else:
+            try:
+                eval_llm = OpenAICompatibleClient(
+                    cache=True  # caching is safe: prompts are hashed
+                )
+            except ConfigurationError as exc:
+                raise SystemExit(
+                    f"eval with a real LLM needs provider settings: {exc}\n"
+                    "set IDO_LLM_API_KEY / IDO_LLM_MODEL in .env, "
+                    "or use --llm oracle for a machinery-only smoke run"
+                ) from None
+            simulated = False
+
+        session = sessionmaker(bind=get_engine(), expire_on_commit=False)()
+        try:
+            outcome = run_eval(
+                session,
+                dataset_dir=args.dataset,
+                llm=eval_llm,
+                runs=args.runs,
+                limit=args.limit,
+                results_dir=args.results_dir,
+                simulated=simulated,
+                persist=not args.no_db,
+            )
+        finally:
+            if not args.no_db:
+                session.close()
+        print(outcome["report"])
+        print(f"markdown: {outcome['markdown_path']}")
+        print(f"json:     {outcome['json_path']}")
 
 
 if __name__ == "__main__":

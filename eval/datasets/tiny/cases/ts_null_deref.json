@@ -1,0 +1,23 @@
+{
+  "case_id": "ts_null_deref",
+  "bug_type": "missing-null-check",
+  "language": "typescript",
+  "pr_title": "Add displayName helper",
+  "pr_description": "Shows the user's profile name in the header.",
+  "files": [
+    {
+      "filename": "src/user.ts",
+      "status": "modified",
+      "patch": "--- a/src/user.ts\n+++ b/src/user.ts\n@@ -1,2 +1,4 @@ export function displayName(users: User[], id: number): string {\n export function displayName(users: User[], id: number): string {\n+  const user = users.find((u) => u.id === id);\n+  return user.profile.name;\n }\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/user.ts",
+      "line_start": 3,
+      "line_end": 3,
+      "category": "correctness",
+      "severity": "high"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "case_id": "clean_parse_helper",
+  "bug_type": "clean",
+  "language": "python",
+  "pr_title": "Add parse_pair helper",
+  "pr_description": "Splits key:value text with validation.",
+  "files": [
+    {
+      "filename": "src/parsing.py",
+      "status": "modified",
+      "patch": "--- a/src/parsing.py\n+++ b/src/parsing.py\n@@ -1,2 +1,6 @@ def parse_pair(text):\n def parse_pair(text):\n+    left, _, right = text.partition(\":\")\n+    if not right:\n+        raise ValueError(\"missing separator\")\n+    return left.strip(), right.strip()\n"
+    }
+  ],
+  "ground_truth": []
+}

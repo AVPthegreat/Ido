@@ -1,0 +1,23 @@
+{
+  "case_id": "path_traversal",
+  "bug_type": "broken-path",
+  "language": "python",
+  "pr_title": "Serve report files",
+  "pr_description": "Reads a report file for the requested name.",
+  "files": [
+    {
+      "filename": "src/reports.py",
+      "status": "modified",
+      "patch": "--- a/src/reports.py\n+++ b/src/reports.py\n@@ -1,2 +1,3 @@ def read_report(base_dir, filename):\n def read_report(base_dir, filename):\n+    path = base_dir + \"/\" + filename\n     return open(path).read()\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/reports.py",
+      "line_start": 2,
+      "line_end": 2,
+      "category": "security",
+      "severity": "critical"
+    }
+  ]
+}

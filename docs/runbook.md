@@ -48,6 +48,24 @@ State (review, findings, gate checks, audit trail) lands in a local sqlite
 DB at `<repo>/.ido/local.db` — identical pipeline code to the GitHub path;
 only the posting step is skipped.
 
+## Eval harness (Phase 3)
+
+One command replays the tiny dataset through the real pipeline and writes a
+dated report to `eval/results/` (git-tracked — this is the trend line):
+
+```bash
+# real model (set IDO_LLM_* first) — the numbers that matter
+uv run ido eval run --runs 3            # medians over 3 replays per case
+
+# machinery-only smoke run, no API key (flagged SIMULATED in the report)
+uv run ido eval run --llm oracle --no-db
+```
+
+Never compare a simulated report against a real one; simulated runs exist to
+prove the machinery, not to measure quality. A prompt edit (bump
+PROMPT_VERSION!) should move recall/precision in the next real run — that
+delta is the whole flywheel.
+
 ## Daily loop with services
 
 ```bash

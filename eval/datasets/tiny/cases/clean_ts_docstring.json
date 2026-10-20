@@ -1,0 +1,15 @@
+{
+  "case_id": "clean_ts_docstring",
+  "bug_type": "clean",
+  "language": "typescript",
+  "pr_title": "Document sum()",
+  "pr_description": "Adds a doc comment to the sum helper.",
+  "files": [
+    {
+      "filename": "src/math.ts",
+      "status": "modified",
+      "patch": "--- a/src/math.ts\n+++ b/src/math.ts\n@@ -1,2 +1,4 @@\n+/** Sums all numbers, empty list sums to 0. */\n export function sum(xs: number[]): number {\n   return xs.reduce((a, b) => a + b, 0);\n }\n"
+    }
+  ],
+  "ground_truth": []
+}

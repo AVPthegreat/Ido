@@ -51,6 +51,8 @@ extend-immutable-calls = ["fastapi.Depends"]
 [tool.ruff.lint.per-file-ignores]
 # alembic's own template emits legacy typing idioms (Union, Sequence from typing)
 "alembic/*" = ["UP035", "UP007"]
+# dataset generator embeds literal diff lines verbatim; wrapping changes bytes
+"scripts/*" = ["E501"]
 
 [tool.mypy]
 python_version = "3.11"

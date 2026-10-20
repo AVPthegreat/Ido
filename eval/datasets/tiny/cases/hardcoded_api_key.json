@@ -1,0 +1,23 @@
+{
+  "case_id": "hardcoded_api_key",
+  "bug_type": "hardcoded-secret",
+  "language": "python",
+  "pr_title": "Configure API client",
+  "pr_description": "Wires up the internal API client.",
+  "files": [
+    {
+      "filename": "src/client.py",
+      "status": "modified",
+      "patch": "--- a/src/client.py\n+++ b/src/client.py\n@@ -1,2 +1,3 @@ CLIENT = ApiClient(host=\"api.internal\")\n CLIENT = ApiClient(host=\"api.internal\")\n+CLIENT.api_key = \"sk-live-9f8e7d6c5b4a3210fedcba9876543210\"\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/client.py",
+      "line_start": 2,
+      "line_end": 2,
+      "category": "security",
+      "severity": "critical"
+    }
+  ]
+}

@@ -237,3 +237,35 @@ class AuditEvent(Base):
     entity_id: Mapped[str] = mapped_column(sa.Text)
     job_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, default=None, index=True)
     payload: Mapped[dict] = mapped_column(JSONVariant, default=dict)
+
+
+class EvalRun(Base):
+    """One harness execution: aggregate metrics + full config attribution."""
+
+    __tablename__ = "eval_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    harness_version: Mapped[str] = mapped_column(sa.Text)
+    dataset_name: Mapped[str] = mapped_column(sa.Text)
+    config_hash: Mapped[str] = mapped_column(sa.Text)
+    model: Mapped[str] = mapped_column(sa.Text, default="")
+    simulated: Mapped[bool] = mapped_column(default=False)
+    runs_per_case: Mapped[int] = mapped_column(sa.Integer, default=1)
+    started_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(default=None)
+    aggregate: Mapped[dict] = mapped_column(JSONVariant, default=dict)
+
+
+class EvalCaseResult(Base):
+    """One case's metrics + the exact findings snapshot that produced them."""
+
+    __tablename__ = "eval_case_results"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    eval_run_id: Mapped[int] = mapped_column(
+        sa.ForeignKey("eval_runs.id", ondelete="CASCADE"), index=True
+    )
+    case_id: Mapped[str] = mapped_column(sa.Text, index=True)
+    metrics: Mapped[dict] = mapped_column(JSONVariant, default=dict)
+    findings_snapshot: Mapped[list] = mapped_column(JSONVariant, default=list)
+    expected_snapshot: Mapped[list] = mapped_column(JSONVariant, default=list)

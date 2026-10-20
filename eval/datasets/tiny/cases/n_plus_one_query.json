@@ -1,0 +1,23 @@
+{
+  "case_id": "n_plus_one_query",
+  "bug_type": "n-plus-one",
+  "language": "python",
+  "pr_title": "Order totals report",
+  "pr_description": "Computes totals across orders.",
+  "files": [
+    {
+      "filename": "src/report.py",
+      "status": "modified",
+      "patch": "--- a/src/report.py\n+++ b/src/report.py\n@@ -1,4 +1,5 @@ def order_totals(orders):\n def order_totals(orders):\n     total = 0\n     for order in orders:\n+        total += sum(item.price for item in Items.query.filter_by(order_id=order.id))\n     return total\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/report.py",
+      "line_start": 4,
+      "line_end": 4,
+      "category": "performance",
+      "severity": "medium"
+    }
+  ]
+}
