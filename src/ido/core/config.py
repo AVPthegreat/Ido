@@ -62,6 +62,15 @@ class Settings(BaseSettings):
     review_min_confidence: float = 0.55
     review_max_inline_comments: int = 8
 
+    # Context builder (Phase 6): v0 = diff only; v1 adds related-file
+    # tracing (imports of changed modules fetched at head, budgeted)
+    context_version: str = "v0"
+    related_files_max: int = 3
+
+    # Learnings v0 (Phase 6): remember verifier-rejected findings per repo
+    # and suppress near-identical repeat candidates
+    learnings_enabled: bool = True
+
     # Fix workflow (plan Section 12)
     fix_max_patch_lines: int = 200  # size cap for generated patches
     fix_preview_days: int = 7  # preview approval window

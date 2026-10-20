@@ -45,6 +45,9 @@ def format_inline_comment(g: GatedFinding) -> str:
             "",
             f"**Verifier**: {sanitize_comment(str(g.verifier['justification']), max_chars=400)}",
         ]
+    if g.verifier.get("corroboration"):
+        signals = ", ".join(g.verifier["corroboration"])
+        lines += ["", f"*Corroborated by static scan: {sanitize_comment(signals, max_chars=100)}*"]
     if d.suggested_fix:
         lines += ["", f"**Suggested fix**: {sanitize_comment(d.suggested_fix, max_chars=800)}"]
     lines += ["", f"*{g.external_key} · confidence {d.confidence:.2f} · {_verdict_label(g)}*"]

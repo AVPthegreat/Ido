@@ -60,6 +60,12 @@ def main() -> None:
         help="Skip eval_runs/eval_case_results persistence (reports only)",
     )
 
+    eval_compare = sub.add_parser(
+        "eval-compare", help="Compare two eval run JSONs as a markdown table"
+    )
+    eval_compare.add_argument("a", help="older run JSON")
+    eval_compare.add_argument("b", help="newer run JSON")
+
     args = parser.parse_args()
 
     if args.command == "check-config":
@@ -143,6 +149,11 @@ def main() -> None:
         print(outcome["report"])
         print(f"markdown: {outcome['markdown_path']}")
         print(f"json:     {outcome['json_path']}")
+
+    elif args.command == "eval-compare":
+        from ido.eval.compare import render_compare
+
+        print(render_compare(args.a, args.b))
 
 
 if __name__ == "__main__":

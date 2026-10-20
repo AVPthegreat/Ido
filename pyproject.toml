@@ -53,6 +53,8 @@ extend-immutable-calls = ["fastapi.Depends"]
 "alembic/*" = ["UP035", "UP007"]
 # dataset generator embeds literal diff lines verbatim; wrapping changes bytes
 "scripts/*" = ["E501"]
+# phase6 test embeds a literal bench patch line verbatim
+"tests/unit/test_phase6.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.11"

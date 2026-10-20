@@ -66,6 +66,38 @@ prove the machinery, not to measure quality. A prompt edit (bump
 PROMPT_VERSION!) should move recall/precision in the next real run — that
 delta is the whole flywheel.
 
+## Context v1, G3, learnings (Phase 6)
+
+- `IDO_CONTEXT_VERSION=v1` enriches prompts with related-file tracing
+  (imports of changed modules fetched at head, capped by
+  `IDO_RELATED_FILES_MAX`, default 3). v0 (diff only) remains the default
+  until the A/B says otherwise.
+- G3 static corroboration runs automatically in the multi pipeline: a
+  signal match near a finding's anchor adds a "Corroborated by static
+  scan" line and a gate_check row — evidence only, never a verdict.
+- Learnings v0: verifier-rejected findings are remembered per repo and
+  near-identical repeats are suppressed before the verifier runs
+  (audited `learnings_suppressed`, gate_check `learnings`).
+
+## Benchmark runs (Qodo PR-Review-Bench)
+
+```bash
+# offline (fixture-shaped JSON with inline files) — for holdout building
+uv run python -c "from pathlib import Path; import sys; sys.path.insert(0,'eval/adapters'); ..."
+# the adapter (eval/adapters/qodo_bench.py) maps bench records -> harness
+# Cases; a live run = pass a GitHubClient (needs network + the bench repos)
+```
+
+Compare two runs (the before/after table):
+
+```bash
+uv run ido eval-compare eval/results/<old>.json eval/results/<new>.json
+```
+
+Holdout discipline: keep a private set of cases out of every tuning
+decision; only report on it when a phase ships. The tiny dataset is the
+tuning set; build holdouts as separate JSON files in the same schema.
+
 ## Daily loop with services
 
 ```bash

@@ -311,3 +311,25 @@ class FixRequest(Base):
     expires_at: Mapped[datetime | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=sa.func.now(), onupdate=utcnow)
+
+
+class Learning(Base):
+    """Learnings v0: a verifier-rejected finding, remembered per repo.
+
+    Soft rule (plan Phase 6): a near-identical repeat candidate is
+    suppressed before it can be posted — with its own gate check row, so
+    suppression is visible and auditable, never silent.
+    """
+
+    __tablename__ = "learnings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    repository_id: Mapped[int] = mapped_column(
+        sa.ForeignKey("repositories.id", ondelete="CASCADE"), index=True
+    )
+    file_path: Mapped[str] = mapped_column(sa.Text)
+    line_bucket: Mapped[int] = mapped_column(sa.Integer)  # line // 10
+    fingerprint: Mapped[str] = mapped_column(sa.Text)  # normalized title words
+    source: Mapped[str] = mapped_column(sa.Text, default="verifier")  # verifier|judge
+    source_ref: Mapped[str] = mapped_column(sa.Text, default="")  # finding external_key
+    created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())

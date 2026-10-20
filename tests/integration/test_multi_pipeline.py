@@ -16,6 +16,7 @@ from ido.db.models import (
     Finding,
     GateCheck,
     JobStatus,
+    PullRequest,
     Review,
     ReviewJob,
     ReviewStatus,
@@ -326,3 +327,109 @@ class TestMultiPipeline:
         docs = TriageOutput(pr_type="docs", run_specialists=[])
         assert selected_specialists(result_of(code), _Ctx()) != []
         assert selected_specialists(result_of(docs), _Ctx()) == []
+
+
+class TestLearningsSuppressRepeat:
+    def test_rejected_finding_suppressed_on_next_commit(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """DoD: a verifier-rejected FP is remembered and visibly suppressed
+        when the same finding reappears on the next commit."""
+        from tests.integration.test_pipeline_flow import _pull_with_sha
+
+        monkeypatch.setenv("IDO_PIPELINE", "multi")
+        from ido.core.config import get_settings
+
+        get_settings.cache_clear()
+        try:
+            from ido.review.pipeline import run_pipeline
+
+            job, pr, repo = _seed(db_session)
+
+            def selector(call: dict) -> dict:
+                system = call["system"]
+                if "TriageAgent" in system:
+                    return TRIAGE_CODE
+                if "SpecialistAgent" in system:
+                    m = re.search(r"Ido's (\w+) specialist", system)
+                    role = m.group(1) if m else "correctness"
+                    return _specialist_response(role)
+                if "VerifierAgent" in system:
+                    keys = re.findall(r"### \d+\. (F-[A-Z0-9]{5})", call["user"])
+                    verdicts = []
+                    for i, _key in enumerate(keys, start=1):
+                        block = call["user"].split(f"### {i}.")[1].split("###")[0]
+                        verdict = (
+                            "REJECTED" if "Continue could be clearer" in block else "CONFIRMED"
+                        )
+                        verdicts.append(
+                            {"index": i, "verdict": verdict, "justification": "not a real defect"}
+                        )
+                    return {"verdicts": verdicts}
+                if "JudgeAgent" in system:
+                    keys = re.findall(r"- (F-[A-Z0-9]{5})", call["user"])
+                    return {
+                        "summary": "s",
+                        "decisions": [
+                            {"external_key": k, "post": True, "severity": "high"} for k in keys
+                        ],
+                    }
+                raise AssertionError(f"unexpected call: {system[:60]}")
+
+            llm = FakeLLM(selector=selector)
+            # run 1 at the original head: weak finding is REJECTED by G2
+            gh1 = FakeGitHubClient(pull=PULL, files=FILES)
+            run_pipeline(
+                db_session,
+                job=job,
+                pull_request=pr,
+                repository=repo,
+                llm=llm,
+                github=gh1,
+            )
+            from sqlalchemy import select
+
+            from ido.db.models import Learning
+
+            learnings = list(db_session.scalars(select(Learning)))
+            assert len(learnings) == 1  # the weak finding was remembered
+
+            # run 2 at a NEW commit: same weak finding reappears
+            monkeypatch.setenv("IDO_PIPELINE", "multi")
+            job2 = ReviewJob(pull_request_id=pr.id, trigger="webhook", commit_sha="bbb222ddd")
+            db_session.add(job2)
+            db_session.commit()
+            pr2 = db_session.get(PullRequest, pr.id)
+            gh2 = FakeGitHubClient(pull=_pull_with_sha("bbb222ddd"), files=FILES)
+            run_pipeline(
+                db_session,
+                job=job2,
+                pull_request=pr2,
+                repository=repo,
+                llm=llm,
+                github=gh2,
+            )
+            db_session.expire_all()
+
+            # the repeat was suppressed BEFORE the verifier saw it
+            actions = [
+                a.action
+                for a in db_session.scalars(select(AuditEvent).where(AuditEvent.job_id == job2.id))
+            ]
+            assert "learnings_suppressed" in actions
+            findings2 = [
+                f
+                for f in db_session.scalars(select(Finding))
+                if f.title == "Continue could be clearer"
+            ]
+            assert len(findings2) == 2  # once per run, both stored
+            second = max(findings2, key=lambda f: f.id)
+            assert second.gate_status == "rejected"
+            assert "learned suppression" in second.gate_reason["rejection"]
+            g2_rows = [
+                c for c in db_session.scalars(select(GateCheck)) if c.check_name == "learnings"
+            ]
+            assert len(g2_rows) == 1
+        finally:
+            monkeypatch.delenv("IDO_PIPELINE")
+            get_settings.cache_clear()

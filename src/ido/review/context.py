@@ -62,6 +62,9 @@ class ReviewContext:
     included: list[FileDiff] = field(default_factory=list)
     skipped: list[tuple[str, str]] = field(default_factory=list)  # (path, reason)
     truncated: bool = False
+    # (path, content) of related files fetched by context v1 — rendered as
+    # extra untrusted blocks; empty in v0
+    related: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def token_estimate(self) -> int:
@@ -73,16 +76,22 @@ class ReviewContext:
 
     def render_user_payload(self) -> str:
         """The full user message body — everything untrusted is tagged."""
-        return "\n\n".join(
-            [
-                wrap_untrusted("pr_title", self.title),
-                wrap_untrusted("pr_description", self.description),
-                wrap_untrusted("diff", self.render_diff()),
-                f"repo: {self.repo_full_name} (trusted metadata)",
-                f"pr_number: {self.pr_number} (trusted metadata)",
-                f"head_sha: {self.head_sha} (trusted metadata)",
-            ]
-        )
+        blocks = [
+            wrap_untrusted("pr_title", self.title),
+            wrap_untrusted("pr_description", self.description),
+        ]
+        for path, content in self.related:
+            blocks.append(
+                f'<untrusted_source name="related_file" path="{path}">'
+                f"\n{content}\n</untrusted_source>"
+            )
+        blocks.append(wrap_untrusted("diff", self.render_diff()))
+        blocks += [
+            f"repo: {self.repo_full_name} (trusted metadata)",
+            f"pr_number: {self.pr_number} (trusted metadata)",
+            f"head_sha: {self.head_sha} (trusted metadata)",
+        ]
+        return "\n\n".join(blocks)
 
 
 def build_context(

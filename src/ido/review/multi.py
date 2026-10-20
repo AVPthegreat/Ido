@@ -137,6 +137,16 @@ def run_multi_pipeline(
         max_changed_lines=settings.max_changed_lines,
         path_allowed=cfg.path_allowed,
     )
+    if settings.context_version == "v1":
+        from ido.review.context_v1 import build_related_context
+
+        ctx.related = build_related_context(
+            github,
+            repo_full_name,
+            head_sha,
+            ctx,
+            max_files=settings.related_files_max,
+        )
     audit(
         session,
         actor=ACTOR,
@@ -151,6 +161,8 @@ def run_multi_pipeline(
             "token_estimate": ctx.token_estimate,
             "repo_config_issues": cfg.issues,
             "pipeline": "multi",
+            "context_version": settings.context_version,
+            "related_files": [p for p, _ in ctx.related],
         },
     )
     session.commit()
@@ -231,6 +243,42 @@ def run_multi_pipeline(
     )
     session.commit()
 
+    # -- LEARNINGS v0: suppress repeat false positives before spending G2 ------
+    if settings.learnings_enabled and gate.postable:
+        from ido.verify.learnings import find_suppression
+
+        suppressed_count = 0
+        for g in list(gate.postable):
+            suppression = find_suppression(session, repository_id=repository.id, g=g)
+            if suppression is not None:
+                g.gate_status = "rejected"
+                g.rejection_reason = (
+                    f"learned suppression (similarity {suppression.similarity:.2f} "
+                    f"to dismissed finding, learning #{suppression.learning_id})"
+                )
+                g.checks.append(
+                    CheckRecord(
+                        "learnings",
+                        CheckResult.fail,
+                        {
+                            "learning_id": suppression.learning_id,
+                            "similarity": suppression.similarity,
+                        },
+                    )
+                )
+                suppressed_count += 1
+        if suppressed_count:
+            audit(
+                session,
+                actor=ACTOR,
+                action="learnings_suppressed",
+                entity_type="review_job",
+                entity_id=job.id,
+                job_id=job.id,
+                payload={"suppressed": suppressed_count},
+            )
+            session.commit()
+
     # -- G2 SKEPTICAL VERIFIER (batched; cross-model when routed) ---------------
     survivors = list(gate.postable)
     verifier_result = None
@@ -271,6 +319,60 @@ def run_multi_pipeline(
             },
         )
         session.commit()
+
+        # learnings v0: remember what the verifier rejected
+        if settings.learnings_enabled and rejected:
+            from ido.verify.learnings import record_rejection
+
+            for g in survivors:
+                if g.verifier.get("verdict") == "REJECTED":
+                    learning = record_rejection(
+                        session,
+                        repository_id=repository.id,
+                        g=g,
+                        source_ref=g.external_key,
+                    )
+                    audit(
+                        session,
+                        actor=ACTOR,
+                        action="learning_recorded",
+                        entity_type="learning",
+                        entity_id=learning.id if learning else "duplicate",
+                        job_id=job.id,
+                        payload={"finding": g.external_key, "file": g.draft.file_path},
+                    )
+            session.commit()
+
+        # G3 static corroboration: evidence only, never a verdict
+        from ido.verify.static import corroborate
+
+        for key, corr in corroborate(survivors, ctx.included).items():
+            g = next(x for x in survivors if x.external_key == key)
+            g.verifier = {**g.verifier, "corroboration": corr.signals}
+            g.checks.append(
+                CheckRecord(
+                    "g3_static",
+                    CheckResult.warn,
+                    {"signals": corr.signals, "lines": corr.lines},
+                )
+            )
+        if any(x.verifier.get("corroboration") for x in survivors):
+            audit(
+                session,
+                actor=ACTOR,
+                action="g3_corroborated",
+                entity_type="review_job",
+                entity_id=job.id,
+                job_id=job.id,
+                payload={
+                    "findings": [
+                        {"key": x.external_key, "signals": x.verifier.get("corroboration")}
+                        for x in survivors
+                        if x.verifier.get("corroboration")
+                    ]
+                },
+            )
+            session.commit()
 
     keepers = [g for g in survivors if g.passed]
 
