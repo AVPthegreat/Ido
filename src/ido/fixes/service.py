@@ -284,7 +284,6 @@ def _handle_fix_decision(
 
     expires_at = fix.expires_at
     if expires_at is not None and expires_at.tzinfo is None:
-
         expires_at = expires_at.replace(tzinfo=UTC)  # sqlite returns naive
     if expires_at is not None and datetime.now(UTC) > expires_at:
         fix.status = FixStatus.expired.value
