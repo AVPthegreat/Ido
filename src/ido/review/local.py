@@ -78,6 +78,7 @@ def run_local_review(
     db_url: str | None = None,
 ) -> tuple[int, str]:
     """Full offline review. Returns (review_id, markdown_report)."""
+    from ido.repo_config import load_repo_config_local
     from ido.review.pipeline import run_pipeline
     from ido.review.report import render_report
 
@@ -94,6 +95,7 @@ def run_local_review(
     session = factory()
     try:
         repo_name = f"local/{repo_dir.name}"
+        repo_config = load_repo_config_local(str(repo_dir))
         installation = Installation(installation_id=0, account_login="local", account_type="User")
         session.add(installation)
         session.flush()
@@ -125,6 +127,7 @@ def run_local_review(
             llm=llm_client,
             github=github,
             post=False,
+            repo_config=repo_config,
         )
         report = render_report(session, result.review_id or 0)
         return result.review_id or 0, report

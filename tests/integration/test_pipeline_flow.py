@@ -230,3 +230,185 @@ class TestPipelineFlow:
         job = db_session.get(ReviewJob, job.id)
         assert job.status == JobStatus.failed.value
         assert "llm exploded" in (job.error or "")
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 hardening: staleness, 422, kill switch, severity threshold
+# ---------------------------------------------------------------------------
+
+from ido.github.client import GitHubError  # noqa: E402
+from ido.repo_config import RepoConfig  # noqa: E402
+
+MOVED_FILES = [
+    {
+        "filename": "src/retry.py",
+        "status": "modified",
+        "patch": """\
+--- a/src/retry.py
++++ b/src/retry.py
+@@ -10,1 +10,3 @@
+     prelude()
++    for i in range(0, MAX_RETRIES + 1):
++        return task()
+""",
+    }
+]
+
+GONE_FILES = [
+    {
+        "filename": "src/unrelated.py",
+        "status": "added",
+        "patch": """\
+--- /dev/null
++++ b/src/unrelated.py
+@@ -0,0 +1,1 @@
++print("hello")
+""",
+    }
+]
+
+
+def _pull_with_sha(sha: str) -> dict:
+    return {**PULL, "head": {**PULL["head"], "sha": sha}}
+
+
+class TestStalenessHardening:
+    def test_head_move_reanchors_before_posting(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.review.pipeline import run_pipeline
+
+        job, pr, repo = _seed(db_session)
+        fake_gh = FakeGitHubClient(
+            pull_by_call=[_pull_with_sha(PULL["head"]["sha"]), _pull_with_sha("bbb222ddd")],
+            files_by_call=[FILES, MOVED_FILES],
+        )
+        run_pipeline(
+            db_session,
+            job=job,
+            pull_request=pr,
+            repository=repo,
+            llm=FakeLLM([LLM_RESPONSE]),
+            github=fake_gh,
+        )
+        db_session.expire_all()
+
+        actions = [a.action for a in db_session.scalars(select(AuditEvent).order_by(AuditEvent.id))]
+        assert "head_moved" in actions
+        assert "finding_reanchored" in actions
+
+        # the comment landed on the NEW line number, not the stale one
+        post = next(c for c in fake_gh.calls if c["op"] == "post_review")
+        assert post["comments"][0]["line"] == 11
+
+        finding = db_session.scalar(select(Finding).where(Finding.gate_status == "passed"))
+        assert finding.line_start == 11
+        assert finding.anchor_sha == "bbb222ddd"
+
+    def test_head_move_drops_unmatchable(self, db_session, monkeypatch: pytest.MonkeyPatch) -> None:
+        from ido.review.pipeline import run_pipeline
+
+        job, pr, repo = _seed(db_session)
+        fake_gh = FakeGitHubClient(
+            pull_by_call=[_pull_with_sha(PULL["head"]["sha"]), _pull_with_sha("bbb222ddd")],
+            files_by_call=[FILES, GONE_FILES],
+        )
+        run_pipeline(
+            db_session,
+            job=job,
+            pull_request=pr,
+            repository=repo,
+            llm=FakeLLM([LLM_RESPONSE]),
+            github=fake_gh,
+        )
+        db_session.expire_all()
+
+        actions = [a.action for a in db_session.scalars(select(AuditEvent).order_by(AuditEvent.id))]
+        assert "finding_dropped_stale" in actions
+        post = next(c for c in fake_gh.calls if c["op"] == "post_review")
+        assert post["comments"] == []  # nothing mispositioned
+        finding = db_session.scalar(select(Finding).where(Finding.gate_status == "passed"))
+        assert finding is None  # dropped findings are rejected, not posted
+
+    def test_422_triggers_one_reanchor_retry(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.review.pipeline import run_pipeline
+
+        job, pr, repo = _seed(db_session)
+        fake_gh = FakeGitHubClient(
+            pull=PULL,
+            files=FILES,
+            post_review_errors=[GitHubError(422, "stale position")],
+        )
+        result = run_pipeline(
+            db_session,
+            job=job,
+            pull_request=pr,
+            repository=repo,
+            llm=FakeLLM([LLM_RESPONSE]),
+            github=fake_gh,
+        )
+        db_session.expire_all()
+
+        assert result.posted is True
+        actions = [a.action for a in db_session.scalars(select(AuditEvent).order_by(AuditEvent.id))]
+        assert "post_stale_422" in actions
+        posts = [c for c in fake_gh.calls if c["op"] == "post_review"]
+        assert len(posts) == 2  # failed attempt + retried post
+
+
+class TestKillSwitchAndThresholds:
+    def test_repo_disabled_skips_everything(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.review.pipeline import run_pipeline
+
+        job, pr, repo = _seed(db_session)
+        fake_gh = FakeGitHubClient(pull=PULL, files=FILES)
+        result = run_pipeline(
+            db_session,
+            job=job,
+            pull_request=pr,
+            repository=repo,
+            llm=FakeLLM([LLM_RESPONSE]),
+            github=fake_gh,
+            repo_config=RepoConfig(enabled=False),
+        )
+        db_session.expire_all()
+        review = db_session.scalar(select(Review))
+        assert review.status == ReviewStatus.skipped.value
+        assert not any(c["op"] == "post_review" for c in fake_gh.calls)
+        actions = [a.action for a in db_session.scalars(select(AuditEvent))]
+        assert "repo_disabled" in actions
+        assert result.review_id == review.id
+
+    def test_severity_threshold_filters_postable(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.review.pipeline import run_pipeline
+
+        medium_response = {
+            **LLM_RESPONSE,
+            "findings": [
+                {**LLM_RESPONSE["findings"][0], "severity": "medium"},
+            ],
+        }
+        job, pr, repo = _seed(db_session)
+        fake_gh = FakeGitHubClient(pull=PULL, files=FILES)
+        run_pipeline(
+            db_session,
+            job=job,
+            pull_request=pr,
+            repository=repo,
+            llm=FakeLLM([medium_response]),
+            github=fake_gh,
+            repo_config=RepoConfig(severity_threshold="high"),
+        )
+        db_session.expire_all()
+
+        post = next(c for c in fake_gh.calls if c["op"] == "post_review")
+        assert post["comments"] == []
+        finding = db_session.scalar(select(Finding))
+        assert finding.gate_status == "rejected"
+        assert "severity threshold" in finding.gate_reason["rejection"]

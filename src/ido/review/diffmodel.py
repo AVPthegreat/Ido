@@ -40,6 +40,8 @@ class FileDiff:
     additions: int = 0
     deletions: int = 0
     raw: str = ""  # original patch text (kept for LLM prompt rendering)
+    # (new-side line number, stripped text) of every '+' line — re-anchoring fuel
+    changed_texts: list[tuple[int, str]] = field(default_factory=list)
 
     def is_new_side_range(self, line_start: int, line_end: int) -> bool:
         """True if [line_start, line_end] falls inside one changed hunk's new side.
@@ -94,6 +96,7 @@ def parse_patch(patch: str, *, status: str = "modified", new_path: str | None = 
             continue  # preamble (diff --git / index / +++ / ---)
         if raw.startswith("+"):
             current.changed_new_lines.append(new_line)
+            fd.changed_texts.append((new_line, raw[1:].strip()))
             fd.additions += 1
             new_line += 1
         elif raw.startswith("-"):

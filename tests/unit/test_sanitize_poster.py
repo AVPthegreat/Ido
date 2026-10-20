@@ -104,3 +104,37 @@ class TestPoster:
         assert outcome.review_id == 42424242
         assert fake.calls[0]["op"] == "post_review"
         assert fake.calls[0]["comments"] == [{"path": "a.py", "line": 3, "body": "body"}]
+
+
+class TestAllowlistV2:
+    def test_table_flattened(self) -> None:
+        import re
+
+        out = sanitize_comment("| a | b |\n|---|---|\n| 1 | 2 |")
+        # no UNescaped pipes left → GitHub cannot render it as a table
+        assert not re.search(r"(?<!\\)\|", out)
+        assert "a" in out
+
+    def test_html_comments_stripped(self) -> None:
+        out = sanitize_comment("visible <!-- hidden payload --> text")
+        assert "hidden" not in out
+        assert "visible" in out
+
+    def test_fence_content_preserved(self) -> None:
+        code = "```python\nfor i in range(0, n + 1):\n    pass\n```"
+        assert sanitize_comment(code) == code
+
+    def test_html_inside_fence_still_visible_as_text(self) -> None:
+        # fences are kept verbatim by design (code review needs exactness);
+        # GitHub renders fenced content as code, not HTML — acceptable
+        out = sanitize_comment("```\n<div>x</div>\n```")
+        assert "<div>" in out
+
+    def test_control_chars_removed(self) -> None:
+        out = sanitize_comment("ok\x00\x07done")
+        assert out == "okdone"
+
+    def test_leading_markup_flattened_on_plain_lines(self) -> None:
+        out = sanitize_comment("#heading without space")
+        assert not out.startswith("#")  # not a valid heading → flattened
+        assert "heading without space" in out

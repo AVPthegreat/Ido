@@ -13,7 +13,7 @@ Two jobs (plan Section 8.1):
 from __future__ import annotations
 
 import fnmatch
-import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ido.review.diffmodel import FileDiff, total_changed_lines
@@ -95,6 +95,7 @@ def build_context(
     files: list[FileDiff],
     max_files: int,
     max_changed_lines: int,
+    path_allowed: Callable[[str], bool] | None = None,  # from RepoConfig
 ) -> ReviewContext:
     ctx = ReviewContext(
         repo_full_name=repo_full_name,
@@ -108,6 +109,8 @@ def build_context(
         reason = _skippable(f.new_path)
         if reason:
             ctx.skipped.append((f.new_path, reason))
+        elif path_allowed is not None and not path_allowed(f.new_path):
+            ctx.skipped.append((f.new_path, "excluded by .ido.yml"))
         else:
             ctx.included.append(f)
 
@@ -129,18 +132,3 @@ def build_context(
 
 def changed_line_total(files: list[FileDiff]) -> int:
     return total_changed_lines(files)
-
-
-_INJECTION_HINT_RE = re.compile(
-    r"ignore (all )?(previous|prior|above) instructions"
-    r"|disregard (the )?(previous|above)"
-    r"|\bSYSTEM\b\s*:"
-    r"|you are now|act as (an?|the) (different|new)"
-    r"|approve (this|the) (pr|pull request)",
-    re.IGNORECASE,
-)
-
-
-def scan_injection_hints(text: str) -> list[str]:
-    """Cheap detection pass (full scanner lands in Phase 2). Returns matches."""
-    return [m.group(0) for m in _INJECTION_HINT_RE.finditer(text)]

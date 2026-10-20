@@ -60,6 +60,7 @@ class Settings(BaseSettings):
     # Ops
     admin_token: str = ""
     worker_queues: str = "review"
+    paused: bool = False  # IDO_PAUSED=true: global kill switch, drops new jobs
 
 
 @lru_cache

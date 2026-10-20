@@ -3,6 +3,10 @@
 One function, the exact chain from plan Section 3 (steps 4–8). The webhook
 endpoint owns steps 1–3. Every step commits its audit event when it commits
 its work, so the trail shows progress even when a later step fails.
+
+Phase 2 additions: repo config (.ido.yml) enforcement incl. kill switch,
+injection scanning + neutralization of PR prose, G1 staleness re-anchoring
+before posting, and one 422 re-anchor retry on the post itself.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from sqlalchemy.orm import Session
 from ido.audit.service import audit
 from ido.core.config import get_settings
 from ido.db.models import (
+    CheckResult,
     Finding,
     GateCheck,
     GateStatus,
@@ -26,14 +31,17 @@ from ido.db.models import (
     ReviewStatus,
     utcnow,
 )
-from ido.github.client import GitHubClient
+from ido.github.client import GitHubClient, GitHubError
 from ido.github.fake import FakeGitHubClient
 from ido.llm.client import LLMClient
+from ido.repo_config import RepoConfig
 from ido.review.agents import run_reviewer
-from ido.review.context import build_context, scan_injection_hints
+from ido.review.context import build_context
 from ido.review.diffmodel import parse_files
 from ido.review.poster import format_inline_comment, format_summary, post_review
-from ido.verify.gate import run_gate
+from ido.security.injection import scan as scan_injection
+from ido.verify.gate import GatedFinding, run_gate
+from ido.verify.staleness import ReanchorOutcome, reanchor
 
 ACTOR = "ido-worker"
 
@@ -52,6 +60,57 @@ class PipelineResult:
     summary: str = ""
 
 
+def _record_check(
+    session: Session, finding: Finding, name: str, result: CheckResult, detail: dict | None = None
+) -> None:
+    session.add(
+        GateCheck(finding_id=finding.id, check_name=name, result=result.value, detail=detail or {})
+    )
+
+
+def _apply_reanchor(
+    session: Session,
+    job: ReviewJob,
+    rows: dict[str, Finding],
+    outcome: ReanchorOutcome,
+    new_sha: str,
+    action: str,
+) -> None:
+    """Persist + audit a staleness re-anchor result onto the finding rows."""
+    for g in outcome.reanchored:
+        row = rows.get(g.external_key)
+        if row is not None:
+            row.line_start = g.draft.line_start
+            row.line_end = g.draft.line_end
+            row.hunk_header = g.hunk_header
+            row.anchor_sha = new_sha
+            _record_check(session, row, "staleness", CheckResult.warn, {"reanchored": True})
+        audit(
+            session,
+            actor=ACTOR,
+            action=f"{action}_reanchored",
+            entity_type="finding",
+            entity_id=g.external_key,
+            job_id=job.id,
+            payload={"new_line": g.draft.line_start, "head_sha": new_sha},
+        )
+    for g, reason in outcome.dropped:
+        row = rows.get(g.external_key)
+        if row is not None:
+            row.gate_status = GateStatus.rejected.value
+            row.gate_reason = {"rejection": f"stale anchor: {reason}"}
+            _record_check(session, row, "staleness", CheckResult.fail, {"reason": reason})
+        audit(
+            session,
+            actor=ACTOR,
+            action=f"{action}_dropped_stale",
+            entity_type="finding",
+            entity_id=g.external_key,
+            job_id=job.id,
+            payload={"reason": reason},
+        )
+
+
 def run_pipeline(
     session: Session,
     *,
@@ -61,10 +120,38 @@ def run_pipeline(
     llm: LLMClient,
     github: GitHubClient | FakeGitHubClient,
     post: bool = True,
+    repo_config: RepoConfig | None = None,
 ) -> PipelineResult:
     settings = get_settings()
+    cfg = repo_config or RepoConfig()
     result = PipelineResult()
     repo_full_name = repository.full_name
+
+    # -- kill switch: .ido.yml enabled: false -------------------------------
+    if not cfg.enabled:
+        review = Review(
+            review_job_id=job.id,
+            pull_request_id=pull_request.id,
+            commit_sha=pull_request.head_sha,
+            summary="Review skipped: repository disabled in .ido.yml",
+            models={},
+            status=ReviewStatus.skipped.value,
+        )
+        session.add(review)
+        job.status = JobStatus.succeeded.value
+        job.finished_at = utcnow()
+        audit(
+            session,
+            actor=ACTOR,
+            action="repo_disabled",
+            entity_type="repository",
+            entity_id=repository.id,
+            job_id=job.id,
+            payload={"review_id": None},
+        )
+        session.commit()
+        result.review_id = review.id
+        return result
 
     # -- 4. fetch PR metadata + files --------------------------------------
     pr_data = github.get_pull(repo_full_name, pull_request.number)
@@ -87,20 +174,9 @@ def run_pipeline(
     )
     session.commit()
 
-    # -- context build (budget, untrusted wrapping, cheap injection scan) --
-    files = parse_files(files_data)
-    ctx = build_context(
-        repo_full_name=repo_full_name,
-        pr_number=pull_request.number,
-        title=title,
-        description=description,
-        head_sha=head_sha,
-        files=files,
-        max_files=settings.max_files,
-        max_changed_lines=settings.max_changed_lines,
-    )
-    hints = scan_injection_hints(title + "\n" + description)
-    if hints:
+    # -- injection scan + neutralize (PR prose only; diffs stay intact) -----
+    scan = scan_injection(title + "\n" + description)
+    if scan.detected:
         audit(
             session,
             actor=ACTOR,
@@ -108,8 +184,27 @@ def run_pipeline(
             entity_type="pull_request",
             entity_id=pull_request.id,
             job_id=job.id,
-            payload={"matches": hints[:10], "scanned": "title+description"},
+            payload={
+                "names": [m["name"] for m in scan.matches],
+                "snippets": [m["snippet"] for m in scan.matches][:10],
+                "scanned": "title+description",
+                "neutralized": True,
+            },
         )
+
+    # -- context build (budget, repo-config paths, untrusted wrapping) ------
+    files = parse_files(files_data)
+    ctx = build_context(
+        repo_full_name=repo_full_name,
+        pr_number=pull_request.number,
+        title=title,
+        description=scan.neutralized,
+        head_sha=head_sha,
+        files=files,
+        max_files=settings.max_files,
+        max_changed_lines=settings.max_changed_lines,
+        path_allowed=cfg.path_allowed,
+    )
     audit(
         session,
         actor=ACTOR,
@@ -122,6 +217,7 @@ def run_pipeline(
             "files_skipped": len(ctx.skipped),
             "truncated": ctx.truncated,
             "token_estimate": ctx.token_estimate,
+            "repo_config_issues": cfg.issues,
         },
     )
     session.commit()
@@ -145,13 +241,20 @@ def run_pipeline(
     )
     session.commit()
 
-    # -- 6. gate G0 ---------------------------------------------------------
+    # -- 6. gate G0 (+ repo-config severity threshold) -----------------------
+    max_inline = (
+        cfg.max_inline_comments
+        if cfg.max_inline_comments is not None
+        else settings.review_max_inline_comments
+    )
     gate = run_gate(
         drafts,
         ctx.included,
         min_confidence=settings.review_min_confidence,
-        max_inline_comments=settings.review_max_inline_comments,
+        max_inline_comments=max_inline,
     )
+    severity_filtered = [g for g in gate.postable if not cfg.severity_allowed(g.draft.severity)]
+    postable = [g for g in gate.postable if cfg.severity_allowed(g.draft.severity)]
     audit(
         session,
         actor=ACTOR,
@@ -162,6 +265,8 @@ def run_pipeline(
         payload={
             "passed": len(gate.postable),
             "rejected": len(gate.rejected),
+            "severity_filtered": len(severity_filtered),
+            "severity_threshold": cfg.severity_threshold,
         },
     )
     session.commit()
@@ -180,12 +285,7 @@ def run_pipeline(
     session.add(review)
     session.flush()  # need review.id for findings
 
-    posted_inline: list[InlineComment] = []
-    for g in gate.postable[: settings.review_max_inline_comments]:
-        posted_inline.append(
-            (g.draft.file_path, g.draft.line_start, format_inline_comment(g), g.external_key)
-        )
-
+    rows: dict[str, Finding] = {}
     for g in gate.gated:
         finding = Finding(
             review_id=review.id,
@@ -207,6 +307,7 @@ def run_pipeline(
         )
         session.add(finding)
         session.flush()
+        rows[g.external_key] = finding
         for c in g.checks:
             session.add(
                 GateCheck(
@@ -216,28 +317,40 @@ def run_pipeline(
                     detail=c.detail,
                 )
             )
+        if any(g is x for x in severity_filtered):
+            g.gate_status = "rejected"
+            g.rejection_reason = f"below repo severity threshold ({cfg.severity_threshold})"
+            finding.gate_status = GateStatus.rejected.value
+            finding.gate_reason = {"rejection": g.rejection_reason}
+            _record_check(session, finding, "repo_severity_threshold", CheckResult.fail)
     session.commit()
     result.review_id = review.id
     result.stored_findings = len(gate.gated)
-    result.rejected_findings = len(gate.rejected)
+    result.rejected_findings = len(gate.rejected) + len(severity_filtered)
+
+    def build_inline(items: list[GatedFinding]) -> list[InlineComment]:
+        return [
+            (g.draft.file_path, g.draft.line_start, format_inline_comment(g), g.external_key)
+            for g in items[:max_inline]
+        ]
 
     # -- 8. post (idempotent; skippable for review-local) -------------------
-    summary = format_summary(
-        postable=gate.postable,
-        rejected_count=len(gate.rejected),
-        truncated=ctx.truncated,
-        skipped=ctx.skipped,
-        injection_flag=agent.output.injection_flag,
-        model_summary=agent.output.summary,
-        prompt_version=agent.prompt_version,
-        model_id=agent.usage.model,
-    )
-    review.summary = summary
-    result.summary = summary
-    job.usage = agent.usage.cost_dict()
-    result.usage = agent.usage.cost_dict()
+    def compose_summary(postable_now: list[GatedFinding]) -> str:
+        return format_summary(
+            postable=postable_now,
+            rejected_count=result.rejected_findings,
+            truncated=ctx.truncated,
+            skipped=ctx.skipped,
+            injection_flag=agent.output.injection_flag or scan.detected,
+            model_summary=agent.output.summary,
+            prompt_version=agent.prompt_version,
+            model_id=agent.usage.model,
+        )
 
     if not post:
+        summary = compose_summary(postable)
+        review.summary = summary
+        job.usage = agent.usage.cost_dict()
         audit(
             session,
             actor=ACTOR,
@@ -248,7 +361,37 @@ def run_pipeline(
             payload={"posted": False, "mode": "local"},
         )
         session.commit()
+        result.summary = summary
+        result.usage = agent.usage.cost_dict()
         return result
+
+    # G1: re-check the PR head right before posting
+    head_now = (
+        github.get_pull(repo_full_name, pull_request.number).get("head", {}).get("sha", head_sha)
+    )
+    if head_now != head_sha:
+        fresh_files = parse_files(github.get_pull_files(repo_full_name, pull_request.number))
+        audit(
+            session,
+            actor=ACTOR,
+            action="head_moved",
+            entity_type="review_job",
+            entity_id=job.id,
+            job_id=job.id,
+            payload={"was": head_sha, "now": head_now},
+        )
+        reanchor_outcome = reanchor(postable, fresh_files, current_head_sha=head_now)
+        _apply_reanchor(session, job, rows, reanchor_outcome, head_now, action="finding")
+        postable = reanchor_outcome.kept + reanchor_outcome.reanchored
+        head_sha = head_now
+        review.commit_sha = head_sha
+        pull_request.head_sha = head_sha
+        job.commit_sha = head_sha
+        session.commit()
+
+    summary = compose_summary(postable)
+    review.summary = summary
+    job.usage = agent.usage.cost_dict()
 
     already = session.scalar(
         select(Review).where(
@@ -269,22 +412,57 @@ def run_pipeline(
             payload={"already_posted_review_id": already.id},
         )
         session.commit()
+        result.summary = summary
+        result.usage = agent.usage.cost_dict()
         return result
 
-    outcome = post_review(
-        github,
-        repo_full_name=repo_full_name,
-        pr_number=pull_request.number,
-        summary=summary,
-        inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
-    )
+    posted_inline = build_inline(postable)
+    outcome = None
+    try:
+        outcome = post_review(
+            github,
+            repo_full_name=repo_full_name,
+            pr_number=pull_request.number,
+            summary=summary,
+            inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
+        )
+    except GitHubError as exc:
+        if exc.status != 422:
+            raise
+        # Stale position despite G1: re-anchor once from the freshest files,
+        # retry once, then degrade gracefully (review failed, no crash).
+        audit(
+            session,
+            actor=ACTOR,
+            action="post_stale_422",
+            entity_type="review",
+            entity_id=review.id,
+            job_id=job.id,
+            payload={"attempt": 1},
+        )
+        fresh_files = parse_files(github.get_pull_files(repo_full_name, pull_request.number))
+        reanchor_422 = reanchor(postable, fresh_files, current_head_sha=head_sha)
+        _apply_reanchor(session, job, rows, reanchor_422, head_sha, action="finding_422")
+        postable = reanchor_422.kept + reanchor_422.reanchored
+        summary = compose_summary(postable)
+        review.summary = summary
+        posted_inline = build_inline(postable)
+        session.commit()
+        outcome = post_review(  # one retry; a second 422 propagates to job failure
+            github,
+            repo_full_name=repo_full_name,
+            pr_number=pull_request.number,
+            summary=summary,
+            inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
+        )
+
     if outcome.posted:
         review.status = ReviewStatus.posted.value
         review.comment_id = outcome.review_id
         keys_posted = {k for _, _, _, k in posted_inline}
-        for f in session.scalars(select(Finding).where(Finding.review_id == review.id)):
-            if f.external_key in keys_posted:
-                f.comment_id = outcome.review_id
+        for key, row in rows.items():
+            if key in keys_posted:
+                row.comment_id = outcome.review_id
         audit(
             session,
             actor=ACTOR,

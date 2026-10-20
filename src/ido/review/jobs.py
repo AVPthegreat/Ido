@@ -27,6 +27,7 @@ from ido.db.models import (
 from ido.db.session import get_session_factory
 from ido.github.client import GitHubClient
 from ido.llm.client import OpenAICompatibleClient
+from ido.repo_config import load_repo_config_github
 from ido.review.pipeline import run_pipeline
 
 logger = logging.getLogger("ido.jobs")
@@ -72,10 +73,40 @@ def run_review_job(job_id: str) -> None:
         )
         session.commit()
 
+        # Global pause: mark the job done without reviewing (audited).
+        if get_settings().paused:
+            job.status = JobStatus.succeeded.value
+            job.finished_at = utcnow()
+            job.error = None
+            audit(
+                session,
+                actor=ACTOR,
+                action="job_skipped_paused",
+                entity_type="review_job",
+                entity_id=job.id,
+                job_id=job.id,
+                payload={},
+            )
+            session.commit()
+            return
+
         pr = session.get(PullRequest, job.pull_request_id)
         repo = session.get(Repository, pr.repository_id if pr else None)
         if pr is None or repo is None:
             raise RuntimeError(f"job {job_id} points at missing PR/repo rows")
+
+        github = build_github_client(session, repo)
+        repo_config = load_repo_config_github(github, repo.full_name)
+        if repo_config.issues:
+            audit(
+                session,
+                actor=ACTOR,
+                action="repo_config_issues",
+                entity_type="repository",
+                entity_id=repo.id,
+                job_id=job.id,
+                payload={"issues": repo_config.issues},
+            )
 
         result = run_pipeline(
             session,
@@ -83,7 +114,8 @@ def run_review_job(job_id: str) -> None:
             pull_request=pr,
             repository=repo,
             llm=OpenAICompatibleClient(),
-            github=build_github_client(session, repo),
+            github=github,
+            repo_config=repo_config,
         )
         job.status = JobStatus.succeeded.value
         job.finished_at = utcnow()

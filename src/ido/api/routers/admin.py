@@ -1,4 +1,4 @@
-"""Admin endpoints (bearer token): manual review trigger + job/review reads.
+"""Admin endpoints (bearer token): manual review trigger + job/review/audit reads.
 
 Ops/debug/demo surface only — no product dashboard (plan Section 5).
 """
@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ido.api.deps import get_session, require_admin
-from ido.db.models import Finding, PullRequest, Repository, Review, ReviewJob
+from ido.core.config import get_settings
+from ido.db.models import AuditEvent, Finding, PullRequest, Repository, Review, ReviewJob
 from ido.queue.enqueue import enqueue_review_job
 from ido.review.ingest import create_review_job
 
@@ -28,12 +29,16 @@ class ManualReviewRequest(BaseModel):
 
 @router.post("/api/admin/reviews", status_code=202)
 def trigger_review(body: ManualReviewRequest, session: Session = Depends(get_session)) -> dict:
+    if get_settings().paused:
+        raise HTTPException(status_code=503, detail="ido is globally paused (IDO_PAUSED)")
     repo = session.scalar(select(Repository).where(Repository.full_name == body.repo))
     if repo is None:
         raise HTTPException(
             status_code=404,
             detail=f"unknown repo {body.repo!r} — it must be known from a webhook first",
         )
+    if not repo.is_active:
+        raise HTTPException(status_code=409, detail=f"repo {body.repo!r} is deactivated")
     pr = session.scalar(
         select(PullRequest).where(
             PullRequest.repository_id == repo.id, PullRequest.number == body.pr_number
@@ -118,4 +123,46 @@ def get_review(review_id: int, session: Session = Depends(get_session)) -> dict:
             }
             for f in findings
         ],
+    }
+
+
+@router.get("/api/admin/audit")
+def query_audit(
+    session: Session = Depends(get_session),
+    action: str | None = Query(default=None),
+    entity_type: str | None = Query(default=None),
+    entity_id: str | None = Query(default=None),
+    actor: str | None = Query(default=None),
+    job_id: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=1000),
+) -> dict:
+    q = select(AuditEvent).order_by(AuditEvent.id.desc()).limit(limit)
+    if action:
+        q = q.where(AuditEvent.action == action)
+    if entity_type:
+        q = q.where(AuditEvent.entity_type == entity_type)
+    if entity_id:
+        q = q.where(AuditEvent.entity_id == entity_id)
+    if actor:
+        q = q.where(AuditEvent.actor == actor)
+    if job_id:
+        try:
+            q = q.where(AuditEvent.job_id == uuid.UUID(job_id))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="bad job_id") from None
+    events = list(session.scalars(q))
+    return {
+        "events": [
+            {
+                "id": e.id,
+                "occurred_at": e.occurred_at.isoformat() if e.occurred_at else None,
+                "actor": e.actor,
+                "action": e.action,
+                "entity_type": e.entity_type,
+                "entity_id": e.entity_id,
+                "job_id": str(e.job_id) if e.job_id else None,
+                "payload": e.payload,
+            }
+            for e in events
+        ]
     }

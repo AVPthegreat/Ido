@@ -134,7 +134,9 @@ def create_review_job(
 
 
 def ingest_webhook(session: Session, *, payload: dict, delivery_guid: str) -> ReviewJob | None:
-    """Full steps 2–3 for a pull_request payload. None if action unprocessed."""
+    """Full steps 2–3 for a pull_request payload. None if not processed."""
+    from ido.core.config import get_settings
+
     action = payload.get("action", "")
     if action not in PROCESSED_ACTIONS:
         return None
@@ -144,6 +146,31 @@ def ingest_webhook(session: Session, *, payload: dict, delivery_guid: str) -> Re
     installation = upsert_installation(session, payload)
     repository = upsert_repository(session, payload, installation)
     pr = upsert_pull_request(session, payload, repository)
+
+    # Kill switches: global pause / repo deactivated (is_active=false).
+    if get_settings().paused:
+        audit(
+            session,
+            actor=ACTOR,
+            action="paused_dropped",
+            entity_type="pull_request",
+            entity_id=pr.id,
+            payload={"delivery": delivery_guid},
+        )
+        session.commit()
+        return None
+    if not repository.is_active:
+        audit(
+            session,
+            actor=ACTOR,
+            action="repo_deactivated",
+            entity_type="pull_request",
+            entity_id=pr.id,
+            payload={"repository": repository.full_name},
+        )
+        session.commit()
+        return None
+
     job = create_review_job(session, pr, trigger="webhook", delivery_guid=delivery_guid)
     audit(
         session,

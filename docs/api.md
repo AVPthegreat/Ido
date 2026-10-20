@@ -12,8 +12,8 @@ what exists today.
 | POST | `/api/admin/reviews` | bearer | Manual review trigger `{repo, pr_number, commit_sha?}` | ✅ Phase 1 |
 | GET | `/api/admin/jobs/{job_id}` | bearer | Job status, attempts, timings, usage/cost | ✅ Phase 1 |
 | GET | `/api/admin/reviews/{review_id}` | bearer | Review + findings + gate results | ✅ Phase 1 |
-| GET | `/api/admin/audit` | bearer | Audit query | 🔜 Phase 2 |
-| GET | `/api/admin/findings/{id}` | bearer | Finding + gate checks | 🔜 Phase 2 |
+| GET | `/api/admin/audit` | bearer | Audit query (`action`, `entity_type`, `entity_id`, `actor`, `job_id`, `limit`) | ✅ Phase 2 |
+| GET | `/api/admin/findings/{id}` | bearer | Finding + gate checks | 🔜 Phase 2 (later half) |
 | GET | `/api/admin/fixes/{id}` | bearer | Fix-request status | 🔜 Phase 5 |
 | POST | `/api/admin/fixes/{id}/regenerate-preview` | bearer | Debug: rebuild preview | 🔜 Phase 5 |
 | GET | `/metrics` | none | Prometheus | 🔜 Phase 6+ |

@@ -1,20 +1,20 @@
 """GitHub REST client for the review loop: PR metadata, files/diff, review post.
 
-Thin on purpose — the review pipeline only needs three operations. Handles:
+Thin on purpose — the review pipeline only needs a few operations. Handles:
 - auth: PAT (dev) or installation token (App), chosen at construction
 - pagination for the files listing (per_page=100)
-- one rate-limit backoff attempt on 403/429 honoring Retry-After
-  (the full backoff module is a Phase 2 deliverable)
+- rate-limit-aware backoff via backoff.py (Retry-After / reset header, jitter,
+  per-installation write semaphore)
 """
 
 from __future__ import annotations
 
-import time
 from typing import Any
 
 import httpx
 
 from ido.github.auth import GITHUB_API, get_token_source
+from ido.github.backoff import request_with_backoff
 
 
 class GitHubError(Exception):
@@ -56,26 +56,23 @@ class GitHubClient:
             )
         return headers
 
-    def _request(self, method: str, path: str, *, json_body: dict | None = None) -> httpx.Response:
+    def _request(
+        self, method: str, path: str, *, json_body: dict | None = None, is_write: bool = False
+    ) -> httpx.Response:
         url = f"{self.base_url}{path}"
-        resp = self.http.request(method, url, headers=self._headers(), json=json_body)
-        if resp.status_code in (403, 429) and resp.request.headers.get("Authorization"):
-            # Rate limit or secondary limit: honor Retry-After once (Phase 2
-            # replaces this with the full backoff module).
-            retry_after = resp.headers.get("Retry-After") or resp.headers.get("X-RateLimit-Reset")
-            if retry_after:
-                try:
-                    delay = float(retry_after)
-                    if delay > 1e9:  # X-RateLimit-Reset is a unix timestamp
-                        delay -= time.time()
-                    time.sleep(min(max(delay, 1.0), 30.0))
-                    resp = self.http.request(method, url, headers=self._headers(), json=json_body)
-                except ValueError:
-                    pass
-        return resp
 
-    def _request_json(self, method: str, path: str, *, json_body: dict | None = None) -> Any:
-        resp = self._request(method, path, json_body=json_body)
+        def do_request() -> httpx.Response:
+            return self.http.request(method, url, headers=self._headers(), json=json_body)
+
+        sem_key = (
+            f"installation:{self.installation_id}" if self.installation_id is not None else "pat"
+        )
+        return request_with_backoff(do_request, is_write=is_write, sem_key=sem_key)
+
+    def _request_json(
+        self, method: str, path: str, *, json_body: dict | None = None, is_write: bool = False
+    ) -> Any:
+        resp = self._request(method, path, json_body=json_body, is_write=is_write)
         if resp.status_code >= 400:
             raise GitHubError(resp.status_code, resp.text[:300])
         return resp.json()
@@ -100,6 +97,16 @@ class GitHubClient:
             page += 1
         return files
 
+    def get_file_contents(self, repo_full_name: str, path: str, ref: str = "") -> str:
+        """Decoded text of a file (used for .ido.yml). 404 raises GitHubError."""
+        import base64
+
+        query = f"?ref={ref}" if ref else ""
+        data = self._request_json("GET", f"/repos/{repo_full_name}/contents/{path}{query}")
+        if data.get("encoding") == "base64":
+            return base64.b64decode(data["content"]).decode("utf-8")
+        return data.get("content", "")
+
     # --- write side ------------------------------------------------------
 
     def post_review(
@@ -115,6 +122,7 @@ class GitHubClient:
             "POST",
             f"/repos/{repo_full_name}/pulls/{number}/reviews",
             json_body={"body": body, "comments": comments, "event": event},
+            is_write=True,
         )
 
     def post_issue_comment(self, repo_full_name: str, number: int, body: str) -> dict:
@@ -122,4 +130,5 @@ class GitHubClient:
             "POST",
             f"/repos/{repo_full_name}/issues/{number}/comments",
             json_body={"body": body},
+            is_write=True,
         )

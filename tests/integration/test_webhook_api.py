@@ -192,3 +192,103 @@ class TestAdminEndpoints:
         assert data["status"] == "posted"
         assert len(data["findings"]) == 3
         assert any(f["gate_status"] == "rejected" for f in data["findings"])
+
+
+class TestPhase2Controls:
+    def test_global_pause_drops_webhook_with_audit(
+        self, client, golden_webhook, signed_headers, db_session, monkeypatch
+    ) -> None:
+        import ido.db.models as models
+
+        c, enqueued = client
+        monkeypatch.setenv("IDO_PAUSED", "true")
+        from ido.core.config import get_settings
+
+        get_settings.cache_clear()
+        try:
+            body = json.dumps(golden_webhook).encode()
+            resp = _post_webhook(c, golden_webhook, signed_headers(body))
+            assert resp.status_code == 200
+            assert resp.json()["status"] == "ignored"
+            assert enqueued == []
+            actions = [a.action for a in db_session.scalars(select(models.AuditEvent))]
+            assert "paused_dropped" in actions
+            assert db_session.scalar(select(models.ReviewJob)) is None
+        finally:
+            monkeypatch.delenv("IDO_PAUSED")
+            get_settings.cache_clear()
+
+    def test_manual_trigger_paused_503(self, client, monkeypatch) -> None:
+        c, _ = client
+        monkeypatch.setenv("IDO_PAUSED", "true")
+        from ido.core.config import get_settings
+
+        get_settings.cache_clear()
+        try:
+            resp = c.post(
+                "/api/admin/reviews",
+                json={"repo": "ido-test-org/ido-test-repo", "pr_number": 1},
+                headers={"Authorization": "Bearer test-admin-token"},
+            )
+            assert resp.status_code == 503
+        finally:
+            monkeypatch.delenv("IDO_PAUSED")
+            get_settings.cache_clear()
+
+    def test_deactivated_repo_rejected(
+        self, client, golden_webhook, signed_headers, db_session
+    ) -> None:
+        import ido.db.models as models
+
+        c, enqueued = client
+        body = json.dumps(golden_webhook).encode()
+        _post_webhook(c, golden_webhook, signed_headers(body))
+        repo = db_session.scalar(select(models.Repository))
+        repo.is_active = False
+        db_session.commit()
+
+        payload = {**golden_webhook, "action": "synchronize"}
+        body2 = json.dumps(payload).encode()
+        resp = _post_webhook(c, payload, signed_headers(body2))
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "ignored"
+        assert len(enqueued) == 1  # only the first (pre-deactivation) job
+
+        manual = c.post(
+            "/api/admin/reviews",
+            json={"repo": repo.full_name, "pr_number": 7},
+            headers={"Authorization": "Bearer test-admin-token"},
+        )
+        assert manual.status_code == 409
+
+    def test_audit_endpoint_filters(
+        self, client, golden_webhook, signed_headers, db_session
+    ) -> None:
+        import ido.db.models as models
+
+        c, _ = client
+        body = json.dumps(golden_webhook).encode()
+        _post_webhook(c, golden_webhook, signed_headers(body))
+
+        resp = c.get(
+            "/api/admin/audit?action=job_created",
+            headers={"Authorization": "Bearer test-admin-token"},
+        )
+        assert resp.status_code == 200
+        events = resp.json()["events"]
+        assert len(events) == 1
+        assert events[0]["action"] == "job_created"
+
+        all_resp = c.get(
+            "/api/admin/audit?limit=1000",
+            headers={"Authorization": "Bearer test-admin-token"},
+        )
+        actions = [e["action"] for e in all_resp.json()["events"]]
+        assert "job_created" in actions and "job_enqueued" in actions
+
+        bad = c.get(
+            "/api/admin/audit?job_id=not-a-uuid",
+            headers={"Authorization": "Bearer test-admin-token"},
+        )
+        assert bad.status_code == 400
+        _ = models
