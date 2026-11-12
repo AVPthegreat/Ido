@@ -65,6 +65,9 @@ class ReviewContext:
     # (path, content) of related files fetched by context v1 — rendered as
     # extra untrusted blocks; empty in v0
     related: list[tuple[str, str]] = field(default_factory=list)
+    # Semgrep/CodeQL results on the changed lines, already wrapped as an
+    # untrusted block (static_analysis.stage); empty when none
+    static_context: str = ""
 
     @property
     def token_estimate(self) -> int:
@@ -85,6 +88,8 @@ class ReviewContext:
                 f'<untrusted_source name="related_file" path="{path}">'
                 f"\n{content}\n</untrusted_source>"
             )
+        if self.static_context:
+            blocks.append(self.static_context)
         blocks.append(wrap_untrusted("diff", self.render_diff()))
         blocks += [
             f"repo: {self.repo_full_name} (trusted metadata)",

@@ -181,6 +181,7 @@ class TestPipelineFlow:
             "job_started",
             "pr_fetched",
             "context_built",
+            "static_analysis_completed",
             "review_produced",
             "gate_completed",
             "review_posted",

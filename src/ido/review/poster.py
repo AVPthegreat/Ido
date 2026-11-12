@@ -12,12 +12,15 @@ from dataclasses import dataclass, field
 from ido.github.client import GitHubClient
 from ido.github.fake import FakeGitHubClient
 from ido.github.sanitize import MAX_COMMENT_CHARS, sanitize_comment
+from ido.static_analysis.fusion import provenance_label
 from ido.verify.gate import GatedFinding
 
 _SEVERITY_ICON = {"critical": "🚨", "high": "⚠️", "medium": "◈", "low": "•"}
 
 
 def _verdict_label(g: GatedFinding) -> str:
+    if g.provenance.get("authoritative"):
+        return "static analysis (deterministic) + G0"
     verdict = g.verifier.get("verdict")
     if verdict == "CONFIRMED":
         return "verified: G0 + G2 CONFIRMED"
@@ -38,7 +41,8 @@ def format_inline_comment(g: GatedFinding) -> str:
         sanitize_comment(d.description, max_chars=1500),
     ]
     if d.evidence:
-        quoted = "\n".join(f"> {e}" for e in d.evidence[:4])
+        # evidence quotes PR code (and static-tool dataflow text): sanitize too
+        quoted = "\n".join(f"> {sanitize_comment(e, max_chars=300)}" for e in d.evidence[:4])
         lines += ["", f"> **Evidence**\n{quoted}"]
     if g.verifier.get("justification"):
         lines += [
@@ -48,6 +52,9 @@ def format_inline_comment(g: GatedFinding) -> str:
     if g.verifier.get("corroboration"):
         signals = ", ".join(g.verifier["corroboration"])
         lines += ["", f"*Corroborated by static scan: {sanitize_comment(signals, max_chars=100)}*"]
+    if g.provenance.get("static"):
+        found_by = sanitize_comment(provenance_label(g.provenance), max_chars=300)
+        lines += ["", f"*Found by {found_by}*"]
     if d.suggested_fix:
         lines += ["", f"**Suggested fix**: {sanitize_comment(d.suggested_fix, max_chars=800)}"]
     lines += ["", f"*{g.external_key} · confidence {d.confidence:.2f} · {_verdict_label(g)}*"]
@@ -64,6 +71,7 @@ def format_summary(
     model_summary: str,
     prompt_version: str,
     model_id: str,
+    static_line: str = "",
 ) -> str:
     counts: dict[str, int] = {}
     for g in postable:
@@ -98,6 +106,8 @@ def format_summary(
             "\n*🛡️ Instruction-like content was detected in PR text and ignored "
             "(untrusted-content policy).*"
         )
+    if static_line:
+        lines.append(f"\n*{static_line}*")
     lines.append(f"\n*reviewer prompt {prompt_version} · {model_id}*")
     return sanitize_comment("\n".join(lines))
 

@@ -40,6 +40,8 @@ from ido.review.context import build_context
 from ido.review.diffmodel import parse_files
 from ido.review.poster import format_inline_comment, format_summary, post_review
 from ido.security.injection import scan as scan_injection
+from ido.static_analysis.fusion import fuse
+from ido.static_analysis.stage import persist_static, run_static_stage
 from ido.verify.gate import GatedFinding, run_gate
 from ido.verify.staleness import ReanchorOutcome, reanchor
 
@@ -300,6 +302,22 @@ def _run_single(
     )
     session.commit()
 
+    # -- static analysis (Semgrep/CodeQL; never fails the review) ----------
+    # static tools see every changed file .ido.yml allows, also files the LLM
+    # budget cut (spec overflow rule: static analysis still covers them)
+    static_files = [f for f in files if cfg.path_allowed(f.new_path)]
+    static_report = run_static_stage(
+        session,
+        settings=settings,
+        job_id=job.id,
+        pull_request_id=pull_request.id,
+        github=github,
+        repo_full_name=repo_full_name,
+        head_sha=head_sha,
+        files=static_files,
+        ctx=ctx,
+    )
+
     # -- 5. ReviewerAgent v1 ------------------------------------------------
     agent = run_reviewer(llm, ctx)
     drafts = agent.output.findings
@@ -331,8 +349,12 @@ def _run_single(
         min_confidence=settings.review_min_confidence,
         max_inline_comments=max_inline,
     )
+    # static/LLM fusion: static findings are authoritative; matching LLM
+    # findings fold into them (one comment, both sources credited)
+    fusion = fuse(gate, static_report, static_files, agent_of=lambda _g: "Reviewer agent")
+    post_order = fusion.attach(gate, max_inline=max_inline)
     severity_filtered = [g for g in gate.postable if not cfg.severity_allowed(g.draft.severity)]
-    postable = [g for g in gate.postable if cfg.severity_allowed(g.draft.severity)]
+    postable = [g for g in post_order if cfg.severity_allowed(g.draft.severity)]
     audit(
         session,
         actor=ACTOR,
@@ -345,6 +367,7 @@ def _run_single(
             "rejected": len(gate.rejected),
             "severity_filtered": len(severity_filtered),
             "severity_threshold": cfg.severity_threshold,
+            "static_fusion": fusion.audit_payload(),
         },
     )
     session.commit()
@@ -401,6 +424,17 @@ def _run_single(
             finding.gate_status = GateStatus.rejected.value
             finding.gate_reason = {"rejection": g.rejection_reason}
             _record_check(session, finding, "repo_severity_threshold", CheckResult.fail)
+    review.models = persist_static(
+        session,
+        report=static_report,
+        fusion=fusion,
+        rows=rows,
+        pull_request_id=pull_request.id,
+        job_id=job.id,
+        review_id=review.id,
+        commit_sha=head_sha,
+        review_models=review.models,
+    )
     session.commit()
     result.review_id = review.id
     result.stored_findings = len(gate.gated)
@@ -423,6 +457,7 @@ def _run_single(
             model_summary=agent.output.summary,
             prompt_version=agent.prompt_version,
             model_id=agent.usage.model,
+            static_line=static_report.summary_line(),
         )
 
     if not post:

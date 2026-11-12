@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ido.db.models import Finding, GateCheck, Review
+from ido.static_analysis.fusion import provenance_label
 
 _SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
@@ -61,6 +62,9 @@ def render_report(session: Session, review_id: int) -> str:
             "",
             f.description,
         ]
+        prov = (f.evidence or {}).get("provenance") or {}
+        if prov.get("static"):
+            lines += ["", f"*Found by {provenance_label(prov)}*"]
         quotes = (f.evidence or {}).get("quotes", [])
         if quotes:
             lines += ["", "**Evidence**"] + [f"- `{q}`" for q in quotes]
