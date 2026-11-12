@@ -32,8 +32,21 @@ def main() -> None:
         "--cache", action="store_true", help="Use the LLM disk cache (free re-runs)"
     )
     review_local.add_argument(
-        "--fake", action="store_true", help="Use a canned FakeLLM (offline demo, no API key)"
+        "--fake",
+        action="store_true",
+        help="Canned per-stage answers anchored to the shipped demo diff (offline, no key). "
+        "On any other diff the gate rejects them; use `ido demo` for the full offline demo.",
     )
+    review_local.add_argument(
+        "--pipeline", choices=["single", "multi"], default=None, help="Override IDO_PIPELINE"
+    )
+
+    demo = sub.add_parser(
+        "demo", help="Offline end-to-end demo on the shipped diff (canned model answers)"
+    )
+    demo.add_argument("--pipeline", choices=["single", "multi"], default="multi")
+    demo.add_argument("--dir", default=None, help="Build the demo repo here (default: temp dir)")
+    demo.add_argument("--out", default=None, help="Also write the markdown report to this file")
 
     eval_run = sub.add_parser("eval", help="Run the tiny eval harness through the real pipeline")
     eval_run.add_argument("action", choices=["run"], help="only 'run' for now")
@@ -85,25 +98,64 @@ def main() -> None:
         print(f"llm.base_url          = {settings.llm_base_url or '<unset>'}")
         print(f"llm.model             = {settings.llm_model or '<unset>'}")
         print(f"admin_token           = {_mask(settings.admin_token)}")
+        print(f"pipeline              = {settings.pipeline}")
+        from ido.llm.router import ROLES, model_for_role
+
+        for role in ROLES:
+            print(f"llm.route.{role:<9}    = {model_for_role(role, settings)}")
+        print(
+            f"caps: ${settings.max_usd_per_run:.2f}/review, "
+            f"{settings.max_tokens_per_run} tokens/review, ${settings.max_usd_per_day:.2f}/day, "
+            f"${settings.max_usd_per_month:.2f}/month, "
+            f"${settings.max_usd_per_installation_day:.2f}/installation/day"
+        )
 
     elif args.command == "review-local":
-        from ido.llm.client import FakeLLM, OpenAICompatibleClient
         from ido.review.local import run_local_review
 
-        llm: OpenAICompatibleClient | FakeLLM
+        _set_pipeline(args.pipeline)
         if args.fake:
-            from ido.llm.canned import CANNED_REVIEWER
+            from ido.demo import demo_llm
 
-            llm = CANNED_REVIEWER()
+            _, report = run_local_review(
+                repo_path=args.repo, base=args.base, head=args.head, llm_client=demo_llm()
+            )
         else:
-            llm = OpenAICompatibleClient(cache=args.cache or None)
-        _, report = run_local_review(
-            repo_path=args.repo, base=args.base, head=args.head, llm_client=llm
-        )
+            from ido.llm.router import build_router
+
+            try:
+                router = build_router(cache=args.cache or None)
+            except ConfigurationError as exc:
+                raise SystemExit(str(exc)) from None
+            _, report = run_local_review(
+                repo_path=args.repo, base=args.base, head=args.head, router=router, budgeted=True
+            )
         print(report)
         if args.out:
             from pathlib import Path
 
+            Path(args.out).write_text(report, encoding="utf-8")
+            print(f"\nreport written to {args.out}")
+
+    elif args.command == "demo":
+        import tempfile
+        from pathlib import Path
+
+        from ido.demo import demo_llm, make_demo_repo
+        from ido.review.local import run_local_review
+
+        _set_pipeline(args.pipeline)
+        with tempfile.TemporaryDirectory(prefix="ido-demo-") as tmp:
+            repo = make_demo_repo(Path(args.dir) if args.dir else Path(tmp) / "payments-demo")
+            _, report = run_local_review(
+                repo_path=str(repo), base="main", head="feature", llm_client=demo_llm()
+            )
+        banner = (
+            f"OFFLINE DEMO ({args.pipeline} pipeline): model answers are canned and anchored "
+            "to the shipped diff; parsing, gates, verdict handling, storage and audit are real."
+        )
+        print(banner + "\n\n" + report)
+        if args.out:
             Path(args.out).write_text(report, encoding="utf-8")
             print(f"\nreport written to {args.out}")
 
@@ -154,6 +206,16 @@ def main() -> None:
         from ido.eval.compare import render_compare
 
         print(render_compare(args.a, args.b))
+
+
+def _set_pipeline(pipeline: str | None) -> None:
+    if pipeline:
+        import os
+
+        from ido.core.config import get_settings
+
+        os.environ["IDO_PIPELINE"] = pipeline
+        get_settings.cache_clear()
 
 
 if __name__ == "__main__":

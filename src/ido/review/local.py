@@ -12,8 +12,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session, sessionmaker
 
 from ido.db.base import Base
 from ido.db.models import Installation, PullRequest, Repository, ReviewJob
@@ -69,13 +69,54 @@ def collect_local_pr(repo: str, base: str, head: str) -> tuple[dict, list[dict],
     return pull_data, files_data, meta
 
 
+def _local_rows(
+    session: Session, *, repo_name: str, meta: dict, base: str, head: str
+) -> tuple[Repository, PullRequest]:
+    """Get-or-create the local installation/repo/PR rows (re-runs reuse them).
+
+    The local DB holds exactly one pseudo-installation (id 0), one repo
+    (github_repo_id 0) and one PR (#0); each run updates the PR's head.
+    """
+    installation = session.scalar(select(Installation).where(Installation.installation_id == 0))
+    if installation is None:
+        installation = Installation(installation_id=0, account_login="local", account_type="User")
+        session.add(installation)
+        session.flush()
+    repository = session.scalar(select(Repository).where(Repository.github_repo_id == 0))
+    if repository is None:
+        repository = Repository(
+            github_repo_id=0, installation_id=installation.id, full_name=repo_name
+        )
+        session.add(repository)
+        session.flush()
+    else:
+        repository.full_name = repo_name
+    pr = session.scalar(
+        select(PullRequest).where(
+            PullRequest.repository_id == repository.id, PullRequest.number == 0
+        )
+    )
+    if pr is None:
+        pr = PullRequest(repository_id=repository.id, number=0)
+        session.add(pr)
+    pr.head_sha = meta["head_sha"]
+    pr.base_sha = meta["base_sha"]
+    pr.head_ref = head
+    pr.base_ref = base
+    pr.title = meta["title"]
+    session.flush()
+    return repository, pr
+
+
 def run_local_review(
     *,
     repo_path: str,
     base: str,
     head: str,
-    llm_client,  # LLMClient
+    llm_client=None,  # LLMClient; or pass `router`
     db_url: str | None = None,
+    router=None,  # ModelRouter (real per-agent routing)
+    budgeted: bool = False,  # enforce the cost caps against the local DB's spend
 ) -> tuple[int, str]:
     """Full offline review. Returns (review_id, markdown_report)."""
     from ido.repo_config import load_repo_config_local
@@ -94,41 +135,40 @@ def run_local_review(
 
     session = factory()
     try:
+        from ido.llm.budget import BudgetGuard, budget_router
+        from ido.llm.router import ModelRouter
+
         repo_name = f"local/{repo_dir.name}"
         repo_config = load_repo_config_local(str(repo_dir))
-        installation = Installation(installation_id=0, account_login="local", account_type="User")
-        session.add(installation)
-        session.flush()
-        repository = Repository(
-            github_repo_id=0, installation_id=installation.id, full_name=repo_name
-        )
-        session.add(repository)
-        session.flush()
-        pr = PullRequest(
-            repository_id=repository.id,
-            number=0,
-            head_sha=meta["head_sha"],
-            base_sha=meta["base_sha"],
-            head_ref=head,
-            base_ref=base,
-            title=meta["title"],
-        )
-        session.add(pr)
-        session.flush()
+        repository, pr = _local_rows(session, repo_name=repo_name, meta=meta, base=base, head=head)
         job = ReviewJob(pull_request_id=pr.id, trigger="manual", commit_sha=meta["head_sha"])
         session.add(job)
         session.commit()
+
+        if router is None:
+            if llm_client is None:
+                raise ValueError("run_local_review needs llm_client or router")
+            router = ModelRouter.single(llm_client)
+        guard = None
+        if budgeted:
+            guard = BudgetGuard.for_job(session, review_job_id=job.id)
+            router = budget_router(router, guard)
 
         result = run_pipeline(
             session,
             job=job,
             pull_request=pr,
             repository=repository,
-            llm=llm_client,
+            llm=router.default,
             github=github,
             post=False,
             repo_config=repo_config,
+            router=router,
+            budget=guard,
         )
+        if guard is not None:
+            guard.flush(session)
+            session.commit()
         report = render_report(session, result.review_id or 0)
         return result.review_id or 0, report
     finally:

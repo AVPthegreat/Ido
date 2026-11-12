@@ -139,7 +139,10 @@ class BudgetGuard:
 
     # -- checks ---------------------------------------------------------------------
 
-    def _violation(self, extra_usd: float, extra_tokens: int) -> BudgetExceeded | None:
+    def _violation(
+        self, extra_usd: float, extra_tokens: int, *, spent_counts: bool = False
+    ) -> BudgetExceeded | None:
+        """A cap that the projection would cross (or, for preflight, has reached)."""
         lim = self.limits
         run_usd = self.run_usd + extra_usd
         checks = [
@@ -156,7 +159,7 @@ class BudgetGuard:
                 )
             )
         for cap, projected, limit in checks:
-            if projected > limit:
+            if projected > limit or (spent_counts and projected >= limit):
                 return BudgetExceeded(cap, f"projected ${projected:.4f} > cap ${limit:.2f}")
         tokens = self.run_tokens + extra_tokens
         if tokens > lim.tokens_per_run:
@@ -168,7 +171,7 @@ class BudgetGuard:
     def preflight(self) -> None:
         """Before any LLM call: refuse at once if a shared cap is already spent."""
         with self._lock:
-            problem = self._violation(0.0, 0)
+            problem = self._violation(0.0, 0, spent_counts=True)
             if problem is None and self.limits.usd_per_run <= 0:
                 problem = BudgetExceeded("per_review_usd", "cap is $0")
             if problem is not None:

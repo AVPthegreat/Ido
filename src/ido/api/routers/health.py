@@ -34,5 +34,19 @@ def readyz(
             "checks": {
                 check.name: "ok" if check.ok else f"down: {check.detail}" for check in checks
             },
+            # informational, never fails readiness: without a key reviews go
+            # dead with a configuration error (and `ido demo` still works)
+            "info": _llm_info(),
         },
     )
+
+
+def _llm_info() -> dict[str, str]:
+    from ido.core.config import get_settings
+
+    settings = get_settings()
+    configured = bool(settings.llm_api_key or settings.llm_base_url)
+    return {
+        "llm": "configured" if configured else "not configured (IDO_LLM_API_KEY unset)",
+        "pipeline": settings.pipeline,
+    }
