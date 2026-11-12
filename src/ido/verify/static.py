@@ -1,6 +1,6 @@
 """G3 static corroboration (plan Section 9, Phase 6): scoped, evidence-only.
 
-A tiny built-in signal scanner (no semgrep dependency yet) runs over the
+A tiny built-in regex signal scanner runs over the
 changed lines near a finding. A matching signal NEVER confirms a finding —
 it adds evidence: recorded in gate_checks, shown in the posted comment as
 "corroborated by static scan". Unconfirmed findings still go through the
@@ -8,8 +8,9 @@ normal verdict path.
 
 Deliberately v0: regex signals over changed lines only (never whole files),
 bounded to the finding's ±2-line neighborhood, so cost is ~zero and false
-positives stay local. Semgrep arrives when the eval shows it would move
-precision.
+positives stay local. The real static layer (Semgrep + CodeQL, authoritative
+findings and static/LLM fusion) is `ido.static_analysis`; these signals stay
+as a zero-cost corroboration hint for LLM findings in the multi pipeline.
 """
 
 from __future__ import annotations

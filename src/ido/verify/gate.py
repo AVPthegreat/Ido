@@ -74,6 +74,10 @@ class GatedFinding:
     # G2 verifier output (multi pipeline): {verdict, justification}
     verifier: dict = field(default_factory=dict)
     soften: bool = False  # PLAUSIBLE findings post with softer wording
+    # Static/LLM fusion (static_analysis/fusion.py): who found it. Empty for a
+    # plain LLM finding; {"sources": [...], "static": {...}} when a static tool
+    # is the authority. Set only by code, never parsed from model output.
+    provenance: dict = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:

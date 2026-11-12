@@ -333,3 +333,41 @@ class Learning(Base):
     source: Mapped[str] = mapped_column(sa.Text, default="verifier")  # verifier|judge
     source_ref: Mapped[str] = mapped_column(sa.Text, default="")  # finding external_key
     created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+
+
+class StaticFindingRecord(Base):
+    """Raw static-tool output per review run (spec TRD table `static_findings`).
+
+    Every placed Semgrep/CodeQL result for a touched file is kept here, also
+    the ones not posted (outside the change). `finding_key` links a row to the
+    posted/stored `findings` row it produced (after static+LLM fusion).
+    """
+
+    __tablename__ = "static_findings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pull_request_id: Mapped[int] = mapped_column(
+        sa.ForeignKey("pull_requests.id", ondelete="CASCADE"), index=True
+    )
+    review_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("review_jobs.id", ondelete="CASCADE"), default=None, index=True
+    )
+    review_id: Mapped[int | None] = mapped_column(
+        sa.ForeignKey("reviews.id", ondelete="CASCADE"), default=None
+    )
+    commit_sha: Mapped[str] = mapped_column(sa.Text, default="")
+    tool: Mapped[str] = mapped_column(sa.Text)  # semgrep | codeql
+    tool_version: Mapped[str] = mapped_column(sa.Text, default="")
+    rule_id: Mapped[str] = mapped_column(sa.Text)
+    cwe: Mapped[list] = mapped_column(JSONVariant, default=list)
+    severity: Mapped[str] = mapped_column(sa.Text)
+    category: Mapped[str] = mapped_column(sa.Text)
+    file_path: Mapped[str] = mapped_column(sa.Text)
+    line_start: Mapped[int] = mapped_column(sa.Integer)
+    line_end: Mapped[int] = mapped_column(sa.Integer)
+    title: Mapped[str] = mapped_column(sa.Text, default="")
+    message: Mapped[str] = mapped_column(sa.Text, default="")
+    evidence: Mapped[dict] = mapped_column(JSONVariant, default=dict)
+    in_diff: Mapped[bool] = mapped_column(sa.Boolean, default=False)  # reportable inline
+    finding_key: Mapped[str | None] = mapped_column(sa.Text, default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())

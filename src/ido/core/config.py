@@ -83,6 +83,22 @@ class Settings(BaseSettings):
     max_files: int = 60
     llm_fallback_model: str = ""  # optional, e.g. ollama/codellama
 
+    # Static analysis (lane static; spec TR-004). Semgrep runs by default
+    # with Ido's bundled rules; a missing binary or a failed run is recorded
+    # and the review continues (failure isolation). CodeQL is heavier (JVM +
+    # ~1 GB bundle, 10-40 s per language), so it is opt-in.
+    static_enabled: bool = True
+    semgrep_enabled: bool = True
+    semgrep_bin: str = "semgrep"
+    semgrep_extra_configs: str = ""  # comma-separated, e.g. "p/owasp-top-ten" (needs network)
+    semgrep_timeout: float = 60.0
+    codeql_enabled: bool = False
+    codeql_bin: str = "codeql"
+    codeql_timeout: float = 300.0
+    codeql_threads: int = 2
+    codeql_ram_mb: int = 4096
+    static_max_file_bytes: int = 512_000
+
     # Ops
     admin_token: str = ""
     worker_queues: str = "review,fix"
