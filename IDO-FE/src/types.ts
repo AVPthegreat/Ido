@@ -136,6 +136,12 @@ export interface Provenance {
   toolVersion: string | null;
   ruleId: string | null;
   pipeline: string | null;
+  /** CWE ids from the static rule (static findings only). */
+  cwe?: string[];
+  /** Every source after static/LLM fusion, e.g. ["Semgrep (rule, CWE-89)", "Security agent"]. */
+  contributors?: string[];
+  /** An agent finding folded into a static finding: that finding's key. */
+  mergedInto?: string | null;
 }
 
 export interface Finding {
@@ -212,4 +218,37 @@ export interface BenchmarkRun {
 
 export interface Benchmark extends Paged<BenchmarkRun> {
   targets: Record<string, number>;
+}
+
+/** One configuration in eval/results/bench/latest.json (GET /api/eval/bench/latest). */
+export interface BenchConfig {
+  provider: "none" | "real" | "fake";
+  model: string | null;
+  dataset: string;
+  split: string;
+  cases: number;
+  run_at: string;
+  report: string;
+  overall: {
+    cases: number;
+    errors: number;
+    bugs: number;
+    posted: number;
+    tp: number;
+    fp: number;
+    precision: number | null;
+    recall: number | null;
+    f1: number | null;
+    fpr_clean_prs: number | null;
+    line_grounding: number | null;
+    latency_ms_p50: number | null;
+    cost_usd_per_review: number | null;
+  };
+}
+
+export interface BenchLatest {
+  schema: number;
+  updated_at: string;
+  note: string;
+  configs: Record<string, BenchConfig>;
 }

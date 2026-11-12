@@ -34,7 +34,7 @@ from ido.db.models import (
 from ido.github.client import GitHubClient, GitHubError
 from ido.github.fake import FakeGitHubClient
 from ido.llm.budget import BudgetExceeded, BudgetGuard
-from ido.llm.client import LLMClient
+from ido.llm.client import LLMClient, LLMError
 from ido.llm.router import ModelRouter
 from ido.llm.schema import LLMUsage, TriageOutput
 from ido.mcp.enrich import maybe_enrich
@@ -76,7 +76,7 @@ def run_multi_pipeline(
     router: ModelRouter | None = None,
     budget: BudgetGuard | None = None,
 ) -> PipelineResult:
-    from ido.review.degrade import budget_note, record_budget_stop, usage_with_budget
+    from ido.review.degrade import llm_skip_reason, record_stop, stop_note, usage_with_budget
     from ido.review.judge import run_judge
     from ido.review.specialists import run_specialists_routed
     from ido.review.triage import TriageResult, run_triage, selected_specialists
@@ -98,11 +98,12 @@ def run_multi_pipeline(
         if budget is not None:
             budget.flush(session)
 
-    def budget_stop(exc: BudgetExceeded, stage: str) -> None:
+    def budget_stop(exc: BudgetExceeded | LLMError, stage: str) -> None:
+        """A cost cap or an LLM outage stopped an agent stage (TEST-010)."""
         nonlocal degraded_note
         if not degraded_note:
-            degraded_note = budget_note(exc, stage=stage)
-        record_budget_stop(session, job_id=job.id, exc=exc, stage=stage)
+            degraded_note = stop_note(exc, stage=stage)
+        record_stop(session, job_id=job.id, exc=exc, stage=stage)
         flush_spend()
         session.commit()
 
@@ -210,20 +211,41 @@ def run_multi_pipeline(
         ctx=ctx,
     )
 
+    # -- STATIC-ONLY DECISION (spec overflow rule; IDO_STATIC_ONLY) -----------
+    degraded_note = llm_skip_reason(
+        session,
+        job_id=job.id,
+        files=files,
+        path_allowed=cfg.path_allowed,
+        static_only=settings.static_only,
+        max_lines=settings.full_review_max_lines,
+        max_files=settings.full_review_max_files,
+    )
+
     # -- TRIAGE ---------------------------------------------------------------
-    try:
-        if budget is not None:
-            budget.preflight()
-        triage = run_triage(router.for_role("triage"), ctx)
-        roles = selected_specialists(triage, ctx)
-    except BudgetExceeded as exc:
+    if degraded_note:
         triage = TriageResult(
             output=TriageOutput(pr_type="code"),
             prompt_version="n/a",
-            usage=LLMUsage(model="none (budget)"),
+            usage=LLMUsage(model="none (static only)"),
         )
         roles = []
-        budget_stop(exc, "triage")
+    else:
+        try:
+            if budget is not None:
+                budget.preflight()
+            triage = run_triage(router.for_role("triage"), ctx)
+            roles = selected_specialists(triage, ctx)
+        except (BudgetExceeded, LLMError) as exc:
+            triage = TriageResult(
+                output=TriageOutput(pr_type="code"),
+                prompt_version="n/a",
+                usage=LLMUsage(
+                    model="none (budget)" if isinstance(exc, BudgetExceeded) else "none (LLM down)"
+                ),
+            )
+            roles = []
+            budget_stop(exc, "triage")
     flush_spend()
     audit(
         session,
@@ -244,8 +266,23 @@ def run_multi_pipeline(
     # -- SPECIALISTS (parallel; skipped entirely for docs-only PRs) -----------
     specialist_results, specialist_stops = run_specialists_routed(router, ctx, roles)
     if specialist_stops:
-        first_role, first_exc = next(iter(specialist_stops.items()))
-        budget_stop(first_exc, f"{first_role} specialist")
+        down = [r for r, e in specialist_stops.items() if isinstance(e, LLMError)]
+        if down and specialist_results and len(down) == len(specialist_stops):
+            # partial outage: the other agents' review is still posted
+            for role in down:
+                record_stop(
+                    session, job_id=job.id, exc=specialist_stops[role], stage=f"{role} specialist"
+                )
+            if not degraded_note:
+                degraded_note = (
+                    f"Partial AI review: the {', '.join(down)} specialist(s) could not run "
+                    "(the language model was unavailable). Findings below come from the "
+                    "other agents and static analysis."
+                )
+            session.commit()
+        else:
+            first_role, first_exc = next(iter(specialist_stops.items()))
+            budget_stop(first_exc, f"{first_role} specialist")
     flush_spend()
     drafts = []
     for agent in specialist_results.values():
@@ -326,40 +363,17 @@ def run_multi_pipeline(
         session.commit()
 
     # -- LEARNINGS v0: suppress repeat false positives before spending G2 ------
-    if settings.learnings_enabled and gate.postable:
-        from ido.verify.learnings import find_suppression
+    # (verifier rejections and human dismissals; static findings too, so a
+    # Semgrep hit a reviewer marked false positive is not re-posted)
+    if settings.learnings_enabled:
+        from ido.verify.learnings import apply_suppressions
 
-        suppressed_count = 0
-        for g in list(gate.postable):
-            suppression = find_suppression(session, repository_id=repository.id, g=g)
-            if suppression is not None:
-                g.gate_status = "rejected"
-                g.rejection_reason = (
-                    f"learned suppression (similarity {suppression.similarity:.2f} "
-                    f"to dismissed finding, learning #{suppression.learning_id})"
-                )
-                g.checks.append(
-                    CheckRecord(
-                        "learnings",
-                        CheckResult.fail,
-                        {
-                            "learning_id": suppression.learning_id,
-                            "similarity": suppression.similarity,
-                        },
-                    )
-                )
-                suppressed_count += 1
-        if suppressed_count:
-            audit(
-                session,
-                actor=ACTOR,
-                action="learnings_suppressed",
-                entity_type="review_job",
-                entity_id=job.id,
-                job_id=job.id,
-                payload={"suppressed": suppressed_count},
-            )
-            session.commit()
+        apply_suppressions(
+            session,
+            repository_id=repository.id,
+            job_id=job.id,
+            findings=list(gate.postable) + list(fusion.static),
+        )
 
     # -- G2 SKEPTICAL VERIFIER (batched; cross-model when routed) ---------------
     survivors = list(gate.postable)
@@ -367,7 +381,7 @@ def run_multi_pipeline(
     if survivors:
         try:
             verifier_result = run_verifier(router.for_role("verifier"), ctx, survivors)
-        except BudgetExceeded as exc:
+        except (BudgetExceeded, LLMError) as exc:
             budget_stop(exc, "verifier")
         flush_spend()
         confirmed = plausible = rejected = uncertain = 0
@@ -375,7 +389,7 @@ def run_multi_pipeline(
             verdict, justification = (
                 verifier_result.verdicts.get(g.external_key, ("UNCERTAIN", "no verdict returned"))
                 if verifier_result is not None
-                else ("UNCERTAIN", "verifier skipped: LLM budget reached (not posted)")
+                else ("UNCERTAIN", "verifier did not run (budget or LLM outage): not posted")
             )
             g.verifier = {"verdict": verdict, "justification": justification}
             if verdict == "CONFIRMED":
@@ -470,7 +484,7 @@ def run_multi_pipeline(
     if keepers:
         try:
             judge_result = run_judge(router.for_role("judge"), ctx, keepers)
-        except BudgetExceeded as exc:
+        except (BudgetExceeded, LLMError) as exc:
             budget_stop(exc, "judge")
         flush_spend()
         by_key = {g.external_key: g for g in keepers}
@@ -511,6 +525,15 @@ def run_multi_pipeline(
     posted = fusion.attach(
         gate, posted, max_inline=max_inline, severity_allowed=cfg.severity_allowed
     )[:max_inline]
+    audit(
+        session,
+        actor=ACTOR,
+        action="review_planned",
+        entity_type="review_job",
+        entity_id=job.id,
+        job_id=job.id,
+        payload={"pipeline": "multi", "post": [g.external_key for g in posted]},
+    )
 
     # -- STORE --------------------------------------------------------------------
     review = Review(
@@ -522,7 +545,11 @@ def run_multi_pipeline(
             **_models_meta(triage, specialist_results, verifier_result, judge_result),
             "routing": router.table(),
             "budget": budget.summary() if budget is not None else None,
-            "degraded": "static_only" if degraded_note else None,
+            "degraded": (
+                ("partial" if degraded_note.startswith("Partial") else "static_only")
+                if degraded_note
+                else None
+            ),
         },
         status=ReviewStatus.draft.value,
     )

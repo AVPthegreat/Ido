@@ -46,7 +46,8 @@ def _llm_info() -> dict[str, str]:
 
     settings = get_settings()
     configured = bool(settings.llm_api_key or settings.llm_base_url)
-    return {
-        "llm": "configured" if configured else "not configured (IDO_LLM_API_KEY unset)",
-        "pipeline": settings.pipeline,
-    }
+    if settings.static_only:
+        llm = "off (IDO_STATIC_ONLY: Semgrep/CodeQL only)"
+    else:
+        llm = "configured" if configured else "not configured (IDO_LLM_API_KEY unset)"
+    return {"llm": llm, "pipeline": settings.pipeline}

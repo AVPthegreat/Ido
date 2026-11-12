@@ -16,6 +16,7 @@ general memory system.
 from __future__ import annotations
 
 import re
+import uuid
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -101,3 +102,53 @@ def find_suppression(
         if sim >= OVERLAP_THRESHOLD and (best is None or sim > best.similarity):
             best = Suppression(learning_id=learning.id, similarity=round(sim, 3))
     return best
+
+
+def apply_suppressions(
+    session: Session,
+    *,
+    repository_id: int,
+    job_id: uuid.UUID,
+    findings: list[GatedFinding],
+    actor: str = "ido-worker",
+) -> int:
+    """Learnings v0 in both pipelines: reject candidates that repeat a claim
+    this repo already rejected (verifier) or a human dismissed / marked false
+    positive. Each suppressed finding gets a `learnings` gate check; one
+    `learnings_suppressed` audit event counts them. Returns the count."""
+    from ido.audit.service import audit
+    from ido.db.models import CheckResult
+    from ido.verify.gate import CheckRecord
+
+    suppressed = 0
+    for g in findings:
+        if not g.passed:
+            continue
+        hit = find_suppression(session, repository_id=repository_id, g=g)
+        if hit is None:
+            continue
+        g.gate_status = "rejected"
+        g.rejection_reason = (
+            f"learned suppression (similarity {hit.similarity:.2f} "
+            f"to dismissed finding, learning #{hit.learning_id})"
+        )
+        g.checks.append(
+            CheckRecord(
+                "learnings",
+                CheckResult.fail,
+                {"learning_id": hit.learning_id, "similarity": hit.similarity},
+            )
+        )
+        suppressed += 1
+    if suppressed:
+        audit(
+            session,
+            actor=actor,
+            action="learnings_suppressed",
+            entity_type="review_job",
+            entity_id=job_id,
+            job_id=job_id,
+            payload={"suppressed": suppressed},
+        )
+        session.commit()
+    return suppressed

@@ -269,6 +269,9 @@ class TestFindings:
             "toolVersion": None,
             "ruleId": None,
             "pipeline": "multi",
+            "cwe": [],
+            "contributors": [],
+            "mergedInto": None,
         }
         assert f["explanation"].startswith("The refund lookup")
         assert f["evidence"]["quotes"] and f["evidence"]["verifier"]["verdict"] == "CONFIRMED"
@@ -306,6 +309,40 @@ class TestFindings:
         body = c.get(f"/api/v1/findings/{f.id}", headers=_h(token)).json()
         assert body["source"]["kind"] == "tool" and body["source"]["name"] == "semgrep"
         assert body["source"]["ruleId"] == "py.secrets" and body["source"]["agentType"] is None
+
+    def test_static_provenance_as_the_static_lane_records_it(self, env) -> None:
+        """evidence.provenance (written by static/LLM fusion) drives the source tag."""
+        c, s, _ = env
+        token = _key(s, "v", "VIEWER")
+        f = s.get(Finding, _finding_id(s, "F-DEMQ1"))
+        f.evidence = {
+            **f.evidence,
+            "provenance": {
+                "static": [
+                    {
+                        "tool": "semgrep",
+                        "tool_version": "1.180.0",
+                        "rule_id": "ido.python.sql-injection.string-built-query",
+                        "cwe": ["CWE-89"],
+                    }
+                ],
+                "agents": ["Security agent"],
+                "sources": ["semgrep", "agent:Security agent"],
+            },
+        }
+        merged = s.get(Finding, _finding_id(s, "F-DEMQ2"))
+        merged.evidence = {**merged.evidence, "merged_into": "F-DEMQ1"}
+        s.commit()
+        src = c.get(f"/api/v1/findings/{f.id}", headers=_h(token)).json()["source"]
+        assert src["kind"] == "tool" and src["name"] == "semgrep"
+        assert src["toolVersion"] == "1.180.0" and src["cwe"] == ["CWE-89"]
+        assert src["ruleId"] == "ido.python.sql-injection.string-built-query"
+        assert src["contributors"] == [
+            "Semgrep (ido.python.sql-injection.string-built-query, CWE-89)",
+            "Security agent",
+        ]
+        other = c.get(f"/api/v1/findings/{merged.id}", headers=_h(token)).json()["source"]
+        assert other["kind"] == "agent" and other["mergedInto"] == "F-DEMQ1"
 
     def test_agent_findings_grouped_raw(self, env) -> None:
         c, s, _ = env

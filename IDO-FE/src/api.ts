@@ -6,6 +6,7 @@
 
 import type {
   AuditEvent,
+  BenchLatest,
   Benchmark,
   Finding,
   Me,
@@ -103,6 +104,20 @@ export async function request<T>(
   return data as T;
 }
 
+/** The public, read-only benchmark summary (no API key; not under /api/v1).
+ * Resolves to null when no measured benchmark exists yet (404). */
+export async function benchLatest(): Promise<BenchLatest | null> {
+  let resp: Response;
+  try {
+    resp = await fetch(`${API_BASE}/api/eval/bench/latest`, { headers: { Accept: "application/json" } });
+  } catch {
+    throw new ApiError(0, "NETWORK_ERROR", "Cannot reach the Ido API. Check your connection.", null);
+  }
+  if (resp.status === 404) return null;
+  if (!resp.ok) throw new ApiError(resp.status, "HTTP_ERROR", `Request failed (${resp.status}).`, null);
+  return (await resp.json()) as BenchLatest;
+}
+
 export const api = {
   me: (token?: string) => request<Me>("/me", { token }),
   summary: () => request<Summary>("/metrics/summary"),
@@ -124,4 +139,5 @@ export const api = {
     }),
   audit: (query?: Query) => request<Paged<AuditEvent>>("/audit-events", { query }),
   benchmark: (query?: Query) => request<Benchmark>("/metrics/benchmark", { query }),
+  benchLatest,
 };

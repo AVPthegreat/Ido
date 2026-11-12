@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 from ido.llm.budget import BudgetExceeded
-from ido.llm.client import LLMClient
+from ido.llm.client import LLMClient, LLMError
 from ido.llm.prompts import load_prompt
 from ido.llm.schema import ReviewerOutput
 from ido.review.agents import AgentResult
@@ -86,31 +86,33 @@ def run_specialists(
 
 def run_specialists_routed(
     router: ModelRouter, ctx: ReviewContext, roles: list[str]
-) -> tuple[dict[str, AgentResult], dict[str, BudgetExceeded]]:
+) -> tuple[dict[str, AgentResult], dict[str, BudgetExceeded | LLMError]]:
     """TR-005: each specialist on its agent's model (security / logic / quality).
 
-    A specialist refused by the budget is skipped (returned in the second
-    dict) while the others' results are kept; nothing else is swallowed.
+    A specialist refused by the budget, or whose model is unavailable after
+    retries (spec TEST-010, "partial review still posted"), is skipped
+    (returned in the second dict) while the others' results are kept;
+    nothing else is swallowed.
     """
     if not roles:
         return {}, {}
 
-    def one(role: str) -> AgentResult | BudgetExceeded:
+    def one(role: str) -> AgentResult | BudgetExceeded | LLMError:
         try:
             return run_specialist(router.for_specialist(role), role, ctx)
-        except BudgetExceeded as exc:
+        except (BudgetExceeded, LLMError) as exc:
             return exc
 
     with ThreadPoolExecutor(max_workers=min(4, len(roles))) as pool:
         futures = {role: pool.submit(one, role) for role in roles}
         outcomes = {role: fut.result() for role, fut in futures.items()}
     results: dict[str, AgentResult] = {}
-    stops: dict[str, BudgetExceeded] = {}
+    stops: dict[str, BudgetExceeded | LLMError] = {}
     for role in ROLE_PRIORITY:
         if role not in outcomes:
             continue
         out = outcomes[role]
-        if isinstance(out, BudgetExceeded):
+        if isinstance(out, (BudgetExceeded, LLMError)):
             stops[role] = out
         else:
             results[role] = out

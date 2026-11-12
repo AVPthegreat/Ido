@@ -147,6 +147,21 @@ class Provenance(ApiModel):
     tool_version: str | None
     rule_id: str | None
     pipeline: str | None
+    cwe: list[str] = Field(
+        default_factory=list, description="CWE ids from the static rule (static findings)."
+    )
+    contributors: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Every source behind this finding after static/LLM fusion, e.g. "
+            "['Semgrep (ido.python.sql-injection.string-built-query, CWE-89)', "
+            "'Security agent']. Empty for a plain agent finding."
+        ),
+    )
+    merged_into: str | None = Field(
+        default=None,
+        description="For an agent finding folded into a static finding: that finding's key.",
+    )
 
 
 class GateCheckOut(ApiModel):

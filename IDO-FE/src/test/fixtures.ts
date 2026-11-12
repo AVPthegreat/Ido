@@ -107,9 +107,12 @@ export const FINDINGS: Finding[] = [
       agentType: null,
       model: null,
       promptVersion: null,
-      toolVersion: "1.90.0",
+      toolVersion: "1.180.0",
       ruleId: "python.secrets",
       pipeline: "multi",
+      cwe: ["CWE-798"],
+      contributors: ["Semgrep (python.secrets, CWE-798)", "Security agent"],
+      mergedInto: null,
     },
   },
 ];

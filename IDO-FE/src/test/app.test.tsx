@@ -108,7 +108,9 @@ describe("pull request detail", () => {
     expect(within(card).getByText(/confirmed/)).toBeTruthy();
     const tool = screen.getByRole("article", { name: /Hardcoded key found by Semgrep/ });
     expect(within(tool).getByText(/Static tool: semgrep/)).toBeTruthy();
-    expect(within(tool).getByText(/rule python.secrets/)).toBeTruthy();
+    expect(within(tool).getByText(/rule python.secrets · CWE-798 · v1.180.0/)).toBeTruthy();
+    // static/LLM fusion: one finding, every source credited
+    expect(within(tool).getByText("Found by Semgrep (python.secrets, CWE-798) + Security agent")).toBeTruthy();
     // severity is text, not colour alone
     expect(screen.getByRole("region", { name: "critical findings" })).toBeTruthy();
     expect(screen.getByRole("region", { name: "high findings" })).toBeTruthy();
@@ -182,5 +184,36 @@ describe("benchmark", () => {
     expect(await screen.findByText("Simulated, not a model result")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Hide simulated runs"));
     expect(await screen.findByText("No benchmark runs yet")).toBeTruthy();
+  });
+});
+
+describe("bench_v1 summary", () => {
+  it("shows measured configurations against the targets, and an empty state", async () => {
+    const overall = {
+      cases: 45, errors: 0, bugs: 37, posted: 10, tp: 8, fp: 2,
+      precision: 0.8, recall: 0.216, f1: 0.34, fpr_clean_prs: 0.0, line_grounding: 1.0,
+      latency_ms_p50: 2500, cost_usd_per_review: 0,
+    };
+    signedIn((url) => {
+      if (url.pathname === "/api/eval/bench/latest")
+        return {
+          body: {
+            schema: 1, updated_at: "2026-11-12 18:00 UTC", note: "measured only",
+            configs: {
+              static: { provider: "none", model: null, dataset: "bench_v1", split: "all", cases: 45, run_at: "2026-11-12 18:00 UTC", report: "r.md", overall },
+            },
+          },
+        };
+      if (url.pathname === "/api/v1/metrics/benchmark")
+        return { body: { targets: { f1: 0.75, falsePositiveRate: 0.15, lineGroundingAccuracy: 0.98 }, data: [], pagination: { page: 1, perPage: 10, total: 0, totalPages: 1 } } };
+      return undefined;
+    });
+    window.location.hash = "#/benchmark";
+    render(<App />);
+    const row = (await screen.findByRole("rowheader", { name: /Static only \(Semgrep\/CodeQL\)/ })).closest("tr") as HTMLElement;
+    expect(within(row).getByText(/34\.0%/)).toBeTruthy();
+    expect(within(row).getAllByText("below target").length).toBe(1); // F1
+    expect(within(row).getAllByText("meets target").length).toBe(2); // FPR, grounding
+    expect(within(row).getByText("2.50 s")).toBeTruthy();
   });
 });

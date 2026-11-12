@@ -34,7 +34,7 @@ from ido.db.models import (
 from ido.github.client import GitHubClient, GitHubError
 from ido.github.fake import FakeGitHubClient
 from ido.llm.budget import BudgetExceeded, BudgetGuard
-from ido.llm.client import LLMClient
+from ido.llm.client import LLMClient, LLMError
 from ido.llm.router import ModelRouter
 from ido.mcp.enrich import maybe_enrich
 from ido.repo_config import RepoConfig
@@ -214,9 +214,10 @@ def _run_single(
     budget: BudgetGuard | None,
 ) -> PipelineResult:
     from ido.review.degrade import (
-        budget_note,
         empty_agent_result,
-        record_budget_stop,
+        llm_skip_reason,
+        record_stop,
+        stop_note,
         usage_with_budget,
     )
 
@@ -346,15 +347,29 @@ def _run_single(
     )
 
     # -- 5. ReviewerAgent v1 ------------------------------------------------
-    degraded_note = ""
-    try:
-        if budget is not None:
-            budget.preflight()
-        agent = run_reviewer(router.for_role("reviewer"), ctx)
-    except BudgetExceeded as exc:
-        agent = empty_agent_result()
-        degraded_note = budget_note(exc, stage="reviewer")
-        record_budget_stop(session, job_id=job.id, exc=exc, stage="reviewer")
+    # Static analysis only (spec overflow rule, TEST-010, cost caps): the
+    # agent is skipped or stopped, the static findings are still posted and
+    # the summary says why.
+    degraded_note = llm_skip_reason(
+        session,
+        job_id=job.id,
+        files=files,
+        path_allowed=cfg.path_allowed,
+        static_only=settings.static_only,
+        max_lines=settings.full_review_max_lines,
+        max_files=settings.full_review_max_files,
+    )
+    if degraded_note:
+        agent = empty_agent_result("static only")
+    else:
+        try:
+            if budget is not None:
+                budget.preflight()
+            agent = run_reviewer(router.for_role("reviewer"), ctx)
+        except (BudgetExceeded, LLMError) as exc:
+            agent = empty_agent_result("budget" if isinstance(exc, BudgetExceeded) else "LLM down")
+            degraded_note = stop_note(exc, stage="reviewer")
+            record_stop(session, job_id=job.id, exc=exc, stage="reviewer")
     if budget is not None:
         budget.flush(session)
     drafts = agent.output.findings
@@ -390,6 +405,17 @@ def _run_single(
     # static/LLM fusion: static findings are authoritative; matching LLM
     # findings fold into them (one comment, both sources credited)
     fusion = fuse(gate, static_report, static_files, agent_of=lambda _g: "Reviewer agent")
+    # learnings v0 (same rule as the multi pipeline): a claim this repo already
+    # rejected, or a human dismissed, is not posted again
+    if settings.learnings_enabled:
+        from ido.verify.learnings import apply_suppressions
+
+        apply_suppressions(
+            session,
+            repository_id=repository.id,
+            job_id=job.id,
+            findings=list(gate.postable) + list(fusion.static),
+        )
     post_order = fusion.attach(gate, max_inline=max_inline)
     severity_filtered = [g for g in gate.postable if not cfg.severity_allowed(g.draft.severity)]
     postable = [g for g in post_order if cfg.severity_allowed(g.draft.severity)]
@@ -407,6 +433,15 @@ def _run_single(
             "severity_threshold": cfg.severity_threshold,
             "static_fusion": fusion.audit_payload(),
         },
+    )
+    audit(
+        session,
+        actor=ACTOR,
+        action="review_planned",
+        entity_type="review_job",
+        entity_id=job.id,
+        job_id=job.id,
+        payload={"pipeline": "single", "post": [g.external_key for g in postable[:max_inline]]},
     )
     session.commit()
 

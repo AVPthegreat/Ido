@@ -185,6 +185,7 @@ class TestPipelineFlow:
             "static_analysis_completed",
             "review_produced",
             "gate_completed",
+            "review_planned",
             "review_posted",
             "job_finished",
         ]

@@ -8,11 +8,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-import httpx
 import pytest
 
 from ido.bench.metrics import CaseResult, aggregate, match, score_case
 from ido.bench.runner import BASE_SHA, HEAD_SHA, load_bench, run_bench
+from tests.static_support import requires_semgrep
 
 ROOT = Path(__file__).parents[2]
 DATASET = ROOT / "eval" / "datasets" / "bench_v1"
@@ -124,19 +124,46 @@ def test_unknown_cost_is_never_reported_as_zero() -> None:
 # --- runner + reports ------------------------------------------------------------
 
 
-def test_fake_run_writes_labelled_reports_and_never_touches_latest_for_llm(tmp_path) -> None:
+SUBSET = [
+    "clean_go_defer_close",
+    "clean_param_sql_filter",
+    "clean_subprocess_list_args",
+    "clean_yaml_safe_load_defaults",
+    "multi_bulk_import",
+    "logic_mutable_default_tags",
+    "logic_swallowed_payment_error",
+    "sec_hardcoded_cloud_key",
+]
+
+
+def _subset(tmp_path: Path) -> Path:
+    """8 cases (4 clean, 4 with bugs the fake provider's signals can see)."""
+    d = tmp_path / "subset" / "cases"
+    d.mkdir(parents=True)
+    for name in SUBSET:
+        (d / f"{name}.json").write_text((DATASET / "cases" / f"{name}.json").read_text())
+    return d.parent
+
+
+def test_fake_run_writes_labelled_reports_and_never_touches_latest_for_llm(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ido.core.config import get_settings
+
+    # LLM plumbing only: the static stage is covered by the `static` config tests
+    monkeypatch.setenv("IDO_STATIC_ENABLED", "false")
+    get_settings.cache_clear()
     out = run_bench(
-        dataset_dir=DATASET,
-        configs=["static", "single", "multi", "multi-mcp"],
+        dataset_dir=_subset(tmp_path),
+        configs=["signals", "single", "multi", "multi-mcp"],
         llm_mode="fake",
-        limit=8,
-        results_dir=tmp_path,
+        results_dir=tmp_path / "out",
     )
-    assert set(out["configs"]) == {"static", "single", "multi", "multi-mcp"}
+    assert set(out["configs"]) == {"signals", "single", "multi", "multi-mcp"}
     for name, c in out["configs"].items():
         assert c["overall"]["errors"] == 0, (name, [r["error"] for r in c["cases"]])
         assert c["overall"]["cases"] == 8
-    assert out["configs"]["static"]["measurement"] is True
+    assert out["configs"]["signals"]["measurement"] is True
     assert out["configs"]["single"]["measurement"] is False
     # the multi pipeline really ran its specialists (per-agent attribution works)
     agents = set(out["configs"]["multi"]["by_agent"])
@@ -145,38 +172,42 @@ def test_fake_run_writes_labelled_reports_and_never_touches_latest_for_llm(tmp_p
     assert "FAKE PROVIDER: plumbing check, not a measurement" in md
     assert "-FAKE" in out["paths"]["json"]
     assert Path(out["paths"]["chart"]).read_text().startswith("<svg")
-    latest = json.loads((tmp_path / "latest.json").read_text())
-    assert list(latest["configs"]) == ["static"]
+    latest = json.loads((tmp_path / "out" / "latest.json").read_text())
+    assert list(latest["configs"]) == ["signals"]
 
 
-def _openai_transport(model: str) -> httpx.MockTransport:
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert json.loads(request.content)["model"] == model
+def _completion_stub(seen_models: list[str]):
+    """A litellm.completion stand-in: a real ModelResponse with fixed usage."""
+    import litellm
+
+    def completion(**kwargs):
+        seen_models.append(kwargs["model"])
         content = {"findings": [], "summary": "ok"}
-        return httpx.Response(
-            200,
-            json={
-                "model": model,
-                "choices": [{"message": {"content": json.dumps(content)}}],
-                "usage": {"prompt_tokens": 1000, "completion_tokens": 200, "total_tokens": 1200},
-            },
+        if "TriageAgent" in kwargs["messages"][0]["content"]:
+            content = {"pr_type": "code", "run_specialists": ["security", "correctness"]}
+        return litellm.ModelResponse(
+            model=kwargs["model"],
+            choices=[{"message": {"role": "assistant", "content": json.dumps(content)}}],
+            usage={"prompt_tokens": 1000, "completion_tokens": 200, "total_tokens": 1200},
         )
 
-    return httpx.MockTransport(handler)
+    return completion
 
 
 def test_real_provider_path_end_to_end_with_mocked_http(tmp_path) -> None:
-    """`--llm real` minus the network: the real OpenAI-compatible client, real
-    pricing, measurement=True, latest.json updated."""
-    from ido.llm.client import OpenAICompatibleClient
+    """`--llm real` minus the network: the real LiteLLM client, real pricing,
+    measurement=True, latest.json updated."""
+    from ido.llm.client import LiteLLMClient
 
-    def factory() -> OpenAICompatibleClient:
-        return OpenAICompatibleClient(
+    seen: list[str] = []
+
+    def factory() -> LiteLLMClient:
+        return LiteLLMClient(
             api_key="not-a-key",
-            base_url="https://llm.invalid/v1",
             model="claude-sonnet-5-5",
             cache=False,
-            http=httpx.Client(transport=_openai_transport("claude-sonnet-5-5")),
+            completion=_completion_stub(seen),
+            sleep=lambda _s: None,
         )
 
     out = run_bench(
@@ -194,6 +225,47 @@ def test_real_provider_path_end_to_end_with_mocked_http(tmp_path) -> None:
     assert "-measured" in out["paths"]["json"]
     latest = json.loads((tmp_path / "latest.json").read_text())
     assert latest["configs"]["single"]["model"] == "claude-sonnet-5-5"
+
+
+def test_real_run_uses_per_agent_routing(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`--llm real` builds the worker's router (TR-005): the security agent and
+    the others run on their own models, and the report names the routing."""
+    from ido.core.config import get_settings
+    from ido.llm.client import LiteLLMClient
+
+    seen: list[str] = []
+    stub = _completion_stub(seen)
+    monkeypatch.setenv("IDO_LLM_API_KEY", "not-a-key")
+    get_settings.cache_clear()
+    monkeypatch.setattr(LiteLLMClient, "_call_completion", lambda self, **kw: stub(**kw))
+    out = run_bench(
+        dataset_dir=DATASET, configs=["multi"], llm_mode="real", limit=2, results_dir=tmp_path
+    )
+    multi = out["configs"]["multi"]
+    assert multi["routing"]["security"] == "anthropic/claude-sonnet-5-5"
+    assert multi["routing"]["triage"] == "anthropic/claude-haiku-5-5"
+    assert {"anthropic/claude-sonnet-5-5", "anthropic/claude-haiku-5-5"} <= set(seen)
+    assert multi["overall"]["errors"] == 0
+
+
+def test_real_run_stops_at_the_spend_ceiling(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from ido.bench.runner import SpendCeilingReached
+    from ido.core.config import get_settings
+    from ido.llm.client import LiteLLMClient
+
+    stub = _completion_stub([])
+    monkeypatch.setenv("IDO_LLM_API_KEY", "not-a-key")
+    get_settings.cache_clear()
+    monkeypatch.setattr(LiteLLMClient, "_call_completion", lambda self, **kw: stub(**kw))
+    with pytest.raises(SpendCeilingReached):
+        run_bench(
+            dataset_dir=DATASET,
+            configs=["single"],
+            llm_mode="real",
+            limit=5,
+            results_dir=tmp_path,
+            max_usd=0.0001,
+        )
 
 
 def test_unknown_config_rejected(tmp_path) -> None:
@@ -259,11 +331,11 @@ def test_bench_latest_endpoint(tmp_path, monkeypatch) -> None:
     client = TestClient(create_app())
     assert client.get("/api/eval/bench/latest").status_code == 404
     run_bench(
-        dataset_dir=DATASET, configs=["static"], llm_mode="fake", limit=5, results_dir=tmp_path
+        dataset_dir=DATASET, configs=["signals"], llm_mode="fake", limit=5, results_dir=tmp_path
     )
     resp = client.get("/api/eval/bench/latest")
     assert resp.status_code == 200
-    assert resp.json()["configs"]["static"]["cases"] == 5
+    assert resp.json()["configs"]["signals"]["cases"] == 5
 
 
 def test_fake_github_serves_base_and_head_files() -> None:
@@ -274,3 +346,30 @@ def test_fake_github_serves_base_and_head_files() -> None:
     head = gh.get_file_contents("x/y", "crm/contacts.py", ref=HEAD_SHA)
     base = gh.get_file_contents("x/y", "crm/contacts.py", ref=BASE_SHA)
     assert "if user is None" in base and "if user is None" not in head
+
+
+@requires_semgrep
+def test_static_config_runs_semgrep_through_the_pipeline(tmp_path) -> None:
+    """`static` = the real pipeline in static-only mode (Semgrep), no LLM."""
+    cases = [c.case_id for c in load_bench(DATASET)]
+    out = run_bench(dataset_dir=DATASET, configs=["static"], llm_mode="fake", results_dir=tmp_path)
+    static = out["configs"]["static"]
+    assert static["measurement"] is True and static["overall"]["errors"] == 0
+    assert static["overall"]["cases"] == len(cases)
+    by_case = {c["case_id"]: c for c in static["cases"]}
+    # the parameterised %s query is the bait: no comment on it
+    assert by_case["clean_param_sql_filter"]["fp"] == 0
+    assert any(
+        p["agent"].startswith("static:semgrep") for c in static["cases"] for p in c["posted"]
+    )
+
+
+def test_static_config_without_semgrep_is_an_error_not_a_zero(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("IDO_SEMGREP_BIN", "/nonexistent/semgrep")
+    from ido.core.config import get_settings
+
+    get_settings.cache_clear()
+    out = run_bench(
+        dataset_dir=DATASET, configs=["static"], llm_mode="fake", limit=2, results_dir=tmp_path
+    )
+    assert out["configs"]["static"]["overall"]["errors"] == 2

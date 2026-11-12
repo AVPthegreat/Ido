@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Empty, ErrorState, Loading, PageHeader, Pager } from "../components/ui";
 import { formatDate, pct, useAsync } from "../lib";
-import type { BenchmarkRun } from "../types";
+import type { BenchConfig, BenchmarkRun } from "../types";
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -106,6 +106,106 @@ function RunCard({ run, targets }: { run: BenchmarkRun; targets: Record<string, 
   );
 }
 
+const CONFIG_LABELS: Record<string, string> = {
+  static: "Static only (Semgrep/CodeQL)",
+  signals: "Built-in regex signals",
+  single: "Single reviewer agent",
+  multi: "Multi-agent",
+  "multi-mcp": "Multi-agent + MCP context",
+  pragent: "PR-Agent baseline",
+};
+
+function BenchTable({ configs }: { configs: Record<string, BenchConfig> }) {
+  const rows = Object.entries(configs);
+  return (
+    <div className="card overflow-x-auto p-0">
+      <table className="w-full min-w-[720px] text-left text-sm">
+        <caption className="p-3 text-left text-sm text-slate-600 dark:text-slate-300">
+          Latest measured result per configuration on the labelled known-bug dataset (bench_v1).
+        </caption>
+        <thead className="border-b border-slate-200 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+          <tr>
+            <th scope="col" className="p-3">Configuration</th>
+            <th scope="col" className="p-3">Cases</th>
+            <th scope="col" className="p-3">Precision</th>
+            <th scope="col" className="p-3">Recall</th>
+            <th scope="col" className="p-3">F1 (target 75%)</th>
+            <th scope="col" className="p-3">FPR, clean PRs (target 15% max)</th>
+            <th scope="col" className="p-3">Line grounding (target 98%)</th>
+            <th scope="col" className="p-3">p50 latency</th>
+            <th scope="col" className="p-3">Cost / PR</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([name, c]) => {
+            const o = c.overall;
+            return (
+              <tr key={name} className="border-b border-slate-100 last:border-0 dark:border-slate-800">
+                <th scope="row" className="p-3 font-medium">
+                  {CONFIG_LABELS[name] ?? name}
+                  <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">
+                    {c.model ?? "no LLM"} · {c.split} · {c.run_at}
+                  </span>
+                </th>
+                <td className="p-3">
+                  {o.cases}
+                  {o.errors > 0 && (
+                    <span className="block text-xs text-red-800 dark:text-red-300">{o.errors} error(s)</span>
+                  )}
+                </td>
+                <td className="p-3">
+                  <Verdict value={o.precision} />
+                </td>
+                <td className="p-3">
+                  <Verdict value={o.recall} />
+                </td>
+                <td className="p-3">
+                  <Verdict value={o.f1} target={0.75} />
+                </td>
+                <td className="p-3">
+                  <Verdict value={o.fpr_clean_prs} target={0.15} lowerIsBetter />
+                </td>
+                <td className="p-3">
+                  <Verdict value={o.line_grounding} target={0.98} />
+                </td>
+                <td className="p-3">
+                  {o.latency_ms_p50 !== null ? `${(o.latency_ms_p50 / 1000).toFixed(2)} s` : "n/a"}
+                </td>
+                <td className="p-3">
+                  {o.cost_usd_per_review !== null ? `$${o.cost_usd_per_review.toFixed(4)}` : "unknown"}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function BenchLatestSection() {
+  const res = useAsync(() => api.benchLatest(), []);
+  return (
+    <section aria-labelledby="bench-latest" className="mb-8">
+      <h2 id="bench-latest" className="mb-2 text-lg font-semibold">
+        Known-bug benchmark (bench_v1)
+      </h2>
+      {res.loading && !res.data ? (
+        <Loading label="Loading the benchmark summary" />
+      ) : res.error ? (
+        <ErrorState error={res.error} onRetry={res.reload} />
+      ) : !res.data || Object.keys(res.data.configs).length === 0 ? (
+        <Empty title="No measured benchmark yet">
+          Run <code>ido eval run --config static,single,multi --llm real</code>. Only measured runs are
+          shown here, never the offline fake provider.
+        </Empty>
+      ) : (
+        <BenchTable configs={res.data.configs} />
+      )}
+    </section>
+  );
+}
+
 export function Benchmark() {
   const [page, setPage] = useState(1);
   const [realOnly, setRealOnly] = useState(false);
@@ -119,9 +219,11 @@ export function Benchmark() {
         </label>
       </PageHeader>
       <p className="-mt-3 mb-4 text-sm text-slate-600 dark:text-slate-300">
-        Results of the evaluation harness on the known-bug dataset, against the project targets: F1 ≥ 75%,
-        false-positive rate ≤ 15%, line grounding ≥ 98%.
+        Results on the known-bug datasets, against the project targets: F1 ≥ 75%, false-positive rate ≤ 15%,
+        line grounding ≥ 98%.
       </p>
+      <BenchLatestSection />
+      <h2 className="mb-2 text-lg font-semibold">Smoke harness runs (tiny dataset)</h2>
       {res.loading && !res.data ? (
         <Loading label="Loading benchmark runs" />
       ) : res.error ? (

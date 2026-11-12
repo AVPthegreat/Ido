@@ -6,8 +6,13 @@ Replays every labelled case through the REAL pipeline code (fake GitHub
 transport, sqlite state) once per configuration and scores posted comments
 against the ground truth:
 
-  static     the deterministic static layer alone (no LLM): the spec's
-             "static-analysis-only baseline"
+  static     the deterministic static layer alone, no LLM: the real pipeline in
+             static-analysis-only mode (Semgrep with Ido's rules, plus CodeQL
+             when IDO_CODEQL_ENABLED=true). The spec's "static-analysis-only
+             baseline". A case where Semgrep is unavailable is an error, never
+             a silent zero.
+  signals    the old built-in regex signals (verify/static.py) alone, kept as a
+             floor for comparison
   single     one reviewer agent (IDO_PIPELINE=single)
   multi      triage -> specialists -> G0 -> verifier -> judge (IDO_PIPELINE=multi)
   multi-mcp  multi, with agent context gathered through Ido's MCP server
@@ -19,6 +24,9 @@ Honesty rules baked in:
   - `latest.json` is only updated by measurements: an LLM-free config, or an
     LLM config with `--llm real`.
   - The ground truth never reaches any provider; the fake sees only prompts.
+  - `--llm real` uses the worker's per-agent routing (`build_router()`, one
+    model per agent) and stops once the run's recorded spend passes
+    `max_usd` (CLI `--max-usd`, default $10).
 """
 
 from __future__ import annotations
@@ -52,7 +60,12 @@ BENCH_VERSION = "2.0.0"
 HEAD_SHA = "e" * 40
 BASE_SHA = "f" * 40
 LLM_CONFIGS = {"single", "multi", "multi-mcp"}
-ALL_CONFIGS = ["static", "single", "multi", "multi-mcp", "pragent"]
+ALL_CONFIGS = ["static", "signals", "single", "multi", "multi-mcp", "pragent"]
+DEFAULT_MAX_USD = 10.0
+
+
+class SpendCeilingReached(RuntimeError):
+    """The benchmark's own spend ceiling (separate from the worker's caps)."""
 
 
 @dataclass
@@ -139,7 +152,7 @@ def _ensure_tables(engine: Any) -> None:
     Base.metadata.create_all(engine)
 
 
-def run_static_case(case: BenchCase) -> CaseResult:
+def run_signals_case(case: BenchCase) -> CaseResult:
     from ido.mcp.tools import static_signal_findings
     from ido.review.diffmodel import parse_files
 
@@ -179,7 +192,31 @@ def _attribute(finding: Any, records: list) -> str:
     return "unknown"
 
 
-def run_pipeline_case(case: BenchCase, llm: RecordingLLM, uid: int, config: str) -> CaseResult:
+def _ceiling_cost(r: CaseResult) -> float:
+    """Spend counted against --max-usd. A model without a known price is
+    charged the worker's conservative fallback rate, never $0, so an unknown
+    price can not bypass the ceiling."""
+    if r.cost_usd is not None:
+        return r.cost_usd
+    from ido.core.config import get_settings
+
+    s = get_settings()
+    return (
+        r.prompt_tokens * s.llm_unknown_input_usd_per_mtok
+        + r.completion_tokens * s.llm_unknown_output_usd_per_mtok
+    ) / 1_000_000
+
+
+def _static_agent(finding: Any) -> str:
+    """'static:<tool>' for a finding the static layer produced (fused or not)."""
+    prov = (finding.evidence or {}).get("provenance") or {}
+    tools = [s.get("tool") for s in prov.get("static") or [] if s.get("tool")]
+    return f"static:{'+'.join(sorted(set(tools)))}" if tools else ""
+
+
+def run_pipeline_case(
+    case: BenchCase, llm: RecordingLLM, uid: int, config: str, router: Any = None
+) -> CaseResult:
     from ido.db.models import (
         AuditEvent,
         Finding,
@@ -225,6 +262,7 @@ def run_pipeline_case(case: BenchCase, llm: RecordingLLM, uid: int, config: str)
             github=fake_github(case),
             post=False,
             repo_config=RepoConfig(),
+            router=router,
         )
         review = session.scalar(select(Review).where(Review.review_job_id == job.id))
         if review is None:
@@ -236,15 +274,26 @@ def run_pipeline_case(case: BenchCase, llm: RecordingLLM, uid: int, config: str)
                 )
             )
         )
-        if config.startswith("multi"):
-            # multi: posted = what the judge chose to post (code-capped budget)
-            judged = session.scalar(
+        # posted = what the pipeline decided to post, after the judge (multi),
+        # static/LLM fusion, learnings, severity threshold and the comment
+        # budget: the `review_planned` audit event both pipelines write
+        planned = session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.job_id == job.id, AuditEvent.action == "review_planned"
+            )
+        )
+        keys = set((planned.payload or {}).get("post", [])) if planned else set()
+        rows = [r for r in rows if r.external_key in keys]
+        if config == "static":
+            ran = session.scalar(
                 select(AuditEvent).where(
-                    AuditEvent.job_id == job.id, AuditEvent.action == "judge_completed"
+                    AuditEvent.job_id == job.id,
+                    AuditEvent.action == "static_analysis_completed",
                 )
             )
-            keys = set((judged.payload or {}).get("post", [])) if judged else set()
-            rows = [r for r in rows if r.external_key in keys]
+            runs = (ran.payload or {}).get("runs", []) if ran else []
+            if not any(r.get("tool") == "semgrep" and r.get("status") == "ok" for r in runs):
+                raise RuntimeError(f"semgrep did not run: {runs}")
         records = list(llm.records)
         for r in rows:
             posted.append(
@@ -255,7 +304,7 @@ def run_pipeline_case(case: BenchCase, llm: RecordingLLM, uid: int, config: str)
                     "category": r.category,
                     "severity": r.severity,
                     "title": r.title,
-                    "agent": _attribute(r, records),
+                    "agent": _static_agent(r) or _attribute(r, records),
                     "evidence": list((r.evidence or {}).get("quotes") or []),
                 }
             )
@@ -324,6 +373,7 @@ def run_bench(
     results_dir: str | Path = "eval/results/bench",
     llm_factory: Any = None,
     pragent_python: str | None = None,
+    max_usd: float = DEFAULT_MAX_USD,
 ) -> dict:
     """Run the configurations and write JSON + Markdown + SVG charts."""
     from ido.bench import report
@@ -335,7 +385,11 @@ def run_bench(
     if limit:
         cases = cases[:limit]
 
+    from ido.bench.providers import recording_router
+    from ido.llm.router import ModelRouter
+
     inner = None
+    routed = None  # per-agent ModelRouter for --llm real (TR-005)
     if any(c in LLM_CONFIGS for c in configs):
         if llm_factory is not None:
             inner = llm_factory()
@@ -344,18 +398,30 @@ def run_bench(
 
             inner = BenchFakeLLM()
         else:
-            from ido.bench.providers import make_real_llm
+            from ido.bench.providers import make_real_router
 
-            inner = make_real_llm()
-    model = getattr(inner, "model", None)
+            routed = make_real_router()
+    routing: dict[str, str] | None = routed.table() if routed is not None else None
+    if routing is not None:
+        model: str | None = ", ".join(sorted(set(routing.values())))
+    else:
+        model = getattr(inner, "model", None)
 
     started = datetime.now(UTC)
     out_configs: dict[str, dict] = {}
     for config in configs:
         results: list[CaseResult]
         provider = "none"
-        if config == "static":
-            results = [run_static_case(c) for c in cases]
+        if config == "signals":
+            results = [run_signals_case(c) for c in cases]
+        elif config == "static":
+            from ido.llm.client import NoLLM
+
+            llm = RecordingLLM(NoLLM())
+            with settings_env(IDO_STATIC_ONLY="true", IDO_PIPELINE="single"):
+                results = [
+                    run_pipeline_case(c, llm, 800000 + i, config) for i, c in enumerate(cases)
+                ]
         elif config == "pragent":
             from ido.bench.pragent import run_pragent_cases
 
@@ -363,24 +429,41 @@ def run_bench(
             results = run_pragent_cases(cases, python=pragent_python, fake=llm_mode == "fake")
         else:
             provider = "fake" if llm_mode == "fake" else "real"
-            assert inner is not None
-            llm = RecordingLLM(inner)
+            if routed is not None:
+                llm, router = recording_router(routed)
+            else:
+                assert inner is not None
+                llm = RecordingLLM(inner)
+                router = ModelRouter.single(llm)
             env = {
                 "IDO_PIPELINE": "single" if config == "single" else "multi",
                 "IDO_CONTEXT_VIA_MCP": "true" if config == "multi-mcp" else "false",
                 "IDO_MCP_TRANSPORT": "inprocess",
             }
+            results = []
             with settings_env(**env):
-                results = [
-                    run_pipeline_case(c, llm, 900000 + i, config) for i, c in enumerate(cases)
-                ]
+                for i, c in enumerate(cases):
+                    if provider == "real":
+                        done = [r for cfg in out_configs.values() for r in cfg["_results"]]
+                        spent = sum(_ceiling_cost(r) for r in done + results)
+                        if spent > max_usd:
+                            raise SpendCeilingReached(
+                                f"benchmark stopped before case {c.case_id} of {config}: "
+                                f"recorded spend ${spent:.2f} passed --max-usd ${max_usd:.2f}"
+                            )
+                    results.append(run_pipeline_case(c, llm, 900000 + i, config, router=router))
         summary = _summarise(results, cases)
         summary["provider"] = provider
         summary["model"] = (
             model if config in LLM_CONFIGS else ("pr-agent" if config == "pragent" else None)
         )
         summary["measurement"] = provider in ("none", "real")
+        if routing is not None and config in LLM_CONFIGS:
+            summary["routing"] = routing
+        summary["_results"] = results
         out_configs[config] = summary
+    for summary in out_configs.values():
+        summary.pop("_results", None)
 
     payload = {
         "bench_version": BENCH_VERSION,
@@ -390,6 +473,7 @@ def run_bench(
         "cases": len(cases),
         "llm": llm_mode,
         "model": model,
+        "routing": routing,
         "started_at": started.strftime("%Y-%m-%d %H:%M UTC"),
         "finished_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "configs": out_configs,

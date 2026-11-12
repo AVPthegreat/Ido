@@ -60,7 +60,8 @@ def main() -> None:
     eval_run.add_argument(
         "--config",
         default="static,single,multi",
-        help="Comma list of: static, single, multi, multi-mcp, pragent",
+        help="Comma list of: static (Semgrep/CodeQL only), signals (built-in regexes), "
+        "single, multi, multi-mcp, pragent",
     )
     eval_run.add_argument(
         "--split", choices=["all", "tuning", "heldout"], default="all", help="Dataset split"
@@ -76,6 +77,12 @@ def main() -> None:
         "check, never a result); 'oracle' only for 'tiny'",
     )
     eval_run.add_argument("--limit", type=int, default=None, help="Only the first N cases")
+    eval_run.add_argument(
+        "--max-usd",
+        type=float,
+        default=10.0,
+        help="(run, --llm real) stop the benchmark once recorded spend passes this (default $10)",
+    )
     eval_run.add_argument("--results-dir", default=None, help="Where reports are written")
     eval_run.add_argument(
         "--pragent-python", default=None, help="PR-Agent venv python (or IDO_PRAGENT_PYTHON)"
@@ -162,6 +169,7 @@ def main() -> None:
             print(f"\nreport written to {args.out}")
 
     elif args.command == "demo":
+        import os
         import tempfile
         from pathlib import Path
 
@@ -169,6 +177,11 @@ def main() -> None:
         from ido.review.local import run_local_review
 
         _set_pipeline(args.pipeline)
+        # the canned demo shows the agents even on a static-only deployment
+        os.environ["IDO_STATIC_ONLY"] = "false"
+        from ido.core.config import get_settings
+
+        get_settings.cache_clear()
         with tempfile.TemporaryDirectory(prefix="ido-demo-") as tmp:
             repo = make_demo_repo(Path(args.dir) if args.dir else Path(tmp) / "payments-demo")
             _, report = run_local_review(
@@ -196,6 +209,7 @@ def main() -> None:
                 limit=args.limit,
                 results_dir=args.results_dir or "eval/results/bench",
                 pragent_python=args.pragent_python,
+                max_usd=args.max_usd,
             )
         except (ConfigurationError, RuntimeError, ValueError) as exc:
             raise SystemExit(
@@ -219,19 +233,22 @@ def main() -> None:
 
         from ido.db.session import get_engine
         from ido.eval.harness import run_eval
-        from ido.llm.client import OpenAICompatibleClient
+        from ido.llm.client import LLMClient
         from ido.llm.oracle import OracleLLM
+        from ido.llm.router import ModelRouter, build_router
 
+        eval_router: ModelRouter | None = None
         if args.llm == "oracle":
-            eval_llm: OpenAICompatibleClient | OracleLLM = OracleLLM()
+            eval_llm: LLMClient = OracleLLM()
             simulated = True
         elif args.llm == "fake":
             raise SystemExit("--llm fake is for 'ido eval run'; tiny supports real or oracle")
         else:
             try:
-                eval_llm = OpenAICompatibleClient(
-                    cache=True  # caching is safe: prompts are hashed
-                )
+                # the worker's per-agent routing (TR-005); caching is safe:
+                # prompts are hashed
+                eval_router = build_router(cache=True)
+                eval_llm = eval_router.default
             except ConfigurationError as exc:
                 raise SystemExit(
                     f"eval with a real LLM needs provider settings: {exc}\n"
@@ -251,6 +268,7 @@ def main() -> None:
                 results_dir=args.results_dir or "eval/results",
                 simulated=simulated,
                 persist=not args.no_db,
+                router=eval_router,
             )
         finally:
             if not args.no_db:

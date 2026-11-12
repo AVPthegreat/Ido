@@ -269,6 +269,22 @@ class LiteLLMClient:
         return parsed, total_usage
 
 
+class NoLLM:
+    """The client used in static-analysis-only mode (IDO_STATIC_ONLY).
+
+    The pipelines skip every agent stage in that mode, so this is never
+    called; if it were, it fails like an unavailable model (LLMError), which
+    the pipelines already degrade on.
+    """
+
+    model = "none (static only)"
+
+    def structured(
+        self, *, system: str, user: str, schema: type[T], temperature: float | None = None
+    ) -> tuple[T, LLMUsage]:
+        raise LLMError("no LLM in static-analysis-only mode (IDO_STATIC_ONLY)")
+
+
 # Backwards-compatible name: the hand-written OpenAI-compatible HTTP client was
 # replaced by LiteLLM (which speaks the same providers and many more).
 OpenAICompatibleClient = LiteLLMClient

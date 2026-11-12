@@ -9,8 +9,9 @@ function SourceTag({ f }: { f: Finding }) {
   const s = f.source;
   const detail =
     s.kind === "tool"
-      ? [s.ruleId && `rule ${s.ruleId}`, s.toolVersion && `v${s.toolVersion}`]
+      ? [s.ruleId && `rule ${s.ruleId}`, ...(s.cwe ?? []), s.toolVersion && `v${s.toolVersion}`]
       : [s.agentType && `${s.agentType} agent`, s.model, s.promptVersion && `prompt ${s.promptVersion}`];
+  const fused = (s.contributors ?? []).length > 1;
   return (
     <span className="inline-flex flex-wrap items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
       {s.kind === "tool" ? <Wrench aria-hidden size={13} /> : <Bot aria-hidden size={13} />}
@@ -18,6 +19,8 @@ function SourceTag({ f }: { f: Finding }) {
         {s.kind === "tool" ? "Static tool" : "Agent"}: {s.name}
       </span>
       {detail.filter(Boolean).length > 0 && <span>({detail.filter(Boolean).join(" · ")})</span>}
+      {fused && <span className="w-full">Found by {s.contributors!.join(" + ")}</span>}
+      {s.mergedInto && <span className="w-full">Merged into static finding {s.mergedInto}</span>}
     </span>
   );
 }

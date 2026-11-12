@@ -363,9 +363,9 @@ def context_block(report: StaticReport, *, limit: int = 20) -> str:
     if not items:
         return ""
     lines = [
-        "Deterministic static analysis already reported the issues below on the changed "
-        "lines. They will be posted. Do not report them again as new findings; add a "
-        "finding only for a different problem or root cause.",
+        "Static analysis (Semgrep/CodeQL) results on the changed lines. Ido posts these "
+        "itself as authoritative findings (see 'Static-analysis evidence' in your "
+        "instructions for how to use them).",
     ]
     for f in items:
         cwe = f", {', '.join(f.cwe)}" if f.cwe else ""

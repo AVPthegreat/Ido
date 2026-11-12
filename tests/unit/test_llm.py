@@ -72,7 +72,7 @@ class TestExtractJson:
 class TestPromptLoading:
     def test_reviewer_prompt_has_version(self) -> None:
         text, version = load_prompt("reviewer")
-        assert version == "v1"
+        assert version == "v2"  # v2: static-analysis evidence section
         assert "PROMPT_VERSION" not in text
         assert "untrusted_source" in text
         assert "Output contract" in text

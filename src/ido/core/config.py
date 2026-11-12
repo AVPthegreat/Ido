@@ -119,6 +119,14 @@ class Settings(BaseSettings):
     max_usd_per_installation_day: float = 1.00
     max_changed_lines: int = 1500
     max_files: int = 60
+    # Spec "Diff Ingestion Limits & Guardrails": diffs over 1,000 changed
+    # lines or 20 files skip the LLM agents entirely and fall back to static
+    # analysis only, with a summary note on the PR saying why.
+    full_review_max_lines: int = 1000  # env: IDO_FULL_REVIEW_MAX_LINES
+    full_review_max_files: int = 20  # env: IDO_FULL_REVIEW_MAX_FILES
+    # Run without any LLM: every review is Semgrep/CodeQL only and says so on
+    # the PR. Needs no API key (useful before a key exists, or to stop spend).
+    static_only: bool = False  # env: IDO_STATIC_ONLY
     llm_fallback_model: str = ""  # optional, e.g. ollama/codellama
 
     # Static analysis (lane static; spec TR-004). Semgrep runs by default

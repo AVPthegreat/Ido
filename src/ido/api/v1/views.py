@@ -52,7 +52,7 @@ AGENT_TYPE_BY_CATEGORY = {
     "correctness": "logic",
     "concurrency": "logic",
     "contract": "logic",
-    "performance": "logic",
+    "performance": "quality",  # same mapping as ido.llm.router.SPECIALIST_AGENT
     "tests": "quality",
     "style": "quality",
 }
@@ -66,6 +66,7 @@ _AGGREGATING_ACTIONS = {
     "judge_completed",
     "review_produced",
     "review_stored",
+    "review_planned",
 }
 
 
@@ -375,6 +376,9 @@ def _tool_name(f: Finding) -> str | None:
         if isinstance(value, str) and value.lower() in STATIC_TOOLS:
             return value.lower()
     ev = f.evidence or {}
+    static = _static_meta(ev)
+    if static:
+        return str(static[0].get("tool") or "static").lower()
     src = ev.get("source") if isinstance(ev, dict) else None
     if isinstance(src, dict):
         name = str(src.get("tool") or src.get("name") or "").lower()
@@ -385,6 +389,32 @@ def _tool_name(f: Finding) -> str | None:
     return None
 
 
+_TOOL_LABELS = {"semgrep": "Semgrep", "codeql": "CodeQL"}
+
+
+def _static_meta(ev: Any) -> list[dict[str, Any]]:
+    """evidence.provenance.static: what the static lane records on a finding
+    it produced (one entry per tool result fused into it)."""
+    if not isinstance(ev, dict):
+        return []
+    prov = ev.get("provenance")
+    static = prov.get("static") if isinstance(prov, dict) else None
+    return [m for m in static if isinstance(m, dict)] if isinstance(static, list) else []
+
+
+def _contributors(ev: dict[str, Any]) -> list[str]:
+    prov = ev.get("provenance") if isinstance(ev.get("provenance"), dict) else {}
+    out: list[str] = []
+    for meta in _static_meta(ev):
+        tool = str(meta.get("tool") or "")
+        detail = ", ".join(
+            [str(meta.get("rule_id") or ""), *[str(c) for c in meta.get("cwe", [])[:1]]]
+        )
+        out.append(f"{_TOOL_LABELS.get(tool, tool)} ({detail})")
+    out += [str(a) for a in (prov or {}).get("agents", []) if a]
+    return out
+
+
 def provenance(f: Finding, review: Review | None) -> Provenance:
     models: dict[str, Any] = (review.models if review else None) or {}
     pipeline = str(models.get("pipeline") or ("single" if "reviewer" in models else "")) or None
@@ -392,19 +422,23 @@ def provenance(f: Finding, review: Review | None) -> Provenance:
     raw_src = ev.get("source")
     src: dict[str, Any] = raw_src if isinstance(raw_src, dict) else {}
     tool = _tool_name(f)
+    static = _static_meta(ev)
     if tool:
+        first = static[0] if static else src
         return Provenance(
             kind="tool",
             name=tool,
             agent_type=None,
             model=None,
             prompt_version=None,
-            tool_version=str(src.get("version") or src.get("tool_version") or "") or None,
+            tool_version=str(first.get("version") or first.get("tool_version") or "") or None,
             rule_id=str(
-                getattr(f, "rule_id", None) or src.get("rule_id") or ev.get("rule_id") or ""
+                getattr(f, "rule_id", None) or first.get("rule_id") or ev.get("rule_id") or ""
             )
             or None,
             pipeline=pipeline,
+            cwe=[str(c) for m in static for c in m.get("cwe", [])][:3],
+            contributors=_contributors(ev),
         )
     agent_type = AGENT_TYPE_BY_CATEGORY.get(f.category, "logic")
     if pipeline == "multi":
@@ -424,6 +458,7 @@ def provenance(f: Finding, review: Review | None) -> Provenance:
         tool_version=None,
         rule_id=None,
         pipeline=pipeline,
+        merged_into=str(ev.get("merged_into") or "") or None,
     )
 
 

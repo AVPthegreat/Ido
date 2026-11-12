@@ -28,7 +28,8 @@ from ido.db.models import (
 from ido.db.session import get_session_factory
 from ido.github.client import GitHubClient
 from ido.llm.budget import BudgetGuard, budget_router
-from ido.llm.router import build_router
+from ido.llm.client import NoLLM
+from ido.llm.router import ModelRouter, build_router
 from ido.repo_config import load_repo_config_github
 from ido.review.pipeline import run_pipeline
 
@@ -115,7 +116,12 @@ def run_review_job(job_id: str) -> None:
         guard = BudgetGuard.for_job(
             session, review_job_id=job.id, installation_id=repo.installation_id
         )
-        router = budget_router(build_router(), guard)
+        if get_settings().static_only:
+            # IDO_STATIC_ONLY: Semgrep/CodeQL only, no key needed; the pipeline
+            # never calls this client (NoLLM raises if it ever did)
+            router = ModelRouter.single(NoLLM())
+        else:
+            router = budget_router(build_router(), guard)
         result = run_pipeline(
             session,
             job=job,

@@ -41,6 +41,7 @@ from ido.eval.scoring import aggregate_metrics, score_case
 from ido.github.fake import FakeGitHubClient
 from ido.llm.client import LLMClient
 from ido.llm.prompts import load_prompt
+from ido.llm.router import ModelRouter
 from ido.repo_config import RepoConfig
 from ido.review.pipeline import run_pipeline
 
@@ -84,7 +85,9 @@ def load_cases(dataset_dir: str | Path) -> list[Case]:
     return cases
 
 
-def run_case(case: Case, llm: LLMClient, factory, uid: int) -> tuple[dict, list[dict]]:
+def run_case(
+    case: Case, llm: LLMClient, factory, uid: int, router: ModelRouter | None = None
+) -> tuple[dict, list[dict]]:
     """One pipeline replay. Returns (metrics, findings_snapshot)."""
     start = time.perf_counter()
     session = factory()
@@ -130,6 +133,7 @@ def run_case(case: Case, llm: LLMClient, factory, uid: int) -> tuple[dict, list[
             github=github,
             post=False,
             repo_config=RepoConfig(),
+            router=router,
         )
         latency_ms = (time.perf_counter() - start) * 1000
 
@@ -252,6 +256,7 @@ def run_eval(
     results_dir: str | Path | None = None,
     simulated: bool = False,
     persist: bool = True,
+    router: ModelRouter | None = None,
 ) -> dict:
     """Full harness execution. Returns the report payload dict.
 
@@ -264,7 +269,12 @@ def run_eval(
     dataset_name = Path(dataset_dir).name
 
     _, prompt_version = load_prompt("reviewer")
-    model = getattr(llm, "model", "unknown")
+    # with a per-agent router (TR-005) the report names every model used
+    model = (
+        ", ".join(sorted(set(router.table().values())))
+        if router is not None
+        else getattr(llm, "model", "unknown")
+    )
 
     # one isolated sqlite per invocation so cases can't leak into each other
 
@@ -284,7 +294,7 @@ def run_eval(
     for uid in range(max(1, runs)):
         run_metrics: list[dict] = []
         for i, case in enumerate(cases):
-            metrics, snapshot = run_case(case, llm, factory, uid * 100 + i)
+            metrics, snapshot = run_case(case, llm, factory, uid * 100 + i, router=router)
             run_metrics.append(metrics)
             snapshots[case.case_id] = snapshot
         all_runs.append(run_metrics)

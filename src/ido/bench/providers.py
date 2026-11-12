@@ -84,15 +84,24 @@ class CallRecord:
 
 
 class RecordingLLM:
-    def __init__(self, inner: Any) -> None:
+    """Records every call. With `root`, records go to the root recorder, so a
+    per-agent router (one client per role, TR-005) still yields one record
+    list per case."""
+
+    def __init__(self, inner: Any, *, root: RecordingLLM | None = None) -> None:
         self.inner = inner
         self.model = getattr(inner, "model", "unknown")
+        self._root = root
         self.records: list[CallRecord] = []
         self._lock = threading.Lock()
 
+    def _sink(self) -> RecordingLLM:
+        return self._root if self._root is not None else self
+
     def reset(self) -> list[CallRecord]:
-        with self._lock:
-            out, self.records = self.records, []
+        sink = self._sink()
+        with sink._lock:
+            out, sink.records = sink.records, []
         return out
 
     def structured(
@@ -105,8 +114,9 @@ class RecordingLLM:
                 system=system, user=user, schema=schema, temperature=temperature
             )
         except Exception as exc:
-            with self._lock:
-                self.records.append(
+            sink = self._sink()
+            with sink._lock:
+                sink.records.append(
                     CallRecord(stage, self.model, 0, 0, _ms(start), error=type(exc).__name__)
                 )
             raise
@@ -115,8 +125,9 @@ class RecordingLLM:
             if isinstance(output, ReviewerOutput)
             else []
         )
-        with self._lock:
-            self.records.append(
+        sink = self._sink()
+        with sink._lock:
+            sink.records.append(
                 CallRecord(
                     stage,
                     usage.model or self.model,
@@ -217,8 +228,16 @@ class BenchFakeLLM:
         )
 
 
-def make_real_llm() -> Any:
-    """The configured provider (IDO_LLM_*). One place to change if the client changes."""
-    from ido.llm.client import OpenAICompatibleClient
+def make_real_router() -> Any:
+    """The configured providers, one model per agent (TR-005), exactly as the
+    worker builds them (`build_router`), with the disk cache off so every case
+    is a fresh call. Needs IDO_LLM_API_KEY (or IDO_LLM_BASE_URL)."""
+    from ido.llm.router import build_router
 
-    return OpenAICompatibleClient(cache=False)
+    return build_router(cache=False)
+
+
+def recording_router(router: Any) -> tuple[RecordingLLM, Any]:
+    """Wrap every role's client of a ModelRouter; all records go to one root."""
+    root = RecordingLLM(router.default)
+    return root, router.map_clients(lambda _role, client: RecordingLLM(client, root=root))

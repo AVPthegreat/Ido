@@ -23,7 +23,20 @@ from ido.verify.gate import GatedFinding
 
 # (signal name, pattern over a single changed line's content)
 SIGNALS: list[tuple[str, re.Pattern[str]]] = [
-    ("sql-concat", re.compile(r"execute\(\s*[fF]?['\"].*(\+\s*\w|\{|\%s)", re.IGNORECASE)),
+    # SQL text built from data inside execute(...): an f-string with a {field},
+    # "..." + value, "..." % value or "...".format(...). A %s/? placeholder
+    # with a separate params tuple is the SAFE form and must not match.
+    (
+        "sql-concat",
+        re.compile(
+            r"execute\(\s*(?:"
+            r"[fF][rR]?(['\"]).*?\{[^}]+\}.*?\1"  # f"... {x} ..."
+            r"|(['\"]).*?\2\s*(?:\+|%\s*[\w(]|\.format\()"  # "..." + x / % x / .format(
+            r"|[\w.]+\s*\+\s*['\"]"  # base + "..."
+            r")",
+            re.IGNORECASE,
+        ),
+    ),
     (
         "hardcoded-secret",
         re.compile(r"(sk-[a-z0-9-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY)"),
