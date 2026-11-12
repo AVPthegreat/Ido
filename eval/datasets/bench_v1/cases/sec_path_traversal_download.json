@@ -1,0 +1,37 @@
+{
+  "case_id": "sec_path_traversal_download",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "path-traversal",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Serve user attachments directly",
+  "pr_description": "Simplifies the download view: build the path and stream the file.",
+  "base_files": {
+    "files/views.py": "from flask import abort, send_file\nfrom werkzeug.utils import safe_join\n\nUPLOAD_ROOT = \"/srv/uploads\"\n\n\ndef download(filename):\n    path = safe_join(UPLOAD_ROOT, filename)\n    if path is None:\n        abort(404)\n    return send_file(path)\n"
+  },
+  "head_files": {
+    "files/views.py": "import os\n\nfrom flask import send_file\n\nUPLOAD_ROOT = \"/srv/uploads\"\n\n\ndef download(filename):\n    path = os.path.join(UPLOAD_ROOT, filename)\n    return send_file(path)\n"
+  },
+  "files": [
+    {
+      "filename": "files/views.py",
+      "status": "modified",
+      "additions": 4,
+      "deletions": 5,
+      "patch": "@@ -1,11 +1,10 @@\n-from flask import abort, send_file\n-from werkzeug.utils import safe_join\n+import os\n+\n+from flask import send_file\n \n UPLOAD_ROOT = \"/srv/uploads\"\n \n \n def download(filename):\n-    path = safe_join(UPLOAD_ROOT, filename)\n-    if path is None:\n-        abort(404)\n+    path = os.path.join(UPLOAD_ROOT, filename)\n     return send_file(path)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "files/views.py",
+      "line_start": 9,
+      "line_end": 9,
+      "category": "security",
+      "severity": "high",
+      "bug_type": "path-traversal",
+      "cwe": "CWE-22",
+      "why": "safe_join was removed; `../../etc/passwd` escapes UPLOAD_ROOT."
+    }
+  ]
+}

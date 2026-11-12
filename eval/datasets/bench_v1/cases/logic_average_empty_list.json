@@ -1,0 +1,37 @@
+{
+  "case_id": "logic_average_empty_list",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "division-by-zero",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Average rating on product cards",
+  "pr_description": "Compute the mean of review stars for display.",
+  "base_files": {
+    "reviews/stats.py": "def star_counts(reviews):\n    counts = {n: 0 for n in range(1, 6)}\n    for r in reviews:\n        counts[r.stars] += 1\n    return counts\n"
+  },
+  "head_files": {
+    "reviews/stats.py": "def star_counts(reviews):\n    counts = {n: 0 for n in range(1, 6)}\n    for r in reviews:\n        counts[r.stars] += 1\n    return counts\n\n\ndef average_stars(reviews):\n    total = sum(r.stars for r in reviews)\n    return round(total / len(reviews), 1)\n"
+  },
+  "files": [
+    {
+      "filename": "reviews/stats.py",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 0,
+      "patch": "@@ -3,3 +3,8 @@\n     for r in reviews:\n         counts[r.stars] += 1\n     return counts\n+\n+\n+def average_stars(reviews):\n+    total = sum(r.stars for r in reviews)\n+    return round(total / len(reviews), 1)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "reviews/stats.py",
+      "line_start": 10,
+      "line_end": 10,
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "division-by-zero",
+      "cwe": "CWE-369",
+      "why": "Products with no reviews raise ZeroDivisionError on every card render."
+    }
+  ]
+}

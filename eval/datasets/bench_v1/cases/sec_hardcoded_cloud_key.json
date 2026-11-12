@@ -1,0 +1,37 @@
+{
+  "case_id": "sec_hardcoded_cloud_key",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "hardcoded-secret",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Upload reports to S3",
+  "pr_description": "Nightly reports go to the shared bucket.",
+  "base_files": {
+    "reports/upload.py": "BUCKET = \"acme-nightly-reports\"\n\n\ndef report_key(day):\n    return f\"reports/{day:%Y/%m/%d}.csv\"\n"
+  },
+  "head_files": {
+    "reports/upload.py": "import boto3\n\nBUCKET = \"acme-nightly-reports\"\nAWS_ACCESS_KEY_ID = \"AKIAZ7QW3EXAMPLE4KQ2\"\nAWS_SECRET_ACCESS_KEY = \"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\"\n\n\ndef report_key(day):\n    return f\"reports/{day:%Y/%m/%d}.csv\"\n\n\ndef upload(day, path):\n    s3 = boto3.client(\n        \"s3\",\n        aws_access_key_id=AWS_ACCESS_KEY_ID,\n        aws_secret_access_key=AWS_SECRET_ACCESS_KEY,\n    )\n    s3.upload_file(path, BUCKET, report_key(day))\n"
+  },
+  "files": [
+    {
+      "filename": "reports/upload.py",
+      "status": "modified",
+      "additions": 13,
+      "deletions": 0,
+      "patch": "@@ -1,5 +1,18 @@\n+import boto3\n+\n BUCKET = \"acme-nightly-reports\"\n+AWS_ACCESS_KEY_ID = \"AKIAZ7QW3EXAMPLE4KQ2\"\n+AWS_SECRET_ACCESS_KEY = \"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\"\n \n \n def report_key(day):\n     return f\"reports/{day:%Y/%m/%d}.csv\"\n+\n+\n+def upload(day, path):\n+    s3 = boto3.client(\n+        \"s3\",\n+        aws_access_key_id=AWS_ACCESS_KEY_ID,\n+        aws_secret_access_key=AWS_SECRET_ACCESS_KEY,\n+    )\n+    s3.upload_file(path, BUCKET, report_key(day))\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "reports/upload.py",
+      "line_start": 5,
+      "line_end": 5,
+      "category": "security",
+      "severity": "critical",
+      "bug_type": "hardcoded-secret",
+      "cwe": "CWE-798",
+      "why": "Cloud credentials committed to source; must come from the environment/role."
+    }
+  ]
+}

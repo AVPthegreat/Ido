@@ -1,0 +1,37 @@
+{
+  "case_id": "sec_timing_unsafe_signature",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "timing-attack",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Simplify webhook signature check",
+  "pr_description": "compare_digest felt like overkill, plain comparison is clearer.",
+  "base_files": {
+    "hooks/verify.py": "import hashlib\nimport hmac\n\n\ndef valid_signature(secret, body, header):\n    expected = \"sha256=\" + hmac.new(secret, body, hashlib.sha256).hexdigest()\n    return hmac.compare_digest(expected, header or \"\")\n"
+  },
+  "head_files": {
+    "hooks/verify.py": "import hashlib\nimport hmac\n\n\ndef valid_signature(secret, body, header):\n    expected = \"sha256=\" + hmac.new(secret, body, hashlib.sha256).hexdigest()\n    return expected == (header or \"\")\n"
+  },
+  "files": [
+    {
+      "filename": "hooks/verify.py",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -4,4 +4,4 @@\n \n def valid_signature(secret, body, header):\n     expected = \"sha256=\" + hmac.new(secret, body, hashlib.sha256).hexdigest()\n-    return hmac.compare_digest(expected, header or \"\")\n+    return expected == (header or \"\")\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "hooks/verify.py",
+      "line_start": 7,
+      "line_end": 7,
+      "category": "security",
+      "severity": "medium",
+      "bug_type": "timing-attack",
+      "cwe": "CWE-208",
+      "why": "Short-circuit string compare leaks the signature byte by byte; keep compare_digest."
+    }
+  ]
+}

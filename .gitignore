@@ -60,3 +60,4 @@ eval/reports/*.png
 *.db
 *.sqlite3
 .ido/
+.venv-pragent/

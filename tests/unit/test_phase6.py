@@ -245,7 +245,7 @@ class TestQodoAdapter:
                 [
                     {
                         "repo": "r/x",
-                        "pr_number": 1,
+                        "pr_number": 17,
                         "head_sha": "a",
                         "bugs": [{"file": "f", "line": 1, "bug_type": "t"}],
                     }
@@ -264,7 +264,7 @@ class TestQodoAdapter:
                 [
                     {
                         "repo": "r/x",
-                        "pr_number": 1,
+                        "pr_number": 17,
                         "head_sha": "a",
                         "bugs": [{"file": "f.py", "line": 1, "bug_type": "t"}],
                     }
@@ -283,6 +283,8 @@ class TestQodoAdapter:
         )
         cases = mod.load_qodo_cases(path, github=gh)
         assert len(cases) == 1 and cases[0].files
+        # the record's own PR number is fetched (was hard-coded 0)
+        assert gh.calls[-1] == {"op": "get_pull_files", "repo": "r/x", "number": 17}
 
 
 class TestCompare:

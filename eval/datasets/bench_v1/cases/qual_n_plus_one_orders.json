@@ -1,0 +1,37 @@
+{
+  "case_id": "qual_n_plus_one_orders",
+  "group": "quality",
+  "split": "tuning",
+  "bug_type": "n-plus-one",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Show customer names on the orders report",
+  "pr_description": "The report now includes who placed each order.",
+  "base_files": {
+    "reports/orders.py": "from shop.models import Order\n\n\ndef order_rows(since):\n    rows = []\n    for order in Order.objects.filter(created__gte=since):\n        rows.append({\"id\": order.id, \"total\": order.total})\n    return rows\n"
+  },
+  "head_files": {
+    "reports/orders.py": "from shop.models import Customer, Order\n\n\ndef order_rows(since):\n    rows = []\n    for order in Order.objects.filter(created__gte=since):\n        customer = Customer.objects.get(id=order.customer_id)\n        rows.append({\"id\": order.id, \"total\": order.total, \"customer\": customer.name})\n    return rows\n"
+  },
+  "files": [
+    {
+      "filename": "reports/orders.py",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 2,
+      "patch": "@@ -1,8 +1,9 @@\n-from shop.models import Order\n+from shop.models import Customer, Order\n \n \n def order_rows(since):\n     rows = []\n     for order in Order.objects.filter(created__gte=since):\n-        rows.append({\"id\": order.id, \"total\": order.total})\n+        customer = Customer.objects.get(id=order.customer_id)\n+        rows.append({\"id\": order.id, \"total\": order.total, \"customer\": customer.name})\n     return rows\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "reports/orders.py",
+      "line_start": 7,
+      "line_end": 7,
+      "category": "performance",
+      "severity": "medium",
+      "bug_type": "n-plus-one",
+      "cwe": "",
+      "why": "One query per order; use select_related('customer') or a single IN query."
+    }
+  ]
+}

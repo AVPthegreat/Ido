@@ -1,0 +1,26 @@
+{
+  "case_id": "clean_go_defer_close",
+  "group": "clean",
+  "split": "tuning",
+  "bug_type": "clean",
+  "language": "go",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Read the feature flags file",
+  "pr_description": "Loads flags from disk with proper error handling.",
+  "base_files": {
+    "flags/flags.go": "package flags\n\ntype Flags map[string]bool\n"
+  },
+  "head_files": {
+    "flags/flags.go": "package flags\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n\t\"os\"\n)\n\ntype Flags map[string]bool\n\nfunc Load(path string) (Flags, error) {\n\tf, err := os.Open(path)\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"open flags: %w\", err)\n\t}\n\tdefer f.Close()\n\n\tvar flags Flags\n\tif err := json.NewDecoder(f).Decode(&flags); err != nil {\n\t\treturn nil, fmt.Errorf(\"decode flags: %w\", err)\n\t}\n\treturn flags, nil\n}\n"
+  },
+  "files": [
+    {
+      "filename": "flags/flags.go",
+      "status": "modified",
+      "additions": 20,
+      "deletions": 0,
+      "patch": "@@ -1,3 +1,23 @@\n package flags\n \n+import (\n+\t\"encoding/json\"\n+\t\"fmt\"\n+\t\"os\"\n+)\n+\n type Flags map[string]bool\n+\n+func Load(path string) (Flags, error) {\n+\tf, err := os.Open(path)\n+\tif err != nil {\n+\t\treturn nil, fmt.Errorf(\"open flags: %w\", err)\n+\t}\n+\tdefer f.Close()\n+\n+\tvar flags Flags\n+\tif err := json.NewDecoder(f).Decode(&flags); err != nil {\n+\t\treturn nil, fmt.Errorf(\"decode flags: %w\", err)\n+\t}\n+\treturn flags, nil\n+}\n"
+    }
+  ],
+  "ground_truth": []
+}

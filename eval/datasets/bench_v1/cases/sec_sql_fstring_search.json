@@ -1,0 +1,37 @@
+{
+  "case_id": "sec_sql_fstring_search",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "sql-injection",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Search products by name",
+  "pr_description": "Adds a name filter to the product search helper.",
+  "base_files": {
+    "shop/search.py": "from shop.db import get_conn\n\n\ndef list_products(limit=50):\n    conn = get_conn()\n    cur = conn.cursor()\n    cur.execute(\"SELECT id, name, price FROM products ORDER BY name LIMIT %s\", (limit,))\n    return cur.fetchall()\n"
+  },
+  "head_files": {
+    "shop/search.py": "from shop.db import get_conn\n\n\ndef list_products(limit=50):\n    conn = get_conn()\n    cur = conn.cursor()\n    cur.execute(\"SELECT id, name, price FROM products ORDER BY name LIMIT %s\", (limit,))\n    return cur.fetchall()\n\n\ndef search_products(term, limit=50):\n    conn = get_conn()\n    cur = conn.cursor()\n    query = f\"SELECT id, name, price FROM products WHERE name LIKE '%{term}%' LIMIT {limit}\"\n    cur.execute(query)\n    return cur.fetchall()\n"
+  },
+  "files": [
+    {
+      "filename": "shop/search.py",
+      "status": "modified",
+      "additions": 8,
+      "deletions": 0,
+      "patch": "@@ -6,3 +6,11 @@\n     cur = conn.cursor()\n     cur.execute(\"SELECT id, name, price FROM products ORDER BY name LIMIT %s\", (limit,))\n     return cur.fetchall()\n+\n+\n+def search_products(term, limit=50):\n+    conn = get_conn()\n+    cur = conn.cursor()\n+    query = f\"SELECT id, name, price FROM products WHERE name LIKE '%{term}%' LIMIT {limit}\"\n+    cur.execute(query)\n+    return cur.fetchall()\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "shop/search.py",
+      "line_start": 14,
+      "line_end": 14,
+      "category": "security",
+      "severity": "critical",
+      "bug_type": "sql-injection",
+      "cwe": "CWE-89",
+      "why": "User-supplied term is interpolated into SQL; must be a bound parameter."
+    }
+  ]
+}

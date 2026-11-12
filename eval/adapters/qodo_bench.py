@@ -42,11 +42,10 @@ def load_bench_records(path: str | Path) -> list[dict]:
 
 
 def _fetch_files(
-    github: GitHubClient | FakeGitHubClient, repo_full_name: str, head_sha: str
+    github: GitHubClient | FakeGitHubClient, repo_full_name: str, pr_number: int
 ) -> list[dict]:
-    files = github.get_pull_files(repo_full_name, 0)
-    _ = head_sha  # PR-files API returns patches at head; kept for clarity
-    return files
+    """PR-files listing of the bench PR (patches at its head)."""
+    return github.get_pull_files(repo_full_name, int(pr_number))
 
 
 def load_qodo_cases(
@@ -61,11 +60,10 @@ def load_qodo_cases(
         if limit is not None and len(cases) >= limit:
             break
         repo_full_name = record["repo"]
-        head_sha = record["head_sha"]
         if "files" in record:
             files = record["files"]
         elif github is not None:
-            files = _fetch_files(github, repo_full_name, head_sha)
+            files = _fetch_files(github, repo_full_name, record["pr_number"])
         else:
             raise ValueError(f"record {i} has no inline files and no github client was given")
         ground_truth = [

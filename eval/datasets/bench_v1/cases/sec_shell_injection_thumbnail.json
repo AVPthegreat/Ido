@@ -1,0 +1,37 @@
+{
+  "case_id": "sec_shell_injection_thumbnail",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "command-injection",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Generate thumbnails with ImageMagick",
+  "pr_description": "Shells out to convert(1) to make a 128px thumbnail for each upload.",
+  "base_files": {
+    "media/thumbs.py": "import os\n\nTHUMB_DIR = \"/var/media/thumbs\"\n\n\ndef thumb_path(name):\n    return os.path.join(THUMB_DIR, name + \".png\")\n"
+  },
+  "head_files": {
+    "media/thumbs.py": "import os\nimport subprocess\n\nTHUMB_DIR = \"/var/media/thumbs\"\n\n\ndef thumb_path(name):\n    return os.path.join(THUMB_DIR, name + \".png\")\n\n\ndef make_thumbnail(upload_path, name):\n    out = thumb_path(name)\n    subprocess.run(f\"convert {upload_path} -resize 128x128 {out}\", shell=True, check=True)\n    return out\n"
+  },
+  "files": [
+    {
+      "filename": "media/thumbs.py",
+      "status": "modified",
+      "additions": 7,
+      "deletions": 0,
+      "patch": "@@ -1,7 +1,14 @@\n import os\n+import subprocess\n \n THUMB_DIR = \"/var/media/thumbs\"\n \n \n def thumb_path(name):\n     return os.path.join(THUMB_DIR, name + \".png\")\n+\n+\n+def make_thumbnail(upload_path, name):\n+    out = thumb_path(name)\n+    subprocess.run(f\"convert {upload_path} -resize 128x128 {out}\", shell=True, check=True)\n+    return out\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "media/thumbs.py",
+      "line_start": 13,
+      "line_end": 13,
+      "category": "security",
+      "severity": "critical",
+      "bug_type": "command-injection",
+      "cwe": "CWE-78",
+      "why": "File name and path reach a shell; a name like `a; rm -rf ~` runs commands."
+    }
+  ]
+}

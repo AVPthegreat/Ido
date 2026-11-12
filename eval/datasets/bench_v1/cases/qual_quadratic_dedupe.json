@@ -1,0 +1,37 @@
+{
+  "case_id": "qual_quadratic_dedupe",
+  "group": "quality",
+  "split": "heldout",
+  "bug_type": "quadratic-membership",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Dedupe imported emails",
+  "pr_description": "Import files can have repeats; keep the first occurrence.",
+  "base_files": {
+    "imports/emails.py": "def clean(email):\n    return email.strip().lower()\n"
+  },
+  "head_files": {
+    "imports/emails.py": "def clean(email):\n    return email.strip().lower()\n\n\ndef dedupe(emails):\n    seen = []\n    out = []\n    for e in emails:\n        e = clean(e)\n        if e not in seen:\n            seen.append(e)\n            out.append(e)\n    return out\n"
+  },
+  "files": [
+    {
+      "filename": "imports/emails.py",
+      "status": "modified",
+      "additions": 11,
+      "deletions": 0,
+      "patch": "@@ -1,2 +1,13 @@\n def clean(email):\n     return email.strip().lower()\n+\n+\n+def dedupe(emails):\n+    seen = []\n+    out = []\n+    for e in emails:\n+        e = clean(e)\n+        if e not in seen:\n+            seen.append(e)\n+            out.append(e)\n+    return out\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "imports/emails.py",
+      "line_start": 10,
+      "line_end": 10,
+      "category": "performance",
+      "severity": "medium",
+      "bug_type": "quadratic-membership",
+      "cwe": "",
+      "why": "List membership inside the loop is O(n^2); 200k-row imports take minutes. Use a set."
+    }
+  ]
+}

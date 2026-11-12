@@ -1,0 +1,37 @@
+{
+  "case_id": "qual_unbounded_export",
+  "group": "quality",
+  "split": "heldout",
+  "bug_type": "unbounded-query",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Export endpoint for audit events",
+  "pr_description": "Admins can download all audit events as JSON.",
+  "base_files": {
+    "audit/api.py": "from audit.models import AuditEvent\n\n\ndef recent_events(limit=100):\n    qs = AuditEvent.objects.order_by(\"-created\")[:limit]\n    return [e.as_dict() for e in qs]\n"
+  },
+  "head_files": {
+    "audit/api.py": "from audit.models import AuditEvent\n\n\ndef recent_events(limit=100):\n    qs = AuditEvent.objects.order_by(\"-created\")[:limit]\n    return [e.as_dict() for e in qs]\n\n\ndef export_events():\n    return [e.as_dict() for e in AuditEvent.objects.all()]\n"
+  },
+  "files": [
+    {
+      "filename": "audit/api.py",
+      "status": "modified",
+      "additions": 4,
+      "deletions": 0,
+      "patch": "@@ -4,3 +4,7 @@\n def recent_events(limit=100):\n     qs = AuditEvent.objects.order_by(\"-created\")[:limit]\n     return [e.as_dict() for e in qs]\n+\n+\n+def export_events():\n+    return [e.as_dict() for e in AuditEvent.objects.all()]\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "audit/api.py",
+      "line_start": 10,
+      "line_end": 10,
+      "category": "performance",
+      "severity": "medium",
+      "bug_type": "unbounded-query",
+      "cwe": "CWE-400",
+      "why": "Loads every audit row into memory in one request; paginate or stream."
+    }
+  ]
+}

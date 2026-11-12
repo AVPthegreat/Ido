@@ -1,0 +1,37 @@
+{
+  "case_id": "sec_jwt_signature_off",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "auth-bypass",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Read the user id from the bearer token",
+  "pr_description": "Decode the JWT once in middleware and attach the user id.",
+  "base_files": {
+    "api/auth.py": "def bearer_token(headers):\n    value = headers.get(\"Authorization\", \"\")\n    if not value.startswith(\"Bearer \"):\n        return None\n    return value[len(\"Bearer \"):]\n"
+  },
+  "head_files": {
+    "api/auth.py": "import jwt\n\n\ndef bearer_token(headers):\n    value = headers.get(\"Authorization\", \"\")\n    if not value.startswith(\"Bearer \"):\n        return None\n    return value[len(\"Bearer \"):]\n\n\ndef current_user_id(headers):\n    token = bearer_token(headers)\n    if token is None:\n        return None\n    claims = jwt.decode(token, options={\"verify_signature\": False})\n    return claims.get(\"sub\")\n"
+  },
+  "files": [
+    {
+      "filename": "api/auth.py",
+      "status": "modified",
+      "additions": 11,
+      "deletions": 0,
+      "patch": "@@ -1,5 +1,16 @@\n+import jwt\n+\n+\n def bearer_token(headers):\n     value = headers.get(\"Authorization\", \"\")\n     if not value.startswith(\"Bearer \"):\n         return None\n     return value[len(\"Bearer \"):]\n+\n+\n+def current_user_id(headers):\n+    token = bearer_token(headers)\n+    if token is None:\n+        return None\n+    claims = jwt.decode(token, options={\"verify_signature\": False})\n+    return claims.get(\"sub\")\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "api/auth.py",
+      "line_start": 15,
+      "line_end": 15,
+      "category": "security",
+      "severity": "critical",
+      "bug_type": "auth-bypass",
+      "cwe": "CWE-347",
+      "why": "Signature verification is off, so anyone can forge a token for any user."
+    }
+  ]
+}

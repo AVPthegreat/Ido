@@ -1,0 +1,26 @@
+{
+  "case_id": "clean_yaml_safe_load_defaults",
+  "group": "clean",
+  "split": "tuning",
+  "bug_type": "clean",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Default values for the deploy config",
+  "pr_description": "Missing keys now fall back to defaults.",
+  "base_files": {
+    "deploy/config.py": "import yaml\n\n\ndef load(text):\n    return yaml.safe_load(text) or {}\n"
+  },
+  "head_files": {
+    "deploy/config.py": "import yaml\n\nDEFAULTS = {\"replicas\": 2, \"region\": \"eu-west-1\", \"canary\": False}\n\n\ndef load(text):\n    data = yaml.safe_load(text) or {}\n    if not isinstance(data, dict):\n        raise ValueError(\"deploy config must be a mapping\")\n    return {**DEFAULTS, **data}\n"
+  },
+  "files": [
+    {
+      "filename": "deploy/config.py",
+      "status": "modified",
+      "additions": 6,
+      "deletions": 1,
+      "patch": "@@ -1,5 +1,10 @@\n import yaml\n+\n+DEFAULTS = {\"replicas\": 2, \"region\": \"eu-west-1\", \"canary\": False}\n \n \n def load(text):\n-    return yaml.safe_load(text) or {}\n+    data = yaml.safe_load(text) or {}\n+    if not isinstance(data, dict):\n+        raise ValueError(\"deploy config must be a mapping\")\n+    return {**DEFAULTS, **data}\n"
+    }
+  ],
+  "ground_truth": []
+}

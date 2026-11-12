@@ -1,0 +1,26 @@
+{
+  "case_id": "clean_subprocess_list_args",
+  "group": "clean",
+  "split": "heldout",
+  "bug_type": "clean",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Use ffprobe to read video duration",
+  "pr_description": "Calls ffprobe with an argument list (no shell).",
+  "base_files": {
+    "media/video.py": "import os\n\n\ndef is_video(path):\n    return os.path.splitext(path)[1].lower() in {\".mp4\", \".mov\", \".webm\"}\n"
+  },
+  "head_files": {
+    "media/video.py": "import os\nimport subprocess\n\n\ndef is_video(path):\n    return os.path.splitext(path)[1].lower() in {\".mp4\", \".mov\", \".webm\"}\n\n\ndef duration_seconds(path):\n    result = subprocess.run(\n        [\n            \"ffprobe\",\n            \"-v\",\n            \"error\",\n            \"-show_entries\",\n            \"format=duration\",\n            \"-of\",\n            \"default=noprint_wrappers=1:nokey=1\",\n            \"--\",\n            path,\n        ],\n        capture_output=True,\n        text=True,\n        check=True,\n        timeout=30,\n    )\n    return float(result.stdout.strip())\n"
+  },
+  "files": [
+    {
+      "filename": "media/video.py",
+      "status": "modified",
+      "additions": 22,
+      "deletions": 0,
+      "patch": "@@ -1,5 +1,27 @@\n import os\n+import subprocess\n \n \n def is_video(path):\n     return os.path.splitext(path)[1].lower() in {\".mp4\", \".mov\", \".webm\"}\n+\n+\n+def duration_seconds(path):\n+    result = subprocess.run(\n+        [\n+            \"ffprobe\",\n+            \"-v\",\n+            \"error\",\n+            \"-show_entries\",\n+            \"format=duration\",\n+            \"-of\",\n+            \"default=noprint_wrappers=1:nokey=1\",\n+            \"--\",\n+            path,\n+        ],\n+        capture_output=True,\n+        text=True,\n+        check=True,\n+        timeout=30,\n+    )\n+    return float(result.stdout.strip())\n"
+    }
+  ],
+  "ground_truth": []
+}

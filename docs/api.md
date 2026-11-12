@@ -50,3 +50,14 @@ signature · `503` not configured.
   attempts, worker id, timing timestamps, token usage.
 - `GET /api/admin/reviews/{review_id}` — summary, models/prompt version,
   GitHub comment id, and every finding with gate status + rejection reason.
+
+## Benchmark endpoint
+
+- `GET /api/eval/bench/latest` (public, read-only, no auth): the newest **measured**
+  benchmark summary per configuration (`static`, `single`, `multi`, `multi-mcp`,
+  `pragent`), read from `eval/results/bench/latest.json` (`IDO_BENCH_RESULTS_DIR`).
+  Each entry has `overall` (precision, recall, f1, fpr_clean_prs, false_discovery,
+  line_grounding, evidence_grounding, latency p50/p95, cost and tokens per review,
+  `targets` with met/not met), `splits` (tuning / heldout), `by_area`, `by_agent`.
+  `404 {"error":{"code":"no_results"}}` before any run. Fake-provider runs never
+  appear here. Produced by `ido eval run` (see `docs/report/bench.md`).

@@ -37,6 +37,7 @@ from ido.llm.budget import BudgetExceeded, BudgetGuard
 from ido.llm.client import LLMClient
 from ido.llm.router import ModelRouter
 from ido.llm.schema import LLMUsage, TriageOutput
+from ido.mcp.enrich import maybe_enrich
 from ido.repo_config import RepoConfig
 from ido.review.context import build_context
 from ido.review.diffmodel import parse_files
@@ -154,7 +155,15 @@ def run_multi_pipeline(
         max_changed_lines=settings.max_changed_lines,
         path_allowed=cfg.path_allowed,
     )
-    if settings.context_version == "v1":
+    mcp_info = maybe_enrich(
+        session,
+        ctx,
+        github=github,
+        repo_full_name=repo_full_name,
+        pr_number=pull_request.number,
+        head_sha=head_sha,
+    )
+    if mcp_info is None and settings.context_version == "v1":
         from ido.review.context_v1 import build_related_context
 
         ctx.related = build_related_context(
@@ -180,6 +189,7 @@ def run_multi_pipeline(
             "pipeline": "multi",
             "context_version": settings.context_version,
             "related_files": [p for p, _ in ctx.related],
+            **({"mcp": mcp_info} if mcp_info is not None else {}),
         },
     )
     session.commit()

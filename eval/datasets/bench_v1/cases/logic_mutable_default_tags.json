@@ -1,0 +1,37 @@
+{
+  "case_id": "logic_mutable_default_tags",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "mutable-default",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Tag helper for posts",
+  "pr_description": "Small helper to attach tags while building a post.",
+  "base_files": {
+    "blog/tags.py": "def normalise(tag):\n    return tag.strip().lower()\n"
+  },
+  "head_files": {
+    "blog/tags.py": "def normalise(tag):\n    return tag.strip().lower()\n\n\ndef with_tag(tag, tags=[]):\n    tags.append(normalise(tag))\n    return tags\n"
+  },
+  "files": [
+    {
+      "filename": "blog/tags.py",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 0,
+      "patch": "@@ -1,2 +1,7 @@\n def normalise(tag):\n     return tag.strip().lower()\n+\n+\n+def with_tag(tag, tags=[]):\n+    tags.append(normalise(tag))\n+    return tags\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "blog/tags.py",
+      "line_start": 5,
+      "line_end": 5,
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "mutable-default",
+      "cwe": "",
+      "why": "The default list is shared across calls, so tags leak between posts."
+    }
+  ]
+}
