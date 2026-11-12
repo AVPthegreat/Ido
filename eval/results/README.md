@@ -4,8 +4,8 @@
 `ido eval run` writes a dated set per run into `bench/`:
 `<stamp>-<dataset>-<split>-measured|FAKE.{json,md}` plus a `-quality.svg` chart.
 
-- `measured` = every configuration in the file is a real measurement: LLM-free configs
-  (`static`) or LLM configs run with `--llm real`.
+- `measured` = every configuration in the file is a real measurement: LLM-free configs (`static` =
+  Semgrep through the pipeline, `signals` = built-in regexes) or LLM configs run with `--llm real`.
 - `FAKE` = at least one configuration ran on the offline fake provider. A plumbing check,
   never a result; such files are not committed.
 - `bench/latest.json` holds the newest measured summary per configuration. The dashboard reads
