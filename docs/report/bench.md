@@ -127,3 +127,16 @@ fake pass of all five configurations over the 45 cases finished with 0 errors. `
 - PR-Agent's issue lines are taken as reported; PR-Agent may describe issues without a line,
   which then cannot match.
 - The agents do not call MCP tools autonomously (see above).
+
+## Integration update (12 Nov 2026, branch `ido/integration`)
+
+- `static` now means the real static layer: the pipeline in static-analysis-only mode (Semgrep with
+  Ido's rules through placement and fusion; CodeQL when enabled). A case where Semgrep does not run is
+  an error, never a silent zero. The old regex scanner is the `signals` configuration. The numbers in
+  "Results so far" above were `signals` numbers; the `sql-concat` false positive they mention is fixed.
+- "Posted" is now read from the `review_planned` audit event both pipelines write, so static findings
+  that skip the judge are counted in `multi` too.
+- `--llm real` uses the worker's per-agent routing (`build_router()`); every role's client is recorded.
+- `--max-usd` (default $10) stops a real run once its recorded spend passes the limit; a model without
+  a known price is charged the conservative fallback rate for this check.
+- Current measured numbers: `docs/report/FINAL_REPORT.md` section 8.2 and `eval/results/bench/latest.json`.

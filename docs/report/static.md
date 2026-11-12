@@ -27,3 +27,19 @@ BR-003 / TR-004 (static analysis integration, Must) · PRD MVP items 3 (Semgrep 
 - Spec TEST-010 (LLM unavailable, static findings still posted) needs the pipeline to catch LLM errors: left to lane `core`. The diff-size overflow rule ("static only + notice") is not implemented here either.
 - The agent prompts do not yet tell the model about the static block explicitly (the block explains itself); lane `core` owns the prompts.
 - Files are fetched one GitHub API call each (capped at `IDO_MAX_FILES`); no per-SHA cache yet.
+
+## Integration update (12 Nov 2026, branch `ido/integration`)
+
+- `static_0001` now chains after `core_0001` (one migration line).
+- TEST-010 is closed: when the LLM is down, the static findings are still posted with a labelled
+  "static analysis only" note (`tests/integration/test_degrade_gaps.py`).
+- The diff-size overflow rule is built: over 1,000 changed lines or 20 files (lockfiles and vendored
+  files not counted) the agents are skipped and the review is static analysis only, with a note.
+- The reviewer and specialist prompts (now v2) have a "Static-analysis evidence" section that tells
+  the model how to use the static block; the block itself no longer carries instructions (it is
+  untrusted data).
+- The built-in `sql-concat` signal no longer fires on parameterised `%s` / `?` queries.
+- The dashboard shows static provenance from `evidence.provenance` (tool, rule, CWE, every
+  contributor after fusion, and "merged into" on folded agent findings).
+- The benchmark's `static` configuration is now the pipeline in static-only mode (Semgrep through
+  fusion and placement); the old regex scanner is the separate `signals` configuration.

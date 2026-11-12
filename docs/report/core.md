@@ -65,3 +65,17 @@ main head). It is independent of other lanes; the integrator chains the revision
 - The HTTP metrics are per API process. The database metrics are global. Static-analysis run time and
   the human dismissal rate are left for the lanes that own those tables.
 - The image is about 920 MB, mostly LiteLLM's dependencies.
+
+## Integration update (12 Nov 2026, branch `ido/integration`)
+
+- Migration chain: `0005 -> core_0001 -> static_0001 -> human_0001` (one line).
+- The limitation "static analysis only means no further LLM findings" is closed: with the static lane
+  merged, a budget stop, an LLM outage (spec TEST-010, `LLMError` after retries and the fallback) and
+  an oversized diff (over 1,000 lines or 20 files) all post the Semgrep/CodeQL findings with a labelled
+  note (`src/ido/review/degrade.py`). One specialist down gives a "partial" review. `IDO_STATIC_ONLY`
+  runs without any LLM (`NoLLM`, no key needed).
+- The eval harnesses use the per-agent router: `ido eval run --llm real` builds `build_router()`
+  (each role on its model) and `ido eval tiny` too.
+- A missing GitHub App id or key file is now a `ConfigurationError` (job dead at once), found in the
+  compose smoke test.
+- The Docker image runs as uid/gid 10001 and has Semgrep on `PATH`.

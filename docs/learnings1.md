@@ -1,3 +1,10 @@
+> **SUPERSEDED (12 Nov 2026). Do not use this file as a description of Ido.**
+> It is an early design note. It describes things that were never built
+> (`backend/` and `dashboard/` folders, Celery, Gitleaks, OSV, tree-sitter, Prometheus/Grafana
+> stacks). The code uses RQ (not Celery), Semgrep + CodeQL (no Gitleaks or OSV), and lives in
+> `src/ido` and `IDO-FE`. The current, accurate descriptions are `README.md`,
+> `docs/report/FINAL_REPORT.md` and `docs/VIVA_PREP.md`. Kept only for the project history.
+
 # Ido — Engineering Concepts: Lifetime Learning Reference
 
 > This document is a personal, living reference. Every concept here was learned while building Ido — an autonomous multi-agent code review platform. Each entry includes a real-world analogy, a plain-language explanation, and exactly how it applies inside Ido.

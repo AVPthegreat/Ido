@@ -23,3 +23,13 @@
 - Learnings suppression runs in the multi pipeline only (existing behaviour); the single pipeline does not consult learnings.
 - No diff view: the PR page shows evidence lines and the hunk header, not the full diff.
 - Static-tool provenance is read from `evidence.source` or a `source`/`tool` attribute; it will show once the `static` lane records it.
+
+## Integration update (12 Nov 2026, branch `ido/integration`)
+
+- `human_0001` now chains after `static_0001` (one migration line).
+- Learnings suppression runs in the single pipeline too, and in both pipelines it also covers static
+  findings, so a Semgrep result a reviewer dismissed is not re-posted.
+- Static provenance shows in the API and the dashboard: `source` now also carries `cwe`,
+  `contributors` (e.g. "Semgrep (rule, CWE-89)" + "Security agent") and `mergedInto`.
+- `performance` findings map to the quality agent in the API (same mapping as the model router).
+- The Benchmark page also shows the measured bench_v1 summary (`GET /api/eval/bench/latest`).
