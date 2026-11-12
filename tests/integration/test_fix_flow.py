@@ -96,7 +96,7 @@ def _run_worker(db_session, monkeypatch: pytest.MonkeyPatch, fix_id: str, gh) ->
     from ido.fixes.worker import run_fix_request
 
     monkeypatch.setattr("ido.fixes.worker.build_fix_github_client", lambda session, repository: gh)
-    monkeypatch.setattr("ido.fixes.worker.OpenAICompatibleClient", lambda: FakeLLM([PATCH_LLM]))
+    monkeypatch.setattr("ido.fixes.worker.build_fix_llm", lambda: FakeLLM([PATCH_LLM]))
     run_fix_request(fix_id)
 
 
@@ -279,7 +279,7 @@ class TestFixFlow:
         monkeypatch.setattr(
             "ido.fixes.worker.build_fix_github_client", lambda session, repository: gh
         )
-        monkeypatch.setattr("ido.fixes.worker.OpenAICompatibleClient", lambda: FakeLLM([bad_llm]))
+        monkeypatch.setattr("ido.fixes.worker.build_fix_llm", lambda: FakeLLM([bad_llm]))
         from ido.fixes.service import handle_fix_command
 
         handle_fix_command(

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from ido.audit.service import audit
 from ido.core.config import get_settings
+from ido.core.errors import ConfigurationError
 from ido.db.models import (
     Installation,
     JobStatus,
@@ -26,7 +27,8 @@ from ido.db.models import (
 )
 from ido.db.session import get_session_factory
 from ido.github.client import GitHubClient
-from ido.llm.client import OpenAICompatibleClient
+from ido.llm.budget import BudgetGuard, budget_router
+from ido.llm.router import build_router
 from ido.repo_config import load_repo_config_github
 from ido.review.pipeline import run_pipeline
 
@@ -44,6 +46,7 @@ def build_github_client(session: Session, repository: Repository) -> GitHubClien
 
 def run_review_job(job_id: str) -> None:
     session = get_session_factory()()
+    guard: BudgetGuard | None = None
     try:
         job = session.get(ReviewJob, uuid.UUID(job_id))
         if job is None:
@@ -108,35 +111,23 @@ def run_review_job(job_id: str) -> None:
                 payload={"issues": repo_config.issues},
             )
 
-        main_client = OpenAICompatibleClient()
-        settings_now = get_settings()
-        triage_client = (
-            OpenAICompatibleClient(model=settings_now.llm_model_triage)
-            if settings_now.llm_model_triage
-            else None
+        # TR-005 routing (one model per agent) behind the BR-009 cost caps
+        guard = BudgetGuard.for_job(
+            session, review_job_id=job.id, installation_id=repo.installation_id
         )
-        verifier_client = (
-            OpenAICompatibleClient(model=settings_now.llm_model_verifier)
-            if settings_now.llm_model_verifier
-            else None
-        )
-        judge_client = (
-            OpenAICompatibleClient(model=settings_now.llm_model_judge)
-            if settings_now.llm_model_judge
-            else None
-        )
+        router = budget_router(build_router(), guard)
         result = run_pipeline(
             session,
             job=job,
             pull_request=pr,
             repository=repo,
-            llm=main_client,
+            llm=router.default,
             github=github,
             repo_config=repo_config,
-            triage_llm=triage_client,
-            verifier_llm=verifier_client,
-            judge_llm=judge_client,
+            router=router,
+            budget=guard,
         )
+        guard.flush(session)
         job.status = JobStatus.succeeded.value
         job.finished_at = utcnow()
         job.error = None
@@ -155,8 +146,30 @@ def run_review_job(job_id: str) -> None:
             },
         )
         session.commit()
+    except ConfigurationError as exc:
+        # Misconfiguration (no API key, no model) cannot succeed on retry:
+        # mark the job dead at once instead of burning 3 retries.
+        session.rollback()
+        job = session.get(ReviewJob, uuid.UUID(job_id))
+        if job is not None:
+            job.status = JobStatus.dead.value
+            job.error = f"ConfigurationError: {exc}"[:2000]
+            job.finished_at = utcnow()
+            audit(
+                session,
+                actor=ACTOR,
+                action="job_config_error",
+                entity_type="review_job",
+                entity_id=job.id,
+                job_id=job.id,
+                payload={"error": job.error},
+            )
+            session.commit()
+        logger.error("job %s: configuration error, not retried: %s", job_id, exc)
     except Exception as exc:
         session.rollback()
+        if guard is not None:
+            guard.flush(session)  # money spent before the failure still counts
         job = session.get(ReviewJob, uuid.UUID(job_id))
         if job is not None:
             job.status = JobStatus.failed.value

@@ -10,12 +10,17 @@ into canonical role priority after gathering.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING
 
+from ido.llm.budget import BudgetExceeded
 from ido.llm.client import LLMClient
 from ido.llm.prompts import load_prompt
 from ido.llm.schema import ReviewerOutput
 from ido.review.agents import AgentResult
 from ido.review.context import ReviewContext
+
+if TYPE_CHECKING:
+    from ido.llm.router import ModelRouter
 
 PROMPT_NAME = "specialist"
 
@@ -77,3 +82,36 @@ def run_specialists(
         futures = {role: pool.submit(run_specialist, client, role, ctx) for role in roles}
         results = {role: fut.result() for role, fut in futures.items()}
     return {role: results[role] for role in ROLE_PRIORITY if role in results}
+
+
+def run_specialists_routed(
+    router: ModelRouter, ctx: ReviewContext, roles: list[str]
+) -> tuple[dict[str, AgentResult], dict[str, BudgetExceeded]]:
+    """TR-005: each specialist on its agent's model (security / logic / quality).
+
+    A specialist refused by the budget is skipped (returned in the second
+    dict) while the others' results are kept; nothing else is swallowed.
+    """
+    if not roles:
+        return {}, {}
+
+    def one(role: str) -> AgentResult | BudgetExceeded:
+        try:
+            return run_specialist(router.for_specialist(role), role, ctx)
+        except BudgetExceeded as exc:
+            return exc
+
+    with ThreadPoolExecutor(max_workers=min(4, len(roles))) as pool:
+        futures = {role: pool.submit(one, role) for role in roles}
+        outcomes = {role: fut.result() for role, fut in futures.items()}
+    results: dict[str, AgentResult] = {}
+    stops: dict[str, BudgetExceeded] = {}
+    for role in ROLE_PRIORITY:
+        if role not in outcomes:
+            continue
+        out = outcomes[role]
+        if isinstance(out, BudgetExceeded):
+            stops[role] = out
+        else:
+            results[role] = out
+    return results, stops

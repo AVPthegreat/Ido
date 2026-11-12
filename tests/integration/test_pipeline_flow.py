@@ -25,6 +25,7 @@ from ido.db.models import (
 )
 from ido.github.fake import FakeGitHubClient
 from ido.llm.client import FakeLLM
+from ido.llm.router import ModelRouter
 
 FILES = [
     {
@@ -126,7 +127,7 @@ class TestPipelineFlow:
 
         from ido.review.jobs import run_review_job
 
-        monkeypatch.setattr("ido.review.jobs.OpenAICompatibleClient", lambda: fake_llm)
+        monkeypatch.setattr("ido.review.jobs.build_router", lambda: ModelRouter.single(fake_llm))
         monkeypatch.setattr(
             "ido.review.jobs.build_github_client", lambda session, repository: fake_gh
         )
@@ -196,7 +197,7 @@ class TestPipelineFlow:
         fake_gh = FakeGitHubClient(pull=PULL, files=FILES)
         from ido.review.jobs import run_review_job
 
-        monkeypatch.setattr("ido.review.jobs.OpenAICompatibleClient", lambda: fake_llm)
+        monkeypatch.setattr("ido.review.jobs.build_router", lambda: ModelRouter.single(fake_llm))
         monkeypatch.setattr(
             "ido.review.jobs.build_github_client", lambda session, repository: fake_gh
         )
@@ -223,7 +224,7 @@ class TestPipelineFlow:
         def boom() -> None:
             raise RuntimeError("llm exploded")
 
-        monkeypatch.setattr("ido.review.jobs.OpenAICompatibleClient", boom)
+        monkeypatch.setattr("ido.review.jobs.build_router", boom)
         with pytest.raises(RuntimeError):
             run_review_job(str(job.id))
         db_session.expire_all()

@@ -33,7 +33,10 @@ from ido.db.models import (
 )
 from ido.github.client import GitHubClient, GitHubError
 from ido.github.fake import FakeGitHubClient
+from ido.llm.budget import BudgetExceeded, BudgetGuard
 from ido.llm.client import LLMClient
+from ido.llm.router import ModelRouter
+from ido.llm.schema import LLMUsage, TriageOutput
 from ido.repo_config import RepoConfig
 from ido.review.context import build_context
 from ido.review.diffmodel import parse_files
@@ -67,13 +70,13 @@ def run_multi_pipeline(
     github: GitHubClient | FakeGitHubClient,
     post: bool,
     repo_config: RepoConfig | None,
-    triage_llm: LLMClient | None,
-    verifier_llm: LLMClient | None,
-    judge_llm: LLMClient | None,
+    router: ModelRouter | None = None,
+    budget: BudgetGuard | None = None,
 ) -> PipelineResult:
+    from ido.review.degrade import budget_note, record_budget_stop, usage_with_budget
     from ido.review.judge import run_judge
-    from ido.review.specialists import run_specialists
-    from ido.review.triage import run_triage, selected_specialists
+    from ido.review.specialists import run_specialists_routed
+    from ido.review.triage import TriageResult, run_triage, selected_specialists
     from ido.verify.verifier import run_verifier
 
     settings = get_settings()
@@ -84,9 +87,21 @@ def run_multi_pipeline(
     if not cfg.enabled:
         return _kill_switch_skip(session, job, pull_request, repository)
 
-    triage_client = triage_llm or llm
-    verifier_client = verifier_llm or llm
-    judge_client = judge_llm or llm
+    if router is None:
+        router = ModelRouter.single(llm)
+    degraded_note = ""
+
+    def flush_spend() -> None:
+        if budget is not None:
+            budget.flush(session)
+
+    def budget_stop(exc: BudgetExceeded, stage: str) -> None:
+        nonlocal degraded_note
+        if not degraded_note:
+            degraded_note = budget_note(exc, stage=stage)
+        record_budget_stop(session, job_id=job.id, exc=exc, stage=stage)
+        flush_spend()
+        session.commit()
 
     # -- fetch ---------------------------------------------------------------
     pr_data = github.get_pull(repo_full_name, pull_request.number)
@@ -168,8 +183,20 @@ def run_multi_pipeline(
     session.commit()
 
     # -- TRIAGE ---------------------------------------------------------------
-    triage = run_triage(triage_client, ctx)
-    roles = selected_specialists(triage, ctx)
+    try:
+        if budget is not None:
+            budget.preflight()
+        triage = run_triage(router.for_role("triage"), ctx)
+        roles = selected_specialists(triage, ctx)
+    except BudgetExceeded as exc:
+        triage = TriageResult(
+            output=TriageOutput(pr_type="code"),
+            prompt_version="n/a",
+            usage=LLMUsage(model="none (budget)"),
+        )
+        roles = []
+        budget_stop(exc, "triage")
+    flush_spend()
     audit(
         session,
         actor=ACTOR,
@@ -187,7 +214,11 @@ def run_multi_pipeline(
     session.commit()
 
     # -- SPECIALISTS (parallel; skipped entirely for docs-only PRs) -----------
-    specialist_results = run_specialists(llm, ctx, roles)
+    specialist_results, specialist_stops = run_specialists_routed(router, ctx, roles)
+    if specialist_stops:
+        first_role, first_exc = next(iter(specialist_stops.items()))
+        budget_stop(first_exc, f"{first_role} specialist")
+    flush_spend()
     drafts = []
     for agent in specialist_results.values():
         drafts.extend(agent.output.findings)
@@ -203,6 +234,7 @@ def run_multi_pipeline(
         job_id=job.id,
         payload={
             "roles": list(specialist_results),
+            "skipped_for_budget": list(specialist_stops),
             "drafts": len(drafts),
             "usage": {role: a.usage.cost_dict() for role, a in specialist_results.items()},
         },
@@ -220,6 +252,7 @@ def run_multi_pipeline(
         ctx.included,
         min_confidence=settings.review_min_confidence,
         max_inline_comments=max_inline,
+        require_evidence=settings.review_require_evidence,
     )
     for g in list(gate.postable):
         if not cfg.severity_allowed(g.draft.severity):
@@ -283,11 +316,17 @@ def run_multi_pipeline(
     survivors = list(gate.postable)
     verifier_result = None
     if survivors:
-        verifier_result = run_verifier(verifier_client, ctx, survivors)
+        try:
+            verifier_result = run_verifier(router.for_role("verifier"), ctx, survivors)
+        except BudgetExceeded as exc:
+            budget_stop(exc, "verifier")
+        flush_spend()
         confirmed = plausible = rejected = uncertain = 0
         for g in survivors:
-            verdict, justification = verifier_result.verdicts.get(
-                g.external_key, ("UNCERTAIN", "no verdict returned")
+            verdict, justification = (
+                verifier_result.verdicts.get(g.external_key, ("UNCERTAIN", "no verdict returned"))
+                if verifier_result is not None
+                else ("UNCERTAIN", "verifier skipped: LLM budget reached (not posted)")
             )
             g.verifier = {"verdict": verdict, "justification": justification}
             if verdict == "CONFIRMED":
@@ -315,7 +354,7 @@ def run_multi_pipeline(
                 "plausible": plausible,
                 "rejected": rejected,
                 "uncertain": uncertain,
-                "usage": verifier_result.usage.cost_dict(),
+                "usage": verifier_result.usage.cost_dict() if verifier_result else None,
             },
         )
         session.commit()
@@ -380,10 +419,16 @@ def run_multi_pipeline(
     judge_result = None
     posted: list[GatedFinding] = []
     if keepers:
-        judge_result = run_judge(judge_client, ctx, keepers)
+        try:
+            judge_result = run_judge(router.for_role("judge"), ctx, keepers)
+        except BudgetExceeded as exc:
+            budget_stop(exc, "judge")
+        flush_spend()
         by_key = {g.external_key: g for g in keepers}
         posted_keys: list[str] = []
-        for decision in judge_result.output.decisions:
+        if judge_result is None:  # budget: code ranks (gate order) instead
+            posted_keys = [g.external_key for g in keepers]
+        for decision in judge_result.output.decisions if judge_result else []:
             found = by_key.get(decision.external_key)
             if found is None:
                 continue
@@ -408,7 +453,7 @@ def run_multi_pipeline(
             job_id=job.id,
             payload={
                 "post": [g.external_key for g in posted],
-                "usage": judge_result.usage.cost_dict(),
+                "usage": judge_result.usage.cost_dict() if judge_result else None,
             },
         )
         session.commit()
@@ -419,7 +464,12 @@ def run_multi_pipeline(
         pull_request_id=pull_request.id,
         commit_sha=head_sha,
         summary="",
-        models=_models_meta(triage, specialist_results, verifier_result, judge_result),
+        models={
+            **_models_meta(triage, specialist_results, verifier_result, judge_result),
+            "routing": router.table(),
+            "budget": budget.summary() if budget is not None else None,
+            "degraded": "static_only" if degraded_note else None,
+        },
         status=ReviewStatus.draft.value,
     )
     session.add(review)
@@ -499,10 +549,12 @@ def run_multi_pipeline(
             model_summary=(judge_result.output.summary if judge_result else ""),
             prompt_version=(judge_result.prompt_version if judge_result else "n/a"),
             model_id=(judge_result.usage.model if judge_result else "multi"),
+            degraded_note=degraded_note,
         )
 
     summary = compose_summary(posted)
     review.summary = summary
+    total_usage = usage_with_budget(total_usage, budget)
     job.usage = total_usage
     result.usage = total_usage
 

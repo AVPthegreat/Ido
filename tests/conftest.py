@@ -16,6 +16,9 @@ _TEST_ENV = {
     "IDO_ADMIN_TOKEN": "test-admin-token",
     "IDO_LLM_MODEL": "test-model",
     "IDO_LLM_API_KEY": "",
+    # Production default is the multi pipeline; the long-standing single-
+    # pipeline tests pin "single" explicitly, multi tests set "multi".
+    "IDO_PIPELINE": "single",
 }
 
 

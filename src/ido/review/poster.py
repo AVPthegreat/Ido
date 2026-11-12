@@ -64,6 +64,7 @@ def format_summary(
     model_summary: str,
     prompt_version: str,
     model_id: str,
+    degraded_note: str = "",
 ) -> str:
     counts: dict[str, int] = {}
     for g in postable:
@@ -73,6 +74,8 @@ def format_summary(
         counts[sev] = counts.get(sev, 0) + 1
 
     lines = ["## Ido review", ""]
+    if degraded_note:
+        lines += [f"> ⚠️ {degraded_note}", ""]
     if model_summary:
         lines += [sanitize_comment(model_summary, max_chars=1000), ""]
     if postable:
