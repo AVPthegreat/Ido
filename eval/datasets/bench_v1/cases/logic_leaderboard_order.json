@@ -1,0 +1,37 @@
+{
+  "case_id": "logic_leaderboard_order",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "wrong-sort-order",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Top-N leaderboard",
+  "pr_description": "Return the N best scores, highest first.",
+  "base_files": {
+    "games/scores.py": "from dataclasses import dataclass\n\n\n@dataclass\nclass Score:\n    player: str\n    points: int\n"
+  },
+  "head_files": {
+    "games/scores.py": "from dataclasses import dataclass\n\n\n@dataclass\nclass Score:\n    player: str\n    points: int\n\n\ndef top_scores(scores, n=10):\n    \"\"\"The n best scores, highest first.\"\"\"\n    ranked = sorted(scores, key=lambda s: s.points)\n    return ranked[:n]\n"
+  },
+  "files": [
+    {
+      "filename": "games/scores.py",
+      "status": "modified",
+      "additions": 6,
+      "deletions": 0,
+      "patch": "@@ -5,3 +5,9 @@\n class Score:\n     player: str\n     points: int\n+\n+\n+def top_scores(scores, n=10):\n+    \"\"\"The n best scores, highest first.\"\"\"\n+    ranked = sorted(scores, key=lambda s: s.points)\n+    return ranked[:n]\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "games/scores.py",
+      "line_start": 12,
+      "line_end": 12,
+      "category": "correctness",
+      "severity": "high",
+      "bug_type": "wrong-sort-order",
+      "cwe": "",
+      "why": "Ascending sort returns the n WORST scores; needs reverse=True."
+    }
+  ]
+}

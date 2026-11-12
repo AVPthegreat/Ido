@@ -1,0 +1,26 @@
+{
+  "case_id": "clean_rename_refactor",
+  "group": "clean",
+  "split": "heldout",
+  "bug_type": "clean",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Rename helper for clarity",
+  "pr_description": "Pure rename plus a docstring; no behaviour change.",
+  "base_files": {
+    "util/text.py": "import re\n\n_WS = re.compile(r\"\\s+\")\n\n\ndef f(s):\n    return _WS.sub(\" \", s).strip()\n"
+  },
+  "head_files": {
+    "util/text.py": "import re\n\n_WS = re.compile(r\"\\s+\")\n\n\ndef collapse_whitespace(text):\n    \"\"\"Collapse runs of whitespace to one space and trim the ends.\"\"\"\n    return _WS.sub(\" \", text).strip()\n"
+  },
+  "files": [
+    {
+      "filename": "util/text.py",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 2,
+      "patch": "@@ -3,5 +3,6 @@\n _WS = re.compile(r\"\\s+\")\n \n \n-def f(s):\n-    return _WS.sub(\" \", s).strip()\n+def collapse_whitespace(text):\n+    \"\"\"Collapse runs of whitespace to one space and trim the ends.\"\"\"\n+    return _WS.sub(\" \", text).strip()\n"
+    }
+  ],
+  "ground_truth": []
+}

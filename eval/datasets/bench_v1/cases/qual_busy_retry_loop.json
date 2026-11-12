@@ -1,0 +1,37 @@
+{
+  "case_id": "qual_busy_retry_loop",
+  "group": "quality",
+  "split": "tuning",
+  "bug_type": "retry-without-backoff",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Keep trying to reach the license server",
+  "pr_description": "The license server is flaky at boot, so retry until it answers.",
+  "base_files": {
+    "license/check.py": "import httpx\n\nLICENSE_URL = \"https://license.internal/check\"\n\n\ndef check_once(key):\n    return httpx.post(LICENSE_URL, json={\"key\": key}, timeout=5).json()[\"valid\"]\n"
+  },
+  "head_files": {
+    "license/check.py": "import httpx\n\nLICENSE_URL = \"https://license.internal/check\"\n\n\ndef check_once(key):\n    return httpx.post(LICENSE_URL, json={\"key\": key}, timeout=5).json()[\"valid\"]\n\n\ndef check_until_up(key):\n    while True:\n        try:\n            return check_once(key)\n        except httpx.HTTPError:\n            continue\n"
+  },
+  "files": [
+    {
+      "filename": "license/check.py",
+      "status": "modified",
+      "additions": 8,
+      "deletions": 0,
+      "patch": "@@ -5,3 +5,11 @@\n \n def check_once(key):\n     return httpx.post(LICENSE_URL, json={\"key\": key}, timeout=5).json()[\"valid\"]\n+\n+\n+def check_until_up(key):\n+    while True:\n+        try:\n+            return check_once(key)\n+        except httpx.HTTPError:\n+            continue\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "license/check.py",
+      "line_start": 15,
+      "line_end": 15,
+      "category": "performance",
+      "severity": "medium",
+      "bug_type": "retry-without-backoff",
+      "cwe": "CWE-400",
+      "why": "Tight retry loop with no backoff or cap hammers the server and pins a CPU."
+    }
+  ]
+}

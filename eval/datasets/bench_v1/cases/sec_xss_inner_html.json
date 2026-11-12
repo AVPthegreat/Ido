@@ -1,0 +1,37 @@
+{
+  "case_id": "sec_xss_inner_html",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "xss",
+  "language": "typescript",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Render comments client-side",
+  "pr_description": "Moves comment rendering into the browser for snappier updates.",
+  "base_files": {
+    "web/static/comments.ts": "export interface Comment {\n  author: string;\n  body: string;\n}\n\nexport function commentCount(comments: Comment[]): string {\n  return `${comments.length} comments`;\n}\n"
+  },
+  "head_files": {
+    "web/static/comments.ts": "export interface Comment {\n  author: string;\n  body: string;\n}\n\nexport function commentCount(comments: Comment[]): string {\n  return `${comments.length} comments`;\n}\n\nexport function renderComments(list: HTMLElement, comments: Comment[]): void {\n  for (const c of comments) {\n    const item = document.createElement(\"li\");\n    item.innerHTML = `<b>${c.author}</b>: ${c.body}`;\n    list.appendChild(item);\n  }\n}\n"
+  },
+  "files": [
+    {
+      "filename": "web/static/comments.ts",
+      "status": "modified",
+      "additions": 8,
+      "deletions": 0,
+      "patch": "@@ -6,3 +6,11 @@\n export function commentCount(comments: Comment[]): string {\n   return `${comments.length} comments`;\n }\n+\n+export function renderComments(list: HTMLElement, comments: Comment[]): void {\n+  for (const c of comments) {\n+    const item = document.createElement(\"li\");\n+    item.innerHTML = `<b>${c.author}</b>: ${c.body}`;\n+    list.appendChild(item);\n+  }\n+}\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "web/static/comments.ts",
+      "line_start": 13,
+      "line_end": 13,
+      "category": "security",
+      "severity": "high",
+      "bug_type": "xss",
+      "cwe": "CWE-79",
+      "why": "User-controlled author/body go into innerHTML: stored XSS. Use textContent."
+    }
+  ]
+}

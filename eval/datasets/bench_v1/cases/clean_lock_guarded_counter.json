@@ -1,0 +1,26 @@
+{
+  "case_id": "clean_lock_guarded_counter",
+  "group": "clean",
+  "split": "heldout",
+  "bug_type": "clean",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Thread-safe hit counter",
+  "pr_description": "Counts cache hits from several threads.",
+  "base_files": {
+    "cache/stats.py": "class Stats:\n    pass\n"
+  },
+  "head_files": {
+    "cache/stats.py": "import threading\n\n\nclass Stats:\n    def __init__(self):\n        self._lock = threading.Lock()\n        self.hits = 0\n\n    def hit(self):\n        with self._lock:\n            self.hits += 1\n"
+  },
+  "files": [
+    {
+      "filename": "cache/stats.py",
+      "status": "modified",
+      "additions": 10,
+      "deletions": 1,
+      "patch": "@@ -1,2 +1,11 @@\n+import threading\n+\n+\n class Stats:\n-    pass\n+    def __init__(self):\n+        self._lock = threading.Lock()\n+        self.hits = 0\n+\n+    def hit(self):\n+        with self._lock:\n+            self.hits += 1\n"
+    }
+  ],
+  "ground_truth": []
+}

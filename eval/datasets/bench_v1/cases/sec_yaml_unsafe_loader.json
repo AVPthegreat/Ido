@@ -1,0 +1,37 @@
+{
+  "case_id": "sec_yaml_unsafe_loader",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "unsafe-deserialization",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Support custom tags in pipeline config",
+  "pr_description": "Our pipeline YAML now uses a couple of custom tags, so switch the loader.",
+  "base_files": {
+    "ci/config.py": "import yaml\n\n\ndef load_pipeline(text):\n    data = yaml.safe_load(text) or {}\n    return data.get(\"stages\", [])\n"
+  },
+  "head_files": {
+    "ci/config.py": "import yaml\n\n\ndef load_pipeline(text):\n    data = yaml.load(text, Loader=yaml.UnsafeLoader) or {}\n    return data.get(\"stages\", [])\n"
+  },
+  "files": [
+    {
+      "filename": "ci/config.py",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -2,5 +2,5 @@\n \n \n def load_pipeline(text):\n-    data = yaml.safe_load(text) or {}\n+    data = yaml.load(text, Loader=yaml.UnsafeLoader) or {}\n     return data.get(\"stages\", [])\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "ci/config.py",
+      "line_start": 5,
+      "line_end": 5,
+      "category": "security",
+      "severity": "critical",
+      "bug_type": "unsafe-deserialization",
+      "cwe": "CWE-502",
+      "why": "UnsafeLoader constructs arbitrary Python objects from PR-controlled YAML."
+    }
+  ]
+}

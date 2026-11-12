@@ -35,29 +35,42 @@ def main() -> None:
         "--fake", action="store_true", help="Use a canned FakeLLM (offline demo, no API key)"
     )
 
-    eval_run = sub.add_parser("eval", help="Run the tiny eval harness through the real pipeline")
-    eval_run.add_argument("action", choices=["run"], help="only 'run' for now")
-    eval_run.add_argument(
-        "--dataset", default="eval/datasets/tiny", help="Dataset dir with case JSONs"
+    eval_run = sub.add_parser(
+        "eval", help="Benchmark Ido on the labelled known-bug PR dataset (spec BR-010)"
     )
     eval_run.add_argument(
-        "--runs", type=int, default=1, help="Replays per case; report shows medians (default 1)"
+        "action",
+        choices=["run", "tiny"],
+        help="'run' = the bench_v1 benchmark; 'tiny' = the old 14-case smoke harness",
+    )
+    eval_run.add_argument("--dataset", default=None, help="Dataset dir with case JSONs")
+    eval_run.add_argument(
+        "--config",
+        default="static,single,multi",
+        help="Comma list of: static, single, multi, multi-mcp, pragent",
+    )
+    eval_run.add_argument(
+        "--split", choices=["all", "tuning", "heldout"], default="all", help="Dataset split"
+    )
+    eval_run.add_argument(
+        "--runs", type=int, default=1, help="(tiny only) replays per case; medians reported"
     )
     eval_run.add_argument(
         "--llm",
-        choices=["real", "oracle"],
+        choices=["real", "fake", "oracle"],
         default="real",
-        help="'real' uses IDO_LLM_* settings; 'oracle' is a simulated reviewer for "
-        "machinery checks only (flagged in the report, never a baseline)",
+        help="'real' uses IDO_LLM_*; 'fake' is the offline static-echo provider (plumbing "
+        "check, never a result); 'oracle' only for 'tiny'",
     )
     eval_run.add_argument("--limit", type=int, default=None, help="Only the first N cases")
+    eval_run.add_argument("--results-dir", default=None, help="Where reports are written")
     eval_run.add_argument(
-        "--results-dir", default="eval/results", help="Where dated reports are written"
+        "--pragent-python", default=None, help="PR-Agent venv python (or IDO_PRAGENT_PYTHON)"
     )
     eval_run.add_argument(
         "--no-db",
         action="store_true",
-        help="Skip eval_runs/eval_case_results persistence (reports only)",
+        help="(tiny only) skip eval_runs/eval_case_results persistence",
     )
 
     eval_compare = sub.add_parser(
@@ -65,6 +78,12 @@ def main() -> None:
     )
     eval_compare.add_argument("a", help="older run JSON")
     eval_compare.add_argument("b", help="newer run JSON")
+
+    mcp_cmd = sub.add_parser(
+        "mcp", help="Ido's MCP context server (for Claude Code / Desktop or any MCP client)"
+    )
+    mcp_cmd.add_argument("action", choices=["serve", "tools"], help="serve over stdio / list tools")
+    mcp_cmd.add_argument("rest", nargs=argparse.REMAINDER, help="server options (see --help)")
 
     args = parser.parse_args()
 
@@ -107,6 +126,38 @@ def main() -> None:
             Path(args.out).write_text(report, encoding="utf-8")
             print(f"\nreport written to {args.out}")
 
+    elif args.command == "eval" and args.action == "run":
+        from ido.bench.runner import run_bench
+
+        if args.llm == "oracle":
+            raise SystemExit("--llm oracle exists only for 'ido eval tiny'")
+        try:
+            outcome = run_bench(
+                dataset_dir=args.dataset or "eval/datasets/bench_v1",
+                configs=[c.strip() for c in args.config.split(",") if c.strip()],
+                llm_mode=args.llm,
+                split=args.split,
+                limit=args.limit,
+                results_dir=args.results_dir or "eval/results/bench",
+                pragent_python=args.pragent_python,
+            )
+        except (ConfigurationError, RuntimeError, ValueError) as exc:
+            raise SystemExit(
+                f"benchmark not run: {exc}\n"
+                "real LLM runs need IDO_LLM_MODEL (+ IDO_LLM_API_KEY, IDO_LLM_BASE_URL); "
+                "use --llm fake for an offline plumbing check"
+            ) from None
+        for name, c in outcome["configs"].items():
+            o = c["overall"]
+            tag = "" if c["measurement"] else "  [FAKE provider: not a measurement]"
+            print(
+                f"{name:10s} P={o['precision']} R={o['recall']} F1={o['f1']} "
+                f"FPR={o['fpr_clean_prs']} grounding={o['line_grounding']} "
+                f"p50={o['latency_ms_p50']}ms usd/review={o['cost_usd_per_review']}{tag}"
+            )
+        for kind, path in outcome["paths"].items():
+            print(f"{kind:9s} {path}")
+
     elif args.command == "eval":
         from sqlalchemy.orm import sessionmaker
 
@@ -118,6 +169,8 @@ def main() -> None:
         if args.llm == "oracle":
             eval_llm: OpenAICompatibleClient | OracleLLM = OracleLLM()
             simulated = True
+        elif args.llm == "fake":
+            raise SystemExit("--llm fake is for 'ido eval run'; tiny supports real or oracle")
         else:
             try:
                 eval_llm = OpenAICompatibleClient(
@@ -135,11 +188,11 @@ def main() -> None:
         try:
             outcome = run_eval(
                 session,
-                dataset_dir=args.dataset,
+                dataset_dir=args.dataset or "eval/datasets/tiny",
                 llm=eval_llm,
                 runs=args.runs,
                 limit=args.limit,
-                results_dir=args.results_dir,
+                results_dir=args.results_dir or "eval/results",
                 simulated=simulated,
                 persist=not args.no_db,
             )
@@ -149,6 +202,21 @@ def main() -> None:
         print(outcome["report"])
         print(f"markdown: {outcome['markdown_path']}")
         print(f"json:     {outcome['json_path']}")
+
+    elif args.command == "mcp":
+        if args.action == "serve":
+            from ido.mcp.server import main as serve_main
+
+            serve_main(args.rest)
+        else:
+            from ido.mcp.server import build_server
+            from ido.mcp.tools import IdoContextTools, LocalGitSource
+
+            server = build_server(IdoContextTools(source=LocalGitSource(".")))
+            from ido.mcp.client import McpContextClient
+
+            for name in McpContextClient(server).list_tool_names():
+                print(name)
 
     elif args.command == "eval-compare":
         from ido.eval.compare import render_compare

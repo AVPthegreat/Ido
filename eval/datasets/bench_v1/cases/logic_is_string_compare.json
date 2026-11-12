@@ -1,0 +1,37 @@
+{
+  "case_id": "logic_is_string_compare",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "identity-vs-equality",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Skip archived projects in the nightly sync",
+  "pr_description": "Only sync projects that are active.",
+  "base_files": {
+    "sync/projects.py": "def sync_all(projects, push):\n    for p in projects:\n        push(p)\n"
+  },
+  "head_files": {
+    "sync/projects.py": "def sync_all(projects, push):\n    for p in projects:\n        if p.status is \"active\":\n            push(p)\n"
+  },
+  "files": [
+    {
+      "filename": "sync/projects.py",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 1,
+      "patch": "@@ -1,3 +1,4 @@\n def sync_all(projects, push):\n     for p in projects:\n-        push(p)\n+        if p.status is \"active\":\n+            push(p)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "sync/projects.py",
+      "line_start": 3,
+      "line_end": 3,
+      "category": "correctness",
+      "severity": "high",
+      "bug_type": "identity-vs-equality",
+      "cwe": "CWE-597",
+      "why": "`is` compares identity; strings loaded from the DB are not interned, so nothing syncs."
+    }
+  ]
+}

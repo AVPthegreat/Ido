@@ -55,3 +55,4 @@ dashboard/.next/
 # Temporary storage & fixtures
 /workspace/
 eval/reports/*.png
+.venv-pragent/

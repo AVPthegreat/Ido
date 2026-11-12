@@ -1,0 +1,37 @@
+{
+  "case_id": "logic_missing_await_admin",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "missing-await",
+  "language": "javascript",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Gate the admin panel on the user's role",
+  "pr_description": "Fetch the user and only show the panel to admins.",
+  "base_files": {
+    "web/src/admin.js": "export async function fetchUser(id) {\n  const res = await fetch(`/api/users/${id}`);\n  if (!res.ok) throw new Error(\"user fetch failed\");\n  return res.json();\n}\n"
+  },
+  "head_files": {
+    "web/src/admin.js": "export async function fetchUser(id) {\n  const res = await fetch(`/api/users/${id}`);\n  if (!res.ok) throw new Error(\"user fetch failed\");\n  return res.json();\n}\n\nexport async function canSeeAdminPanel(id) {\n  const user = fetchUser(id);\n  return user.role === \"admin\";\n}\n"
+  },
+  "files": [
+    {
+      "filename": "web/src/admin.js",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 0,
+      "patch": "@@ -3,3 +3,8 @@\n   if (!res.ok) throw new Error(\"user fetch failed\");\n   return res.json();\n }\n+\n+export async function canSeeAdminPanel(id) {\n+  const user = fetchUser(id);\n+  return user.role === \"admin\";\n+}\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "web/src/admin.js",
+      "line_start": 8,
+      "line_end": 8,
+      "category": "correctness",
+      "severity": "high",
+      "bug_type": "missing-await",
+      "cwe": "",
+      "why": "fetchUser returns a Promise; user.role is always undefined, so admins are locked out."
+    }
+  ]
+}

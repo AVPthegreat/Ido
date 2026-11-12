@@ -1,0 +1,37 @@
+{
+  "case_id": "qual_file_handle_leak",
+  "group": "quality",
+  "split": "tuning",
+  "bug_type": "resource-leak",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Count lines across log files",
+  "pr_description": "Quick helper for the ops dashboard.",
+  "base_files": {
+    "ops/logs.py": "import glob\n\n\ndef log_files(directory):\n    return sorted(glob.glob(f\"{directory}/*.log\"))\n"
+  },
+  "head_files": {
+    "ops/logs.py": "import glob\n\n\ndef log_files(directory):\n    return sorted(glob.glob(f\"{directory}/*.log\"))\n\n\ndef total_lines(directory):\n    total = 0\n    for path in log_files(directory):\n        handle = open(path)\n        total += sum(1 for _ in handle)\n    return total\n"
+  },
+  "files": [
+    {
+      "filename": "ops/logs.py",
+      "status": "modified",
+      "additions": 8,
+      "deletions": 0,
+      "patch": "@@ -3,3 +3,11 @@\n \n def log_files(directory):\n     return sorted(glob.glob(f\"{directory}/*.log\"))\n+\n+\n+def total_lines(directory):\n+    total = 0\n+    for path in log_files(directory):\n+        handle = open(path)\n+        total += sum(1 for _ in handle)\n+    return total\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "ops/logs.py",
+      "line_start": 11,
+      "line_end": 11,
+      "category": "performance",
+      "severity": "low",
+      "bug_type": "resource-leak",
+      "cwe": "CWE-775",
+      "why": "Handles are never closed; with thousands of logs this hits the fd limit. Use `with`."
+    }
+  ]
+}

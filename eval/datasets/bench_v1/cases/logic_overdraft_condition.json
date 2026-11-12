@@ -1,0 +1,37 @@
+{
+  "case_id": "logic_overdraft_condition",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "inverted-condition",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Allow withdrawals from savings",
+  "pr_description": "Mirror of the deposit path.",
+  "base_files": {
+    "bank/account.py": "class InsufficientFunds(Exception):\n    pass\n\n\nclass Account:\n    def __init__(self, balance=0):\n        self.balance = balance\n\n    def deposit(self, amount):\n        if amount <= 0:\n            raise ValueError(\"amount must be positive\")\n        self.balance += amount\n"
+  },
+  "head_files": {
+    "bank/account.py": "class InsufficientFunds(Exception):\n    pass\n\n\nclass Account:\n    def __init__(self, balance=0):\n        self.balance = balance\n\n    def deposit(self, amount):\n        if amount <= 0:\n            raise ValueError(\"amount must be positive\")\n        self.balance += amount\n\n    def withdraw(self, amount):\n        if amount <= 0:\n            raise ValueError(\"amount must be positive\")\n        if self.balance > amount:\n            raise InsufficientFunds(amount)\n        self.balance -= amount\n"
+  },
+  "files": [
+    {
+      "filename": "bank/account.py",
+      "status": "modified",
+      "additions": 7,
+      "deletions": 0,
+      "patch": "@@ -10,3 +10,10 @@\n         if amount <= 0:\n             raise ValueError(\"amount must be positive\")\n         self.balance += amount\n+\n+    def withdraw(self, amount):\n+        if amount <= 0:\n+            raise ValueError(\"amount must be positive\")\n+        if self.balance > amount:\n+            raise InsufficientFunds(amount)\n+        self.balance -= amount\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "bank/account.py",
+      "line_start": 17,
+      "line_end": 17,
+      "category": "correctness",
+      "severity": "critical",
+      "bug_type": "inverted-condition",
+      "cwe": "CWE-697",
+      "why": "Condition is inverted: refuses funded withdrawals and allows overdrafts."
+    }
+  ]
+}

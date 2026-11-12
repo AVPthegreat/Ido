@@ -1,0 +1,26 @@
+{
+  "case_id": "clean_hmac_compare_digest",
+  "group": "clean",
+  "split": "heldout",
+  "bug_type": "clean",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Verify Stripe-style webhook signatures",
+  "pr_description": "Constant-time comparison and a timestamp tolerance.",
+  "base_files": {
+    "hooks/stripe.py": "TOLERANCE_SECONDS = 300\n"
+  },
+  "head_files": {
+    "hooks/stripe.py": "import hashlib\nimport hmac\nimport time\n\nTOLERANCE_SECONDS = 300\n\n\ndef verify(secret: bytes, payload: bytes, timestamp: int, signature: str) -> bool:\n    if abs(time.time() - timestamp) > TOLERANCE_SECONDS:\n        return False\n    signed = f\"{timestamp}.\".encode() + payload\n    expected = hmac.new(secret, signed, hashlib.sha256).hexdigest()\n    return hmac.compare_digest(expected, signature)\n"
+  },
+  "files": [
+    {
+      "filename": "hooks/stripe.py",
+      "status": "modified",
+      "additions": 12,
+      "deletions": 0,
+      "patch": "@@ -1 +1,13 @@\n+import hashlib\n+import hmac\n+import time\n+\n TOLERANCE_SECONDS = 300\n+\n+\n+def verify(secret: bytes, payload: bytes, timestamp: int, signature: str) -> bool:\n+    if abs(time.time() - timestamp) > TOLERANCE_SECONDS:\n+        return False\n+    signed = f\"{timestamp}.\".encode() + payload\n+    expected = hmac.new(secret, signed, hashlib.sha256).hexdigest()\n+    return hmac.compare_digest(expected, signature)\n"
+    }
+  ],
+  "ground_truth": []
+}

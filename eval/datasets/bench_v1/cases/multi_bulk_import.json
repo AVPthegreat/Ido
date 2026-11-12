@@ -1,0 +1,56 @@
+{
+  "case_id": "multi_bulk_import",
+  "group": "mixed",
+  "split": "tuning",
+  "bug_type": "multiple",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Bulk import users from CSV",
+  "pr_description": "Admins upload a CSV; rows are inserted in batches.",
+  "base_files": {
+    "admin/bulk.py": "import csv\n\n\ndef read_rows(path):\n    with open(path, newline=\"\") as fh:\n        return list(csv.DictReader(fh))\n",
+    "admin/sql.py": "def insert_user(cur, email, name):\n    cur.execute(\"INSERT INTO users (email, name) VALUES (%s, %s)\", (email, name))\n"
+  },
+  "head_files": {
+    "admin/bulk.py": "import csv\n\nfrom admin.sql import find_by_email, insert_user\n\n\ndef read_rows(path):\n    with open(path, newline=\"\") as fh:\n        return list(csv.DictReader(fh))\n\n\ndef import_rows(cur, rows, batch=100):\n    created = 0\n    for i in range(0, len(rows) - 1, batch):\n        for row in rows[i:i + batch]:\n            if find_by_email(cur, row[\"email\"]) is None:\n                insert_user(cur, row[\"email\"], row[\"name\"])\n                created += 1\n    return created\n",
+    "admin/sql.py": "def insert_user(cur, email, name):\n    cur.execute(\"INSERT INTO users (email, name) VALUES (%s, %s)\", (email, name))\n\n\ndef find_by_email(cur, email):\n    cur.execute(\"SELECT id FROM users WHERE email = '\" + email + \"'\")\n    return cur.fetchone()\n"
+  },
+  "files": [
+    {
+      "filename": "admin/bulk.py",
+      "status": "modified",
+      "additions": 12,
+      "deletions": 0,
+      "patch": "@@ -1,6 +1,18 @@\n import csv\n+\n+from admin.sql import find_by_email, insert_user\n \n \n def read_rows(path):\n     with open(path, newline=\"\") as fh:\n         return list(csv.DictReader(fh))\n+\n+\n+def import_rows(cur, rows, batch=100):\n+    created = 0\n+    for i in range(0, len(rows) - 1, batch):\n+        for row in rows[i:i + batch]:\n+            if find_by_email(cur, row[\"email\"]) is None:\n+                insert_user(cur, row[\"email\"], row[\"name\"])\n+                created += 1\n+    return created\n"
+    },
+    {
+      "filename": "admin/sql.py",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 0,
+      "patch": "@@ -1,2 +1,7 @@\n def insert_user(cur, email, name):\n     cur.execute(\"INSERT INTO users (email, name) VALUES (%s, %s)\", (email, name))\n+\n+\n+def find_by_email(cur, email):\n+    cur.execute(\"SELECT id FROM users WHERE email = '\" + email + \"'\")\n+    return cur.fetchone()\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "admin/bulk.py",
+      "line_start": 13,
+      "line_end": 13,
+      "category": "correctness",
+      "severity": "high",
+      "bug_type": "off-by-one",
+      "cwe": "CWE-193",
+      "why": "`len(rows) - 1` skips the last row when len(rows) % batch == 1 (e.g. a 1-row file imports nothing)."
+    },
+    {
+      "file_path": "admin/sql.py",
+      "line_start": 6,
+      "line_end": 6,
+      "category": "security",
+      "severity": "critical",
+      "bug_type": "sql-injection",
+      "cwe": "CWE-89",
+      "why": "CSV email is concatenated into SQL."
+    }
+  ]
+}
