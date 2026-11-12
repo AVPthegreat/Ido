@@ -82,6 +82,11 @@ class Installation(Base):
     installation_id: Mapped[int] = mapped_column(sa.BigInteger, unique=True, index=True)
     account_login: Mapped[str] = mapped_column(sa.Text)
     account_type: Mapped[str] = mapped_column(sa.Text, default="Organization")
+    # US-001 installation status: active | suspended | removed, plus the last
+    # verified webhook seen for this installation ("webhook is confirmed active").
+    status: Mapped[str] = mapped_column(sa.Text, default="active", server_default="active")
+    last_event_at: Mapped[datetime | None] = mapped_column(default=None)
+    last_event: Mapped[str | None] = mapped_column(sa.Text, default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=sa.func.now(), onupdate=utcnow)
 
@@ -333,3 +338,13 @@ class Learning(Base):
     source: Mapped[str] = mapped_column(sa.Text, default="verifier")  # verifier|judge
     source_ref: Mapped[str] = mapped_column(sa.Text, default="")  # finding external_key
     created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+
+
+# Human-resolution + API access tables live in their own module; importing it
+# here registers them on Base for every `import ido.db.models`.
+from ido.db.models_human import (  # noqa: E402,F401
+    ApiKey,
+    FindingState,
+    Resolution,
+    User,
+)
