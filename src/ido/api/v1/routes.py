@@ -1,0 +1,846 @@
+"""/api/v1 — the spec's API Specification, plus the reads the dashboard needs.
+
+Spec endpoints (Base URL /api/v1):
+  POST /repositories/install-callback      GET  /repositories
+  GET  /pull-requests                      GET  /pull-requests/{id}
+  POST /webhooks/github                    GET  /pull-requests/{id}/findings
+  GET  /pull-requests/{id}/agent-findings  POST /pull-requests/{id}/reanalyze
+  POST /findings/{id}/resolve
+Additions (same auth and error rules): GET /me, /repositories/{id},
+/jobs/{id}, /findings, /findings/{id}, /findings/{id}/resolutions,
+/pull-requests/{id}/audit, /audit-events, /metrics/summary, /metrics/benchmark.
+
+Every read is scoped to the caller's repositories; a resource outside that
+scope answers 404 (not 403), so ids of other tenants cannot be probed.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections import defaultdict
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from ido.api.deps import get_session
+from ido.api.routers.webhooks import github_webhook
+from ido.api.v1 import views
+from ido.api.v1.auth import Principal, require
+from ido.api.v1.errors import ApiError, ErrorResponse
+from ido.api.v1.schemas import (
+    AgentFindingsOut,
+    AgentGroup,
+    AuditList,
+    BenchmarkOut,
+    BenchmarkRunOut,
+    CategoryRate,
+    FindingList,
+    FindingOut,
+    InstallCallbackOut,
+    InstallCallbackRequest,
+    JobOut,
+    MeOut,
+    PullRequestDetail,
+    PullRequestList,
+    ReanalyzeOut,
+    RepositoryList,
+    RepositoryOut,
+    ResolutionList,
+    ResolveRequest,
+    ResolveResponse,
+    SummaryOut,
+)
+from ido.audit.service import audit
+from ido.core.config import get_settings
+from ido.db.models import (
+    AuditEvent,
+    EvalRun,
+    Finding,
+    FixRequest,
+    Installation,
+    PullRequest,
+    Repository,
+    Review,
+    ReviewJob,
+)
+from ido.db.models_human import FindingState, FindingStatus, Resolution, Scope
+from ido.installations import service as installations
+from ido.queue.enqueue import enqueue_review_job
+from ido.resolution.service import ResolutionError, apply_resolution
+from ido.review.ingest import create_review_job
+
+READ = require(Scope.read)
+RESOLVE = require(Scope.resolve, write=True)
+ADMIN = require(Scope.admin, write=True)
+
+_ERRORS: dict[int | str, dict[str, Any]] = {
+    code: {"model": ErrorResponse} for code in (400, 401, 403, 404, 409, 422, 429, 503)
+}
+
+router = APIRouter(prefix="/api/v1", responses=_ERRORS)
+
+# The spec's benchmark pass criteria (BRD 9 / Testing Strategy).
+BENCHMARK_TARGETS = {"f1": 0.75, "falsePositiveRate": 0.15, "lineGroundingAccuracy": 0.98}
+
+PageQ = Query(default=1, ge=1, le=10_000)
+PerPageQ = Query(default=25, ge=1, le=100, alias="perPage")
+
+
+def _not_found(what: str) -> ApiError:
+    return ApiError(404, "NOT_FOUND", f"{what} not found.")
+
+
+def _scoped_repos(principal: Principal) -> Any:
+    q = select(Repository)
+    if principal.allowed_repositories is not None:
+        q = q.where(Repository.full_name.in_(principal.allowed_repositories))
+    return q
+
+
+def _get_pr(session: Session, principal: Principal, pr_id: int) -> tuple[PullRequest, Repository]:
+    pr = session.get(PullRequest, pr_id)
+    repo = session.get(Repository, pr.repository_id) if pr else None
+    if pr is None or repo is None or not principal.can_see(repo.full_name):
+        raise _not_found("Pull request")
+    return pr, repo
+
+
+def _get_finding(session: Session, principal: Principal, finding_id: int) -> Finding:
+    finding = session.get(Finding, finding_id)
+    if finding is None:
+        raise _not_found("Finding")
+    review = session.get(Review, finding.review_id)
+    if review is None:
+        raise _not_found("Finding")
+    _get_pr(session, principal, review.pull_request_id)  # scope check, 404 outside it
+    return finding
+
+
+# --- identity -----------------------------------------------------------------------
+
+
+@router.get("/me", response_model=MeOut, tags=["auth"], summary="Who am I (role, scopes)")
+def me(principal: Principal = Depends(READ)) -> MeOut:
+    return MeOut(
+        login=principal.login,
+        role=principal.role,
+        scopes=sorted(principal.scopes),
+        allowed_repositories=sorted(principal.allowed_repositories)
+        if principal.allowed_repositories is not None
+        else None,
+        key_prefix=principal.key_prefix,
+    )
+
+
+# --- repositories ---------------------------------------------------------------------
+
+
+@router.post(
+    "/repositories/install-callback",
+    response_model=InstallCallbackOut,
+    tags=["repositories"],
+    summary="Register an installation's repositories after the GitHub App install",
+)
+def install_callback(
+    body: InstallCallbackRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(ADMIN),
+) -> InstallCallbackOut:
+    from ido.github.auth import GitHubAuthError
+    from ido.github.client import GitHubError
+
+    try:
+        result = installations.register_from_callback(
+            session,
+            installation_id=body.installation_id,
+            setup_action=body.setup_action,
+            actor=principal.actor,
+            fetcher=installations.fetch_installation_from_github,
+        )
+    except GitHubAuthError:
+        session.rollback()
+        raise ApiError(
+            503,
+            "GITHUB_APP_NOT_CONFIGURED",
+            "The server has no GitHub App credentials, so the installation cannot be verified.",
+        ) from None
+    except GitHubError as exc:
+        session.rollback()
+        if exc.status in (401, 403, 404):
+            raise ApiError(
+                404, "INSTALLATION_NOT_FOUND", "GitHub does not know this installation."
+            ) from None
+        raise ApiError(503, "GITHUB_UNAVAILABLE", "GitHub could not be reached.") from None
+    session.commit()
+    inst: Installation = result["installation"]
+    return InstallCallbackOut(
+        installation=views.installation_out(inst),
+        repositories=views.repositories_out(session, result["repositories"]),
+    )
+
+
+@router.get(
+    "/repositories",
+    response_model=RepositoryList,
+    tags=["repositories"],
+    summary="List registered repositories with installation status",
+)
+def list_repositories(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    q: str | None = Query(default=None, max_length=200, description="Search by name"),
+    active: bool | None = Query(default=None),
+    page: int = PageQ,
+    per_page: int = PerPageQ,
+) -> RepositoryList:
+    query = _scoped_repos(principal)
+    if q:
+        query = query.where(Repository.full_name.ilike(f"%{_like(q)}%", escape="\\"))
+    if active is not None:
+        query = query.where(Repository.is_active.is_(active))
+    total = views.count_of(session, query)
+    repos = session.scalars(
+        query.order_by(Repository.full_name).offset((page - 1) * per_page).limit(per_page)
+    ).all()
+    return RepositoryList(
+        data=views.repositories_out(session, repos),
+        pagination=views.paginate(total, page, per_page),
+    )
+
+
+@router.get("/repositories/{repository_id}", response_model=RepositoryOut, tags=["repositories"])
+def get_repository(
+    repository_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+) -> RepositoryOut:
+    repo = session.get(Repository, repository_id)
+    if repo is None or not principal.can_see(repo.full_name):
+        raise _not_found("Repository")
+    return views.repositories_out(session, [repo])[0]
+
+
+def _like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+# --- pull requests ------------------------------------------------------------------
+
+
+@router.get(
+    "/pull-requests",
+    response_model=PullRequestList,
+    tags=["pull requests"],
+    summary="List tracked PRs with filters",
+)
+def list_pull_requests(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    repository_id: int | None = Query(default=None, alias="repositoryId"),
+    state: str | None = Query(default=None, max_length=20, description="open | closed"),
+    q: str | None = Query(default=None, max_length=200, description="Title or #number"),
+    page: int = PageQ,
+    per_page: int = PerPageQ,
+) -> PullRequestList:
+    repo_ids = select(_scoped_repos(principal).subquery().c.id)
+    query = select(PullRequest).where(PullRequest.repository_id.in_(repo_ids))
+    if repository_id is not None:
+        query = query.where(PullRequest.repository_id == repository_id)
+    if state:
+        query = query.where(PullRequest.state == state)
+    if q:
+        needle = q.strip().lstrip("#")
+        cond: Any = PullRequest.title.ilike(f"%{_like(needle)}%", escape="\\")
+        if needle.isdigit():
+            cond = or_(cond, PullRequest.number == int(needle))
+        query = query.where(cond)
+    total = views.count_of(session, query)
+    prs = session.scalars(
+        query.order_by(PullRequest.updated_at.desc(), PullRequest.id.desc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+    ).all()
+    repos = {
+        r.id: r
+        for r in session.scalars(
+            select(Repository).where(Repository.id.in_({p.repository_id for p in prs}))
+        )
+    }
+    return PullRequestList(
+        data=views.pull_requests_out(session, prs, repos),
+        pagination=views.paginate(total, page, per_page),
+    )
+
+
+@router.get(
+    "/pull-requests/{pr_id}",
+    response_model=PullRequestDetail,
+    tags=["pull requests"],
+    summary="PR details and review status",
+)
+def get_pull_request(
+    pr_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+) -> PullRequestDetail:
+    pr, repo = _get_pr(session, principal, pr_id)
+    base = views.pull_requests_out(session, [pr], {repo.id: repo})[0]
+    jobs = session.scalars(
+        select(ReviewJob)
+        .where(ReviewJob.pull_request_id == pr.id)
+        .order_by(ReviewJob.enqueued_at.desc())
+        .limit(20)
+    ).all()
+    latest_id = views.latest_review_ids(session, [pr.id]).get(pr.id)
+    latest = session.get(Review, latest_id) if latest_id else None
+    return PullRequestDetail(
+        **base.model_dump(),
+        jobs=[views.job_out(j) for j in jobs],
+        latest_review=views.review_out(latest) if latest else None,
+    )
+
+
+def _review_for(session: Session, pr: PullRequest, review_id: int | None) -> Review | None:
+    if review_id is None:
+        latest = views.latest_review_ids(session, [pr.id]).get(pr.id)
+        return session.get(Review, latest) if latest else None
+    review = session.get(Review, review_id)
+    if review is None or review.pull_request_id != pr.id:
+        raise _not_found("Review")
+    return review
+
+
+_SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+
+
+def _sort_findings(findings: list[Finding]) -> list[Finding]:
+    return sorted(
+        findings,
+        key=lambda f: (_SEVERITY_ORDER.get(f.severity, 9), -float(f.confidence or 0), f.id),
+    )
+
+
+@router.get(
+    "/pull-requests/{pr_id}/findings",
+    response_model=FindingList,
+    tags=["analysis"],
+    summary="Aggregated findings for a PR (latest review by default)",
+)
+def pr_findings(
+    pr_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    review_id: int | None = Query(default=None, alias="reviewId"),
+    status: Literal["OPEN", "RESOLVED", "DISMISSED", "FALSE_POSITIVE"] | None = Query(default=None),
+    include_rejected: bool = Query(
+        default=False,
+        alias="includeRejected",
+        description="Also return findings the verification gate rejected (never posted).",
+    ),
+) -> FindingList:
+    pr, _ = _get_pr(session, principal, pr_id)
+    review = _review_for(session, pr, review_id)
+    findings: list[Finding] = []
+    if review is not None:
+        query = select(Finding).where(Finding.review_id == review.id)
+        if not include_rejected:
+            query = query.where(Finding.gate_status != "rejected")
+        query = _status_filter(query, status)
+        findings = _sort_findings(list(session.scalars(query)))
+    return FindingList(
+        data=views.findings_out(session, findings),
+        pagination=views.paginate(len(findings), 1, max(1, len(findings))),
+    )
+
+
+def _status_filter(query: Any, status: str | None) -> Any:
+    if not status:
+        return query
+    query = query.outerjoin(FindingState, FindingState.finding_id == Finding.id)
+    if status == FindingStatus.open.value:
+        return query.where(
+            or_(FindingState.status.is_(None), FindingState.status == FindingStatus.open.value)
+        )
+    return query.where(FindingState.status == status)
+
+
+@router.get(
+    "/pull-requests/{pr_id}/agent-findings",
+    response_model=AgentFindingsOut,
+    tags=["analysis"],
+    summary="Raw per-agent/per-tool findings before aggregation (incl. gate-rejected)",
+)
+def pr_agent_findings(
+    pr_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    review_id: int | None = Query(default=None, alias="reviewId"),
+) -> AgentFindingsOut:
+    pr, _ = _get_pr(session, principal, pr_id)
+    review = _review_for(session, pr, review_id)
+    if review is None:
+        return AgentFindingsOut(pull_request_id=pr.id, review_id=None, groups=[])
+    findings = _sort_findings(
+        list(session.scalars(select(Finding).where(Finding.review_id == review.id)))
+    )
+    groups: dict[str, list[FindingOut]] = defaultdict(list)
+    for out in views.findings_out(session, findings):
+        groups[out.source.name].append(out)
+    return AgentFindingsOut(
+        pull_request_id=pr.id,
+        review_id=review.id,
+        groups=[
+            AgentGroup(
+                agent=name,
+                kind=items[0].source.kind,
+                agent_type=items[0].source.agent_type,
+                model=items[0].source.model,
+                prompt_version=items[0].source.prompt_version,
+                findings=items,
+            )
+            for name, items in sorted(groups.items())
+        ],
+    )
+
+
+@router.post(
+    "/pull-requests/{pr_id}/reanalyze",
+    response_model=ReanalyzeOut,
+    status_code=202,
+    tags=["analysis"],
+    summary="Manually re-trigger review (retries/demo)",
+)
+def reanalyze(
+    pr_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(RESOLVE),
+) -> ReanalyzeOut:
+    pr, repo = _get_pr(session, principal, pr_id)
+    if get_settings().paused:
+        raise ApiError(503, "PAUSED", "Ido is paused by the operator; try again later.")
+    if not repo.is_active:
+        raise ApiError(409, "REPOSITORY_INACTIVE", "This repository is deactivated.")
+    if (repo.config or {}).get("demo"):
+        raise ApiError(409, "DEMO_REPOSITORY", "Demo repositories cannot be re-analyzed.")
+    active = session.scalar(
+        select(ReviewJob.id).where(
+            ReviewJob.pull_request_id == pr.id, ReviewJob.status.in_(("queued", "running"))
+        )
+    )
+    if active is not None:
+        raise ApiError(
+            409, "REVIEW_IN_PROGRESS", "A review of this PR is already queued or running."
+        )
+    job = create_review_job(session, pr, trigger="manual")
+    audit(
+        session,
+        actor=principal.actor,
+        action="reanalyze_requested",
+        entity_type="pull_request",
+        entity_id=pr.id,
+        job_id=job.id,
+        payload={"via": "api"},
+    )
+    try:
+        enqueue_review_job(str(job.id))
+    except Exception:  # noqa: BLE001 - Redis down: nothing half-written
+        session.rollback()
+        raise ApiError(503, "QUEUE_UNAVAILABLE", "The review queue is unavailable.") from None
+    session.commit()
+    return ReanalyzeOut(status="enqueued", job=views.job_out(job))
+
+
+@router.get(
+    "/pull-requests/{pr_id}/audit",
+    response_model=AuditList,
+    tags=["audit"],
+    summary="Audit trail of one PR: jobs, pipeline steps, findings, resolutions",
+)
+def pr_audit(
+    pr_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    page: int = PageQ,
+    per_page: int = Query(default=50, ge=1, le=200, alias="perPage"),
+) -> AuditList:
+    pr, _ = _get_pr(session, principal, pr_id)
+    query = select(AuditEvent).where(_pr_audit_condition(session, pr))
+    total = views.count_of(session, query)
+    events = session.scalars(
+        query.order_by(AuditEvent.id.desc()).offset((page - 1) * per_page).limit(per_page)
+    ).all()
+    return AuditList(
+        data=[views.audit_out(e) for e in events],
+        pagination=views.paginate(total, page, per_page),
+    )
+
+
+def _pr_audit_condition(session: Session, pr: PullRequest) -> Any:
+    job_ids = list(session.scalars(select(ReviewJob.id).where(ReviewJob.pull_request_id == pr.id)))
+    finding_ids = [
+        str(i)
+        for i in session.scalars(
+            select(Finding.id)
+            .join(Review, Review.id == Finding.review_id)
+            .where(Review.pull_request_id == pr.id)
+        )
+    ]
+    fix_ids = [
+        str(i)
+        for i in session.scalars(
+            select(FixRequest.id)
+            .join(Finding, Finding.id == FixRequest.finding_id)
+            .join(Review, Review.id == Finding.review_id)
+            .where(Review.pull_request_id == pr.id)
+        )
+    ]
+    conds: list[Any] = [
+        (AuditEvent.entity_type == "pull_request") & (AuditEvent.entity_id == str(pr.id))
+    ]
+    if job_ids:
+        conds.append(AuditEvent.job_id.in_(job_ids))
+        conds.append(
+            (AuditEvent.entity_type == "review_job")
+            & AuditEvent.entity_id.in_([str(j) for j in job_ids])
+        )
+    if finding_ids:
+        conds.append((AuditEvent.entity_type == "finding") & AuditEvent.entity_id.in_(finding_ids))
+    if fix_ids:
+        conds.append((AuditEvent.entity_type == "fix_request") & AuditEvent.entity_id.in_(fix_ids))
+    return or_(*conds)
+
+
+# --- jobs --------------------------------------------------------------------------------
+
+
+@router.get("/jobs/{job_id}", response_model=JobOut, tags=["analysis"], summary="Job status")
+def get_job(
+    job_id: str,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+) -> JobOut:
+    try:
+        parsed = uuid.UUID(job_id)
+    except ValueError:
+        raise ApiError(400, "VALIDATION_ERROR", "Job ids are UUIDs.") from None
+    job = session.get(ReviewJob, parsed)
+    if job is None:
+        raise _not_found("Job")
+    _get_pr(session, principal, job.pull_request_id)
+    return views.job_out(job)
+
+
+# --- findings + resolution ----------------------------------------------------------------
+
+
+@router.get(
+    "/findings",
+    response_model=FindingList,
+    tags=["analysis"],
+    summary="Search findings across repositories (latest review of each PR)",
+)
+def search_findings(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    repository_id: int | None = Query(default=None, alias="repositoryId"),
+    status: Literal["OPEN", "RESOLVED", "DISMISSED", "FALSE_POSITIVE"] | None = Query(default=None),
+    severity: Literal["critical", "high", "medium", "low"] | None = Query(default=None),
+    category: str | None = Query(default=None, max_length=40),
+    q: str | None = Query(default=None, max_length=200, description="Title, file or key"),
+    page: int = PageQ,
+    per_page: int = PerPageQ,
+) -> FindingList:
+    repo_ids = select(_scoped_repos(principal).subquery().c.id)
+    latest = (
+        select(Review.pull_request_id, func.max(Review.id).label("rid"))
+        .group_by(Review.pull_request_id)
+        .subquery()
+    )
+    query = (
+        select(Finding)
+        .join(latest, latest.c.rid == Finding.review_id)
+        .join(PullRequest, PullRequest.id == latest.c.pull_request_id)
+        .where(PullRequest.repository_id.in_(repo_ids), Finding.gate_status != "rejected")
+    )
+    if repository_id is not None:
+        query = query.where(PullRequest.repository_id == repository_id)
+    if severity:
+        query = query.where(Finding.severity == severity)
+    if category:
+        query = query.where(Finding.category == category)
+    if q:
+        needle = f"%{_like(q.strip())}%"
+        query = query.where(
+            or_(
+                Finding.title.ilike(needle, escape="\\"),
+                Finding.file_path.ilike(needle, escape="\\"),
+                Finding.external_key.ilike(needle, escape="\\"),
+            )
+        )
+    query = _status_filter(query, status)
+    total = views.count_of(session, query)
+    findings = session.scalars(
+        query.order_by(Finding.id.desc()).offset((page - 1) * per_page).limit(per_page)
+    ).all()
+    return FindingList(
+        data=views.findings_out(session, findings),
+        pagination=views.paginate(total, page, per_page),
+    )
+
+
+@router.get("/findings/{finding_id}", response_model=FindingOut, tags=["analysis"])
+def get_finding(
+    finding_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+) -> FindingOut:
+    finding = _get_finding(session, principal, finding_id)
+    return views.findings_out(session, [finding])[0]
+
+
+@router.post(
+    "/findings/{finding_id}/resolve",
+    response_model=ResolveResponse,
+    tags=["resolution"],
+    summary="Store a human resolution (RESOLVED, DISMISSED, FALSE_POSITIVE, REOPENED)",
+)
+def resolve_finding(
+    finding_id: int,
+    body: ResolveRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(RESOLVE),
+) -> ResolveResponse:
+    finding = _get_finding(session, principal, finding_id)
+    try:
+        outcome = apply_resolution(
+            session,
+            finding=finding,
+            action=body.resolution,
+            reason=body.reason,
+            actor=principal.actor,
+            via="api",
+        )
+    except ResolutionError as exc:
+        session.rollback()
+        raise ApiError(exc.http_status, exc.code, exc.message) from None
+    session.commit()
+    return ResolveResponse(
+        finding=views.findings_out(session, [finding])[0],
+        resolution=views.resolution_out(outcome.resolution),
+    )
+
+
+@router.get(
+    "/findings/{finding_id}/resolutions",
+    response_model=ResolutionList,
+    tags=["resolution"],
+    summary="Resolution history of a finding (append-only)",
+)
+def finding_resolutions(
+    finding_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+) -> ResolutionList:
+    finding = _get_finding(session, principal, finding_id)
+    rows = session.scalars(
+        select(Resolution).where(Resolution.finding_id == finding.id).order_by(Resolution.id)
+    ).all()
+    return ResolutionList(data=[views.resolution_out(r) for r in rows])
+
+
+# --- audit -------------------------------------------------------------------------------
+
+
+@router.get(
+    "/audit-events",
+    response_model=AuditList,
+    tags=["audit"],
+    summary="Query the append-only audit log",
+)
+def list_audit_events(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    pull_request_id: int | None = Query(default=None, alias="pullRequestId"),
+    action: str | None = Query(default=None, max_length=80),
+    actor: str | None = Query(default=None, max_length=200),
+    entity_type: str | None = Query(default=None, max_length=40, alias="entityType"),
+    page: int = PageQ,
+    per_page: int = Query(default=50, ge=1, le=200, alias="perPage"),
+) -> AuditList:
+    query = select(AuditEvent)
+    if pull_request_id is not None:
+        pr, _ = _get_pr(session, principal, pull_request_id)
+        query = query.where(_pr_audit_condition(session, pr))
+    elif principal.allowed_repositories is not None:
+        raise ApiError(
+            403,
+            "SCOPE_REQUIRED",
+            "Keys limited to some repositories must filter by pullRequestId.",
+        )
+    if action:
+        query = query.where(AuditEvent.action == action)
+    if actor:
+        query = query.where(AuditEvent.actor == actor)
+    if entity_type:
+        query = query.where(AuditEvent.entity_type == entity_type)
+    total = views.count_of(session, query)
+    events = session.scalars(
+        query.order_by(AuditEvent.id.desc()).offset((page - 1) * per_page).limit(per_page)
+    ).all()
+    return AuditList(
+        data=[views.audit_out(e) for e in events],
+        pagination=views.paginate(total, page, per_page),
+    )
+
+
+# --- metrics -----------------------------------------------------------------------------
+
+
+@router.get(
+    "/metrics/summary",
+    response_model=SummaryOut,
+    tags=["metrics"],
+    summary="Dashboard summary: counts, statuses, human dismissal rate per category",
+)
+def metrics_summary(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+) -> SummaryOut:
+    repo_ids = list(session.scalars(select(_scoped_repos(principal).subquery().c.id)))
+    pr_ids = list(
+        session.scalars(select(PullRequest.id).where(PullRequest.repository_id.in_(repo_ids)))
+    )
+    jobs_by_status: dict[str, int] = defaultdict(int)
+    if pr_ids:
+        for status in session.scalars(
+            select(ReviewJob.status).where(ReviewJob.pull_request_id.in_(pr_ids))
+        ):
+            jobs_by_status[status] += 1
+    latest = views.latest_review_ids(session, pr_ids)
+    findings = (
+        list(
+            session.scalars(
+                select(Finding).where(
+                    Finding.review_id.in_(latest.values()), Finding.gate_status != "rejected"
+                )
+            )
+        )
+        if latest
+        else []
+    )
+    states: dict[int, str] = (
+        {
+            s.finding_id: s.status
+            for s in session.scalars(
+                select(FindingState).where(FindingState.finding_id.in_([f.id for f in findings]))
+            )
+        }
+        if findings
+        else {}
+    )
+    counts = views.finding_counts(findings, states)
+    per_cat: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for f in findings:
+        per_cat[f.category]["findings"] += 1
+        per_cat[f.category][states.get(f.id, FindingStatus.open.value)] += 1
+    rates = []
+    for cat, c in sorted(per_cat.items()):
+        decided = c["DISMISSED"] + c["FALSE_POSITIVE"] + c["RESOLVED"]
+        rates.append(
+            CategoryRate(
+                category=cat,
+                findings=c["findings"],
+                dismissed=c["DISMISSED"],
+                false_positive=c["FALSE_POSITIVE"],
+                resolved=c["RESOLVED"],
+                dismissal_rate=round((c["DISMISSED"] + c["FALSE_POSITIVE"]) / decided, 3)
+                if decided
+                else None,
+            )
+        )
+    recent: list[AuditEvent] = []
+    if pr_ids:
+        recent = list(
+            session.scalars(
+                select(AuditEvent)
+                .where(AuditEvent.actor.like("user:%"))
+                .order_by(AuditEvent.id.desc())
+                .limit(50)
+            )
+        )
+        if principal.allowed_repositories is not None:
+            allowed_prs = {str(p) for p in pr_ids}
+            recent = [
+                e
+                for e in recent
+                if str((e.payload or {}).get("pull_request_id")) in allowed_prs
+                or (e.entity_type == "pull_request" and e.entity_id in allowed_prs)
+            ]
+    return SummaryOut(
+        repositories=len(repo_ids),
+        pull_requests=len(pr_ids),
+        jobs_by_status=dict(jobs_by_status),
+        findings=counts,
+        human_dismissal_rate_by_category=rates,
+        recent_activity=[views.audit_out(e) for e in recent[:10]],
+    )
+
+
+@router.get(
+    "/metrics/benchmark",
+    response_model=BenchmarkOut,
+    tags=["metrics"],
+    summary="Benchmark runs (eval harness results) against the spec's targets",
+)
+def metrics_benchmark(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    include_simulated: bool = Query(
+        default=True,
+        alias="includeSimulated",
+        description="Simulated (oracle) runs are machinery checks, flagged as such.",
+    ),
+    page: int = PageQ,
+    per_page: int = PerPageQ,
+) -> BenchmarkOut:
+    query = select(EvalRun)
+    if not include_simulated:
+        query = query.where(EvalRun.simulated.is_(False))
+    total = views.count_of(session, query)
+    runs = session.scalars(
+        query.order_by(EvalRun.id.desc()).offset((page - 1) * per_page).limit(per_page)
+    ).all()
+    return BenchmarkOut(
+        targets=BENCHMARK_TARGETS,
+        data=[
+            BenchmarkRunOut(
+                id=r.id,
+                dataset=r.dataset_name,
+                model=r.model,
+                simulated=r.simulated,
+                runs_per_case=r.runs_per_case,
+                harness_version=r.harness_version,
+                config_hash=r.config_hash,
+                started_at=views.iso(r.started_at),
+                finished_at=views.iso(r.finished_at),
+                metrics=r.aggregate or {},
+            )
+            for r in runs
+        ],
+        pagination=views.paginate(total, page, per_page),
+    )
+
+
+# --- webhook alias ---------------------------------------------------------------------
+
+# The spec places the webhook under /api/v1 too; same handler, same HMAC check.
+router.add_api_route(
+    "/webhooks/github",
+    github_webhook,
+    methods=["POST"],
+    tags=["webhooks"],
+    summary="Receive a signed GitHub webhook (HMAC-SHA256); enqueue review jobs",
+    response_model=None,
+)

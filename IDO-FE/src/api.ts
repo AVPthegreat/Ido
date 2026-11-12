@@ -1,0 +1,127 @@
+// Tiny typed client for Ido's /api/v1.
+//
+// The API key lives in sessionStorage (cleared when the tab closes), is sent
+// only as a Bearer header to the configured API origin, and is never put in
+// a URL. VITE_IDO_API_BASE points the build at the API (same origin if unset).
+
+import type {
+  AuditEvent,
+  Benchmark,
+  Finding,
+  Me,
+  Paged,
+  PullRequest,
+  PullRequestDetail,
+  Repository,
+  Resolution,
+  ResolutionAction,
+  Summary,
+  Job,
+} from "./types";
+
+const TOKEN_KEY = "ido.apiKey";
+
+export const API_BASE: string = (import.meta.env.VITE_IDO_API_BASE ?? "").replace(/\/$/, "");
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  requestId: string | null;
+
+  constructor(status: number, code: string, message: string, requestId: string | null) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.requestId = requestId;
+  }
+}
+
+export function getToken(): string | null {
+  try {
+    return sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setToken(token: string | null): void {
+  try {
+    if (token) sessionStorage.setItem(TOKEN_KEY, token);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage blocked: the session simply will not persist */
+  }
+}
+
+type Query = Record<string, string | number | boolean | null | undefined>;
+
+function qs(query?: Query): string {
+  if (!query) return "";
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) {
+    if (v !== undefined && v !== null && v !== "") params.set(k, String(v));
+  }
+  const s = params.toString();
+  return s ? `?${s}` : "";
+}
+
+export async function request<T>(
+  path: string,
+  options: { method?: string; query?: Query; body?: unknown; token?: string | null } = {},
+): Promise<T> {
+  const token = options.token === undefined ? getToken() : options.token;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  let resp: Response;
+  try {
+    resp = await fetch(`${API_BASE}/api/v1${path}${qs(options.query)}`, {
+      method: options.method ?? "GET",
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+  } catch {
+    throw new ApiError(0, "NETWORK_ERROR", "Cannot reach the Ido API. Check your connection.", null);
+  }
+  const text = await resp.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!resp.ok) {
+    const err = (data as { error?: { code?: string; message?: string; requestId?: string } } | null)
+      ?.error;
+    throw new ApiError(
+      resp.status,
+      err?.code ?? "HTTP_ERROR",
+      err?.message ?? `Request failed (${resp.status}).`,
+      err?.requestId ?? resp.headers.get("x-request-id"),
+    );
+  }
+  return data as T;
+}
+
+export const api = {
+  me: (token?: string) => request<Me>("/me", { token }),
+  summary: () => request<Summary>("/metrics/summary"),
+  repositories: (query?: Query) => request<Paged<Repository>>("/repositories", { query }),
+  pullRequests: (query?: Query) => request<Paged<PullRequest>>("/pull-requests", { query }),
+  pullRequest: (id: number) => request<PullRequestDetail>(`/pull-requests/${id}`),
+  findings: (prId: number, query?: Query) =>
+    request<Paged<Finding>>(`/pull-requests/${prId}/findings`, { query }),
+  prAudit: (prId: number, query?: Query) =>
+    request<Paged<AuditEvent>>(`/pull-requests/${prId}/audit`, { query }),
+  reanalyze: (prId: number) =>
+    request<{ status: string; job: Job }>(`/pull-requests/${prId}/reanalyze`, { method: "POST" }),
+  resolutions: (findingId: number) =>
+    request<{ data: Resolution[] }>(`/findings/${findingId}/resolutions`),
+  resolve: (findingId: number, resolution: ResolutionAction, reason: string) =>
+    request<{ finding: Finding; resolution: Resolution }>(`/findings/${findingId}/resolve`, {
+      method: "POST",
+      body: { resolution, reason },
+    }),
+  audit: (query?: Query) => request<Paged<AuditEvent>>("/audit-events", { query }),
+  benchmark: (query?: Query) => request<Benchmark>("/metrics/benchmark", { query }),
+};

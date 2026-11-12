@@ -130,6 +130,13 @@ class Settings(BaseSettings):
     worker_queues: str = "review,fix"
     paused: bool = False  # IDO_PAUSED=true: global kill switch, drops new jobs
 
+    # Versioned API /api/v1 (lane human: TR-001 + the spec's API Security section)
+    api_rate_limit_per_minute: int = 120  # per API key, all requests
+    api_write_rate_limit_per_minute: int = 30  # per API key, resolve/reanalyze
+    api_auth_failures_per_minute: int = 20  # per client IP, bad/missing keys
+    api_max_body_bytes: int = 64 * 1024  # /api/v1 JSON bodies (webhooks excluded)
+    cors_origins: str = ""  # comma-separated dashboard origins, e.g. https://ido.example
+
 
 @lru_cache
 def get_settings() -> Settings:

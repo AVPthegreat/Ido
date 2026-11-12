@@ -10,6 +10,9 @@ the evidence check that rejects the planted hallucinated finding), G2 verdict
 handling, the judge's ranking, storage, the audit trail and the report. The
 model answers are canned and the report says so: this shows the machinery,
 it is not a measurement of review quality.
+
+`ido.demo.seed` (`ido demo-seed`) is separate: a labelled demo dataset for
+the dashboard.
 """
 
 from __future__ import annotations

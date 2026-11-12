@@ -79,8 +79,14 @@ def main() -> None:
     eval_compare.add_argument("a", help="older run JSON")
     eval_compare.add_argument("b", help="newer run JSON")
 
+    from ido import cli_access
+
+    cli_access.register(sub)
+
     args = parser.parse_args()
 
+    if cli_access.dispatch(args):
+        return
     if args.command == "check-config":
         from ido.core.config import get_settings
 
