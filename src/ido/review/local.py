@@ -131,7 +131,17 @@ def run_local_review(
     factory = sessionmaker(bind=engine, expire_on_commit=False)
 
     pull_data, files_data, meta = collect_local_pr(str(repo_dir), base, head)
-    github = FakeGitHubClient(pull=pull_data, files=files_data)
+    # head-side contents of the changed files, so static analysis can scan them
+    contents: dict[str, str] = {}
+    for item in files_data:
+        if item["status"] != "removed":
+            try:
+                contents[f"{item['filename']}@{meta['head_sha']}"] = _git(
+                    str(repo_dir), "show", f"{meta['head_sha']}:{item['filename']}"
+                )
+            except (subprocess.CalledProcessError, UnicodeDecodeError):
+                continue  # binary or vanished file: static stage skips it
+    github = FakeGitHubClient(pull=pull_data, files=files_data, file_contents=contents)
 
     session = factory()
     try:

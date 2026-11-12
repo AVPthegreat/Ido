@@ -49,6 +49,8 @@ from ido.review.pipeline import (
 )
 from ido.review.poster import format_inline_comment, format_summary, post_review
 from ido.security.injection import scan as scan_injection
+from ido.static_analysis.fusion import fuse
+from ido.static_analysis.stage import persist_static, run_static_stage
 from ido.verify.gate import CheckRecord, GatedFinding, run_gate
 from ido.verify.staleness import reanchor
 
@@ -182,6 +184,22 @@ def run_multi_pipeline(
     )
     session.commit()
 
+    # -- STATIC ANALYSIS (Semgrep/CodeQL; results go to the agents as context)
+    # static tools see every changed file .ido.yml allows, also files the LLM
+    # budget cut (spec overflow rule: static analysis still covers them)
+    static_files = [f for f in files if cfg.path_allowed(f.new_path)]
+    static_report = run_static_stage(
+        session,
+        settings=settings,
+        job_id=job.id,
+        pull_request_id=pull_request.id,
+        github=github,
+        repo_full_name=repo_full_name,
+        head_sha=head_sha,
+        files=static_files,
+        ctx=ctx,
+    )
+
     # -- TRIAGE ---------------------------------------------------------------
     try:
         if budget is not None:
@@ -275,6 +293,27 @@ def run_multi_pipeline(
         payload={"passed": len(gate.postable), "rejected": len(gate.rejected)},
     )
     session.commit()
+
+    # -- STATIC/LLM FUSION: static findings are authoritative (they skip G2 and
+    # the judge); LLM findings on the same line + class fold into them
+    role_of = {id(d): role for role, a in specialist_results.items() for d in a.output.findings}
+    fusion = fuse(
+        gate,
+        static_report,
+        static_files,
+        agent_of=lambda g: f"{role_of.get(id(g.draft), 'LLM').capitalize()} agent",
+    )
+    if fusion.static or fusion.merges:
+        audit(
+            session,
+            actor=ACTOR,
+            action="static_fusion_completed",
+            entity_type="review_job",
+            entity_id=job.id,
+            job_id=job.id,
+            payload=fusion.audit_payload(),
+        )
+        session.commit()
 
     # -- LEARNINGS v0: suppress repeat false positives before spending G2 ------
     if settings.learnings_enabled and gate.postable:
@@ -458,6 +497,11 @@ def run_multi_pipeline(
         )
         session.commit()
 
+    # static findings join the stored set and lead the post list
+    posted = fusion.attach(
+        gate, posted, max_inline=max_inline, severity_allowed=cfg.severity_allowed
+    )[:max_inline]
+
     # -- STORE --------------------------------------------------------------------
     review = Review(
         review_job_id=job.id,
@@ -521,6 +565,17 @@ def run_multi_pipeline(
                     },
                 )
             )
+    review.models = persist_static(
+        session,
+        report=static_report,
+        fusion=fusion,
+        rows=rows,
+        pull_request_id=pull_request.id,
+        job_id=job.id,
+        review_id=review.id,
+        commit_sha=head_sha,
+        review_models=review.models,
+    )
     session.commit()
     result.review_id = review.id
     result.stored_findings = len(gate.gated)
@@ -550,6 +605,7 @@ def run_multi_pipeline(
             prompt_version=(judge_result.prompt_version if judge_result else "n/a"),
             model_id=(judge_result.usage.model if judge_result else "multi"),
             degraded_note=degraded_note,
+            static_line=static_report.summary_line(),
         )
 
     summary = compose_summary(posted)

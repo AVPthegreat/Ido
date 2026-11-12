@@ -21,13 +21,22 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system ido && useradd --system --gid ido --create-home ido
+# Static analysis (spec TR-004): Semgrep pinned, in its own venv so its
+# dependency pins never clash with the app's. CodeQL is opt-in and not baked
+# in (~1 GB): mount the pinned bundle (2.27.3) and set IDO_CODEQL_ENABLED=true,
+# IDO_CODEQL_BIN=/opt/codeql/codeql.
+ARG SEMGREP_VERSION=1.180.0
+RUN python -m venv /opt/semgrep \
+    && /opt/semgrep/bin/pip install --no-cache-dir "semgrep==${SEMGREP_VERSION}" \
+    && /opt/semgrep/bin/semgrep --version
 WORKDIR /app
 COPY --from=builder --chown=ido:ido /app /app
 COPY --chown=ido:ido alembic ./alembic
 COPY --chown=ido:ido alembic.ini ./alembic.ini
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
-    IDO_APP_ENV=prod
+    IDO_APP_ENV=prod \
+    IDO_SEMGREP_BIN=/opt/semgrep/bin/semgrep
 USER ido
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=5 \

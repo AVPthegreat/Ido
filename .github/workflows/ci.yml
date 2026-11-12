@@ -20,6 +20,9 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
+      - name: Install pinned Semgrep (static-analysis tests run against it)
+        run: uv tool install semgrep==1.180.0
+
       - name: Ruff format check
         run: uv run ruff format --check .
 
@@ -29,5 +32,5 @@ jobs:
       - name: Mypy
         run: uv run mypy
 
-      - name: Pytest
-        run: uv run pytest
+      - name: Pytest (CodeQL tests are slow and need the CLI; they skip here)
+        run: uv run pytest -m "not codeql"

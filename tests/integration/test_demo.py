@@ -13,6 +13,14 @@ from sqlalchemy.orm import sessionmaker
 from ido.core.config import Settings, get_settings
 from ido.db.models import Finding, GateCheck
 from ido.demo import HALLUCINATED, demo_llm, make_demo_repo
+from tests.static_support import semgrep_bin
+
+# With Semgrep installed the static stage finds the SQL injection, the shell
+# injection and the hard-coded key; the matching agent findings fold into those
+# static findings (stored as merged, not posted twice), so 3 more rows are
+# "rejected". Without Semgrep the review is the agents' alone.
+HAS_SEMGREP = semgrep_bin() is not None
+COUNTS = "passed: 5, rejected: 5" if HAS_SEMGREP else "passed: 5, rejected: 2"
 
 
 @pytest.fixture
@@ -44,8 +52,10 @@ def test_demo_runs_offline(demo_repo, monkeypatch: pytest.MonkeyPatch, pipeline:
     )
     assert review_id >= 1
     assert f"pipeline: {pipeline}" in report
-    assert "passed: 5, rejected: 2" in report
+    assert COUNTS in report
     assert "SQL injection in find_invoices" in report
+    if HAS_SEMGREP:
+        assert "Found by Semgrep (`ido.python.sql-injection.string-built-query`, CWE-89)" in report
     findings = {f.title: f for f in _findings(demo_repo)}
     ghost = findings[HALLUCINATED["title"]]
     assert ghost.gate_status == "rejected"
@@ -98,7 +108,7 @@ def test_cli_demo_command(capsys, monkeypatch: pytest.MonkeyPatch, tmp_path) -> 
     cli.main()
     out = capsys.readouterr().out
     assert "OFFLINE DEMO (multi pipeline)" in out
-    assert "passed: 5, rejected: 2" in out
+    assert COUNTS in out
 
 
 def test_multi_is_the_default_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
