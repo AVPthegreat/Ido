@@ -365,6 +365,8 @@ class LlmSpend(Base):
     latency_ms: Mapped[float] = mapped_column(sa.Float, default=0.0)
     cached: Mapped[bool] = mapped_column(sa.Boolean, default=False)
     degraded: Mapped[bool] = mapped_column(sa.Boolean, default=False)
+
+
 class StaticFindingRecord(Base):
     """Raw static-tool output per review run (spec TRD table `static_findings`).
 
