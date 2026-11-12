@@ -20,7 +20,8 @@ FROM python:3.12-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system ido && useradd --system --gid ido --create-home ido
+    && groupadd --system --gid 10001 ido \
+    && useradd --system --uid 10001 --gid ido --create-home ido
 # Static analysis (spec TR-004): Semgrep pinned, in its own venv so its
 # dependency pins never clash with the app's. CodeQL is opt-in and not baked
 # in (~1 GB): mount the pinned bundle (2.27.3) and set IDO_CODEQL_ENABLED=true,
@@ -33,7 +34,9 @@ WORKDIR /app
 COPY --from=builder --chown=ido:ido /app /app
 COPY --chown=ido:ido alembic ./alembic
 COPY --chown=ido:ido alembic.ini ./alembic.ini
-ENV PATH="/app/.venv/bin:$PATH" \
+# uid/gid 10001 are fixed so a host-side secret file (the GitHub App key,
+# mode 600) can be owned by exactly this user: see docs/DEPLOY.md
+ENV PATH="/app/.venv/bin:/opt/semgrep/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     IDO_APP_ENV=prod \
     IDO_SEMGREP_BIN=/opt/semgrep/bin/semgrep

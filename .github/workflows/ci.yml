@@ -34,3 +34,26 @@ jobs:
 
       - name: Pytest (CodeQL tests are slow and need the CLI; they skip here)
         run: uv run pytest -m "not codeql"
+
+  dashboard:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: IDO-FE
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: IDO-FE/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Tests (vitest)
+        run: npm test
+
+      - name: Type check + build
+        run: npm run build
