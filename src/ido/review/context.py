@@ -65,6 +65,10 @@ class ReviewContext:
     # (path, content) of related files fetched by context v1 — rendered as
     # extra untrusted blocks; empty in v0
     related: list[tuple[str, str]] = field(default_factory=list)
+    # MCP context layer: static-analysis hits on added lines (rule ids and
+    # line numbers only, never code text) and the repo's learnings
+    static_hints: list[dict] = field(default_factory=list)
+    learnings: list[dict] = field(default_factory=list)
 
     @property
     def token_estimate(self) -> int:
@@ -86,6 +90,20 @@ class ReviewContext:
                 f"\n{content}\n</untrusted_source>"
             )
         blocks.append(wrap_untrusted("diff", self.render_diff()))
+        if self.static_hints:
+            hits = "\n".join(
+                f"- {h.get('file_path')}:{h.get('line')} rule={h.get('rule')} "
+                f"source={h.get('source')}"
+                for h in self.static_hints[:50]
+            )
+            blocks.append("static_analysis_hits (trusted tool output; a hint, not proof):\n" + hits)
+        if self.learnings:
+            items = "\n".join(
+                f"- {lr.get('file_path')} near line {lr.get('approx_line')}: "
+                f"{lr.get('fingerprint')}"
+                for lr in self.learnings[:20]
+            )
+            blocks.append(wrap_untrusted("repo_learnings_previously_rejected", items))
         blocks += [
             f"repo: {self.repo_full_name} (trusted metadata)",
             f"pr_number: {self.pr_number} (trusted metadata)",

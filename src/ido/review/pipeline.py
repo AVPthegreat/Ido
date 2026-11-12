@@ -34,6 +34,7 @@ from ido.db.models import (
 from ido.github.client import GitHubClient, GitHubError
 from ido.github.fake import FakeGitHubClient
 from ido.llm.client import LLMClient
+from ido.mcp.enrich import maybe_enrich
 from ido.repo_config import RepoConfig
 from ido.review.agents import run_reviewer
 from ido.review.context import build_context
@@ -283,6 +284,14 @@ def _run_single(
         max_changed_lines=settings.max_changed_lines,
         path_allowed=cfg.path_allowed,
     )
+    mcp_info = maybe_enrich(
+        session,
+        ctx,
+        github=github,
+        repo_full_name=repo_full_name,
+        pr_number=pull_request.number,
+        head_sha=head_sha,
+    )
     audit(
         session,
         actor=ACTOR,
@@ -296,6 +305,7 @@ def _run_single(
             "truncated": ctx.truncated,
             "token_estimate": ctx.token_estimate,
             "repo_config_issues": cfg.issues,
+            **({"mcp": mcp_info} if mcp_info is not None else {}),
         },
     )
     session.commit()

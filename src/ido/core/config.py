@@ -67,6 +67,19 @@ class Settings(BaseSettings):
     context_version: str = "v0"
     related_files_max: int = 3
 
+    # MCP context layer (spec TRD "Agent tooling: MCP"). When on, the agents'
+    # context (related files, static hits, repo learnings) is gathered through
+    # Ido's MCP server instead of direct glue. Transport: "stdio" starts
+    # `python -m ido.mcp.server` per review (production); "inprocess" uses the
+    # SDK's in-memory transport. Fakes/local sources always use inprocess.
+    context_via_mcp: bool = False  # env: IDO_CONTEXT_VIA_MCP
+    mcp_transport: str = "stdio"  # env: IDO_MCP_TRANSPORT
+    mcp_timeout_seconds: float = 60.0
+
+    # Benchmark (spec BR-010): where `ido eval run` writes reports and latest.json,
+    # which GET /api/eval/bench/latest serves to the dashboard
+    bench_results_dir: str = "eval/results/bench"
+
     # Learnings v0 (Phase 6): remember verifier-rejected findings per repo
     # and suppress near-identical repeat candidates
     learnings_enabled: bool = True
