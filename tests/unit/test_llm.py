@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import json
 
-import httpx
 import pytest
 from pydantic import ValidationError
 
-from ido.llm.client import FakeLLM, OpenAICompatibleClient, _extract_json
+from ido.llm.client import FakeLLM, LiteLLMClient, _extract_json
 from ido.llm.prompts import load_prompt
 from ido.llm.schema import FindingDraft, ReviewerOutput
 
@@ -82,79 +81,167 @@ class TestPromptLoading:
         assert load_prompt("reviewer") is load_prompt("reviewer")
 
 
-def _mock_transport(responses: list[httpx.Response]) -> httpx.MockTransport:
-    calls = iter(responses)
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        try:
-            return next(calls)
-        except StopIteration:
-            raise AssertionError("unexpected extra LLM call") from None
-
-    return httpx.MockTransport(handler)
+MODEL = "anthropic/claude-haiku-5-5"
 
 
-def _completion(content: str, status: int = 200) -> httpx.Response:
-    return httpx.Response(
-        status,
-        json={
-            "model": "test-model",
-            "choices": [{"message": {"content": content}}],
-            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
-        },
+def _scripted(*items):
+    """A completion() stand-in: real litellm.completion with mock_response.
+
+    Exercises LiteLLM's own response/usage objects without any network call.
+    Exceptions in `items` are raised instead (provider errors).
+    """
+    import litellm
+
+    queue = list(items)
+    calls: list[dict] = []
+
+    def completion(**kwargs):
+        calls.append(kwargs)
+        if not queue:
+            raise AssertionError("unexpected extra LLM call")
+        item = queue.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return litellm.completion(**{**kwargs, "mock_response": item})
+
+    completion.calls = calls  # type: ignore[attr-defined]
+    return completion
+
+
+def _client(completion, **kw) -> LiteLLMClient:
+    return LiteLLMClient(
+        model=kw.pop("model", MODEL),
+        api_key="k",
+        completion=completion,
+        sleep=lambda _s: None,
+        **kw,
     )
 
 
-@pytest.fixture
-def llm_client() -> OpenAICompatibleClient:
-    return OpenAICompatibleClient(api_key="k", base_url="https://fake.local/v1", model="m")
+def _rate_limited():
+    import litellm
+
+    return litellm.RateLimitError(message="slow down", llm_provider="anthropic", model=MODEL)
 
 
-class TestOpenAICompatibleClient:
-    def test_happy_path(self, llm_client: OpenAICompatibleClient, monkeypatch) -> None:
-        llm_client._http = httpx.Client(
-            transport=_mock_transport([_completion(json.dumps(_ok_payload()))])
+class TestLiteLLMClient:
+    def test_happy_path(self) -> None:
+        completion = _scripted(json.dumps(_ok_payload()))
+        parsed, usage = _client(completion).structured(system="s", user="u", schema=ReviewerOutput)
+        assert len(parsed.findings) == 1
+        assert usage.total_tokens == usage.prompt_tokens + usage.completion_tokens > 0
+        assert usage.model == MODEL
+        assert usage.calls == 1
+
+    def test_repair_reask_recovers(self) -> None:
+        bad = '{"findings": [{"category": "nope"}]}'
+        completion = _scripted(bad, json.dumps(_ok_payload()))
+        parsed, usage = _client(completion).structured(system="s", user="u", schema=ReviewerOutput)
+        assert len(parsed.findings) == 1
+        assert usage.repaired is True and usage.calls == 2
+        # the re-ask shows the model its own answer and the contract violation
+        second = completion.calls[1]["messages"]
+        assert (
+            second[-2]["role"] == "assistant"
+            and "violated the output contract" in second[-1]["content"]
         )
-        parsed, usage = llm_client.structured(system="s", user="u", schema=ReviewerOutput)
-        assert len(parsed.findings) == 1
-        assert usage.total_tokens == 15
 
-    def test_repair_reask_recovers(self, llm_client: OpenAICompatibleClient, monkeypatch) -> None:
-        monkeypatch.setattr("time.sleep", lambda *_: None)
-        bad = _completion('{"findings": [{"category": "nope"}]}')
-        good = _completion(json.dumps(_ok_payload()))
-        llm_client._http = httpx.Client(transport=_mock_transport([bad, good]))
-        parsed, _ = llm_client.structured(system="s", user="u", schema=ReviewerOutput)
-        assert len(parsed.findings) == 1
-
-    def test_double_failure_degrades_to_empty(self, llm_client, monkeypatch) -> None:
-        monkeypatch.setattr("time.sleep", lambda *_: None)
-        bad1 = _completion("garbage not json")
-        bad2 = _completion("still not json")
-        llm_client._http = httpx.Client(transport=_mock_transport([bad1, bad2]))
-        parsed, _ = llm_client.structured(system="s", user="u", schema=ReviewerOutput)
+    def test_double_failure_degrades_to_empty(self) -> None:
+        completion = _scripted("garbage not json", "still not json")
+        parsed, usage = _client(completion).structured(system="s", user="u", schema=ReviewerOutput)
         assert parsed.findings == []  # graceful, not a crash
+        assert usage.degraded is True
 
-    def test_429_then_success(self, llm_client, monkeypatch) -> None:
-        monkeypatch.setattr("time.sleep", lambda *_: None)
-        throttled = httpx.Response(429, json={"error": "rate limited"})
-        llm_client._http = httpx.Client(
-            transport=_mock_transport([throttled, _completion(json.dumps(_ok_payload()))])
-        )
-        parsed, _ = llm_client.structured(system="s", user="u", schema=ReviewerOutput)
+    def test_429_then_success(self) -> None:
+        completion = _scripted(_rate_limited(), json.dumps(_ok_payload()))
+        parsed, _ = _client(completion).structured(system="s", user="u", schema=ReviewerOutput)
         assert len(parsed.findings) == 1
+        assert len(completion.calls) == 2
 
-    def test_disk_cache_roundtrip(self, llm_client, tmp_path, monkeypatch) -> None:
+    def test_disk_cache_roundtrip(self, tmp_path, monkeypatch) -> None:
         monkeypatch.chdir(tmp_path)
-        llm_client.cache_enabled = True
-        llm_client._http = httpx.Client(
-            transport=_mock_transport([_completion(json.dumps(_ok_payload()))])
-        )
-        parsed1, usage1 = llm_client.structured(system="s", user="u", schema=ReviewerOutput)
-        parsed2, usage2 = llm_client.structured(system="s", user="u", schema=ReviewerOutput)
-        assert usage1.cached is False
-        assert usage2.cached is True
+        completion = _scripted(json.dumps(_ok_payload()))
+        client = _client(completion, cache=True)
+        parsed1, usage1 = client.structured(system="s", user="u", schema=ReviewerOutput)
+        parsed2, usage2 = client.structured(system="s", user="u", schema=ReviewerOutput)
+        assert usage1.cached is False and usage1.cost_usd > 0
+        assert usage2.cached is True and usage2.cost_usd == 0.0  # cache hits are free
         assert parsed1 == parsed2
+        assert len(completion.calls) == 1
+
+
+class TestLiteLLMClientBehaviour:
+    def test_cost_from_litellm_price_map(self) -> None:
+        from ido.llm.pricing import rate_for
+
+        completion = _scripted(json.dumps(_ok_payload()))
+        _, usage = _client(completion).structured(system="s", user="u", schema=ReviewerOutput)
+        rate = rate_for(MODEL)
+        assert rate.source == "litellm"
+        expected = usage.prompt_tokens * rate.input_per_token + (
+            usage.completion_tokens * rate.output_per_token
+        )
+        assert usage.cost_usd == pytest.approx(expected)
+
+    def test_price_override_wins(self, monkeypatch) -> None:
+        from ido.core.config import get_settings
+        from ido.llm.pricing import cost_usd
+
+        monkeypatch.setenv(
+            "IDO_LLM_PRICE_OVERRIDES", json.dumps({MODEL: {"input": 1.0, "output": 2.0}})
+        )
+        get_settings.cache_clear()
+        assert cost_usd(MODEL, 1_000_000, 1_000_000) == pytest.approx(3.0)
+
+    def test_unknown_model_charged_conservatively(self) -> None:
+        from ido.llm.pricing import rate_for
+
+        rate = rate_for("someprovider/not-a-real-model")
+        assert rate.source == "fallback"
+        assert rate.input_per_token * 1_000_000 >= 10.0
+
+    def test_no_sampling_params_for_models_that_reject_them(self) -> None:
+        completion = _scripted(json.dumps(_ok_payload()))
+        _client(completion, reasoning_effort="low").structured(
+            system="s", user="u", schema=ReviewerOutput
+        )
+        sent = completion.calls[0]
+        assert "temperature" not in sent  # Claude 5.x: non-default sampling is a 400
+        assert sent["reasoning_effort"] == "low"
+        assert sent["timeout"] > 0 and sent["max_tokens"] > 0
+
+    def test_auth_error_fails_fast_without_retry(self) -> None:
+        import litellm
+
+        from ido.llm.client import LLMError
+
+        err = litellm.AuthenticationError(message="bad key", llm_provider="anthropic", model=MODEL)
+        completion = _scripted(err)
+        with pytest.raises(LLMError, match="AuthenticationError"):
+            _client(completion).structured(system="s", user="u", schema=ReviewerOutput)
+        assert len(completion.calls) == 1
+
+    def test_retries_exhausted_then_fallback_model(self) -> None:
+        completion = _scripted(_rate_limited(), _rate_limited(), json.dumps(_ok_payload()))
+        client = _client(completion, max_retries=1, fallback_model="anthropic/claude-sonnet-5-5")
+        parsed, usage = client.structured(system="s", user="u", schema=ReviewerOutput)
+        assert len(parsed.findings) == 1
+        assert [c["model"] for c in completion.calls] == [
+            MODEL,
+            MODEL,
+            "anthropic/claude-sonnet-5-5",
+        ]
+        assert usage.model == "anthropic/claude-sonnet-5-5"
+
+    def test_backoff_is_exponential(self) -> None:
+        delays: list[float] = []
+        completion = _scripted(_rate_limited(), _rate_limited(), json.dumps(_ok_payload()))
+        client = LiteLLMClient(
+            model=MODEL, api_key="k", completion=completion, sleep=delays.append, max_retries=2
+        )
+        client.structured(system="s", user="u", schema=ReviewerOutput)
+        assert len(delays) == 2
+        assert 1.0 <= delays[0] <= 1.5 and 2.0 <= delays[1] <= 3.0
 
 
 class TestFakeLLM:

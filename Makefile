@@ -1,7 +1,7 @@
 # Convenience targets. On Windows without `make`, run the underlying commands
 # directly (see docs/runbook.md). Everything here is also runnable via `uv run`.
 
-.PHONY: dev worker test lint fmt typecheck compose-up compose-down migrate migration check-config
+.PHONY: dev worker test lint fmt typecheck compose-infra compose-up compose-down migrate migration check-config demo demo-single
 
 # Run the API locally (needs postgres+redis running, e.g. `make compose-infra`)
 dev:
@@ -11,9 +11,16 @@ dev:
 worker:
 	python -m ido.queue.worker
 
-# Start only postgres + redis (for local dev without containerized app)
+# Offline end-to-end demo: shipped diff, canned model answers, real gates/storage/audit
+demo:
+	uv run ido demo --pipeline multi
+
+demo-single:
+	uv run ido demo --pipeline single
+
+# Start only postgres + redis on 127.0.0.1 (local dev without containerized app)
 compose-infra:
-	docker compose up -d postgres redis
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis
 
 compose-up:
 	docker compose up -d --build
@@ -23,7 +30,7 @@ compose-down:
 
 # Apply all pending migrations
 migrate:
-	alembic upgrade head
+	alembic upgrade heads
 
 # Create a new migration: make migration name="add_findings_table"
 migration:

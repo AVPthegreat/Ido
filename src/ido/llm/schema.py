@@ -53,6 +53,25 @@ class LLMUsage(BaseModel):
     completion_tokens: int = 0
     total_tokens: int = 0
     cached: bool = False
+    cost_usd: float = 0.0  # computed by ido.llm.pricing; 0 for cache hits and fakes
+    latency_ms: float = 0.0
+    calls: int = 0  # provider round-trips behind this result (repair re-ask = 2)
+    repaired: bool = False  # the first answer broke the contract, the re-ask fixed it
+    degraded: bool = False  # both answers broke the contract: empty result returned
+
+    def __add__(self, other: LLMUsage) -> LLMUsage:
+        return LLMUsage(
+            model=self.model or other.model,
+            prompt_tokens=self.prompt_tokens + other.prompt_tokens,
+            completion_tokens=self.completion_tokens + other.completion_tokens,
+            total_tokens=self.total_tokens + other.total_tokens,
+            cached=self.cached and other.cached,
+            cost_usd=self.cost_usd + other.cost_usd,
+            latency_ms=self.latency_ms + other.latency_ms,
+            calls=self.calls + other.calls,
+            repaired=self.repaired or other.repaired,
+            degraded=self.degraded or other.degraded,
+        )
 
     def cost_dict(self) -> dict[str, int | str | bool]:
         return self.model_dump()

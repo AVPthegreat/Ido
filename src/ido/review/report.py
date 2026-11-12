@@ -35,8 +35,8 @@ def render_report(session: Session, review_id: int) -> str:
         f"# Ido local review — {review.commit_sha[:10]}",
         "",
         f"- review id: {review.id}, status: {review.status}",
-        f"- models: {review.models.get('reviewer', {}).get('prompt_version', '?')}"
-        f" · {review.models.get('reviewer', {}).get('usage', {}).get('model', '?')}",
+        _models_line(review.models or {}),
+        _cost_line(review.models or {}),
         f"- findings stored: {len(findings)} "
         f"(passed: {sum(1 for f in findings if f.gate_status == 'passed')}, "
         f"rejected: {sum(1 for f in findings if f.gate_status == 'rejected')})",
@@ -61,6 +61,12 @@ def render_report(session: Session, review_id: int) -> str:
             "",
             f.description,
         ]
+        verifier = (f.evidence or {}).get("verifier") or {}
+        if verifier.get("verdict"):
+            lines += [
+                "",
+                f"Verifier (G2): **{verifier['verdict']}** — {verifier.get('justification', '')}",
+            ]
         quotes = (f.evidence or {}).get("quotes", [])
         if quotes:
             lines += ["", "**Evidence**"] + [f"- `{q}`" for q in quotes]
@@ -74,3 +80,35 @@ def render_report(session: Session, review_id: int) -> str:
             ]
         lines.append("")
     return "\n".join(lines)
+
+
+def _models_line(models: dict) -> str:
+    if models.get("pipeline") == "multi" or "triage" in models:
+        routing = models.get("routing") or {}
+        roles = ["triage", "security", "logic", "quality", "verifier", "judge"]
+        models_used = {routing[r] for r in roles if r in routing}
+        if len(models_used) == 1:
+            shown = f"all agents={models_used.pop()}"
+        else:
+            shown = ", ".join(f"{r}={routing[r]}" for r in roles if r in routing)
+        ran = ", ".join(models.get("specialists", {}) or []) or "none"
+        return f"- pipeline: multi (specialists run: {ran})" + (
+            f"; routing: {shown}" if shown else ""
+        )
+    reviewer = models.get("reviewer", {})
+    return (
+        f"- pipeline: single · models: {reviewer.get('prompt_version', '?')}"
+        f" · {reviewer.get('usage', {}).get('model', '?')}"
+    )
+
+
+def _cost_line(models: dict) -> str:
+    budget = models.get("budget")
+    degraded = " · DEGRADED to static-only (LLM budget reached)" if models.get("degraded") else ""
+    if not budget:
+        return "- LLM cost: not metered (offline/fake client: no API calls)" + degraded
+    return (
+        f"- LLM cost: ${budget.get('cost_usd', 0):.4f} over {budget.get('calls', 0)} call(s),"
+        f" {budget.get('tokens', 0)} tokens (cap ${budget['caps']['per_review_usd']:.2f}"
+        " per review)" + degraded
+    )

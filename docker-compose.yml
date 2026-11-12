@@ -1,76 +1,88 @@
+# Production-style stack (TRD "Deployment Architecture"): api + worker +
+# one-shot migrations + Postgres + Redis.
+#
+#   cp .env.example .env    # fill POSTGRES_PASSWORD, IDO_* secrets (never commit .env)
+#   docker compose up -d --build
+#
+# Postgres and Redis publish NO ports: only the api/worker containers reach
+# them on the private compose network. The API binds to 127.0.0.1:8000 so a
+# TLS reverse proxy (Caddy / Cloudflare Tunnel) on the host is the only way in.
+# For local development with host access to the databases, add
+# docker-compose.dev.yml (see that file).
 name: ido
+
+x-app: &app
+  image: ido-app:${IDO_IMAGE_TAG:-local}
+  build:
+    context: .
+    dockerfile: infra/docker/Dockerfile
+  # required settings file (default .env); IDO_ENV_FILE picks another path
+  env_file: ${IDO_ENV_FILE:-.env}
+  environment:
+    IDO_DATABASE_URL: postgresql+psycopg://ido:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/ido
+    IDO_REDIS_URL: redis://redis:6379/0
+  restart: unless-stopped
 
 services:
   postgres:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ido
-      POSTGRES_PASSWORD: ido
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ido
-    ports:
-      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ido -d ido"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
+    restart: unless-stopped
 
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
-    ports:
-      - "6379:6379"
     volumes:
       - redisdata:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "heads"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   api:
-    build:
-      context: .
-      dockerfile: infra/docker/Dockerfile
-    command: ["uvicorn", "ido.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
-    environment:
-      IDO_DATABASE_URL: postgresql+psycopg://ido:ido@postgres:5432/ido
-      IDO_REDIS_URL: redis://redis:6379/0
-      IDO_LOG_FORMAT: text
+    <<: *app
+    command: ["uvicorn", "ido.api.app:app", "--host", "0.0.0.0", "--port", "8000",
+              "--proxy-headers", "--forwarded-allow-ips", "*"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${IDO_API_PORT:-8000}:8000"
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import sys,httpx; sys.exit(0 if httpx.get('http://localhost:8000/healthz', timeout=3).status_code==200 else 1)",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
 
   worker:
-    build:
-      context: .
-      dockerfile: infra/docker/Dockerfile
+    <<: *app
     command: ["python", "-m", "ido.queue.worker"]
     environment:
-      IDO_DATABASE_URL: postgresql+psycopg://ido:ido@postgres:5432/ido
+      IDO_DATABASE_URL: postgresql+psycopg://ido:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/ido
       IDO_REDIS_URL: redis://redis:6379/0
-      IDO_WORKER_QUEUES: review
+      IDO_WORKER_QUEUES: review,fix  # every queue: reviews AND /ido fix previews
+    healthcheck:
+      disable: true
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 

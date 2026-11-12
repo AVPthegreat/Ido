@@ -10,8 +10,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from ido import __version__
+from ido.api.metrics import HTTP
 from ido.api.routers.admin import router as admin_router
 from ido.api.routers.health import router as health_router
+from ido.api.routers.ops import router as ops_router
 from ido.api.routers.webhooks import router as webhook_router
 from ido.core.ids import new_request_id
 from ido.core.logging import setup_logging
@@ -29,6 +31,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
     app.include_router(webhook_router)
     app.include_router(admin_router)
+    app.include_router(ops_router)
 
     @app.middleware("http")
     async def request_context(
@@ -38,7 +41,15 @@ def create_app() -> FastAPI:
         request.state.request_id = request_id
         start = time.perf_counter()
         response = await call_next(request)
-        duration_ms = (time.perf_counter() - start) * 1000
+        elapsed = time.perf_counter() - start
+        duration_ms = elapsed * 1000
+        route = request.scope.get("route")
+        HTTP.observe(
+            request.method,
+            getattr(route, "path", "unmatched"),  # template, never raw ids
+            response.status_code,
+            elapsed,
+        )
         response.headers["x-request-id"] = request_id
         logger.info(
             "%s %s -> %s %.1fms id=%s",

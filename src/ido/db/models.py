@@ -333,3 +333,35 @@ class Learning(Base):
     source: Mapped[str] = mapped_column(sa.Text, default="verifier")  # verifier|judge
     source_ref: Mapped[str] = mapped_column(sa.Text, default="")  # finding external_key
     created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+
+
+def utcnow_naive() -> datetime:
+    """UTC wall clock without tzinfo: compares cleanly on sqlite and Postgres."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+class LlmSpend(Base):
+    """One row per LLM call (BR-009 cost constraint, TRD "AI cost per review").
+
+    Written by ido.llm.budget as each call returns, so the day/month caps see
+    spend from every worker, and per-review cost is a plain SUM by job.
+    Cache hits are recorded with cost 0 so the call count stays honest.
+    """
+
+    __tablename__ = "llm_spend"
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(sa.DateTime, default=utcnow_naive, index=True)
+    review_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("review_jobs.id", ondelete="SET NULL"), default=None, index=True
+    )
+    fix_request_id: Mapped[str | None] = mapped_column(sa.Text, default=None)
+    installation_id: Mapped[int | None] = mapped_column(sa.Integer, default=None, index=True)
+    role: Mapped[str] = mapped_column(sa.Text)  # triage|security|logic|quality|verifier|...
+    model: Mapped[str] = mapped_column(sa.Text)
+    prompt_tokens: Mapped[int] = mapped_column(sa.Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(sa.Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(sa.Float, default=0.0)
+    latency_ms: Mapped[float] = mapped_column(sa.Float, default=0.0)
+    cached: Mapped[bool] = mapped_column(sa.Boolean, default=False)
+    degraded: Mapped[bool] = mapped_column(sa.Boolean, default=False)

@@ -16,6 +16,9 @@ _TEST_ENV = {
     "IDO_ADMIN_TOKEN": "test-admin-token",
     "IDO_LLM_MODEL": "test-model",
     "IDO_LLM_API_KEY": "",
+    # Production default is the multi pipeline; the long-standing single-
+    # pipeline tests pin "single" explicitly, multi tests set "multi".
+    "IDO_PIPELINE": "single",
 }
 
 
@@ -33,9 +36,10 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[P
     """Every test gets fresh settings bound to its own sqlite file."""
     db_file = tmp_path / "test.db"
     for key, value in _TEST_ENV.items():
-        monkeypatch.setenv(key, value if value else f"sqlite:///{db_file}")
-    if not _TEST_ENV["IDO_DATABASE_URL"]:
-        monkeypatch.setenv("IDO_DATABASE_URL", f"sqlite:///{db_file}")
+        monkeypatch.setenv(key, value)
+    # (an earlier version filled EVERY empty value with the sqlite URL, which
+    # silently gave tests a non-empty IDO_LLM_API_KEY)
+    monkeypatch.setenv("IDO_DATABASE_URL", f"sqlite:///{db_file}")
     # guard against a real .env in cwd leaking into tests
     monkeypatch.chdir(tmp_path)
     _reset_caches()

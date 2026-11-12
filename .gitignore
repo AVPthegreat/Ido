@@ -55,3 +55,8 @@ dashboard/.next/
 # Temporary storage & fixtures
 /workspace/
 eval/reports/*.png
+
+# Local databases and Ido's per-repo state (review-local DB, LLM cache)
+*.db
+*.sqlite3
+.ido/

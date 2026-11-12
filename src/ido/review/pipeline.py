@@ -33,7 +33,9 @@ from ido.db.models import (
 )
 from ido.github.client import GitHubClient, GitHubError
 from ido.github.fake import FakeGitHubClient
+from ido.llm.budget import BudgetExceeded, BudgetGuard
 from ido.llm.client import LLMClient
+from ido.llm.router import ModelRouter
 from ido.repo_config import RepoConfig
 from ido.review.agents import run_reviewer
 from ido.review.context import build_context
@@ -152,15 +154,20 @@ def run_pipeline(
     triage_llm: LLMClient | None = None,
     verifier_llm: LLMClient | None = None,
     judge_llm: LLMClient | None = None,
+    router: ModelRouter | None = None,
+    budget: BudgetGuard | None = None,
 ) -> PipelineResult:
     """Dispatch by IDO_PIPELINE (settings.pipeline).
 
-    "single" (Phase 1, default) or "multi" (Phase 4).
+    "multi" (default, the spec's multi-agent review: triage -> security /
+    logic / quality specialists -> G0 -> G2 verifier -> judge) or "single"
+    (one reviewer agent; kept as the A/B baseline for the eval harness).
 
-    The multi pipeline stays opt-in until the eval harness shows recall
-    >= the single baseline with precision not degraded — the A/B is the
-    point of having both behind one entry point.
+    `router` maps agents to models (TR-005); without one every agent uses
+    `llm` (tests, offline demo). `budget` enforces the cost caps (BR-009).
     """
+    if router is None:
+        router = ModelRouter.single(llm, triage=triage_llm, verifier=verifier_llm, judge=judge_llm)
     if get_settings().pipeline == "multi":
         from ido.review.multi import run_multi_pipeline
 
@@ -173,9 +180,8 @@ def run_pipeline(
             github=github,
             post=post,
             repo_config=repo_config,
-            triage_llm=triage_llm,
-            verifier_llm=verifier_llm,
-            judge_llm=judge_llm,
+            router=router,
+            budget=budget,
         )
     return _run_single(
         session,
@@ -186,6 +192,8 @@ def run_pipeline(
         github=github,
         post=post,
         repo_config=repo_config,
+        router=router,
+        budget=budget,
     )
 
 
@@ -199,7 +207,16 @@ def _run_single(
     github: GitHubClient | FakeGitHubClient,
     post: bool,
     repo_config: RepoConfig | None,
+    router: ModelRouter,
+    budget: BudgetGuard | None,
 ) -> PipelineResult:
+    from ido.review.degrade import (
+        budget_note,
+        empty_agent_result,
+        record_budget_stop,
+        usage_with_budget,
+    )
+
     settings = get_settings()
     cfg = repo_config or RepoConfig()
     result = PipelineResult()
@@ -301,7 +318,17 @@ def _run_single(
     session.commit()
 
     # -- 5. ReviewerAgent v1 ------------------------------------------------
-    agent = run_reviewer(llm, ctx)
+    degraded_note = ""
+    try:
+        if budget is not None:
+            budget.preflight()
+        agent = run_reviewer(router.for_role("reviewer"), ctx)
+    except BudgetExceeded as exc:
+        agent = empty_agent_result()
+        degraded_note = budget_note(exc, stage="reviewer")
+        record_budget_stop(session, job_id=job.id, exc=exc, stage="reviewer")
+    if budget is not None:
+        budget.flush(session)
     drafts = agent.output.findings
     audit(
         session,
@@ -330,6 +357,7 @@ def _run_single(
         ctx.included,
         min_confidence=settings.review_min_confidence,
         max_inline_comments=max_inline,
+        require_evidence=settings.review_require_evidence,
     )
     severity_filtered = [g for g in gate.postable if not cfg.severity_allowed(g.draft.severity)]
     postable = [g for g in gate.postable if cfg.severity_allowed(g.draft.severity)]
@@ -356,7 +384,11 @@ def _run_single(
         commit_sha=head_sha,
         summary="",
         models={
-            "reviewer": {"prompt_version": agent.prompt_version, "usage": agent.usage.cost_dict()}
+            "pipeline": "single",
+            "reviewer": {"prompt_version": agent.prompt_version, "usage": agent.usage.cost_dict()},
+            "routing": {"reviewer": router.model_of("reviewer")},
+            "budget": budget.summary() if budget is not None else None,
+            "degraded": "static_only" if degraded_note else None,
         },
         status=ReviewStatus.draft.value,
     )
@@ -423,12 +455,13 @@ def _run_single(
             model_summary=agent.output.summary,
             prompt_version=agent.prompt_version,
             model_id=agent.usage.model,
+            degraded_note=degraded_note,
         )
 
     if not post:
         summary = compose_summary(postable)
         review.summary = summary
-        job.usage = agent.usage.cost_dict()
+        job.usage = usage_with_budget(agent.usage.cost_dict(), budget)
         audit(
             session,
             actor=ACTOR,
@@ -440,7 +473,7 @@ def _run_single(
         )
         session.commit()
         result.summary = summary
-        result.usage = agent.usage.cost_dict()
+        result.usage = usage_with_budget(agent.usage.cost_dict(), budget)
         return result
 
     # G1: re-check the PR head right before posting
@@ -469,7 +502,7 @@ def _run_single(
 
     summary = compose_summary(postable)
     review.summary = summary
-    job.usage = agent.usage.cost_dict()
+    job.usage = usage_with_budget(agent.usage.cost_dict(), budget)
 
     already = session.scalar(
         select(Review).where(
@@ -491,7 +524,7 @@ def _run_single(
         )
         session.commit()
         result.summary = summary
-        result.usage = agent.usage.cost_dict()
+        result.usage = usage_with_budget(agent.usage.cost_dict(), budget)
         return result
 
     posted_inline = build_inline(postable)
@@ -556,13 +589,13 @@ def _run_single(
         )
     else:
         review.status = ReviewStatus.failed.value
-    job.usage = agent.usage.cost_dict()
+    job.usage = usage_with_budget(agent.usage.cost_dict(), budget)
     job.status = JobStatus.succeeded.value
     session.commit()
 
     result.posted = outcome.posted
     result.posted_inline = len(posted_inline)
-    result.usage = agent.usage.cost_dict()
+    result.usage = usage_with_budget(agent.usage.cost_dict(), budget)
     result.summary = summary
     return result
 

@@ -36,7 +36,7 @@ def _draft(**overrides) -> FindingDraft:
         severity="high",
         title="Retry loop off-by-one",
         description="Loop retries once too often.",
-        evidence=["for i in range(0, n + 1):"],
+        evidence=["new()"],  # must exist in PATCH: G0 rejects invented quotes
         suggested_fix="range(0, n)",
         confidence=0.9,
     )
@@ -139,6 +139,7 @@ class TestBudget:
                 line_end=11 + i * 3,
                 title=self.TITLES[i][0],
                 description=self.TITLES[i][1],
+                evidence=[f"added line {1 + i * 3}"],
             )
             for i in range(5)
         ]

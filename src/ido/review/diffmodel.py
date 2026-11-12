@@ -29,6 +29,8 @@ class Hunk:
     new_lines: int  # count of lines on the new side (context + additions)
     header: str
     changed_new_lines: list[int] = field(default_factory=list)  # '+' lines only
+    # every body line of the hunk without its +/-/space marker (G0 evidence check)
+    lines: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -94,6 +96,8 @@ def parse_patch(patch: str, *, status: str = "modified", new_path: str | None = 
             continue
         if current is None:
             continue  # preamble (diff --git / index / +++ / ---)
+        if not raw.startswith("\\"):
+            current.lines.append(raw[1:] if raw[:1] in ("+", "-", " ") else raw)
         if raw.startswith("+"):
             current.changed_new_lines.append(new_line)
             fd.changed_texts.append((new_line, raw[1:].strip()))

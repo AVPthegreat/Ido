@@ -35,25 +35,43 @@ class Settings(BaseSettings):
     github_app_id: str = ""
     github_private_key_path: str = ""
 
-    # LLM provider (used from Phase 1)
+    # LLM provider, called through LiteLLM (TRD: "LiteLLM multi-provider
+    # abstraction"). Model ids use LiteLLM's "<provider>/<model>" form, e.g.
+    # anthropic/claude-haiku-5-5. IDO_LLM_API_KEY is passed to the provider;
+    # IDO_LLM_BASE_URL is optional (proxies, OpenAI-compatible gateways).
     llm_api_key: str = ""
     llm_base_url: str = ""
-    llm_model: str = ""
-    llm_timeout: float = 120.0
-    llm_temperature: float = 0.1
-    llm_cache: bool = False  # disk cache keyed by prompt hash (dev loops)
+    # Default / fallback model for any role without its own setting, and the
+    # model of the single-pipeline reviewer.
+    llm_model: str = "anthropic/claude-sonnet-5-5"
+    llm_timeout: float = 90.0  # seconds per provider call
+    llm_max_retries: int = 3  # retries on 429 / 5xx / connection errors
+    llm_retry_base_seconds: float = 1.0  # exponential backoff base (1, 2, 4 ... + jitter)
+    llm_max_output_tokens: int = 4096
+    llm_temperature: float = 0.1  # only sent to models that accept sampling params
+    llm_cache: bool = False  # disk cache keyed by prompt hash (dev/test loops)
 
-    # Model routing (Phase 4). Empty = reuse llm_model. Cross-model
-    # verification (verifier from a different family) avoids correlated
-    # errors — set e.g. IDO_LLM_MODEL_VERIFIER to another provider's model.
-    llm_model_triage: str = ""
-    llm_model_verifier: str = ""
-    llm_model_judge: str = ""
+    # TR-005 model routing per agent. Empty = use llm_model. Defaults follow
+    # the TRD table: deep reasoning (security, the G2 verifier) on Sonnet,
+    # cheap/fast agents (triage, logic, quality, judge) on Haiku.
+    llm_model_triage: str = "anthropic/claude-haiku-5-5"
+    llm_model_security: str = "anthropic/claude-sonnet-5-5"
+    llm_model_logic: str = "anthropic/claude-haiku-5-5"
+    llm_model_quality: str = "anthropic/claude-haiku-5-5"
+    llm_model_verifier: str = "anthropic/claude-sonnet-5-5"
+    llm_model_judge: str = "anthropic/claude-haiku-5-5"
+    llm_model_fix: str = "anthropic/claude-sonnet-5-5"
+    # Optional JSON price overrides in USD per 1M tokens, e.g.
+    # {"anthropic/claude-haiku-5-5": {"input": 0.10, "output": 0.50}}.
+    # Without an override, LiteLLM's price map is used; unknown models are
+    # charged the conservative fallback rate so caps can never be bypassed.
+    llm_price_overrides: str = ""
+    llm_unknown_input_usd_per_mtok: float = 10.0
+    llm_unknown_output_usd_per_mtok: float = 50.0
 
-    # Review pipeline: "single" (Phase 1 reviewer) or "multi" (Phase 4
-    # triage -> specialists -> G0 -> G2 verifier -> judge). Flip to multi
-    # once the eval harness shows non-regression vs the single baseline.
-    pipeline: str = "single"  # env: IDO_PIPELINE
+    # Review pipeline: "multi" (default: triage -> security/logic/quality
+    # specialists -> G0 -> G2 verifier -> judge) or "single" (one reviewer).
+    pipeline: str = "multi"  # env: IDO_PIPELINE
 
     # GitHub: App credentials, or a PAT for local dev (installation auth skipped)
     github_token: str = ""
@@ -61,6 +79,8 @@ class Settings(BaseSettings):
     # Review knobs (plan Section 8/9)
     review_min_confidence: float = 0.55
     review_max_inline_comments: int = 8
+    # G0: reject findings whose quoted evidence is not in the changed hunks
+    review_require_evidence: bool = True
 
     # Context builder (Phase 6): v0 = diff only; v1 adds related-file
     # tracing (imports of changed modules fetched at head, budgeted)
@@ -76,15 +96,21 @@ class Settings(BaseSettings):
     fix_preview_days: int = 7  # preview approval window
     fix_branch_prefix: str = "ido/fix/"  # the ONLY refs Ido ever creates
 
-    # Budget & resource caps (enforced from Phase 1)
-    max_usd_per_run: float = 0.75
-    max_usd_per_installation_day: float = 5.00
+    # Budget & resource caps (BR-009 cost constraint; enforced in
+    # ido.llm.budget). When a cap is hit the review degrades to static-only
+    # and says so on the PR; spend is recorded per call in llm_spend.
+    max_usd_per_run: float = 0.50  # per review job
+    max_tokens_per_run: int = 250_000  # per review job, prompt + completion
+    max_usd_per_day: float = 2.00  # all installations, UTC day
+    max_usd_per_month: float = 15.00  # all installations, UTC calendar month
+    max_usd_per_installation_day: float = 1.00
     max_changed_lines: int = 1500
     max_files: int = 60
     llm_fallback_model: str = ""  # optional, e.g. ollama/codellama
 
     # Ops
     admin_token: str = ""
+    metrics_public: bool = False  # true: /metrics without the admin bearer token
     worker_queues: str = "review,fix"
     paused: bool = False  # IDO_PAUSED=true: global kill switch, drops new jobs
 
