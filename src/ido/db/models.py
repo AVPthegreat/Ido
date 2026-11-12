@@ -93,6 +93,7 @@ class Installation(Base):
 
 class Repository(Base):
     __tablename__ = "repositories"
+    __table_args__ = (sa.Index("ix_repositories_installation_id", "installation_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     github_repo_id: Mapped[int] = mapped_column(sa.BigInteger, unique=True, index=True)
@@ -233,6 +234,11 @@ class AuditEvent(Base):
     """Append-only. No updates, no deletes — enforced by usage, not just intent."""
 
     __tablename__ = "audit_events"
+    # spec index "audit_events.pull_request_id + timestamp": the PR is keyed
+    # through (entity_type, entity_id) here (migration human_0001)
+    __table_args__ = (
+        sa.Index("ix_audit_events_entity_time", "entity_type", "entity_id", "occurred_at"),
+    )
 
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=True)
     occurred_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
@@ -327,6 +333,9 @@ class Learning(Base):
     """
 
     __tablename__ = "learnings"
+    __table_args__ = (
+        sa.Index("ix_learnings_repo_file_fp", "repository_id", "file_path", "fingerprint"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     repository_id: Mapped[int] = mapped_column(
