@@ -66,3 +66,6 @@ warn_unused_ignores = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+    "codeql: slow CodeQL CLI tests (skipped when the CLI is absent; CI can deselect with -m 'not codeql')",
+]
