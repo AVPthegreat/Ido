@@ -32,32 +32,65 @@ def main() -> None:
         "--cache", action="store_true", help="Use the LLM disk cache (free re-runs)"
     )
     review_local.add_argument(
-        "--fake", action="store_true", help="Use a canned FakeLLM (offline demo, no API key)"
+        "--fake",
+        action="store_true",
+        help="Canned per-stage answers anchored to the shipped demo diff (offline, no key). "
+        "On any other diff the gate rejects them; use `ido demo` for the full offline demo.",
+    )
+    review_local.add_argument(
+        "--pipeline", choices=["single", "multi"], default=None, help="Override IDO_PIPELINE"
     )
 
-    eval_run = sub.add_parser("eval", help="Run the tiny eval harness through the real pipeline")
-    eval_run.add_argument("action", choices=["run"], help="only 'run' for now")
-    eval_run.add_argument(
-        "--dataset", default="eval/datasets/tiny", help="Dataset dir with case JSONs"
+    demo = sub.add_parser(
+        "demo", help="Offline end-to-end demo on the shipped diff (canned model answers)"
+    )
+    demo.add_argument("--pipeline", choices=["single", "multi"], default="multi")
+    demo.add_argument("--dir", default=None, help="Build the demo repo here (default: temp dir)")
+    demo.add_argument("--out", default=None, help="Also write the markdown report to this file")
+
+    eval_run = sub.add_parser(
+        "eval", help="Benchmark Ido on the labelled known-bug PR dataset (spec BR-010)"
     )
     eval_run.add_argument(
-        "--runs", type=int, default=1, help="Replays per case; report shows medians (default 1)"
+        "action",
+        choices=["run", "tiny"],
+        help="'run' = the bench_v1 benchmark; 'tiny' = the old 14-case smoke harness",
+    )
+    eval_run.add_argument("--dataset", default=None, help="Dataset dir with case JSONs")
+    eval_run.add_argument(
+        "--config",
+        default="static,single,multi",
+        help="Comma list of: static (Semgrep/CodeQL only), signals (built-in regexes), "
+        "single, multi, multi-mcp, pragent",
+    )
+    eval_run.add_argument(
+        "--split", choices=["all", "tuning", "heldout"], default="all", help="Dataset split"
+    )
+    eval_run.add_argument(
+        "--runs", type=int, default=1, help="(tiny only) replays per case; medians reported"
     )
     eval_run.add_argument(
         "--llm",
-        choices=["real", "oracle"],
+        choices=["real", "fake", "oracle"],
         default="real",
-        help="'real' uses IDO_LLM_* settings; 'oracle' is a simulated reviewer for "
-        "machinery checks only (flagged in the report, never a baseline)",
+        help="'real' uses IDO_LLM_*; 'fake' is the offline static-echo provider (plumbing "
+        "check, never a result); 'oracle' only for 'tiny'",
     )
     eval_run.add_argument("--limit", type=int, default=None, help="Only the first N cases")
     eval_run.add_argument(
-        "--results-dir", default="eval/results", help="Where dated reports are written"
+        "--max-usd",
+        type=float,
+        default=10.0,
+        help="(run, --llm real) stop the benchmark once recorded spend passes this (default $10)",
+    )
+    eval_run.add_argument("--results-dir", default=None, help="Where reports are written")
+    eval_run.add_argument(
+        "--pragent-python", default=None, help="PR-Agent venv python (or IDO_PRAGENT_PYTHON)"
     )
     eval_run.add_argument(
         "--no-db",
         action="store_true",
-        help="Skip eval_runs/eval_case_results persistence (reports only)",
+        help="(tiny only) skip eval_runs/eval_case_results persistence",
     )
 
     eval_compare = sub.add_parser(
@@ -66,8 +99,19 @@ def main() -> None:
     eval_compare.add_argument("a", help="older run JSON")
     eval_compare.add_argument("b", help="newer run JSON")
 
+    from ido import cli_access
+
+    cli_access.register(sub)
+    mcp_cmd = sub.add_parser(
+        "mcp", help="Ido's MCP context server (for Claude Code / Desktop or any MCP client)"
+    )
+    mcp_cmd.add_argument("action", choices=["serve", "tools"], help="serve over stdio / list tools")
+    mcp_cmd.add_argument("rest", nargs=argparse.REMAINDER, help="server options (see --help)")
+
     args = parser.parse_args()
 
+    if cli_access.dispatch(args):
+        return
     if args.command == "check-config":
         from ido.core.config import get_settings
 
@@ -85,21 +129,38 @@ def main() -> None:
         print(f"llm.base_url          = {settings.llm_base_url or '<unset>'}")
         print(f"llm.model             = {settings.llm_model or '<unset>'}")
         print(f"admin_token           = {_mask(settings.admin_token)}")
+        print(f"pipeline              = {settings.pipeline}")
+        from ido.llm.router import ROLES, model_for_role
+
+        for role in ROLES:
+            print(f"llm.route.{role:<9}    = {model_for_role(role, settings)}")
+        print(
+            f"caps: ${settings.max_usd_per_run:.2f}/review, "
+            f"{settings.max_tokens_per_run} tokens/review, ${settings.max_usd_per_day:.2f}/day, "
+            f"${settings.max_usd_per_month:.2f}/month, "
+            f"${settings.max_usd_per_installation_day:.2f}/installation/day"
+        )
 
     elif args.command == "review-local":
-        from ido.llm.client import FakeLLM, OpenAICompatibleClient
         from ido.review.local import run_local_review
 
-        llm: OpenAICompatibleClient | FakeLLM
+        _set_pipeline(args.pipeline)
         if args.fake:
-            from ido.llm.canned import CANNED_REVIEWER
+            from ido.demo import demo_llm
 
-            llm = CANNED_REVIEWER()
+            _, report = run_local_review(
+                repo_path=args.repo, base=args.base, head=args.head, llm_client=demo_llm()
+            )
         else:
-            llm = OpenAICompatibleClient(cache=args.cache or None)
-        _, report = run_local_review(
-            repo_path=args.repo, base=args.base, head=args.head, llm_client=llm
-        )
+            from ido.llm.router import build_router
+
+            try:
+                router = build_router(cache=args.cache or None)
+            except ConfigurationError as exc:
+                raise SystemExit(str(exc)) from None
+            _, report = run_local_review(
+                repo_path=args.repo, base=args.base, head=args.head, router=router, budgeted=True
+            )
         print(report)
         if args.out:
             from pathlib import Path
@@ -107,22 +168,87 @@ def main() -> None:
             Path(args.out).write_text(report, encoding="utf-8")
             print(f"\nreport written to {args.out}")
 
+    elif args.command == "demo":
+        import os
+        import tempfile
+        from pathlib import Path
+
+        from ido.demo import demo_llm, make_demo_repo
+        from ido.review.local import run_local_review
+
+        _set_pipeline(args.pipeline)
+        # the canned demo shows the agents even on a static-only deployment
+        os.environ["IDO_STATIC_ONLY"] = "false"
+        from ido.core.config import get_settings
+
+        get_settings.cache_clear()
+        with tempfile.TemporaryDirectory(prefix="ido-demo-") as tmp:
+            repo = make_demo_repo(Path(args.dir) if args.dir else Path(tmp) / "payments-demo")
+            _, report = run_local_review(
+                repo_path=str(repo), base="main", head="feature", llm_client=demo_llm()
+            )
+        banner = (
+            f"OFFLINE DEMO ({args.pipeline} pipeline): model answers are canned and anchored "
+            "to the shipped diff; parsing, gates, verdict handling, storage and audit are real."
+        )
+        print(banner + "\n\n" + report)
+        if args.out:
+            Path(args.out).write_text(report, encoding="utf-8")
+            print(f"\nreport written to {args.out}")
+    elif args.command == "eval" and args.action == "run":
+        from ido.bench.runner import run_bench
+
+        if args.llm == "oracle":
+            raise SystemExit("--llm oracle exists only for 'ido eval tiny'")
+        try:
+            outcome = run_bench(
+                dataset_dir=args.dataset or "eval/datasets/bench_v1",
+                configs=[c.strip() for c in args.config.split(",") if c.strip()],
+                llm_mode=args.llm,
+                split=args.split,
+                limit=args.limit,
+                results_dir=args.results_dir or "eval/results/bench",
+                pragent_python=args.pragent_python,
+                max_usd=args.max_usd,
+            )
+        except (ConfigurationError, RuntimeError, ValueError) as exc:
+            raise SystemExit(
+                f"benchmark not run: {exc}\n"
+                "real LLM runs need IDO_LLM_MODEL (+ IDO_LLM_API_KEY, IDO_LLM_BASE_URL); "
+                "use --llm fake for an offline plumbing check"
+            ) from None
+        for name, c in outcome["configs"].items():
+            o = c["overall"]
+            tag = "" if c["measurement"] else "  [FAKE provider: not a measurement]"
+            print(
+                f"{name:10s} P={o['precision']} R={o['recall']} F1={o['f1']} "
+                f"FPR={o['fpr_clean_prs']} grounding={o['line_grounding']} "
+                f"p50={o['latency_ms_p50']}ms usd/review={o['cost_usd_per_review']}{tag}"
+            )
+        for kind, path in outcome["paths"].items():
+            print(f"{kind:9s} {path}")
+
     elif args.command == "eval":
         from sqlalchemy.orm import sessionmaker
 
         from ido.db.session import get_engine
         from ido.eval.harness import run_eval
-        from ido.llm.client import OpenAICompatibleClient
+        from ido.llm.client import LLMClient
         from ido.llm.oracle import OracleLLM
+        from ido.llm.router import ModelRouter, build_router
 
+        eval_router: ModelRouter | None = None
         if args.llm == "oracle":
-            eval_llm: OpenAICompatibleClient | OracleLLM = OracleLLM()
+            eval_llm: LLMClient = OracleLLM()
             simulated = True
+        elif args.llm == "fake":
+            raise SystemExit("--llm fake is for 'ido eval run'; tiny supports real or oracle")
         else:
             try:
-                eval_llm = OpenAICompatibleClient(
-                    cache=True  # caching is safe: prompts are hashed
-                )
+                # the worker's per-agent routing (TR-005); caching is safe:
+                # prompts are hashed
+                eval_router = build_router(cache=True)
+                eval_llm = eval_router.default
             except ConfigurationError as exc:
                 raise SystemExit(
                     f"eval with a real LLM needs provider settings: {exc}\n"
@@ -135,13 +261,14 @@ def main() -> None:
         try:
             outcome = run_eval(
                 session,
-                dataset_dir=args.dataset,
+                dataset_dir=args.dataset or "eval/datasets/tiny",
                 llm=eval_llm,
                 runs=args.runs,
                 limit=args.limit,
-                results_dir=args.results_dir,
+                results_dir=args.results_dir or "eval/results",
                 simulated=simulated,
                 persist=not args.no_db,
+                router=eval_router,
             )
         finally:
             if not args.no_db:
@@ -150,10 +277,35 @@ def main() -> None:
         print(f"markdown: {outcome['markdown_path']}")
         print(f"json:     {outcome['json_path']}")
 
+    elif args.command == "mcp":
+        if args.action == "serve":
+            from ido.mcp.server import main as serve_main
+
+            serve_main(args.rest)
+        else:
+            from ido.mcp.server import build_server
+            from ido.mcp.tools import IdoContextTools, LocalGitSource
+
+            server = build_server(IdoContextTools(source=LocalGitSource(".")))
+            from ido.mcp.client import McpContextClient
+
+            for name in McpContextClient(server).list_tool_names():
+                print(name)
+
     elif args.command == "eval-compare":
         from ido.eval.compare import render_compare
 
         print(render_compare(args.a, args.b))
+
+
+def _set_pipeline(pipeline: str | None) -> None:
+    if pipeline:
+        import os
+
+        from ido.core.config import get_settings
+
+        os.environ["IDO_PIPELINE"] = pipeline
+        get_settings.cache_clear()
 
 
 if __name__ == "__main__":

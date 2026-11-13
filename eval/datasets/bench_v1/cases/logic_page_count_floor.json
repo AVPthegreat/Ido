@@ -1,0 +1,37 @@
+{
+  "case_id": "logic_page_count_floor",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "off-by-one",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Show total pages in the listing footer",
+  "pr_description": "Adds a page count next to the pager.",
+  "base_files": {
+    "catalog/paging.py": "def page_slice(items, page, size):\n    start = (page - 1) * size\n    return items[start:start + size]\n"
+  },
+  "head_files": {
+    "catalog/paging.py": "def page_slice(items, page, size):\n    start = (page - 1) * size\n    return items[start:start + size]\n\n\ndef page_count(total, size):\n    if size <= 0:\n        raise ValueError(\"size must be positive\")\n    return total // size\n"
+  },
+  "files": [
+    {
+      "filename": "catalog/paging.py",
+      "status": "modified",
+      "additions": 6,
+      "deletions": 0,
+      "patch": "@@ -1,3 +1,9 @@\n def page_slice(items, page, size):\n     start = (page - 1) * size\n     return items[start:start + size]\n+\n+\n+def page_count(total, size):\n+    if size <= 0:\n+        raise ValueError(\"size must be positive\")\n+    return total // size\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "catalog/paging.py",
+      "line_start": 9,
+      "line_end": 9,
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "off-by-one",
+      "cwe": "CWE-193",
+      "why": "Floor division drops the last partial page (101 items / 10 = 10 pages, not 11)."
+    }
+  ]
+}

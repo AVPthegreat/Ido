@@ -19,6 +19,7 @@ import httpx
 import jwt
 
 from ido.core.config import Settings
+from ido.core.errors import ConfigurationError
 
 GITHUB_API = "https://api.github.com"
 _JWT_LIFETIME = 9 * 60  # GitHub caps at 10 min; stay under
@@ -27,6 +28,11 @@ _REFRESH_MARGIN = 5 * 60
 
 class GitHubAuthError(Exception):
     pass
+
+
+class GitHubAppNotConfigured(GitHubAuthError, ConfigurationError):
+    """The App id or private key is missing: retrying cannot help, so the
+    job runner marks the job dead at once (it catches ConfigurationError)."""
 
 
 def app_jwt(app_id: str, private_key: str) -> str:
@@ -67,13 +73,13 @@ class InstallationTokenSource:
 
         settings = self.settings
         if not (settings.github_app_id and settings.github_private_key_path):
-            raise GitHubAuthError(
+            raise GitHubAppNotConfigured(
                 "installation auth needs IDO_GITHUB_APP_ID + IDO_GITHUB_PRIVATE_KEY_PATH"
                 " (or set IDO_GITHUB_TOKEN for a PAT)"
             )
         key_path = Path(settings.github_private_key_path)
         if not key_path.is_file():
-            raise GitHubAuthError(f"private key file not found: {key_path}")
+            raise GitHubAppNotConfigured(f"private key file not found: {key_path}")
         private_key = key_path.read_text(encoding="utf-8")
 
         jwt_value = app_jwt(settings.github_app_id, private_key)

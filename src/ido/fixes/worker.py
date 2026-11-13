@@ -32,7 +32,8 @@ from ido.db.session import get_session_factory
 from ido.github.client import GitHubClient
 from ido.github.fake import FakeGitHubClient
 from ido.github.sanitize import sanitize_comment
-from ido.llm.client import OpenAICompatibleClient
+from ido.llm.budget import BudgetedClient, BudgetExceeded, BudgetGuard
+from ido.llm.client import LLMClient
 from ido.llm.prompts import load_prompt
 from ido.llm.schema import PatchOutput
 
@@ -48,8 +49,16 @@ def build_fix_github_client(session: Session, repository: Repository):
     return build_github_client(session, repository)
 
 
+def build_fix_llm() -> LLMClient:
+    """The fix generator's model (TR-005 role "fix")."""
+    from ido.llm.router import build_router
+
+    return build_router().for_role("fix")
+
+
 def run_fix_request(fix_id: str) -> None:
     session = get_session_factory()()
+    guard: BudgetGuard | None = None
     try:
         fix = session.get(FixRequest, int(fix_id))
         if fix is None:
@@ -71,7 +80,10 @@ def run_fix_request(fix_id: str) -> None:
         if pr is None or repo is None:
             raise RuntimeError(f"PR/repo rows missing for fix {fix.external_key}")
         github = build_fix_github_client(session, repo)
-        llm = OpenAICompatibleClient()
+        guard = BudgetGuard.for_job(
+            session, fix_request_id=fix.external_key, installation_id=repo.installation_id
+        )
+        llm = BudgetedClient(build_fix_llm(), guard, "fix")
 
         result = _generate_preview(
             session,
@@ -82,10 +94,20 @@ def run_fix_request(fix_id: str) -> None:
             pr=pr,
             repo=repo,
         )
+        guard.flush(session)
         session.commit()
         _ = result
+    except BudgetExceeded as exc:
+        # a spent budget will not recover on retry: fail the preview, don't raise
+        session.rollback()
+        fix = session.get(FixRequest, int(fix_id))
+        if fix is not None and fix.status == FixStatus.preview_pending.value:
+            _fail(session, fix, f"LLM budget reached ({exc.cap}); no patch generated")
     except Exception as exc:
         session.rollback()
+        if guard is not None:
+            guard.flush(session)
+            session.commit()
         fix = session.get(FixRequest, int(fix_id))
         if fix is not None and fix.status == FixStatus.preview_pending.value:
             _fail(session, fix, f"{type(exc).__name__}: {exc}"[:500])

@@ -1,0 +1,37 @@
+{
+  "case_id": "sec_tar_extract_traversal",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "path-traversal",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Accept plugin bundles as .tar.gz",
+  "pr_description": "Plugins are uploaded as tarballs and unpacked into the plugin dir.",
+  "base_files": {
+    "plugins/install.py": "import os\n\nPLUGIN_DIR = \"/opt/app/plugins\"\n\n\ndef plugin_path(name):\n    return os.path.join(PLUGIN_DIR, name)\n"
+  },
+  "head_files": {
+    "plugins/install.py": "import os\nimport tarfile\n\nPLUGIN_DIR = \"/opt/app/plugins\"\n\n\ndef plugin_path(name):\n    return os.path.join(PLUGIN_DIR, name)\n\n\ndef install_bundle(bundle_path, name):\n    target = plugin_path(name)\n    os.makedirs(target, exist_ok=True)\n    with tarfile.open(bundle_path, \"r:gz\") as tar:\n        tar.extractall(target)\n    return target\n"
+  },
+  "files": [
+    {
+      "filename": "plugins/install.py",
+      "status": "modified",
+      "additions": 9,
+      "deletions": 0,
+      "patch": "@@ -1,7 +1,16 @@\n import os\n+import tarfile\n \n PLUGIN_DIR = \"/opt/app/plugins\"\n \n \n def plugin_path(name):\n     return os.path.join(PLUGIN_DIR, name)\n+\n+\n+def install_bundle(bundle_path, name):\n+    target = plugin_path(name)\n+    os.makedirs(target, exist_ok=True)\n+    with tarfile.open(bundle_path, \"r:gz\") as tar:\n+        tar.extractall(target)\n+    return target\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "plugins/install.py",
+      "line_start": 15,
+      "line_end": 15,
+      "category": "security",
+      "severity": "high",
+      "bug_type": "path-traversal",
+      "cwe": "CWE-22",
+      "why": "extractall without a filter lets `../` or absolute members escape (CVE-2007-4559 class)."
+    }
+  ]
+}

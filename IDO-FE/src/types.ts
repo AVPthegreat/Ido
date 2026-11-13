@@ -1,0 +1,254 @@
+// Wire types for Ido's /api/v1 (camelCase, as served by the backend schemas).
+
+export interface Pagination {
+  page: number;
+  perPage: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface Paged<T> {
+  data: T[];
+  pagination: Pagination;
+}
+
+export interface Me {
+  login: string;
+  role: "REPO_ADMIN" | "REVIEWER" | "VIEWER";
+  scopes: string[];
+  allowedRepositories: string[] | null;
+  keyPrefix: string;
+}
+
+export interface Installation {
+  id: number;
+  githubInstallationId: number;
+  account: string;
+  accountType: string;
+  status: string;
+  lastEventAt: string | null;
+  lastEvent: string | null;
+  webhookActive: boolean;
+}
+
+export interface Repository {
+  id: number;
+  githubRepoId: number;
+  fullName: string;
+  defaultBranch: string;
+  active: boolean;
+  demo: boolean;
+  installation: Installation;
+  pullRequestCount: number;
+  openFindingCount: number;
+  lastActivityAt: string | null;
+}
+
+export interface Job {
+  id: string;
+  pullRequestId: number;
+  status: "queued" | "running" | "succeeded" | "failed" | "dead" | string;
+  trigger: string;
+  attempt: number;
+  commitSha: string;
+  error: string | null;
+  enqueuedAt: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationSeconds: number | null;
+}
+
+export interface FindingCounts {
+  total: number;
+  open: number;
+  resolved: number;
+  dismissed: number;
+  falsePositive: number;
+  bySeverity: Record<string, number>;
+  byCategory: Record<string, number>;
+  bySource: Record<string, number>;
+}
+
+export type ReviewState =
+  | "PR_OPENED"
+  | "QUEUED"
+  | "STATIC_ANALYSIS_RUNNING"
+  | "AGENT_REVIEW_RUNNING"
+  | "AGGREGATING"
+  | "COMMENTS_POSTED"
+  | "UNDER_HUMAN_REVIEW"
+  | "RESOLVED"
+  | "ANALYSIS_FAILED";
+
+export interface PullRequest {
+  id: number;
+  number: number;
+  title: string;
+  author: string;
+  state: string;
+  headSha: string;
+  headRef: string;
+  baseRef: string;
+  htmlUrl: string;
+  repository: { id: number; fullName: string };
+  openedAt: string | null;
+  updatedAt: string | null;
+  reviewState: ReviewState;
+  latestJob: Job | null;
+  findingCounts: FindingCounts;
+}
+
+export interface Review {
+  id: number;
+  commitSha: string;
+  status: string;
+  pipeline: string;
+  summary: string;
+  commentId: number | null;
+  createdAt: string | null;
+}
+
+export interface PullRequestDetail extends PullRequest {
+  jobs: Job[];
+  latestReview: Review | null;
+}
+
+export type FindingStatus = "OPEN" | "RESOLVED" | "DISMISSED" | "FALSE_POSITIVE";
+export type ResolutionAction = "RESOLVED" | "DISMISSED" | "FALSE_POSITIVE" | "REOPENED";
+
+export interface Resolution {
+  id: number;
+  findingId: number;
+  resolution: ResolutionAction;
+  previousStatus: FindingStatus;
+  reason: string;
+  resolvedBy: string;
+  via: string;
+  createdAt: string | null;
+}
+
+export interface Provenance {
+  kind: "agent" | "tool";
+  name: string;
+  agentType: "security" | "logic" | "quality" | null;
+  model: string | null;
+  promptVersion: string | null;
+  toolVersion: string | null;
+  ruleId: string | null;
+  pipeline: string | null;
+  /** CWE ids from the static rule (static findings only). */
+  cwe?: string[];
+  /** Every source after static/LLM fusion, e.g. ["Semgrep (rule, CWE-89)", "Security agent"]. */
+  contributors?: string[];
+  /** An agent finding folded into a static finding: that finding's key. */
+  mergedInto?: string | null;
+}
+
+export interface Finding {
+  id: number;
+  key: string;
+  reviewId: number;
+  pullRequestId: number;
+  repository: { id: number; fullName: string };
+  title: string;
+  category: string;
+  severity: "critical" | "high" | "medium" | "low" | string;
+  confidence: number;
+  filePath: string;
+  lineStart: number;
+  lineEnd: number;
+  lineRange: number[];
+  explanation: string;
+  suggestedFix: string;
+  evidence: {
+    quotes: string[];
+    hunkHeader: string;
+    verifier: { verdict?: string; justification?: string } | null;
+    staticSignals: unknown[];
+  };
+  source: Provenance;
+  gateStatus: string;
+  gateReason: string | null;
+  gateChecks: { name: string; result: string; detail: Record<string, unknown> }[];
+  commentPosted: boolean;
+  status: FindingStatus;
+  lastResolution: Resolution | null;
+  createdAt: string | null;
+}
+
+export interface AuditEvent {
+  id: number;
+  occurredAt: string | null;
+  actor: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  jobId: string | null;
+  payload: Record<string, unknown>;
+}
+
+export interface Summary {
+  repositories: number;
+  pullRequests: number;
+  jobsByStatus: Record<string, number>;
+  findings: FindingCounts;
+  humanDismissalRateByCategory: {
+    category: string;
+    findings: number;
+    dismissed: number;
+    falsePositive: number;
+    resolved: number;
+    dismissalRate: number | null;
+  }[];
+  recentActivity: AuditEvent[];
+}
+
+export interface BenchmarkRun {
+  id: number;
+  dataset: string;
+  model: string;
+  simulated: boolean;
+  runsPerCase: number;
+  harnessVersion: string;
+  configHash: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  metrics: Record<string, unknown>;
+}
+
+export interface Benchmark extends Paged<BenchmarkRun> {
+  targets: Record<string, number>;
+}
+
+/** One configuration in eval/results/bench/latest.json (GET /api/eval/bench/latest). */
+export interface BenchConfig {
+  provider: "none" | "real" | "fake";
+  model: string | null;
+  dataset: string;
+  split: string;
+  cases: number;
+  run_at: string;
+  report: string;
+  overall: {
+    cases: number;
+    errors: number;
+    bugs: number;
+    posted: number;
+    tp: number;
+    fp: number;
+    precision: number | null;
+    recall: number | null;
+    f1: number | null;
+    fpr_clean_prs: number | null;
+    line_grounding: number | null;
+    latency_ms_p50: number | null;
+    cost_usd_per_review: number | null;
+  };
+}
+
+export interface BenchLatest {
+  schema: number;
+  updated_at: string;
+  note: string;
+  configs: Record<string, BenchConfig>;
+}

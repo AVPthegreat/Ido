@@ -1,0 +1,167 @@
+# Ido curated Semgrep rules: JavaScript / TypeScript (OWASP Top 10).
+rules:
+  - id: ido.js.sql-injection.string-built-query
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      SQL query is built by string concatenation or a template literal and
+      passed to query()/execute(). Untrusted input can change the query (SQL
+      injection). Use placeholders (? or $1) with a values array.
+    metadata:
+      cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: HIGH
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$EXEC($A + $B, ...)
+          - pattern: $DB.$EXEC(`...${$X}...`, ...)
+          - pattern: |
+              $Q = $A + $B;
+              ...
+              $DB.$EXEC($Q, ...);
+          - pattern: |
+              $Q = `...${$X}...`;
+              ...
+              $DB.$EXEC($Q, ...);
+      - metavariable-regex:
+          metavariable: $EXEC
+          regex: ^(query|execute|raw|exec|all|get|run|prepare)$
+      - metavariable-regex:
+          metavariable: $DB
+          regex: (?i).*(db|database|conn|connection|client|pool|knex|sequelize|sql|pg|mysql|sqlite).*
+      - pattern-not: $DB.$EXEC("..." + "...", ...)
+
+  - id: ido.js.xss.express-reflected
+    languages: [javascript, typescript]
+    severity: ERROR
+    mode: taint
+    message: >-
+      Request data is written into the HTTP response without HTML escaping
+      (reflected cross-site scripting). Escape it, use a template engine with
+      auto-escaping, or send JSON with res.json().
+    metadata:
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: HIGH
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.params
+          - pattern: $REQ.body
+          - pattern: $REQ.cookies
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: escape(...)
+          - pattern: escapeHtml(...)
+          - pattern: $X.escape(...)
+          - pattern: encodeURIComponent(...)
+          - pattern: DOMPurify.sanitize(...)
+          - pattern: parseInt(...)
+          - pattern: Number(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.send($X)
+              - pattern: $RES.write($X)
+              - pattern: $RES.end($X)
+          - focus-metavariable: $X
+
+  - id: ido.js.xss.dom-sink
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      A non-constant value is written to innerHTML/outerHTML or
+      document.write. If it holds user data, scripts in it will run (DOM XSS).
+      Use textContent, or sanitise with DOMPurify.
+    metadata:
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: MEDIUM
+    pattern-either:
+      - patterns:
+          - pattern: $EL.innerHTML = $X
+          - pattern-not: $EL.innerHTML = "..."
+          - pattern-not: $EL.innerHTML = DOMPurify.sanitize(...)
+      - patterns:
+          - pattern: $EL.outerHTML = $X
+          - pattern-not: $EL.outerHTML = "..."
+      - patterns:
+          - pattern: document.write($X)
+          - pattern-not: document.write("...")
+      - patterns:
+          - pattern: $EL.insertAdjacentHTML($POS, $X)
+          - pattern-not: $EL.insertAdjacentHTML($POS, "...")
+
+  - id: ido.js.command-injection.child-process
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      child_process exec/execSync runs a command string built from a
+      non-constant value through a shell (OS command injection). Use execFile
+      or spawn with an argument array.
+    metadata:
+      cwe: "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: $CP.exec($A + $B, ...)
+          - pattern: $CP.execSync($A + $B, ...)
+          - pattern: $CP.exec(`...${$X}...`, ...)
+          - pattern: $CP.execSync(`...${$X}...`, ...)
+          - pattern: exec($A + $B, ...)
+          - pattern: execSync($A + $B, ...)
+          - pattern: exec(`...${$X}...`, ...)
+          - pattern: execSync(`...${$X}...`, ...)
+      - pattern-not: $CP.exec("..." + "...", ...)
+
+  - id: ido.js.path-traversal.request-to-fs
+    languages: [javascript, typescript]
+    severity: ERROR
+    mode: taint
+    message: >-
+      A file path built from request data reaches the file system or
+      res.sendFile. "../" sequences escape the intended folder (path
+      traversal). Resolve the path and check it stays under the base folder.
+    metadata:
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory"
+      owasp: "A01:2021 - Broken Access Control"
+      ido_category: security
+      confidence: HIGH
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.query
+          - pattern: $REQ.params
+          - pattern: $REQ.body
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: path.basename(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fs.$F($P, ...)
+              - pattern: $RES.sendFile($P, ...)
+              - pattern: $RES.download($P, ...)
+          - focus-metavariable: $P
+
+  - id: ido.js.code-injection.eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      eval()/new Function() runs a non-constant string as code. Untrusted
+      input here is code execution. Parse data with JSON.parse instead.
+    metadata:
+      cwe: "CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: eval($X)
+          - pattern: new Function(..., $X)
+      - pattern-not: eval("...")
+      - pattern-not: new Function(..., "...")

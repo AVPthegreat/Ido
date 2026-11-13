@@ -1,0 +1,26 @@
+{
+  "case_id": "clean_page_count_ceil",
+  "group": "clean",
+  "split": "tuning",
+  "bug_type": "clean",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Show total pages in the admin table",
+  "pr_description": "Ceil division for the page count.",
+  "base_files": {
+    "admin/paging.py": "def offset(page, size):\n    return (page - 1) * size\n"
+  },
+  "head_files": {
+    "admin/paging.py": "def offset(page, size):\n    return (page - 1) * size\n\n\ndef page_count(total, size):\n    if size <= 0:\n        raise ValueError(\"size must be positive\")\n    return max(1, -(-total // size))\n"
+  },
+  "files": [
+    {
+      "filename": "admin/paging.py",
+      "status": "modified",
+      "additions": 6,
+      "deletions": 0,
+      "patch": "@@ -1,2 +1,8 @@\n def offset(page, size):\n     return (page - 1) * size\n+\n+\n+def page_count(total, size):\n+    if size <= 0:\n+        raise ValueError(\"size must be positive\")\n+    return max(1, -(-total // size))\n"
+    }
+  ],
+  "ground_truth": []
+}

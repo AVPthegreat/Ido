@@ -1,0 +1,111 @@
+# Ido curated Semgrep rules: Go (OWASP Top 10).
+rules:
+  - id: ido.go.sql-injection.string-built-query
+    languages: [go]
+    severity: ERROR
+    message: >-
+      SQL is built with fmt.Sprintf or + and passed to Query/Exec. Untrusted
+      input can change the query (SQL injection). Use placeholders (? or $1)
+      with arguments.
+    metadata:
+      cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: HIGH
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$EXEC(fmt.Sprintf(...), ...)
+          - pattern: $DB.$EXEC($A + $B, ...)
+          - pattern: |
+              $Q := fmt.Sprintf(...)
+              ...
+              $DB.$EXEC($Q, ...)
+          - pattern: |
+              $Q := $A + $B
+              ...
+              $DB.$EXEC($Q, ...)
+      - metavariable-regex:
+          metavariable: $EXEC
+          regex: ^(Query|QueryRow|Exec|QueryContext|QueryRowContext|ExecContext|Prepare|PrepareContext)$
+      - pattern-not: $DB.$EXEC("..." + "...", ...)
+
+  - id: ido.go.command-injection.shell
+    languages: [go]
+    severity: ERROR
+    message: >-
+      exec.Command runs a shell with a non-constant command string (OS command
+      injection). Call the program directly with separate, validated
+      arguments.
+    metadata:
+      cwe: "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: exec.Command("sh", "-c", $X, ...)
+          - pattern: exec.Command("bash", "-c", $X, ...)
+          - pattern: exec.CommandContext($CTX, "sh", "-c", $X, ...)
+      - pattern-not: exec.Command("sh", "-c", "...", ...)
+      - pattern-not: exec.Command("bash", "-c", "...", ...)
+
+  - id: ido.go.path-traversal.request-to-file
+    languages: [go]
+    severity: ERROR
+    mode: taint
+    message: >-
+      A file path built from request data opens or serves a file. "../"
+      sequences escape the intended folder (path traversal). Clean the path
+      with filepath.Clean, join it to the base and check the prefix.
+    metadata:
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory"
+      owasp: "A01:2021 - Broken Access Control"
+      ido_category: security
+      confidence: HIGH
+    pattern-sources:
+      - pattern-either:
+          - pattern: $R.URL.Query().Get(...)
+          - pattern: $R.FormValue(...)
+          - pattern: $R.PostFormValue(...)
+    pattern-sanitizers:
+      - pattern: filepath.Base(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: os.Open(...)
+          - pattern: os.OpenFile(...)
+          - pattern: os.ReadFile(...)
+          - pattern: ioutil.ReadFile(...)
+          - pattern: os.Remove(...)
+          - pattern: http.ServeFile($W, $R2, $P)
+
+  - id: ido.go.xss.unescaped-response
+    languages: [go]
+    severity: ERROR
+    mode: taint
+    message: >-
+      Request data is written to the HTTP response without HTML escaping
+      (reflected cross-site scripting). Use html/template, or
+      html.EscapeString.
+    metadata:
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: MEDIUM
+    pattern-sources:
+      - pattern-either:
+          - pattern: $R.URL.Query().Get(...)
+          - pattern: $R.FormValue(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: html.EscapeString(...)
+          - pattern: template.HTMLEscapeString(...)
+          - pattern: strconv.Atoi(...)
+          - pattern: os.ReadFile(...)
+          - pattern: ioutil.ReadFile(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: fmt.Fprintf($W, ...)
+          - pattern: fmt.Fprint($W, ...)
+          - pattern: fmt.Fprintln($W, ...)
+          - pattern: io.WriteString($W, ...)
+          - pattern: $W.Write(...)

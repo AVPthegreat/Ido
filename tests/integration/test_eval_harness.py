@@ -154,6 +154,7 @@ class TestRunEval:
                     "severity": "high",
                     "title": "Off-by-one in range",
                     "description": "range(0, n + 1) overruns.",
+                    "evidence": ["for i in range(0, n + 1):"],
                     "confidence": 0.9,
                 },
             ],

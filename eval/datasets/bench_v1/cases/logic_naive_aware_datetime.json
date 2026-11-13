@@ -1,0 +1,37 @@
+{
+  "case_id": "logic_naive_aware_datetime",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "naive-aware-compare",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Expire share links",
+  "pr_description": "Links carry an expiry; reject them after it passes.",
+  "base_files": {
+    "share/links.py": "from datetime import UTC, datetime, timedelta\n\n\ndef new_link_expiry(hours=24):\n    return datetime.now(UTC) + timedelta(hours=hours)\n"
+  },
+  "head_files": {
+    "share/links.py": "from datetime import UTC, datetime, timedelta\n\n\ndef new_link_expiry(hours=24):\n    return datetime.now(UTC) + timedelta(hours=hours)\n\n\ndef is_expired(expires_at):\n    return datetime.now() > expires_at\n"
+  },
+  "files": [
+    {
+      "filename": "share/links.py",
+      "status": "modified",
+      "additions": 4,
+      "deletions": 0,
+      "patch": "@@ -3,3 +3,7 @@\n \n def new_link_expiry(hours=24):\n     return datetime.now(UTC) + timedelta(hours=hours)\n+\n+\n+def is_expired(expires_at):\n+    return datetime.now() > expires_at\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "share/links.py",
+      "line_start": 9,
+      "line_end": 9,
+      "category": "correctness",
+      "severity": "high",
+      "bug_type": "naive-aware-compare",
+      "cwe": "",
+      "why": "expires_at is timezone-aware; comparing with naive now() raises TypeError."
+    }
+  ]
+}

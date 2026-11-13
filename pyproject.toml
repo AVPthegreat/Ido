@@ -18,6 +18,8 @@ dependencies = [
     "pyjwt>=2.8",
     "cryptography>=42",
     "pyyaml>=6.0.3",
+    "litellm==1.108.7",
+    "mcp==2.3.0",
 ]
 
 [dependency-groups]
@@ -53,6 +55,8 @@ extend-immutable-calls = ["fastapi.Depends"]
 "alembic/*" = ["UP035", "UP007"]
 # dataset generator embeds literal diff lines verbatim; wrapping changes bytes
 "scripts/*" = ["E501"]
+# bench_v1 embeds Go source verbatim; gofmt indents with tabs inside the literals
+"scripts/bench_v1_cases.py" = ["E501", "E101", "W191"]
 # phase6 test embeds a literal bench patch line verbatim
 "tests/unit/test_phase6.py" = ["E501"]
 
@@ -66,3 +70,6 @@ warn_unused_ignores = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+    "codeql: slow CodeQL CLI tests (skipped when the CLI is absent; CI can deselect with -m 'not codeql')",
+]

@@ -33,13 +33,18 @@ from ido.db.models import (
 )
 from ido.github.client import GitHubClient, GitHubError
 from ido.github.fake import FakeGitHubClient
-from ido.llm.client import LLMClient
+from ido.llm.budget import BudgetExceeded, BudgetGuard
+from ido.llm.client import LLMClient, LLMError
+from ido.llm.router import ModelRouter
+from ido.mcp.enrich import maybe_enrich
 from ido.repo_config import RepoConfig
 from ido.review.agents import run_reviewer
 from ido.review.context import build_context
 from ido.review.diffmodel import parse_files
 from ido.review.poster import format_inline_comment, format_summary, post_review
 from ido.security.injection import scan as scan_injection
+from ido.static_analysis.fusion import fuse
+from ido.static_analysis.stage import persist_static, run_static_stage
 from ido.verify.gate import GatedFinding, run_gate
 from ido.verify.staleness import ReanchorOutcome, reanchor
 
@@ -152,15 +157,20 @@ def run_pipeline(
     triage_llm: LLMClient | None = None,
     verifier_llm: LLMClient | None = None,
     judge_llm: LLMClient | None = None,
+    router: ModelRouter | None = None,
+    budget: BudgetGuard | None = None,
 ) -> PipelineResult:
     """Dispatch by IDO_PIPELINE (settings.pipeline).
 
-    "single" (Phase 1, default) or "multi" (Phase 4).
+    "multi" (default, the spec's multi-agent review: triage -> security /
+    logic / quality specialists -> G0 -> G2 verifier -> judge) or "single"
+    (one reviewer agent; kept as the A/B baseline for the eval harness).
 
-    The multi pipeline stays opt-in until the eval harness shows recall
-    >= the single baseline with precision not degraded — the A/B is the
-    point of having both behind one entry point.
+    `router` maps agents to models (TR-005); without one every agent uses
+    `llm` (tests, offline demo). `budget` enforces the cost caps (BR-009).
     """
+    if router is None:
+        router = ModelRouter.single(llm, triage=triage_llm, verifier=verifier_llm, judge=judge_llm)
     if get_settings().pipeline == "multi":
         from ido.review.multi import run_multi_pipeline
 
@@ -173,9 +183,8 @@ def run_pipeline(
             github=github,
             post=post,
             repo_config=repo_config,
-            triage_llm=triage_llm,
-            verifier_llm=verifier_llm,
-            judge_llm=judge_llm,
+            router=router,
+            budget=budget,
         )
     return _run_single(
         session,
@@ -186,6 +195,8 @@ def run_pipeline(
         github=github,
         post=post,
         repo_config=repo_config,
+        router=router,
+        budget=budget,
     )
 
 
@@ -199,7 +210,17 @@ def _run_single(
     github: GitHubClient | FakeGitHubClient,
     post: bool,
     repo_config: RepoConfig | None,
+    router: ModelRouter,
+    budget: BudgetGuard | None,
 ) -> PipelineResult:
+    from ido.review.degrade import (
+        empty_agent_result,
+        llm_skip_reason,
+        record_stop,
+        stop_note,
+        usage_with_budget,
+    )
+
     settings = get_settings()
     cfg = repo_config or RepoConfig()
     result = PipelineResult()
@@ -283,6 +304,14 @@ def _run_single(
         max_changed_lines=settings.max_changed_lines,
         path_allowed=cfg.path_allowed,
     )
+    mcp_info = maybe_enrich(
+        session,
+        ctx,
+        github=github,
+        repo_full_name=repo_full_name,
+        pr_number=pull_request.number,
+        head_sha=head_sha,
+    )
     audit(
         session,
         actor=ACTOR,
@@ -296,12 +325,53 @@ def _run_single(
             "truncated": ctx.truncated,
             "token_estimate": ctx.token_estimate,
             "repo_config_issues": cfg.issues,
+            **({"mcp": mcp_info} if mcp_info is not None else {}),
         },
     )
     session.commit()
 
+    # -- static analysis (Semgrep/CodeQL; never fails the review) ----------
+    # static tools see every changed file .ido.yml allows, also files the LLM
+    # budget cut (spec overflow rule: static analysis still covers them)
+    static_files = [f for f in files if cfg.path_allowed(f.new_path)]
+    static_report = run_static_stage(
+        session,
+        settings=settings,
+        job_id=job.id,
+        pull_request_id=pull_request.id,
+        github=github,
+        repo_full_name=repo_full_name,
+        head_sha=head_sha,
+        files=static_files,
+        ctx=ctx,
+    )
+
     # -- 5. ReviewerAgent v1 ------------------------------------------------
-    agent = run_reviewer(llm, ctx)
+    # Static analysis only (spec overflow rule, TEST-010, cost caps): the
+    # agent is skipped or stopped, the static findings are still posted and
+    # the summary says why.
+    degraded_note = llm_skip_reason(
+        session,
+        job_id=job.id,
+        files=files,
+        path_allowed=cfg.path_allowed,
+        static_only=settings.static_only,
+        max_lines=settings.full_review_max_lines,
+        max_files=settings.full_review_max_files,
+    )
+    if degraded_note:
+        agent = empty_agent_result("static only")
+    else:
+        try:
+            if budget is not None:
+                budget.preflight()
+            agent = run_reviewer(router.for_role("reviewer"), ctx)
+        except (BudgetExceeded, LLMError) as exc:
+            agent = empty_agent_result("budget" if isinstance(exc, BudgetExceeded) else "LLM down")
+            degraded_note = stop_note(exc, stage="reviewer")
+            record_stop(session, job_id=job.id, exc=exc, stage="reviewer")
+    if budget is not None:
+        budget.flush(session)
     drafts = agent.output.findings
     audit(
         session,
@@ -330,9 +400,25 @@ def _run_single(
         ctx.included,
         min_confidence=settings.review_min_confidence,
         max_inline_comments=max_inline,
+        require_evidence=settings.review_require_evidence,
     )
+    # static/LLM fusion: static findings are authoritative; matching LLM
+    # findings fold into them (one comment, both sources credited)
+    fusion = fuse(gate, static_report, static_files, agent_of=lambda _g: "Reviewer agent")
+    # learnings v0 (same rule as the multi pipeline): a claim this repo already
+    # rejected, or a human dismissed, is not posted again
+    if settings.learnings_enabled:
+        from ido.verify.learnings import apply_suppressions
+
+        apply_suppressions(
+            session,
+            repository_id=repository.id,
+            job_id=job.id,
+            findings=list(gate.postable) + list(fusion.static),
+        )
+    post_order = fusion.attach(gate, max_inline=max_inline)
     severity_filtered = [g for g in gate.postable if not cfg.severity_allowed(g.draft.severity)]
-    postable = [g for g in gate.postable if cfg.severity_allowed(g.draft.severity)]
+    postable = [g for g in post_order if cfg.severity_allowed(g.draft.severity)]
     audit(
         session,
         actor=ACTOR,
@@ -345,7 +431,17 @@ def _run_single(
             "rejected": len(gate.rejected),
             "severity_filtered": len(severity_filtered),
             "severity_threshold": cfg.severity_threshold,
+            "static_fusion": fusion.audit_payload(),
         },
+    )
+    audit(
+        session,
+        actor=ACTOR,
+        action="review_planned",
+        entity_type="review_job",
+        entity_id=job.id,
+        job_id=job.id,
+        payload={"pipeline": "single", "post": [g.external_key for g in postable[:max_inline]]},
     )
     session.commit()
 
@@ -356,7 +452,11 @@ def _run_single(
         commit_sha=head_sha,
         summary="",
         models={
-            "reviewer": {"prompt_version": agent.prompt_version, "usage": agent.usage.cost_dict()}
+            "pipeline": "single",
+            "reviewer": {"prompt_version": agent.prompt_version, "usage": agent.usage.cost_dict()},
+            "routing": {"reviewer": router.model_of("reviewer")},
+            "budget": budget.summary() if budget is not None else None,
+            "degraded": "static_only" if degraded_note else None,
         },
         status=ReviewStatus.draft.value,
     )
@@ -401,6 +501,17 @@ def _run_single(
             finding.gate_status = GateStatus.rejected.value
             finding.gate_reason = {"rejection": g.rejection_reason}
             _record_check(session, finding, "repo_severity_threshold", CheckResult.fail)
+    review.models = persist_static(
+        session,
+        report=static_report,
+        fusion=fusion,
+        rows=rows,
+        pull_request_id=pull_request.id,
+        job_id=job.id,
+        review_id=review.id,
+        commit_sha=head_sha,
+        review_models=review.models,
+    )
     session.commit()
     result.review_id = review.id
     result.stored_findings = len(gate.gated)
@@ -423,12 +534,14 @@ def _run_single(
             model_summary=agent.output.summary,
             prompt_version=agent.prompt_version,
             model_id=agent.usage.model,
+            degraded_note=degraded_note,
+            static_line=static_report.summary_line(),
         )
 
     if not post:
         summary = compose_summary(postable)
         review.summary = summary
-        job.usage = agent.usage.cost_dict()
+        job.usage = usage_with_budget(agent.usage.cost_dict(), budget)
         audit(
             session,
             actor=ACTOR,
@@ -440,7 +553,7 @@ def _run_single(
         )
         session.commit()
         result.summary = summary
-        result.usage = agent.usage.cost_dict()
+        result.usage = usage_with_budget(agent.usage.cost_dict(), budget)
         return result
 
     # G1: re-check the PR head right before posting
@@ -469,7 +582,7 @@ def _run_single(
 
     summary = compose_summary(postable)
     review.summary = summary
-    job.usage = agent.usage.cost_dict()
+    job.usage = usage_with_budget(agent.usage.cost_dict(), budget)
 
     already = session.scalar(
         select(Review).where(
@@ -491,7 +604,7 @@ def _run_single(
         )
         session.commit()
         result.summary = summary
-        result.usage = agent.usage.cost_dict()
+        result.usage = usage_with_budget(agent.usage.cost_dict(), budget)
         return result
 
     posted_inline = build_inline(postable)
@@ -556,13 +669,13 @@ def _run_single(
         )
     else:
         review.status = ReviewStatus.failed.value
-    job.usage = agent.usage.cost_dict()
+    job.usage = usage_with_budget(agent.usage.cost_dict(), budget)
     job.status = JobStatus.succeeded.value
     session.commit()
 
     result.posted = outcome.posted
     result.posted_inline = len(posted_inline)
-    result.usage = agent.usage.cost_dict()
+    result.usage = usage_with_budget(agent.usage.cost_dict(), budget)
     result.summary = summary
     return result
 

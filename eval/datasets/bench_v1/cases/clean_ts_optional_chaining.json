@@ -1,0 +1,26 @@
+{
+  "case_id": "clean_ts_optional_chaining",
+  "group": "clean",
+  "split": "heldout",
+  "bug_type": "clean",
+  "language": "typescript",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Handle profiles without an address",
+  "pr_description": "Some imported profiles have no address yet.",
+  "base_files": {
+    "web/src/profile.ts": "export interface Address {\n  city: string;\n}\n\nexport interface Profile {\n  name: string;\n  address: Address;\n}\n\nexport function cityLabel(p: Profile): string {\n  return p.address.city;\n}\n"
+  },
+  "head_files": {
+    "web/src/profile.ts": "export interface Address {\n  city: string;\n}\n\nexport interface Profile {\n  name: string;\n  address?: Address | null;\n}\n\nexport function cityLabel(p: Profile): string {\n  return p.address?.city ?? \"Unknown city\";\n}\n"
+  },
+  "files": [
+    {
+      "filename": "web/src/profile.ts",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "patch": "@@ -4,9 +4,9 @@\n \n export interface Profile {\n   name: string;\n-  address: Address;\n+  address?: Address | null;\n }\n \n export function cityLabel(p: Profile): string {\n-  return p.address.city;\n+  return p.address?.city ?? \"Unknown city\";\n }\n"
+    }
+  ],
+  "ground_truth": []
+}

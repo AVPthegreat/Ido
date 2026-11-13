@@ -1,0 +1,63 @@
+{
+  "dataset": "bench_v1",
+  "cases": 45,
+  "bugs": 37,
+  "splits": {
+    "tuning": [
+      "clean_go_defer_close",
+      "clean_page_count_ceil",
+      "clean_param_sql_filter",
+      "clean_yaml_safe_load_defaults",
+      "logic_average_empty_list",
+      "logic_dict_mutation_iteration",
+      "logic_missing_await_admin",
+      "logic_mutable_default_tags",
+      "logic_page_count_floor",
+      "logic_retry_off_by_one_go",
+      "multi_bulk_import",
+      "qual_busy_retry_loop",
+      "qual_file_handle_leak",
+      "qual_n_plus_one_orders",
+      "sec_hardcoded_cloud_key",
+      "sec_jwt_signature_off",
+      "sec_open_redirect_login",
+      "sec_password_in_logs",
+      "sec_path_traversal_download",
+      "sec_sql_fstring_search",
+      "sec_ssrf_avatar_fetch"
+    ],
+    "heldout": [
+      "clean_hmac_compare_digest",
+      "clean_lock_guarded_counter",
+      "clean_rename_refactor",
+      "clean_subprocess_list_args",
+      "clean_ts_optional_chaining",
+      "logic_is_string_compare",
+      "logic_leaderboard_order",
+      "logic_naive_aware_datetime",
+      "logic_none_user_email",
+      "logic_overdraft_condition",
+      "logic_swallowed_payment_error",
+      "logic_unlocked_counter",
+      "qual_blocking_sleep_async",
+      "qual_quadratic_dedupe",
+      "qual_unbounded_export",
+      "sec_md5_password_hash",
+      "sec_missing_owner_check",
+      "sec_pickle_cookie_session",
+      "sec_shell_injection_thumbnail",
+      "sec_tar_extract_traversal",
+      "sec_timing_unsafe_signature",
+      "sec_tls_verify_disabled",
+      "sec_xss_inner_html",
+      "sec_yaml_unsafe_loader"
+    ]
+  },
+  "groups": {
+    "clean": 9,
+    "logic": 13,
+    "mixed": 1,
+    "quality": 6,
+    "security": 16
+  }
+}

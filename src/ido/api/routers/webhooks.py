@@ -23,11 +23,19 @@ from ido.api.deps import get_session
 from ido.core.config import get_settings
 from ido.db.models import PullRequest, Repository
 from ido.github.webhook import verify_signature
+from ido.installations.service import handle_installation_event, touch_installation
 from ido.review.ingest import ingest_webhook, record_delivery
 
 logger = logging.getLogger("ido.api.webhooks")
 
 router = APIRouter()
+
+HANDLED_EVENTS = {
+    "pull_request",
+    "issue_comment",
+    "installation",
+    "installation_repositories",
+}
 
 
 @router.post("/api/webhooks/github", response_model=None)
@@ -58,7 +66,7 @@ async def github_webhook(
     if event == "ping":
         session.close()
         return {"status": "pong"}
-    if event != "pull_request" and event != "issue_comment":
+    if event not in HANDLED_EVENTS:
         session.commit()
         return {"status": "ignored", "event": event}
 
@@ -70,6 +78,14 @@ async def github_webhook(
         payload_sha256=hashlib.sha256(raw).hexdigest(),
     ):
         return {"status": "duplicate"}
+
+    # US-001 "webhook is confirmed active": stamp the installation's last event.
+    touch_installation(session, payload, event)
+
+    if event in ("installation", "installation_repositories"):
+        outcome = handle_installation_event(session, event, payload)
+        session.commit()
+        return outcome
 
     if event == "issue_comment":
         return _handle_issue_comment(session, payload)
@@ -87,8 +103,11 @@ async def github_webhook(
         session.rollback()
         raise HTTPException(status_code=500, detail="ingestion failed") from None
 
+    # ingest may have created the installation just now: stamp it too.
+    touch_installation(session, payload, event)
+    session.commit()  # also remembers the delivery so ignored actions stay ignored
+
     if job is None:
-        session.commit()  # remember the delivery so ignored actions stay ignored
         return {"status": "ignored", "reason": "action or draft PR"}
 
     return JSONResponse(status_code=202, content={"status": "enqueued", "job_id": str(job.id)})
@@ -98,6 +117,7 @@ def _handle_issue_comment(session: Session, payload: dict) -> JSONResponse | dic
     """/ido commands on PR comments (plan Section 12, step 1–2 + 5)."""
     from ido.fixes.commands import parse_command
     from ido.fixes.service import handle_fix_command
+    from ido.resolution.commands import handle_resolution_command, parse_resolution_command
     from ido.review.jobs import build_github_client
 
     if payload.get("action") != "created":
@@ -108,10 +128,16 @@ def _handle_issue_comment(session: Session, payload: dict) -> JSONResponse | dic
         session.commit()
         return {"status": "ignored", "reason": "not a PR comment"}
 
-    command = parse_command((payload.get("comment") or {}).get("body") or "")
-    if command is None:
+    comment = payload.get("comment") or {}
+    body = comment.get("body") or ""
+    resolution_command = parse_resolution_command(body)
+    command = None if resolution_command is not None else parse_command(body)
+    if command is None and resolution_command is None:
         session.commit()
         return {"status": "ignored", "reason": "not an /ido command"}
+    if resolution_command is not None and (comment.get("user") or {}).get("type") == "Bot":
+        session.commit()  # never act on a bot's comment (incl. Ido's own replies)
+        return {"status": "ignored", "reason": "bot comment"}
 
     repo = session.scalar(
         select(Repository).where(Repository.full_name == payload["repository"]["full_name"])
@@ -132,6 +158,25 @@ def _handle_issue_comment(session: Session, payload: dict) -> JSONResponse | dic
 
     commenter = (payload.get("comment") or {}).get("user", {}).get("login", "unknown")
     github = build_github_client(session, repo)
+    if resolution_command is not None:
+        try:
+            outcome = handle_resolution_command(
+                session,
+                github,
+                command=resolution_command,
+                repository=repo,
+                pr=pr,
+                commenter=commenter,
+            )
+        except Exception:
+            logger.exception("resolution command failed")
+            session.rollback()
+            raise HTTPException(status_code=500, detail="command failed") from None
+        status = outcome.get("status", "ok")
+        if status in ("refused", "ignored"):
+            return {"status": status, "reason": outcome.get("reason", "")}
+        return JSONResponse(status_code=202, content=outcome)
+    assert command is not None
     outcome = handle_fix_command(
         session,
         github,

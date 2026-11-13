@@ -1,4 +1,4 @@
-# tiny — the Level 1 eval dataset
+# tiny: smoke set (not the benchmark; see ../bench_v1)
 
 14 hand-authored cases replayed through the real pipeline by
 `uv run ido eval run --dataset eval/datasets/tiny`. 12 planted bugs cover

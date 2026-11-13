@@ -1,0 +1,336 @@
+"""Wire models for /api/v1. camelCase on the wire (as in the spec's examples:
+`requestId`, `filePath`, `lineRange`, `suggestedFix`), snake_case in Python.
+
+These models are also the OpenAPI contract served at /docs and /openapi.json.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+
+class ApiModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+class Pagination(ApiModel):
+    page: int
+    per_page: int
+    total: int
+    total_pages: int
+
+
+class InstallationOut(ApiModel):
+    id: int
+    github_installation_id: int
+    account: str
+    account_type: str
+    status: Literal["active", "suspended", "removed"] | str
+    last_event_at: str | None
+    last_event: str | None
+    webhook_active: bool = Field(
+        description="True once a verified webhook from this installation has been received "
+        "and the installation is active (US-001 'webhook is confirmed active')."
+    )
+
+
+class RepositoryOut(ApiModel):
+    id: int
+    github_repo_id: int
+    full_name: str
+    default_branch: str
+    active: bool
+    demo: bool = Field(description="Seeded demo data, not a real GitHub repository.")
+    installation: InstallationOut
+    pull_request_count: int
+    open_finding_count: int
+    last_activity_at: str | None
+
+
+class RepositoryList(ApiModel):
+    data: list[RepositoryOut]
+    pagination: Pagination
+
+
+class RepoRef(ApiModel):
+    id: int
+    full_name: str
+
+
+class JobOut(ApiModel):
+    id: str
+    pull_request_id: int
+    status: str = Field(description="queued | running | succeeded | failed | dead")
+    trigger: str
+    attempt: int
+    commit_sha: str
+    error: str | None = Field(description="First line of the failure, if any (no stack traces).")
+    enqueued_at: str | None
+    started_at: str | None
+    finished_at: str | None
+    duration_seconds: float | None
+
+
+class FindingCounts(ApiModel):
+    total: int = 0
+    open: int = 0
+    resolved: int = 0
+    dismissed: int = 0
+    false_positive: int = 0
+    by_severity: dict[str, int] = Field(default_factory=dict)
+    by_category: dict[str, int] = Field(default_factory=dict)
+    by_source: dict[str, int] = Field(default_factory=dict)
+
+
+ReviewState = Literal[
+    "PR_OPENED",
+    "QUEUED",
+    "STATIC_ANALYSIS_RUNNING",
+    "AGENT_REVIEW_RUNNING",
+    "AGGREGATING",
+    "COMMENTS_POSTED",
+    "UNDER_HUMAN_REVIEW",
+    "RESOLVED",
+    "ANALYSIS_FAILED",
+]
+
+
+class PullRequestOut(ApiModel):
+    id: int
+    number: int
+    title: str
+    author: str
+    state: str
+    head_sha: str
+    head_ref: str
+    base_ref: str
+    html_url: str
+    repository: RepoRef
+    opened_at: str | None
+    updated_at: str | None
+    review_state: ReviewState = Field(description="The spec's Product States for this PR.")
+    latest_job: JobOut | None
+    finding_counts: FindingCounts
+
+
+class PullRequestList(ApiModel):
+    data: list[PullRequestOut]
+    pagination: Pagination
+
+
+class ReviewOut(ApiModel):
+    id: int
+    commit_sha: str
+    status: str
+    pipeline: str
+    summary: str
+    comment_id: int | None
+    created_at: str | None
+
+
+class PullRequestDetail(PullRequestOut):
+    jobs: list[JobOut]
+    latest_review: ReviewOut | None
+
+
+class Provenance(ApiModel):
+    kind: Literal["agent", "tool"]
+    name: str = Field(description="e.g. security-specialist, reviewer, semgrep, codeql")
+    agent_type: Literal["security", "logic", "quality"] | None = Field(
+        description="The spec's agent_type (security/logic/quality); null for static tools."
+    )
+    model: str | None
+    prompt_version: str | None
+    tool_version: str | None
+    rule_id: str | None
+    pipeline: str | None
+    cwe: list[str] = Field(
+        default_factory=list, description="CWE ids from the static rule (static findings)."
+    )
+    contributors: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Every source behind this finding after static/LLM fusion, e.g. "
+            "['Semgrep (ido.python.sql-injection.string-built-query, CWE-89)', "
+            "'Security agent']. Empty for a plain agent finding."
+        ),
+    )
+    merged_into: str | None = Field(
+        default=None,
+        description="For an agent finding folded into a static finding: that finding's key.",
+    )
+
+
+class GateCheckOut(ApiModel):
+    name: str
+    result: str
+    detail: dict[str, Any]
+
+
+class Evidence(ApiModel):
+    quotes: list[str]
+    hunk_header: str
+    verifier: dict[str, Any] | None
+    static_signals: list[Any]
+
+
+class ResolutionOut(ApiModel):
+    id: int
+    finding_id: int
+    resolution: str
+    previous_status: str
+    reason: str
+    resolved_by: str
+    via: str
+    created_at: str | None
+
+
+class FindingOut(ApiModel):
+    id: int
+    key: str = Field(description="Human key used in PR comments, e.g. F-3K7QD")
+    review_id: int
+    pull_request_id: int
+    repository: RepoRef
+    title: str
+    category: str
+    severity: str
+    confidence: float
+    file_path: str
+    line_start: int
+    line_end: int
+    line_range: list[int]
+    explanation: str
+    suggested_fix: str
+    evidence: Evidence
+    source: Provenance
+    gate_status: str
+    gate_reason: str | None
+    gate_checks: list[GateCheckOut]
+    comment_posted: bool
+    status: Literal["OPEN", "RESOLVED", "DISMISSED", "FALSE_POSITIVE"]
+    last_resolution: ResolutionOut | None
+    created_at: str | None
+
+
+class FindingList(ApiModel):
+    data: list[FindingOut]
+    pagination: Pagination
+
+
+class AgentGroup(ApiModel):
+    agent: str
+    kind: str
+    agent_type: str | None
+    model: str | None
+    prompt_version: str | None
+    findings: list[FindingOut]
+
+
+class AgentFindingsOut(ApiModel):
+    pull_request_id: int
+    review_id: int | None
+    groups: list[AgentGroup]
+
+
+class ResolveRequest(ApiModel):
+    resolution: Literal["RESOLVED", "DISMISSED", "FALSE_POSITIVE", "REOPENED"]
+    reason: str = Field(max_length=2000, description="Mandatory; 3 to 1000 characters.")
+
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        populate_by_name=True,
+        json_schema_extra={
+            "example": {
+                "resolution": "DISMISSED",
+                "reason": "False positive — value is validated upstream.",
+            }
+        },
+    )
+
+
+class ResolveResponse(ApiModel):
+    finding: FindingOut
+    resolution: ResolutionOut
+
+
+class ResolutionList(ApiModel):
+    data: list[ResolutionOut]
+
+
+class AuditEventOut(ApiModel):
+    id: int
+    occurred_at: str | None
+    actor: str
+    action: str
+    entity_type: str
+    entity_id: str
+    job_id: str | None
+    payload: dict[str, Any]
+
+
+class AuditList(ApiModel):
+    data: list[AuditEventOut]
+    pagination: Pagination
+
+
+class MeOut(ApiModel):
+    login: str
+    role: str
+    scopes: list[str]
+    allowed_repositories: list[str] | None
+    key_prefix: str
+
+
+class BenchmarkRunOut(ApiModel):
+    id: int
+    dataset: str
+    model: str
+    simulated: bool
+    runs_per_case: int
+    harness_version: str
+    config_hash: str
+    started_at: str | None
+    finished_at: str | None
+    metrics: dict[str, Any]
+
+
+class BenchmarkOut(ApiModel):
+    targets: dict[str, float]
+    data: list[BenchmarkRunOut]
+    pagination: Pagination
+
+
+class CategoryRate(ApiModel):
+    category: str
+    findings: int
+    dismissed: int
+    false_positive: int
+    resolved: int
+    dismissal_rate: float | None
+
+
+class SummaryOut(ApiModel):
+    repositories: int
+    pull_requests: int
+    jobs_by_status: dict[str, int]
+    findings: FindingCounts
+    human_dismissal_rate_by_category: list[CategoryRate]
+    recent_activity: list[AuditEventOut]
+
+
+class InstallCallbackRequest(ApiModel):
+    installation_id: int = Field(gt=0)
+    setup_action: str = Field(default="install", max_length=40)
+
+
+class InstallCallbackOut(ApiModel):
+    installation: InstallationOut
+    repositories: list[RepositoryOut]
+
+
+class ReanalyzeOut(ApiModel):
+    status: Literal["enqueued"]
+    job: JobOut

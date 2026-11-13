@@ -1,0 +1,37 @@
+{
+  "case_id": "sec_pickle_cookie_session",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "unsafe-deserialization",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Keep cart in a cookie",
+  "pr_description": "Stores the shopping cart client-side to avoid a DB round trip.",
+  "base_files": {
+    "web/cart.py": "import json\n\n\ndef cart_to_cookie(cart):\n    return json.dumps(cart)\n"
+  },
+  "head_files": {
+    "web/cart.py": "import base64\nimport json\nimport pickle\n\n\ndef cart_to_cookie(cart):\n    return base64.b64encode(pickle.dumps(cart)).decode()\n\n\ndef cart_from_cookie(value):\n    if not value:\n        return {}\n    return pickle.loads(base64.b64decode(value))\n"
+  },
+  "files": [
+    {
+      "filename": "web/cart.py",
+      "status": "modified",
+      "additions": 9,
+      "deletions": 1,
+      "patch": "@@ -1,5 +1,13 @@\n+import base64\n import json\n+import pickle\n \n \n def cart_to_cookie(cart):\n-    return json.dumps(cart)\n+    return base64.b64encode(pickle.dumps(cart)).decode()\n+\n+\n+def cart_from_cookie(value):\n+    if not value:\n+        return {}\n+    return pickle.loads(base64.b64decode(value))\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "web/cart.py",
+      "line_start": 13,
+      "line_end": 13,
+      "category": "security",
+      "severity": "critical",
+      "bug_type": "unsafe-deserialization",
+      "cwe": "CWE-502",
+      "why": "Unpickling a client cookie gives remote code execution."
+    }
+  ]
+}

@@ -158,3 +158,21 @@ cleanly instead of stranding a deduped-but-unenqueued job.
   costs one call per review.
 - Webhook secret rotation requires an API restart (settings are cached per
   process).
+
+## 5. Added in November 2026 (integration of the four lanes)
+
+| Area | Control | Where |
+|---|---|---|
+| Dashboard and REST access | API keys (`ido_<prefix>_<secret>`, stored as SHA-256, shown once), roles VIEWER / REVIEWER / REPO_ADMIN, per-user repository allowlist (outside it: 404, so ids cannot be probed), per-key and per-IP-failure rate limits, 64 KB JSON body cap, CORS allowlist, security headers, `Cache-Control: no-store` | `src/ido/api/v1/auth.py`, `src/ido/api/security.py` |
+| Human decisions | resolve/dismiss need the `resolve` scope (else 403); PR commands need GitHub write/maintain/admin; the PR author alone cannot silence a finding on their own PR; a reason is mandatory | `src/ido/resolution/` |
+| Audit immutability | Postgres triggers refuse UPDATE/DELETE on `audit_events` and `resolutions`; ORM guard on every database | migration `human_0001` |
+| Static tools | run with a clean environment (no Ido secrets), a timeout that kills the process group, parse only (nothing from the PR is executed); `../`, absolute and `.git/` paths refused; secret matches never stored or echoed | `src/ido/static_analysis/proc.py`, `workspace.py` |
+| Provenance | only code sets "Found by Semgrep/CodeQL"; a model claiming static provenance is ignored | `src/ido/static_analysis/fusion.py` |
+| Cost | enforced caps before every LLM call; unknown model prices charged a high fallback rate; static-only when a cap is hit | `src/ido/llm/budget.py` |
+| Availability | LLM outage degrades to a static-only or partial review instead of failing (spec TEST-010); public PR notes never carry internal error text | `src/ido/review/degrade.py` |
+| MCP | the server started for one PR refuses every other repository, rejects `..` paths and option-like refs, caps output, and is read-only | `src/ido/mcp/` |
+| Deployment | secrets only in `/etc/ido/ido.env` (0600) and `/etc/ido/keys/` (0600, uid 10001), never in git or the image; Postgres/Redis publish no ports; API bound to 127.0.0.1; Caddy terminates TLS, blocks `/metrics` publicly and caps request bodies at 25 MB | `deploy/`, `docs/DEPLOY.md` |
+
+Remaining gaps: dashboard login is by API key, not GitHub OAuth; rate limits are per API process
+(several replicas would need a shared Redis window); there is no container image or dependency scan in
+CI yet (the spec's "Container/Image Scan" stage).

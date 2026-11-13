@@ -19,6 +19,10 @@ if config.config_file_name is not None:
 
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
 
+# register every table on Base.metadata (models + models_human), so
+# `alembic check` / `revision --autogenerate` compare against the real schema
+import ido.db.models  # noqa: E402,F401
+
 target_metadata = Base.metadata
 
 

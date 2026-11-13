@@ -1,0 +1,63 @@
+# Ido public entry point (TLS by Caddy's automatic HTTPS).
+#
+# IDO_HOSTNAME is the public name, e.g. ido.example.com (a DNS A/AAAA record
+# must point at this server for the certificate). For a local smoke test set
+# IDO_HOSTNAME=:80 (plain HTTP, no certificate).
+#
+#   /                      the review dashboard (static React build in /srv)
+#   /api/*, /docs, /openapi.json, /healthz, /readyz   the FastAPI service
+#   /api/webhooks/github   GitHub's webhook target (HMAC-verified by the API)
+#   /metrics               NOT public: scrape it on the host at 127.0.0.1:8000
+{
+	# no admin API on a network port
+	admin off
+}
+
+{$IDO_HOSTNAME:ido.example.com} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# GitHub's documented webhook payload limit is 25 MB
+	request_body {
+		max_size 25MB
+	}
+
+	handle /metrics* {
+		respond "Not found" 404
+	}
+
+	@api path /api/* /docs /docs/* /openapi.json /healthz /readyz
+	handle @api {
+		reverse_proxy api:8000 {
+			header_up X-Request-Start "{time.now.unix_ms}"
+		}
+	}
+
+	# hashed build assets: cache forever; a missing one is a real 404
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# the single-page app: every other path serves index.html
+	handle {
+		root * /srv
+		header Cache-Control "no-store"
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

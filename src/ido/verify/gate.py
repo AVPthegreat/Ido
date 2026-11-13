@@ -8,6 +8,9 @@ Checks:
   file_in_diff         — the file must exist in the reviewed diff
   anchor_in_hunk       — [line_start, line_end] must sit inside one changed
                          hunk's new side (GitHub can only anchor there)
+  evidence_in_hunk     — every quoted evidence string must appear in the
+                         file's changed hunks (whitespace-normalised); an
+                         invented quote is rejected as hallucinated evidence
   confidence_threshold — calibrated self-report must clear the floor
   nitpick_suppression  — style/low findings are default-off noise
   duplicate_claim      — same file, overlapping lines, similar claim → keep one
@@ -23,6 +26,7 @@ from ido.core.ids import short_id
 from ido.db.models import CheckResult, FindingCategory, FindingSeverity
 from ido.llm.schema import FindingDraft
 from ido.review.diffmodel import FileDiff
+from ido.verify.evidence import check_evidence
 
 _SEVERITY_ORDER = {
     FindingSeverity.critical: 0,
@@ -74,6 +78,10 @@ class GatedFinding:
     # G2 verifier output (multi pipeline): {verdict, justification}
     verifier: dict = field(default_factory=dict)
     soften: bool = False  # PLAUSIBLE findings post with softer wording
+    # Static/LLM fusion (static_analysis/fusion.py): who found it. Empty for a
+    # plain LLM finding; {"sources": [...], "static": {...}} when a static tool
+    # is the authority. Set only by code, never parsed from model output.
+    provenance: dict = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:
@@ -109,6 +117,7 @@ def run_gate(
     *,
     min_confidence: float,
     max_inline_comments: int,
+    require_evidence: bool = True,
 ) -> GateResult:
     by_path = {f.new_path: f for f in files}
     accepted: list[GatedFinding] = []
@@ -151,9 +160,21 @@ def run_gate(
             g.hunk_header = header
             g.checks.append(CheckRecord("file_in_diff", CheckResult.pass_))
             g.checks.append(CheckRecord("anchor_in_hunk", CheckResult.pass_, {"hunk": header}))
+            evidence = check_evidence(draft.evidence, fdiff)
 
-            # 3. confidence floor
-            if draft.confidence < min_confidence:
+            # 3. quoted evidence must exist in the changed hunks
+            if require_evidence and not evidence.ok:
+                g.checks.append(
+                    CheckRecord("evidence_in_hunk", CheckResult.fail, evidence.detail())
+                )
+                g.gate_status = "rejected"
+                g.rejection_reason = evidence.reason
+            # 4. confidence floor
+            elif draft.confidence < min_confidence:
+                if require_evidence:
+                    g.checks.append(
+                        CheckRecord("evidence_in_hunk", CheckResult.pass_, evidence.detail())
+                    )
                 g.checks.append(
                     CheckRecord(
                         "confidence_threshold",
@@ -164,9 +185,13 @@ def run_gate(
                 g.gate_status = "rejected"
                 g.rejection_reason = "confidence below threshold"
             else:
+                if require_evidence:
+                    g.checks.append(
+                        CheckRecord("evidence_in_hunk", CheckResult.pass_, evidence.detail())
+                    )
                 g.checks.append(CheckRecord("confidence_threshold", CheckResult.pass_))
 
-                # 4. default-off nitpicks
+                # 5. default-off nitpicks
                 if draft.category == FindingCategory.style and draft.severity in (
                     FindingSeverity.low,
                     FindingSeverity.medium,
@@ -177,7 +202,7 @@ def run_gate(
                 else:
                     g.checks.append(CheckRecord("nitpick_suppression", CheckResult.pass_))
 
-                    # 5. duplicate against already-accepted findings
+                    # 6. duplicate against already-accepted findings
                     dup = next(
                         (
                             a
@@ -212,7 +237,7 @@ def run_gate(
 
         result.gated.append(g)
 
-    # 6. comment budget: passed findings beyond the cap stay stored, unposted
+    # 7. comment budget: passed findings beyond the cap stay stored, unposted
     for i, g in enumerate(result.postable):
         if i >= max_inline_comments:
             g.checks.append(

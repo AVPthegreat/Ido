@@ -1,0 +1,37 @@
+{
+  "case_id": "qual_blocking_sleep_async",
+  "group": "quality",
+  "split": "heldout",
+  "bug_type": "blocking-call-in-async",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Back off before polling the export job",
+  "pr_description": "The export API asks clients to wait a bit before polling.",
+  "base_files": {
+    "exports/poll.py": "async def fetch_status(client, job_id):\n    resp = await client.get(f\"/exports/{job_id}\")\n    return resp.json()[\"status\"]\n"
+  },
+  "head_files": {
+    "exports/poll.py": "import time\n\n\nasync def fetch_status(client, job_id):\n    resp = await client.get(f\"/exports/{job_id}\")\n    return resp.json()[\"status\"]\n\n\nasync def wait_for_export(client, job_id):\n    while True:\n        status = await fetch_status(client, job_id)\n        if status in (\"done\", \"failed\"):\n            return status\n        time.sleep(2)\n"
+  },
+  "files": [
+    {
+      "filename": "exports/poll.py",
+      "status": "modified",
+      "additions": 11,
+      "deletions": 0,
+      "patch": "@@ -1,3 +1,14 @@\n+import time\n+\n+\n async def fetch_status(client, job_id):\n     resp = await client.get(f\"/exports/{job_id}\")\n     return resp.json()[\"status\"]\n+\n+\n+async def wait_for_export(client, job_id):\n+    while True:\n+        status = await fetch_status(client, job_id)\n+        if status in (\"done\", \"failed\"):\n+            return status\n+        time.sleep(2)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "exports/poll.py",
+      "line_start": 14,
+      "line_end": 14,
+      "category": "performance",
+      "severity": "high",
+      "bug_type": "blocking-call-in-async",
+      "cwe": "",
+      "why": "time.sleep blocks the event loop for every request; use await asyncio.sleep."
+    }
+  ]
+}

@@ -1,0 +1,262 @@
+# Ido curated Semgrep rules: Python (OWASP Top 10 injection classes).
+# Written for Ido (not copied from the Semgrep registry). Each rule carries
+# metadata.cwe / metadata.owasp / metadata.ido_category so findings normalise
+# into Ido's finding model without guessing.
+rules:
+  - id: ido.python.sql-injection.string-built-query
+    languages: [python]
+    severity: ERROR
+    message: >-
+      SQL query is built by string concatenation, f-string, % or .format() and
+      passed to execute(). Untrusted input in the string can change the query
+      (SQL injection). Use a parameterised query (placeholders plus a params
+      tuple) instead.
+    metadata:
+      cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: HIGH
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$EXEC($A + $B, ...)
+          - pattern: $DB.$EXEC(f"...", ...)
+          - pattern: $DB.$EXEC($A % $B, ...)
+          - pattern: $DB.$EXEC($A.format(...), ...)
+          - pattern: |
+              $Q = $A + $B
+              ...
+              $DB.$EXEC($Q, ...)
+          - pattern: |
+              $Q = f"..."
+              ...
+              $DB.$EXEC($Q, ...)
+          - pattern: |
+              $Q = $A % $B
+              ...
+              $DB.$EXEC($Q, ...)
+          - pattern: |
+              $Q = $A.format(...)
+              ...
+              $DB.$EXEC($Q, ...)
+      - metavariable-regex:
+          metavariable: $EXEC
+          regex: ^(execute|executemany|executescript|raw|mogrify)$
+      - pattern-not: $DB.$EXEC("..." + "...", ...)
+      - pattern-not: $DB.$EXEC("..." % (...), ...)
+
+  - id: ido.python.sql-injection.sqlalchemy-text
+    languages: [python]
+    severity: ERROR
+    message: >-
+      sqlalchemy text() is given a dynamically built string. Bind parameters
+      (text("... WHERE id = :id").bindparams(...)) instead of formatting values
+      into SQL.
+    metadata:
+      cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: MEDIUM
+    pattern-either:
+      - pattern: sqlalchemy.text(f"...")
+      - pattern: sqlalchemy.text($A + $B)
+      - pattern: sqlalchemy.text($A.format(...))
+      - pattern: sqlalchemy.text($A % $B)
+
+  - id: ido.python.command-injection.shell
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A shell command is built from a non-constant value. If any part comes
+      from a user, they can run arbitrary commands (OS command injection).
+      Pass an argument list without shell=True, or validate against an
+      allow-list.
+    metadata:
+      cwe: "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: MEDIUM
+    pattern-either:
+      - patterns:
+          - pattern: os.$F($CMD, ...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(system|popen)$
+          - pattern-not: os.$F("...", ...)
+      - patterns:
+          - pattern: subprocess.$F($CMD, ..., shell=True, ...)
+          - pattern-not: subprocess.$F("...", ..., shell=True, ...)
+
+  - id: ido.python.code-injection.eval
+    languages: [python]
+    severity: ERROR
+    message: >-
+      eval()/exec() runs a non-constant string as Python code. Untrusted input
+      here is remote code execution. Use ast.literal_eval for data, or a
+      dispatch table.
+    metadata:
+      cwe: "CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: eval($X, ...)
+          - pattern: exec($X, ...)
+      - pattern-not: eval("...", ...)
+      - pattern-not: exec("...", ...)
+
+  - id: ido.python.path-traversal.request-to-file
+    languages: [python]
+    severity: ERROR
+    mode: taint
+    message: >-
+      A file path is built from request data and used to open or send a file.
+      A value such as "../../etc/passwd" escapes the intended folder (path
+      traversal). Normalise with os.path.realpath and check the result stays
+      under the base folder, or use werkzeug.utils.secure_filename.
+    metadata:
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory"
+      owasp: "A01:2021 - Broken Access Control"
+      ido_category: security
+      confidence: HIGH
+    pattern-sources:
+      - pattern-either:
+          - pattern: flask.request.$ATTR
+          - pattern: flask.request.$ATTR.get(...)
+          - pattern: request.GET.get(...)
+          - pattern: request.POST.get(...)
+          - pattern: request.GET[...]
+          - pattern: request.POST[...]
+          - pattern: input(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: os.path.basename(...)
+          - pattern: werkzeug.utils.secure_filename(...)
+          - pattern: secure_filename(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: open($P, ...)
+          - pattern: io.open($P, ...)
+          - pattern: os.remove($P, ...)
+          - pattern: os.unlink($P, ...)
+          - pattern: shutil.rmtree($P, ...)
+          - pattern: flask.send_file($P, ...)
+          - pattern: pathlib.Path($P, ...)
+
+  - id: ido.python.xss.flask-unescaped-response
+    languages: [python]
+    severity: ERROR
+    mode: taint
+    message: >-
+      Request data is returned in an HTML response without escaping (reflected
+      cross-site scripting). Render it with a template (auto-escaped) or wrap
+      it in markupsafe.escape().
+    metadata:
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: MEDIUM
+    pattern-sources:
+      - pattern-either:
+          - pattern: flask.request.$ATTR
+          - pattern: flask.request.$ATTR.get(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: markupsafe.escape(...)
+          - pattern: flask.escape(...)
+          - pattern: html.escape(...)
+          - pattern: escape(...)
+          - pattern: flask.jsonify(...)
+          - pattern: json.dumps(...)
+          - pattern: int(...)
+    pattern-sinks:
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  @$APP.route(...)
+                  def $FN(...):
+                      ...
+              - pattern-either:
+                  - pattern: return $A + $B
+                  - pattern: return f"..."
+                  - pattern: return $A % $B
+                  - pattern: return $A.format(...)
+          - pattern: flask.make_response($X, ...)
+          - pattern: flask.render_template_string($X, ...)
+
+  - id: ido.python.ssrf.request-to-http-client
+    languages: [python]
+    severity: WARNING
+    mode: taint
+    message: >-
+      An outbound HTTP request uses a URL taken from request data. An attacker
+      can make the server call internal services (SSRF). Allow-list hosts
+      before fetching.
+    metadata:
+      cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+      owasp: "A10:2021 - Server-Side Request Forgery"
+      ido_category: security
+      confidence: MEDIUM
+    pattern-sources:
+      - pattern-either:
+          - pattern: flask.request.$ATTR
+          - pattern: flask.request.$ATTR.get(...)
+          - pattern: request.GET.get(...)
+          - pattern: request.POST.get(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.$M($URL, ...)
+              - pattern: httpx.$M($URL, ...)
+              - pattern: urllib.request.urlopen($URL, ...)
+          - focus-metavariable: $URL
+
+  - id: ido.python.deserialization.unsafe-load
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Unsafe deserialisation: pickle/marshal or yaml.load without a safe loader
+      can execute code embedded in the data. Use json, or yaml.safe_load.
+    metadata:
+      cwe: "CWE-502: Deserialization of Untrusted Data"
+      owasp: "A08:2021 - Software and Data Integrity Failures"
+      ido_category: security
+      confidence: MEDIUM
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: marshal.loads(...)
+      - patterns:
+          - pattern: yaml.load(...)
+          - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=yaml.CSafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=SafeLoader, ...)
+
+  - id: ido.python.tls.verify-disabled
+    languages: [python]
+    severity: WARNING
+    message: >-
+      TLS certificate verification is turned off (verify=False). Connections
+      can be intercepted (man-in-the-middle). Remove verify=False or point it
+      at a CA bundle.
+    metadata:
+      cwe: "CWE-295: Improper Certificate Validation"
+      owasp: "A02:2021 - Cryptographic Failures"
+      ido_category: security
+      confidence: HIGH
+    pattern-either:
+      - pattern: requests.$M(..., verify=False, ...)
+      - pattern: httpx.$M(..., verify=False, ...)
+
+  - id: ido.python.config.flask-debug
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Flask runs with debug=True. The Werkzeug debugger allows code execution
+      for anyone who can reach it. Never enable it outside local development.
+    metadata:
+      cwe: "CWE-489: Active Debug Code"
+      owasp: "A05:2021 - Security Misconfiguration"
+      ido_category: security
+      confidence: HIGH
+    pattern: $APP.run(..., debug=True, ...)

@@ -1,0 +1,119 @@
+# Ido curated Semgrep rules: Java (OWASP Top 10).
+rules:
+  - id: ido.java.sql-injection.string-built-query
+    languages: [java]
+    severity: ERROR
+    message: >-
+      SQL is built by string concatenation and run through JDBC. Untrusted
+      input can change the query (SQL injection). Use a PreparedStatement
+      with ? placeholders and setString/setInt.
+    metadata:
+      cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: HIGH
+    patterns:
+      - pattern-either:
+          - pattern: $S.$EXEC($A + $B, ...)
+          - pattern: $S.$EXEC(String.format(...), ...)
+          - pattern: |
+              String $Q = $A + $B;
+              ...
+              $S.$EXEC($Q, ...);
+          - pattern: |
+              String $Q = String.format(...);
+              ...
+              $S.$EXEC($Q, ...);
+      - metavariable-regex:
+          metavariable: $EXEC
+          regex: ^(executeQuery|executeUpdate|execute|addBatch|prepareStatement|prepareCall|createQuery|createNativeQuery)$
+      - pattern-not: $S.$EXEC("..." + "...", ...)
+
+  - id: ido.java.command-injection.runtime-exec
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Runtime.exec / ProcessBuilder runs a command built from a non-constant
+      string (OS command injection). Pass a fixed program and validated
+      arguments as an array.
+    metadata:
+      cwe: "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: MEDIUM
+    pattern-either:
+      - patterns:
+          - pattern: Runtime.getRuntime().exec($CMD, ...)
+          - pattern-not: Runtime.getRuntime().exec("...", ...)
+      - pattern: new ProcessBuilder("sh", "-c", $A + $B, ...)
+      - pattern: new ProcessBuilder("bash", "-c", $A + $B, ...)
+
+  - id: ido.java.path-traversal.request-to-file
+    languages: [java]
+    severity: ERROR
+    mode: taint
+    message: >-
+      A file path built from an HTTP request parameter opens a file. "../"
+      sequences escape the intended folder (path traversal). Normalise the
+      path and check it starts with the base folder.
+    metadata:
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory"
+      owasp: "A01:2021 - Broken Access Control"
+      ido_category: security
+      confidence: HIGH
+    pattern-sources:
+      - pattern: (HttpServletRequest $R).getParameter(...)
+    pattern-sanitizers:
+      - pattern: FilenameUtils.getName(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: new File(...)
+          - pattern: new FileInputStream(...)
+          - pattern: new FileReader(...)
+          - pattern: Paths.get(...)
+          - pattern: Path.of(...)
+
+  - id: ido.java.xss.servlet-writer
+    languages: [java]
+    severity: ERROR
+    mode: taint
+    message: >-
+      An HTTP request parameter is written to the response without HTML
+      escaping (reflected cross-site scripting). Encode it (e.g. OWASP
+      Encoder.forHtml) or use a templating engine with auto-escaping.
+    metadata:
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation"
+      owasp: "A03:2021 - Injection"
+      ido_category: security
+      confidence: HIGH
+    pattern-sources:
+      - pattern: (HttpServletRequest $R).getParameter(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Encode.forHtml(...)
+          - pattern: StringEscapeUtils.escapeHtml4(...)
+          - pattern: HtmlUtils.htmlEscape(...)
+          - pattern: Integer.parseInt(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletResponse $W).getWriter().$P($X)
+              - pattern: (java.io.PrintWriter $W).$P($X)
+          - metavariable-regex:
+              metavariable: $P
+              regex: ^(print|println|write|append|printf|format)$
+          - focus-metavariable: $X
+
+  - id: ido.java.deserialization.object-input-stream
+    languages: [java]
+    severity: WARNING
+    message: >-
+      ObjectInputStream.readObject deserialises arbitrary classes; with
+      untrusted data this can execute code. Use a data format such as JSON, or
+      an ObjectInputFilter allow-list.
+    metadata:
+      cwe: "CWE-502: Deserialization of Untrusted Data"
+      owasp: "A08:2021 - Software and Data Integrity Failures"
+      ido_category: security
+      confidence: LOW
+    pattern: (ObjectInputStream $O).readObject()

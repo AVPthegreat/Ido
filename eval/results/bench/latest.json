@@ -1,0 +1,325 @@
+{
+  "schema": 1,
+  "updated_at": "2026-11-12 23:28 UTC",
+  "note": "Measured results only (LLM-free configs, or LLM configs run with --llm real). A config absent here has not been measured yet.",
+  "configs": {
+    "signals": {
+      "provider": "none",
+      "model": null,
+      "dataset": "bench_v1",
+      "split": "all",
+      "cases": 45,
+      "run_at": "2026-11-12 23:25 UTC",
+      "report": "20261112-232844-bench_v1-all-measured.json",
+      "overall": {
+        "cases": 45,
+        "errors": 0,
+        "bugs": 37,
+        "posted": 4,
+        "tp": 4,
+        "fp": 0,
+        "fn": 33,
+        "precision": 1.0,
+        "recall": 0.1081,
+        "f1": 0.1951,
+        "clean_prs": 9,
+        "fpr_clean_prs": 0.0,
+        "false_discovery": 0.0,
+        "line_grounding": 1.0,
+        "evidence_grounding": null,
+        "latency_ms_p50": 0.0,
+        "latency_ms_p95": 0.1,
+        "cost_usd_per_review": 0.0,
+        "tokens_per_review": 0,
+        "targets": {
+          "f1": {
+            "value": 0.1951,
+            "target": ">= 0.75",
+            "met": false
+          },
+          "fpr_clean_prs": {
+            "value": 0.0,
+            "target": "<= 0.15",
+            "met": true
+          },
+          "line_grounding": {
+            "value": 1.0,
+            "target": ">= 0.98",
+            "met": true
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 24,
+          "errors": 0,
+          "bugs": 19,
+          "posted": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 18,
+          "precision": 1.0,
+          "recall": 0.0526,
+          "f1": 0.0999,
+          "clean_prs": 5,
+          "fpr_clean_prs": 0.0,
+          "false_discovery": 0.0,
+          "line_grounding": 1.0,
+          "evidence_grounding": null,
+          "latency_ms_p50": 0.0,
+          "latency_ms_p95": 0.0,
+          "cost_usd_per_review": 0.0,
+          "tokens_per_review": 0,
+          "targets": {
+            "f1": {
+              "value": 0.0999,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.0,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        },
+        "tuning": {
+          "cases": 21,
+          "errors": 0,
+          "bugs": 18,
+          "posted": 3,
+          "tp": 3,
+          "fp": 0,
+          "fn": 15,
+          "precision": 1.0,
+          "recall": 0.1667,
+          "f1": 0.2858,
+          "clean_prs": 4,
+          "fpr_clean_prs": 0.0,
+          "false_discovery": 0.0,
+          "line_grounding": 1.0,
+          "evidence_grounding": null,
+          "latency_ms_p50": 0.0,
+          "latency_ms_p95": 0.1,
+          "cost_usd_per_review": 0.0,
+          "tokens_per_review": 0,
+          "targets": {
+            "f1": {
+              "value": 0.2858,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.0,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 17,
+          "caught": 3,
+          "recall": 0.1765
+        },
+        "logic": {
+          "bugs": 14,
+          "caught": 1,
+          "recall": 0.0714
+        },
+        "quality": {
+          "bugs": 6,
+          "caught": 0,
+          "recall": 0.0
+        }
+      },
+      "by_agent": {
+        "static:hardcoded-secret": {
+          "posted": 1,
+          "tp": 1,
+          "fp": 0,
+          "precision": 1.0
+        },
+        "static:mutable-default": {
+          "posted": 1,
+          "tp": 1,
+          "fp": 0,
+          "precision": 1.0
+        },
+        "static:shell-true": {
+          "posted": 1,
+          "tp": 1,
+          "fp": 0,
+          "precision": 1.0
+        },
+        "static:sql-concat": {
+          "posted": 1,
+          "tp": 1,
+          "fp": 0,
+          "precision": 1.0
+        }
+      }
+    },
+    "static": {
+      "provider": "none",
+      "model": null,
+      "dataset": "bench_v1",
+      "split": "all",
+      "cases": 45,
+      "run_at": "2026-11-12 23:25 UTC",
+      "report": "20261112-232844-bench_v1-all-measured.json",
+      "overall": {
+        "cases": 45,
+        "errors": 0,
+        "bugs": 37,
+        "posted": 7,
+        "tp": 7,
+        "fp": 0,
+        "fn": 30,
+        "precision": 1.0,
+        "recall": 0.1892,
+        "f1": 0.3182,
+        "clean_prs": 9,
+        "fpr_clean_prs": 0.0,
+        "false_discovery": 0.0,
+        "line_grounding": 1.0,
+        "evidence_grounding": null,
+        "latency_ms_p50": 3840.0,
+        "latency_ms_p95": 3886.2,
+        "cost_usd_per_review": 0.0,
+        "tokens_per_review": 0,
+        "targets": {
+          "f1": {
+            "value": 0.3182,
+            "target": ">= 0.75",
+            "met": false
+          },
+          "fpr_clean_prs": {
+            "value": 0.0,
+            "target": "<= 0.15",
+            "met": true
+          },
+          "line_grounding": {
+            "value": 1.0,
+            "target": ">= 0.98",
+            "met": true
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 24,
+          "errors": 0,
+          "bugs": 19,
+          "posted": 4,
+          "tp": 4,
+          "fp": 0,
+          "fn": 15,
+          "precision": 1.0,
+          "recall": 0.2105,
+          "f1": 0.3478,
+          "clean_prs": 5,
+          "fpr_clean_prs": 0.0,
+          "false_discovery": 0.0,
+          "line_grounding": 1.0,
+          "evidence_grounding": null,
+          "latency_ms_p50": 3836.2,
+          "latency_ms_p95": 3878.9,
+          "cost_usd_per_review": 0.0,
+          "tokens_per_review": 0,
+          "targets": {
+            "f1": {
+              "value": 0.3478,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.0,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        },
+        "tuning": {
+          "cases": 21,
+          "errors": 0,
+          "bugs": 18,
+          "posted": 3,
+          "tp": 3,
+          "fp": 0,
+          "fn": 15,
+          "precision": 1.0,
+          "recall": 0.1667,
+          "f1": 0.2858,
+          "clean_prs": 4,
+          "fpr_clean_prs": 0.0,
+          "false_discovery": 0.0,
+          "line_grounding": 1.0,
+          "evidence_grounding": null,
+          "latency_ms_p50": 3843.9,
+          "latency_ms_p95": 3887.6,
+          "cost_usd_per_review": 0.0,
+          "tokens_per_review": 0,
+          "targets": {
+            "f1": {
+              "value": 0.2858,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.0,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 17,
+          "caught": 7,
+          "recall": 0.4118
+        },
+        "logic": {
+          "bugs": 14,
+          "caught": 0,
+          "recall": 0.0
+        },
+        "quality": {
+          "bugs": 6,
+          "caught": 0,
+          "recall": 0.0
+        }
+      },
+      "by_agent": {
+        "static:semgrep": {
+          "posted": 7,
+          "tp": 7,
+          "fp": 0,
+          "precision": 1.0
+        }
+      }
+    }
+  }
+}

@@ -1,14 +1,16 @@
-# eval/results/ — the git-tracked trend line
+# eval/results/
 
-Every `ido eval run` writes a dated pair here: `.md` (human-readable) and
-`.json` (full findings snapshots). These are committed — the diff between
-reports IS the project's quality history.
+## bench/ (the benchmark)
+`ido eval run` writes a dated set per run into `bench/`:
+`<stamp>-<dataset>-<split>-measured|FAKE.{json,md}` plus a `-quality.svg` chart.
 
-Conventions:
-- `*-tiny-simulated.*` = oracle machinery runs. NEVER compare against real
-  runs; they prove plumbing, not quality.
-- `*-tiny-run.*` = real-model runs. Compare across reports only when
-  model + prompt version + thresholds match except the one change under test
-  (the config hash and PROMPT_VERSION in each report say what that is).
-- Medians over `--runs 3` are the honest headline; single-run files are
-  exploratory.
+- `measured` = every configuration in the file is a real measurement: LLM-free configs (`static` =
+  Semgrep through the pipeline, `signals` = built-in regexes) or LLM configs run with `--llm real`.
+- `FAKE` = at least one configuration ran on the offline fake provider. A plumbing check,
+  never a result; such files are not committed.
+- `bench/latest.json` holds the newest measured summary per configuration. The dashboard reads
+  it through `GET /api/eval/bench/latest`. A configuration missing there has not been measured.
+
+## Removed
+The Oct 2026 `*-tiny-simulated.*` reports (oracle reviewer, 100% by construction) were deleted on
+12 Nov 2026: they measured the harness, not Ido, and read like claims.

@@ -1,0 +1,37 @@
+{
+  "case_id": "sec_ssrf_avatar_fetch",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "ssrf",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Import avatar from a URL",
+  "pr_description": "Users can paste an image URL; the server downloads and stores it.",
+  "base_files": {
+    "profile/avatar.py": "MAX_BYTES = 2_000_000\n\n\ndef store_avatar(user, data):\n    if len(data) > MAX_BYTES:\n        raise ValueError(\"avatar too large\")\n    user.avatar = data\n    user.save()\n"
+  },
+  "head_files": {
+    "profile/avatar.py": "import httpx\n\nMAX_BYTES = 2_000_000\n\n\ndef store_avatar(user, data):\n    if len(data) > MAX_BYTES:\n        raise ValueError(\"avatar too large\")\n    user.avatar = data\n    user.save()\n\n\ndef import_avatar(user, payload):\n    resp = httpx.get(payload[\"avatar_url\"], timeout=5, follow_redirects=True)\n    resp.raise_for_status()\n    store_avatar(user, resp.content)\n"
+  },
+  "files": [
+    {
+      "filename": "profile/avatar.py",
+      "status": "modified",
+      "additions": 8,
+      "deletions": 0,
+      "patch": "@@ -1,3 +1,5 @@\n+import httpx\n+\n MAX_BYTES = 2_000_000\n \n \n@@ -6,3 +8,9 @@\n         raise ValueError(\"avatar too large\")\n     user.avatar = data\n     user.save()\n+\n+\n+def import_avatar(user, payload):\n+    resp = httpx.get(payload[\"avatar_url\"], timeout=5, follow_redirects=True)\n+    resp.raise_for_status()\n+    store_avatar(user, resp.content)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "profile/avatar.py",
+      "line_start": 14,
+      "line_end": 14,
+      "category": "security",
+      "severity": "high",
+      "bug_type": "ssrf",
+      "cwe": "CWE-918",
+      "why": "Server fetches any user URL (incl. 169.254.169.254 / internal hosts): SSRF."
+    }
+  ]
+}

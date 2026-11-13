@@ -1,0 +1,37 @@
+{
+  "case_id": "logic_swallowed_payment_error",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "swallowed-exception",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Make checkout resilient to provider hiccups",
+  "pr_description": "Don't crash checkout if the capture call has a blip.",
+  "base_files": {
+    "checkout/pay.py": "def checkout(order, gateway):\n    charge = gateway.capture(order.payment_id, order.total)\n    order.mark_paid(charge.id)\n    return True\n"
+  },
+  "head_files": {
+    "checkout/pay.py": "def checkout(order, gateway):\n    try:\n        charge = gateway.capture(order.payment_id, order.total)\n        order.mark_paid(charge.id)\n    except Exception:\n        pass\n    return True\n"
+  },
+  "files": [
+    {
+      "filename": "checkout/pay.py",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 2,
+      "patch": "@@ -1,4 +1,7 @@\n def checkout(order, gateway):\n-    charge = gateway.capture(order.payment_id, order.total)\n-    order.mark_paid(charge.id)\n+    try:\n+        charge = gateway.capture(order.payment_id, order.total)\n+        order.mark_paid(charge.id)\n+    except Exception:\n+        pass\n     return True\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "checkout/pay.py",
+      "line_start": 5,
+      "line_end": 5,
+      "category": "correctness",
+      "severity": "high",
+      "bug_type": "swallowed-exception",
+      "cwe": "CWE-390",
+      "why": "A failed capture still returns True: orders ship unpaid and nothing is logged."
+    }
+  ]
+}

@@ -48,23 +48,28 @@ State (review, findings, gate checks, audit trail) lands in a local sqlite
 DB at `<repo>/.ido/local.db` — identical pipeline code to the GitHub path;
 only the posting step is skipped.
 
-## Eval harness (Phase 3)
+## Benchmark and eval harness
 
-One command replays the tiny dataset through the real pipeline and writes a
-dated report to `eval/results/` (git-tracked — this is the trend line):
+The benchmark is `bench_v1` (45 cases); the old 14-case `tiny` set is a smoke test only. See
+`docs/report/bench.md` and `docs/report/FINAL_REPORT.md` section 8.
 
 ```bash
-# real model (set IDO_LLM_* first) — the numbers that matter
-uv run ido eval run --runs 3            # medians over 3 replays per case
+# LLM-free baselines (measured; updates eval/results/bench/latest.json)
+uv run ido eval run --config static,signals
 
-# machinery-only smoke run, no API key (flagged SIMULATED in the report)
-uv run ido eval run --llm oracle --no-db
+# the LLM pipelines with the worker's per-agent routing (needs IDO_LLM_API_KEY; capped by --max-usd)
+uv run ido eval run --config static,single,multi,multi-mcp --llm real --max-usd 15
+
+# plumbing check only, no key (reports marked FAKE, never shown on the dashboard)
+uv run ido eval run --config single,multi --llm fake
+
+# the old tiny harness (real model or the machinery-only oracle)
+uv run ido eval tiny --runs 3
+uv run ido eval tiny --llm oracle --no-db
 ```
 
-Never compare a simulated report against a real one; simulated runs exist to
-prove the machinery, not to measure quality. A prompt edit (bump
-PROMPT_VERSION!) should move recall/precision in the next real run — that
-delta is the whole flywheel.
+Never compare a fake or oracle report with a real one: they prove the machinery, not quality. A
+prompt edit (bump PROMPT_VERSION) should move the numbers in the next real run.
 
 ## Context v1, G3, learnings (Phase 6)
 

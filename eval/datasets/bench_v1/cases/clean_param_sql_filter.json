@@ -1,0 +1,26 @@
+{
+  "case_id": "clean_param_sql_filter",
+  "group": "clean",
+  "split": "tuning",
+  "bug_type": "clean",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Filter orders by status",
+  "pr_description": "Adds an optional status filter, parameterised.",
+  "base_files": {
+    "shop/orders.py": "def list_orders(cur, limit=50):\n    cur.execute(\"SELECT id, status FROM orders ORDER BY id DESC LIMIT %s\", (limit,))\n    return cur.fetchall()\n"
+  },
+  "head_files": {
+    "shop/orders.py": "ALLOWED_STATUS = {\"new\", \"paid\", \"shipped\", \"cancelled\"}\n\n\ndef list_orders(cur, limit=50, status=None):\n    if status is None:\n        cur.execute(\"SELECT id, status FROM orders ORDER BY id DESC LIMIT %s\", (limit,))\n    else:\n        if status not in ALLOWED_STATUS:\n            raise ValueError(f\"unknown status: {status}\")\n        cur.execute(\n            \"SELECT id, status FROM orders WHERE status = %s ORDER BY id DESC LIMIT %s\",\n            (status, limit),\n        )\n    return cur.fetchall()\n"
+  },
+  "files": [
+    {
+      "filename": "shop/orders.py",
+      "status": "modified",
+      "additions": 13,
+      "deletions": 2,
+      "patch": "@@ -1,3 +1,14 @@\n-def list_orders(cur, limit=50):\n-    cur.execute(\"SELECT id, status FROM orders ORDER BY id DESC LIMIT %s\", (limit,))\n+ALLOWED_STATUS = {\"new\", \"paid\", \"shipped\", \"cancelled\"}\n+\n+\n+def list_orders(cur, limit=50, status=None):\n+    if status is None:\n+        cur.execute(\"SELECT id, status FROM orders ORDER BY id DESC LIMIT %s\", (limit,))\n+    else:\n+        if status not in ALLOWED_STATUS:\n+            raise ValueError(f\"unknown status: {status}\")\n+        cur.execute(\n+            \"SELECT id, status FROM orders WHERE status = %s ORDER BY id DESC LIMIT %s\",\n+            (status, limit),\n+        )\n     return cur.fetchall()\n"
+    }
+  ],
+  "ground_truth": []
+}

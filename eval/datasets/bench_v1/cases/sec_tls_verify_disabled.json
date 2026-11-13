@@ -1,0 +1,37 @@
+{
+  "case_id": "sec_tls_verify_disabled",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "tls-verification-disabled",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Fix SSL errors when calling the billing provider",
+  "pr_description": "Their staging cert keeps failing, this unblocks the integration.",
+  "base_files": {
+    "billing/client.py": "import requests\n\nBASE = \"https://api.billing.example.com\"\n\n\ndef get_invoice(invoice_id, token):\n    resp = requests.get(\n        f\"{BASE}/invoices/{invoice_id}\",\n        headers={\"Authorization\": f\"Bearer {token}\"},\n        timeout=10,\n    )\n    resp.raise_for_status()\n    return resp.json()\n"
+  },
+  "head_files": {
+    "billing/client.py": "import requests\n\nBASE = \"https://api.billing.example.com\"\n\n\ndef get_invoice(invoice_id, token):\n    resp = requests.get(\n        f\"{BASE}/invoices/{invoice_id}\",\n        headers={\"Authorization\": f\"Bearer {token}\"},\n        timeout=10,\n        verify=False,\n    )\n    resp.raise_for_status()\n    return resp.json()\n"
+  },
+  "files": [
+    {
+      "filename": "billing/client.py",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 0,
+      "patch": "@@ -8,6 +8,7 @@\n         f\"{BASE}/invoices/{invoice_id}\",\n         headers={\"Authorization\": f\"Bearer {token}\"},\n         timeout=10,\n+        verify=False,\n     )\n     resp.raise_for_status()\n     return resp.json()\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "billing/client.py",
+      "line_start": 11,
+      "line_end": 11,
+      "category": "security",
+      "severity": "high",
+      "bug_type": "tls-verification-disabled",
+      "cwe": "CWE-295",
+      "why": "Disabling certificate checks exposes the bearer token to MITM."
+    }
+  ]
+}

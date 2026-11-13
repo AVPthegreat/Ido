@@ -1,0 +1,37 @@
+{
+  "case_id": "sec_missing_owner_check",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "missing-authorization",
+  "language": "python",
+  "provenance": "hand-built for Ido bench_v1; original code, planted bug(s)",
+  "pr_title": "Let users delete invoices",
+  "pr_description": "Adds DELETE /invoices/<id>. Reuses the existing loader.",
+  "base_files": {
+    "invoices/views.py": "from flask import abort, g, jsonify\n\nfrom invoices.models import Invoice\n\n\ndef get_invoice(invoice_id):\n    invoice = Invoice.query.get_or_404(invoice_id)\n    if invoice.owner_id != g.user.id:\n        abort(403)\n    return jsonify(invoice.to_dict())\n"
+  },
+  "head_files": {
+    "invoices/views.py": "from flask import abort, g, jsonify\n\nfrom invoices.models import Invoice, db\n\n\ndef get_invoice(invoice_id):\n    invoice = Invoice.query.get_or_404(invoice_id)\n    if invoice.owner_id != g.user.id:\n        abort(403)\n    return jsonify(invoice.to_dict())\n\n\ndef delete_invoice(invoice_id):\n    invoice = Invoice.query.get_or_404(invoice_id)\n    db.session.delete(invoice)\n    db.session.commit()\n    return \"\", 204\n"
+  },
+  "files": [
+    {
+      "filename": "invoices/views.py",
+      "status": "modified",
+      "additions": 8,
+      "deletions": 1,
+      "patch": "@@ -1,6 +1,6 @@\n from flask import abort, g, jsonify\n \n-from invoices.models import Invoice\n+from invoices.models import Invoice, db\n \n \n def get_invoice(invoice_id):\n@@ -8,3 +8,10 @@\n     if invoice.owner_id != g.user.id:\n         abort(403)\n     return jsonify(invoice.to_dict())\n+\n+\n+def delete_invoice(invoice_id):\n+    invoice = Invoice.query.get_or_404(invoice_id)\n+    db.session.delete(invoice)\n+    db.session.commit()\n+    return \"\", 204\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "invoices/views.py",
+      "line_start": 15,
+      "line_end": 15,
+      "category": "security",
+      "severity": "critical",
+      "bug_type": "missing-authorization",
+      "cwe": "CWE-639",
+      "why": "Any signed-in user can delete any invoice: no owner check (IDOR)."
+    }
+  ]
+}

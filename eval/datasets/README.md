@@ -1,10 +1,9 @@
 # Eval datasets
 
-## fixtures/
-Recorded real webhook payloads + fake LLM responses. Used by integration tests
-(Level 0 evaluation) and by Phase 1 development. Recording guide lands in
-Phase 1; 3 real `pull_request` payloads are the first target.
+## bench_v1/ (the benchmark)
+45 hand-built PR cases with 37 planted, labelled bugs (security / logic / quality) and 9 clean PRs,
+split into `tuning` and `heldout`. Used by `ido eval run`. See `bench_v1/README.md`.
 
-## tiny/ (Phase 3)
-Toy repos with planted bugs + a manifest of ground-truth findings.
-Not built yet — see DEVELOPMENT_PLAN.md §13.
+## tiny/ (smoke set)
+The original 14 toy cases (Phase 3). Kept only as a fast smoke test for the old harness
+(`ido eval tiny`); not a benchmark.

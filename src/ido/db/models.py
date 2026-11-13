@@ -82,12 +82,18 @@ class Installation(Base):
     installation_id: Mapped[int] = mapped_column(sa.BigInteger, unique=True, index=True)
     account_login: Mapped[str] = mapped_column(sa.Text)
     account_type: Mapped[str] = mapped_column(sa.Text, default="Organization")
+    # US-001 installation status: active | suspended | removed, plus the last
+    # verified webhook seen for this installation ("webhook is confirmed active").
+    status: Mapped[str] = mapped_column(sa.Text, default="active", server_default="active")
+    last_event_at: Mapped[datetime | None] = mapped_column(default=None)
+    last_event: Mapped[str | None] = mapped_column(sa.Text, default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=sa.func.now(), onupdate=utcnow)
 
 
 class Repository(Base):
     __tablename__ = "repositories"
+    __table_args__ = (sa.Index("ix_repositories_installation_id", "installation_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     github_repo_id: Mapped[int] = mapped_column(sa.BigInteger, unique=True, index=True)
@@ -228,6 +234,11 @@ class AuditEvent(Base):
     """Append-only. No updates, no deletes — enforced by usage, not just intent."""
 
     __tablename__ = "audit_events"
+    # spec index "audit_events.pull_request_id + timestamp": the PR is keyed
+    # through (entity_type, entity_id) here (migration human_0001)
+    __table_args__ = (
+        sa.Index("ix_audit_events_entity_time", "entity_type", "entity_id", "occurred_at"),
+    )
 
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=True)
     occurred_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
@@ -322,6 +333,9 @@ class Learning(Base):
     """
 
     __tablename__ = "learnings"
+    __table_args__ = (
+        sa.Index("ix_learnings_repo_file_fp", "repository_id", "file_path", "fingerprint"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     repository_id: Mapped[int] = mapped_column(
@@ -333,3 +347,83 @@ class Learning(Base):
     source: Mapped[str] = mapped_column(sa.Text, default="verifier")  # verifier|judge
     source_ref: Mapped[str] = mapped_column(sa.Text, default="")  # finding external_key
     created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+
+
+def utcnow_naive() -> datetime:
+    """UTC wall clock without tzinfo: compares cleanly on sqlite and Postgres."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+class LlmSpend(Base):
+    """One row per LLM call (BR-009 cost constraint, TRD "AI cost per review").
+
+    Written by ido.llm.budget as each call returns, so the day/month caps see
+    spend from every worker, and per-review cost is a plain SUM by job.
+    Cache hits are recorded with cost 0 so the call count stays honest.
+    """
+
+    __tablename__ = "llm_spend"
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(sa.DateTime, default=utcnow_naive, index=True)
+    review_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("review_jobs.id", ondelete="SET NULL"), default=None, index=True
+    )
+    fix_request_id: Mapped[str | None] = mapped_column(sa.Text, default=None)
+    installation_id: Mapped[int | None] = mapped_column(sa.Integer, default=None, index=True)
+    role: Mapped[str] = mapped_column(sa.Text)  # triage|security|logic|quality|verifier|...
+    model: Mapped[str] = mapped_column(sa.Text)
+    prompt_tokens: Mapped[int] = mapped_column(sa.Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(sa.Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(sa.Float, default=0.0)
+    latency_ms: Mapped[float] = mapped_column(sa.Float, default=0.0)
+    cached: Mapped[bool] = mapped_column(sa.Boolean, default=False)
+    degraded: Mapped[bool] = mapped_column(sa.Boolean, default=False)
+
+
+class StaticFindingRecord(Base):
+    """Raw static-tool output per review run (spec TRD table `static_findings`).
+
+    Every placed Semgrep/CodeQL result for a touched file is kept here, also
+    the ones not posted (outside the change). `finding_key` links a row to the
+    posted/stored `findings` row it produced (after static+LLM fusion).
+    """
+
+    __tablename__ = "static_findings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pull_request_id: Mapped[int] = mapped_column(
+        sa.ForeignKey("pull_requests.id", ondelete="CASCADE"), index=True
+    )
+    review_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("review_jobs.id", ondelete="CASCADE"), default=None, index=True
+    )
+    review_id: Mapped[int | None] = mapped_column(
+        sa.ForeignKey("reviews.id", ondelete="CASCADE"), default=None
+    )
+    commit_sha: Mapped[str] = mapped_column(sa.Text, default="")
+    tool: Mapped[str] = mapped_column(sa.Text)  # semgrep | codeql
+    tool_version: Mapped[str] = mapped_column(sa.Text, default="")
+    rule_id: Mapped[str] = mapped_column(sa.Text)
+    cwe: Mapped[list] = mapped_column(JSONVariant, default=list)
+    severity: Mapped[str] = mapped_column(sa.Text)
+    category: Mapped[str] = mapped_column(sa.Text)
+    file_path: Mapped[str] = mapped_column(sa.Text)
+    line_start: Mapped[int] = mapped_column(sa.Integer)
+    line_end: Mapped[int] = mapped_column(sa.Integer)
+    title: Mapped[str] = mapped_column(sa.Text, default="")
+    message: Mapped[str] = mapped_column(sa.Text, default="")
+    evidence: Mapped[dict] = mapped_column(JSONVariant, default=dict)
+    in_diff: Mapped[bool] = mapped_column(sa.Boolean, default=False)  # reportable inline
+    finding_key: Mapped[str | None] = mapped_column(sa.Text, default=None)
+    created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+
+
+# Human-resolution + API access tables live in their own module; importing it
+# here registers them on Base for every `import ido.db.models`.
+from ido.db.models_human import (  # noqa: E402,F401
+    ApiKey,
+    FindingState,
+    Resolution,
+    User,
+)
