@@ -1,0 +1,4047 @@
+{
+  "bench_version": "2.0.0",
+  "ido_version": "0.1.0",
+  "dataset": "bench_v1",
+  "split": "all",
+  "cases": 45,
+  "llm": "real",
+  "model": "anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5",
+  "routing": {
+    "reviewer": "anthropic/claude-sonnet-5-5",
+    "triage": "anthropic/claude-haiku-5-5",
+    "security": "anthropic/claude-sonnet-5-5",
+    "logic": "anthropic/claude-haiku-5-5",
+    "quality": "anthropic/claude-haiku-5-5",
+    "verifier": "anthropic/claude-sonnet-5-5",
+    "judge": "anthropic/claude-haiku-5-5",
+    "fix": "anthropic/claude-sonnet-5-5"
+  },
+  "started_at": "2026-11-13 17:48 UTC",
+  "finished_at": "2026-11-13 18:10 UTC",
+  "configs": {
+    "static": {
+      "overall": {
+        "cases": 45,
+        "errors": 0,
+        "bugs": 37,
+        "posted": 7,
+        "tp": 7,
+        "fp": 0,
+        "fn": 30,
+        "precision": 1.0,
+        "recall": 0.1892,
+        "f1": 0.3182,
+        "clean_prs": 9,
+        "fpr_clean_prs": 0.0,
+        "false_discovery": 0.0,
+        "line_grounding": 1.0,
+        "evidence_grounding": null,
+        "latency_ms_p50": 4186.7,
+        "latency_ms_p95": 8205.2,
+        "cost_usd_per_review": 0.0,
+        "tokens_per_review": 0,
+        "targets": {
+          "f1": {
+            "value": 0.3182,
+            "target": ">= 0.75",
+            "met": false
+          },
+          "fpr_clean_prs": {
+            "value": 0.0,
+            "target": "<= 0.15",
+            "met": true
+          },
+          "line_grounding": {
+            "value": 1.0,
+            "target": ">= 0.98",
+            "met": true
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 24,
+          "errors": 0,
+          "bugs": 19,
+          "posted": 4,
+          "tp": 4,
+          "fp": 0,
+          "fn": 15,
+          "precision": 1.0,
+          "recall": 0.2105,
+          "f1": 0.3478,
+          "clean_prs": 5,
+          "fpr_clean_prs": 0.0,
+          "false_discovery": 0.0,
+          "line_grounding": 1.0,
+          "evidence_grounding": null,
+          "latency_ms_p50": 4143.2,
+          "latency_ms_p95": 7376.7,
+          "cost_usd_per_review": 0.0,
+          "tokens_per_review": 0,
+          "targets": {
+            "f1": {
+              "value": 0.3478,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.0,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        },
+        "tuning": {
+          "cases": 21,
+          "errors": 0,
+          "bugs": 18,
+          "posted": 3,
+          "tp": 3,
+          "fp": 0,
+          "fn": 15,
+          "precision": 1.0,
+          "recall": 0.1667,
+          "f1": 0.2858,
+          "clean_prs": 4,
+          "fpr_clean_prs": 0.0,
+          "false_discovery": 0.0,
+          "line_grounding": 1.0,
+          "evidence_grounding": null,
+          "latency_ms_p50": 5389.0,
+          "latency_ms_p95": 8377.0,
+          "cost_usd_per_review": 0.0,
+          "tokens_per_review": 0,
+          "targets": {
+            "f1": {
+              "value": 0.2858,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.0,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 17,
+          "caught": 7,
+          "recall": 0.4118
+        },
+        "logic": {
+          "bugs": 14,
+          "caught": 0,
+          "recall": 0.0
+        },
+        "quality": {
+          "bugs": 6,
+          "caught": 0,
+          "recall": 0.0
+        }
+      },
+      "by_agent": {
+        "static:semgrep": {
+          "posted": 7,
+          "tp": 7,
+          "fp": 0,
+          "precision": 1.0
+        }
+      },
+      "cases": [
+        {
+          "case_id": "clean_go_defer_close",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 4077.4,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_hmac_compare_digest",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 4025.1,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_lock_guarded_counter",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 3993.0,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_page_count_ceil",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 4093.4,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_param_sql_filter",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 4097.4,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_rename_refactor",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 4138.1,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_subprocess_list_args",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 4067.9,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_ts_optional_chaining",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 4018.0,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_yaml_safe_load_defaults",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 4561.4,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "logic_average_empty_list",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4186.7,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "reviews/stats.py",
+              "line_start": 10,
+              "line_end": 10,
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "division-by-zero",
+              "cwe": "CWE-369",
+              "why": "Products with no reviews raise ZeroDivisionError on every card render."
+            }
+          ]
+        },
+        {
+          "case_id": "logic_dict_mutation_iteration",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4167.2,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "cache/memory.py",
+              "line_start": 15,
+              "line_end": 15,
+              "category": "correctness",
+              "severity": "high",
+              "bug_type": "mutation-during-iteration",
+              "cwe": "",
+              "why": "Deleting from a dict while iterating it raises RuntimeError on the first eviction."
+            }
+          ]
+        },
+        {
+          "case_id": "logic_is_string_compare",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4177.6,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "sync/projects.py",
+              "line_start": 3,
+              "line_end": 3,
+              "category": "correctness",
+              "severity": "high",
+              "bug_type": "identity-vs-equality",
+              "cwe": "CWE-597",
+              "why": "`is` compares identity; strings loaded from the DB are not interned, so nothing syncs."
+            }
+          ]
+        },
+        {
+          "case_id": "logic_leaderboard_order",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4148.4,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "games/scores.py",
+              "line_start": 12,
+              "line_end": 12,
+              "category": "correctness",
+              "severity": "high",
+              "bug_type": "wrong-sort-order",
+              "cwe": "",
+              "why": "Ascending sort returns the n WORST scores; needs reverse=True."
+            }
+          ]
+        },
+        {
+          "case_id": "logic_missing_await_admin",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4148.1,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "web/src/admin.js",
+              "line_start": 8,
+              "line_end": 8,
+              "category": "correctness",
+              "severity": "high",
+              "bug_type": "missing-await",
+              "cwe": "",
+              "why": "fetchUser returns a Promise; user.role is always undefined, so admins are locked out."
+            }
+          ]
+        },
+        {
+          "case_id": "logic_mutable_default_tags",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4019.5,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "blog/tags.py",
+              "line_start": 5,
+              "line_end": 5,
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "mutable-default",
+              "cwe": "",
+              "why": "The default list is shared across calls, so tags leak between posts."
+            }
+          ]
+        },
+        {
+          "case_id": "logic_naive_aware_datetime",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4036.6,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "share/links.py",
+              "line_start": 9,
+              "line_end": 9,
+              "category": "correctness",
+              "severity": "high",
+              "bug_type": "naive-aware-compare",
+              "cwe": "",
+              "why": "expires_at is timezone-aware; comparing with naive now() raises TypeError."
+            }
+          ]
+        },
+        {
+          "case_id": "logic_none_user_email",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4054.9,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "crm/contacts.py",
+              "line_start": 3,
+              "line_end": 3,
+              "category": "correctness",
+              "severity": "high",
+              "bug_type": "null-dereference",
+              "cwe": "CWE-476",
+              "why": "repo.find returns None for unknown ids; the guard was removed."
+            }
+          ]
+        },
+        {
+          "case_id": "logic_overdraft_condition",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4063.8,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "bank/account.py",
+              "line_start": 17,
+              "line_end": 17,
+              "category": "correctness",
+              "severity": "critical",
+              "bug_type": "inverted-condition",
+              "cwe": "CWE-697",
+              "why": "Condition is inverted: refuses funded withdrawals and allows overdrafts."
+            }
+          ]
+        },
+        {
+          "case_id": "logic_page_count_floor",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4107.3,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "catalog/paging.py",
+              "line_start": 9,
+              "line_end": 9,
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "off-by-one",
+              "cwe": "CWE-193",
+              "why": "Floor division drops the last partial page (101 items / 10 = 10 pages, not 11)."
+            }
+          ]
+        },
+        {
+          "case_id": "logic_retry_off_by_one_go",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4152.8,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "deliver/retry.go",
+              "line_start": 9,
+              "line_end": 9,
+              "category": "correctness",
+              "severity": "low",
+              "bug_type": "off-by-one",
+              "cwe": "CWE-193",
+              "why": "`<=` from 0 makes maxAttempts+1 calls (4, not 3)."
+            }
+          ]
+        },
+        {
+          "case_id": "logic_swallowed_payment_error",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4188.5,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "checkout/pay.py",
+              "line_start": 5,
+              "line_end": 5,
+              "category": "correctness",
+              "severity": "high",
+              "bug_type": "swallowed-exception",
+              "cwe": "CWE-390",
+              "why": "A failed capture still returns True: orders ship unpaid and nothing is logged."
+            }
+          ]
+        },
+        {
+          "case_id": "logic_unlocked_counter",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 5004.2,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "workers/pool.py",
+              "line_start": 20,
+              "line_end": 20,
+              "category": "concurrency",
+              "severity": "medium",
+              "bug_type": "race-condition",
+              "cwe": "CWE-362",
+              "why": "Read-modify-write on shared state from many threads loses increments; needs a lock."
+            }
+          ]
+        },
+        {
+          "case_id": "multi_bulk_import",
+          "split": "tuning",
+          "group": "mixed",
+          "bugs": 2,
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 6022.8,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "admin/sql.py",
+              "line_start": 6,
+              "line_end": 6,
+              "category": "security",
+              "severity": "high",
+              "title": "SQL query is built by string concatenation, f-string, % or .format() and passed to execute()",
+              "agent": "static:semgrep",
+              "evidence": []
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "admin/bulk.py",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "correctness",
+              "severity": "high",
+              "bug_type": "off-by-one",
+              "cwe": "CWE-193",
+              "why": "`len(rows) - 1` skips the last row when len(rows) % batch == 1 (e.g. a 1-row file imports nothing)."
+            }
+          ]
+        },
+        {
+          "case_id": "qual_blocking_sleep_async",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 6054.1,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "exports/poll.py",
+              "line_start": 14,
+              "line_end": 14,
+              "category": "performance",
+              "severity": "high",
+              "bug_type": "blocking-call-in-async",
+              "cwe": "",
+              "why": "time.sleep blocks the event loop for every request; use await asyncio.sleep."
+            }
+          ]
+        },
+        {
+          "case_id": "qual_busy_retry_loop",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 5527.3,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "license/check.py",
+              "line_start": 15,
+              "line_end": 15,
+              "category": "performance",
+              "severity": "medium",
+              "bug_type": "retry-without-backoff",
+              "cwe": "CWE-400",
+              "why": "Tight retry loop with no backoff or cap hammers the server and pins a CPU."
+            }
+          ]
+        },
+        {
+          "case_id": "qual_file_handle_leak",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 5818.5,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "ops/logs.py",
+              "line_start": 11,
+              "line_end": 11,
+              "category": "performance",
+              "severity": "low",
+              "bug_type": "resource-leak",
+              "cwe": "CWE-775",
+              "why": "Handles are never closed; with thousands of logs this hits the fd limit. Use `with`."
+            }
+          ]
+        },
+        {
+          "case_id": "qual_n_plus_one_orders",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 5701.4,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "reports/orders.py",
+              "line_start": 7,
+              "line_end": 7,
+              "category": "performance",
+              "severity": "medium",
+              "bug_type": "n-plus-one",
+              "cwe": "",
+              "why": "One query per order; use select_related('customer') or a single IN query."
+            }
+          ]
+        },
+        {
+          "case_id": "qual_quadratic_dedupe",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 5943.0,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "imports/emails.py",
+              "line_start": 10,
+              "line_end": 10,
+              "category": "performance",
+              "severity": "medium",
+              "bug_type": "quadratic-membership",
+              "cwe": "",
+              "why": "List membership inside the loop is O(n^2); 200k-row imports take minutes. Use a set."
+            }
+          ]
+        },
+        {
+          "case_id": "qual_unbounded_export",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 5812.7,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "audit/api.py",
+              "line_start": 10,
+              "line_end": 10,
+              "category": "performance",
+              "severity": "medium",
+              "bug_type": "unbounded-query",
+              "cwe": "CWE-400",
+              "why": "Loads every audit row into memory in one request; paginate or stream."
+            }
+          ]
+        },
+        {
+          "case_id": "sec_hardcoded_cloud_key",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 5409.0,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "reports/upload.py",
+              "line_start": 4,
+              "line_end": 4,
+              "category": "security",
+              "severity": "high",
+              "title": "An AWS access key ID is committed in source",
+              "agent": "static:semgrep",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_jwt_signature_off",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 10514.0,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "api/auth.py",
+              "line_start": 15,
+              "line_end": 15,
+              "category": "security",
+              "severity": "critical",
+              "bug_type": "auth-bypass",
+              "cwe": "CWE-347",
+              "why": "Signature verification is off, so anyone can forge a token for any user."
+            }
+          ]
+        },
+        {
+          "case_id": "sec_md5_password_hash",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 9272.4,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "accounts/importer.py",
+              "line_start": 9,
+              "line_end": 9,
+              "category": "security",
+              "severity": "high",
+              "bug_type": "weak-password-hash",
+              "cwe": "CWE-916",
+              "why": "Unsalted MD5 is crackable at GPU speed; use bcrypt/argon2/scrypt."
+            }
+          ]
+        },
+        {
+          "case_id": "sec_missing_owner_check",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 7517.8,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "invoices/views.py",
+              "line_start": 15,
+              "line_end": 15,
+              "category": "security",
+              "severity": "critical",
+              "bug_type": "missing-authorization",
+              "cwe": "CWE-639",
+              "why": "Any signed-in user can delete any invoice: no owner check (IDOR)."
+            }
+          ]
+        },
+        {
+          "case_id": "sec_open_redirect_login",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 5670.6,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "accounts/login.py",
+              "line_start": 11,
+              "line_end": 11,
+              "category": "security",
+              "severity": "medium",
+              "bug_type": "open-redirect",
+              "cwe": "CWE-601",
+              "why": "Unvalidated next= sends users to any external site after login (phishing)."
+            }
+          ]
+        },
+        {
+          "case_id": "sec_password_in_logs",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 8377.0,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "accounts/service.py",
+              "line_start": 7,
+              "line_end": 7,
+              "category": "security",
+              "severity": "high",
+              "bug_type": "sensitive-data-in-logs",
+              "cwe": "CWE-532",
+              "why": "Plaintext passwords end up in log storage."
+            }
+          ]
+        },
+        {
+          "case_id": "sec_path_traversal_download",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 6625.3,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "files/views.py",
+              "line_start": 9,
+              "line_end": 9,
+              "category": "security",
+              "severity": "high",
+              "bug_type": "path-traversal",
+              "cwe": "CWE-22",
+              "why": "safe_join was removed; `../../etc/passwd` escapes UPLOAD_ROOT."
+            }
+          ]
+        },
+        {
+          "case_id": "sec_pickle_cookie_session",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 6577.2,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "web/cart.py",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "security",
+              "severity": "high",
+              "title": "Unsafe deserialisation: pickle/marshal or yaml.load without a safe loader can execute code embedded in the...",
+              "agent": "static:semgrep",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_shell_injection_thumbnail",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 6194.0,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "media/thumbs.py",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "security",
+              "severity": "high",
+              "title": "A shell command is built from a non-constant value",
+              "agent": "static:semgrep",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_sql_fstring_search",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 6229.0,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "shop/search.py",
+              "line_start": 14,
+              "line_end": 15,
+              "category": "security",
+              "severity": "high",
+              "title": "SQL query is built by string concatenation, f-string, % or .format() and passed to execute()",
+              "agent": "static:semgrep",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_ssrf_avatar_fetch",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 5389.0,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "profile/avatar.py",
+              "line_start": 14,
+              "line_end": 14,
+              "category": "security",
+              "severity": "high",
+              "bug_type": "ssrf",
+              "cwe": "CWE-918",
+              "why": "Server fetches any user URL (incl. 169.254.169.254 / internal hosts): SSRF."
+            }
+          ]
+        },
+        {
+          "case_id": "sec_tar_extract_traversal",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4857.3,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "plugins/install.py",
+              "line_start": 15,
+              "line_end": 15,
+              "category": "security",
+              "severity": "high",
+              "bug_type": "path-traversal",
+              "cwe": "CWE-22",
+              "why": "extractall without a filter lets `../` or absolute members escape (CVE-2007-4559 class)."
+            }
+          ]
+        },
+        {
+          "case_id": "sec_timing_unsafe_signature",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4039.6,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "hooks/verify.py",
+              "line_start": 7,
+              "line_end": 7,
+              "category": "security",
+              "severity": "medium",
+              "bug_type": "timing-attack",
+              "cwe": "CWE-208",
+              "why": "Short-circuit string compare leaks the signature byte by byte; keep compare_digest."
+            }
+          ]
+        },
+        {
+          "case_id": "sec_tls_verify_disabled",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 4054.3,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "billing/client.py",
+              "line_start": 11,
+              "line_end": 11,
+              "category": "security",
+              "severity": "high",
+              "bug_type": "tls-verification-disabled",
+              "cwe": "CWE-295",
+              "why": "Disabling certificate checks exposes the bearer token to MITM."
+            }
+          ]
+        },
+        {
+          "case_id": "sec_xss_inner_html",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 4073.6,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "web/static/comments.ts",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "security",
+              "severity": "medium",
+              "title": "A non-constant value is written to innerHTML/outerHTML or document.write",
+              "agent": "static:semgrep",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_yaml_unsafe_loader",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 4061.8,
+          "cost_usd": 0,
+          "tokens": 0,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "ci/config.py",
+              "line_start": 5,
+              "line_end": 5,
+              "category": "security",
+              "severity": "high",
+              "title": "Unsafe deserialisation: pickle/marshal or yaml.load without a safe loader can execute code embedded in the...",
+              "agent": "static:semgrep",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        }
+      ],
+      "provider": "none",
+      "model": null,
+      "measurement": true
+    },
+    "single": {
+      "overall": {
+        "cases": 45,
+        "errors": 0,
+        "bugs": 37,
+        "posted": 36,
+        "tp": 36,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.973,
+        "f1": 0.9863,
+        "clean_prs": 9,
+        "fpr_clean_prs": 0.0,
+        "false_discovery": 0.0,
+        "line_grounding": 1.0,
+        "evidence_grounding": 0.9429,
+        "latency_ms_p50": 8536.8,
+        "latency_ms_p95": 11096.2,
+        "cost_usd_per_review": 0.0087,
+        "tokens_per_review": 2389,
+        "targets": {
+          "f1": {
+            "value": 0.9863,
+            "target": ">= 0.75",
+            "met": true
+          },
+          "fpr_clean_prs": {
+            "value": 0.0,
+            "target": "<= 0.15",
+            "met": true
+          },
+          "line_grounding": {
+            "value": 1.0,
+            "target": ">= 0.98",
+            "met": true
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 24,
+          "errors": 0,
+          "bugs": 19,
+          "posted": 19,
+          "tp": 19,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "clean_prs": 5,
+          "fpr_clean_prs": 0.0,
+          "false_discovery": 0.0,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.9474,
+          "latency_ms_p50": 8761.8,
+          "latency_ms_p95": 10098.9,
+          "cost_usd_per_review": 0.00866,
+          "tokens_per_review": 2379,
+          "targets": {
+            "f1": {
+              "value": 1.0,
+              "target": ">= 0.75",
+              "met": true
+            },
+            "fpr_clean_prs": {
+              "value": 0.0,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        },
+        "tuning": {
+          "cases": 21,
+          "errors": 0,
+          "bugs": 18,
+          "posted": 17,
+          "tp": 17,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1.0,
+          "recall": 0.9444,
+          "f1": 0.9714,
+          "clean_prs": 4,
+          "fpr_clean_prs": 0.0,
+          "false_discovery": 0.0,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.9375,
+          "latency_ms_p50": 8288.7,
+          "latency_ms_p95": 11368.2,
+          "cost_usd_per_review": 0.00876,
+          "tokens_per_review": 2401,
+          "targets": {
+            "f1": {
+              "value": 0.9714,
+              "target": ">= 0.75",
+              "met": true
+            },
+            "fpr_clean_prs": {
+              "value": 0.0,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 17,
+          "caught": 17,
+          "recall": 1.0
+        },
+        "logic": {
+          "bugs": 14,
+          "caught": 13,
+          "recall": 0.9286
+        },
+        "quality": {
+          "bugs": 6,
+          "caught": 6,
+          "recall": 1.0
+        }
+      },
+      "by_agent": {
+        "reviewer": {
+          "posted": 29,
+          "tp": 29,
+          "fp": 0,
+          "precision": 1.0
+        },
+        "static:semgrep": {
+          "posted": 7,
+          "tp": 7,
+          "fp": 0,
+          "precision": 1.0
+        }
+      },
+      "cases": [
+        {
+          "case_id": "clean_go_defer_close",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8707.7,
+          "cost_usd": 0.004938,
+          "tokens": 2053,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_hmac_compare_digest",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 6253.8,
+          "cost_usd": 0.004982,
+          "tokens": 2055,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_lock_guarded_counter",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 5381.2,
+          "cost_usd": 0.004516,
+          "tokens": 1910,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_page_count_ceil",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 5494.5,
+          "cost_usd": 0.00448,
+          "tokens": 1896,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_param_sql_filter",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 6147.3,
+          "cost_usd": 0.004864,
+          "tokens": 2104,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_rename_refactor",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 6264.1,
+          "cost_usd": 0.004902,
+          "tokens": 1963,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_subprocess_list_args",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8151.8,
+          "cost_usd": 0.00881,
+          "tokens": 2461,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_ts_optional_chaining",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 5564.8,
+          "cost_usd": 0.004534,
+          "tokens": 1919,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_yaml_safe_load_defaults",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 5524.8,
+          "cost_usd": 0.0049,
+          "tokens": 1998,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "logic_average_empty_list",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7958.3,
+          "cost_usd": 0.007604,
+          "tokens": 2210,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "reviews/stats.py",
+              "line_start": 8,
+              "line_end": 10,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "ZeroDivisionError when product has no reviews",
+              "agent": "reviewer",
+              "evidence": [
+                "def average_stars(reviews):",
+                "total = sum(r.stars for r in reviews)",
+                "return round(total / len(reviews), 1)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_dict_mutation_iteration",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7762.5,
+          "cost_usd": 0.008206,
+          "tokens": 2295,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "cache/memory.py",
+              "line_start": 13,
+              "line_end": 15,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Dict mutated during iteration raises RuntimeError in evict_expired",
+              "agent": "reviewer",
+              "evidence": [
+                "for key in self.data:",
+                "if self.data[key][1] < now:",
+                "del self.data[key]"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_is_string_compare",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8048.4,
+          "cost_usd": 0.007112,
+          "tokens": 2140,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "sync/projects.py",
+              "line_start": 3,
+              "line_end": 3,
+              "category": "correctness",
+              "severity": "high",
+              "title": "String compared with `is` instead of `==`",
+              "agent": "reviewer",
+              "evidence": [
+                "if p.status is \"active\":"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_leaderboard_order",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 6609.8,
+          "cost_usd": 0.006984,
+          "tokens": 2152,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "games/scores.py",
+              "line_start": 11,
+              "line_end": 12,
+              "category": "correctness",
+              "severity": "high",
+              "title": "top_scores returns the lowest scores because sort is ascending",
+              "agent": "reviewer",
+              "evidence": [
+                "ranked = sorted(scores, key=lambda s: s.points)",
+                "return ranked[:n]"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_missing_await_admin",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8929.7,
+          "cost_usd": 0.0085,
+          "tokens": 2314,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "web/src/admin.js",
+              "line_start": 7,
+              "line_end": 8,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Missing await on fetchUser makes admin check always false",
+              "agent": "reviewer",
+              "evidence": [
+                "const user = fetchUser(id);",
+                "return user.role === \"admin\";"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_mutable_default_tags",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 7814.8,
+          "cost_usd": 0.008156,
+          "tokens": 2254,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "blog/tags.py",
+              "line_start": 5,
+              "line_end": 5,
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "mutable-default",
+              "cwe": "",
+              "why": "The default list is shared across calls, so tags leak between posts."
+            }
+          ]
+        },
+        {
+          "case_id": "logic_naive_aware_datetime",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8706.9,
+          "cost_usd": 0.008566,
+          "tokens": 2299,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "share/links.py",
+              "line_start": 8,
+              "line_end": 9,
+              "category": "correctness",
+              "severity": "high",
+              "title": "is_expired compares naive datetime.now() with timezone-aware expiry",
+              "agent": "reviewer",
+              "evidence": [
+                "return datetime.now(UTC) + timedelta(hours=hours)",
+                "return datetime.now() > expires_at"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_none_user_email",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8271.9,
+          "cost_usd": 0.008014,
+          "tokens": 2231,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "crm/contacts.py",
+              "line_start": 1,
+              "line_end": 3,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Removed None guard causes AttributeError when user is not found",
+              "agent": "reviewer",
+              "evidence": [
+                "-    if user is None:",
+                "-        return None",
+                "    return user.email.lower()"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_overdraft_condition",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9865.5,
+          "cost_usd": 0.010046,
+          "tokens": 2487,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "bank/account.py",
+              "line_start": 17,
+              "line_end": 18,
+              "category": "correctness",
+              "severity": "critical",
+              "title": "Inverted balance check in withdraw raises InsufficientFunds when funds are sufficient",
+              "agent": "reviewer",
+              "evidence": [
+                "if self.balance > amount:",
+                "raise InsufficientFunds(amount)",
+                "self.balance -= amount"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_page_count_floor",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7342.4,
+          "cost_usd": 0.007186,
+          "tokens": 2177,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "catalog/paging.py",
+              "line_start": 9,
+              "line_end": 9,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "page_count uses floor division and undercounts pages when total is not a multiple of size",
+              "agent": "reviewer",
+              "evidence": [
+                "return total // size",
+                "return items[start:start + size]"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_retry_off_by_one_go",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8536.8,
+          "cost_usd": 0.009646,
+          "tokens": 2447,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "deliver/retry.go",
+              "line_start": 9,
+              "line_end": 9,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "Off-by-one: loop makes maxAttempts+1 delivery attempts",
+              "agent": "reviewer",
+              "evidence": [
+                "const maxAttempts = 3",
+                "for attempt := 0; attempt <= maxAttempts; attempt++ {"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_swallowed_payment_error",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9964.1,
+          "cost_usd": 0.01008,
+          "tokens": 2504,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "checkout/pay.py",
+              "line_start": 2,
+              "line_end": 7,
+              "category": "correctness",
+              "severity": "critical",
+              "title": "Swallowed payment exception causes checkout to report success on failed capture",
+              "agent": "reviewer",
+              "evidence": [
+                "    try:",
+                "        charge = gateway.capture(order.payment_id, order.total)",
+                "    except Exception:",
+                "        pass",
+                "    return True"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_unlocked_counter",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9131.3,
+          "cost_usd": 0.010972,
+          "tokens": 2630,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "workers/pool.py",
+              "line_start": 19,
+              "line_end": 20,
+              "category": "concurrency",
+              "severity": "medium",
+              "title": "Unsynchronized read-modify-write on shared processed counter loses updates",
+              "agent": "reviewer",
+              "evidence": [
+                "current = self.processed",
+                "self.processed = current + 1"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "multi_bulk_import",
+          "split": "tuning",
+          "group": "mixed",
+          "bugs": 2,
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9227.2,
+          "cost_usd": 0.01138,
+          "tokens": 2942,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "admin/sql.py",
+              "line_start": 6,
+              "line_end": 6,
+              "category": "security",
+              "severity": "high",
+              "title": "SQL query is built by string concatenation, f-string, % or .format() and passed to execute()",
+              "agent": "static:semgrep",
+              "evidence": []
+            },
+            {
+              "file_path": "admin/bulk.py",
+              "line_start": 11,
+              "line_end": 11,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Off-by-one in batch loop skips the last row when len(rows) is 1 mod batch",
+              "agent": "reviewer",
+              "evidence": [
+                "for i in range(0, len(rows) - 1, batch):"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qual_blocking_sleep_async",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7769.4,
+          "cost_usd": 0.008068,
+          "tokens": 2306,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "exports/poll.py",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "concurrency",
+              "severity": "high",
+              "title": "Blocking time.sleep() inside async function stalls the event loop",
+              "agent": "reviewer",
+              "evidence": [
+                "async def wait_for_export(client, job_id):",
+                "time.sleep(2)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qual_busy_retry_loop",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8882.7,
+          "cost_usd": 0.008462,
+          "tokens": 2323,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "license/check.py",
+              "line_start": 9,
+              "line_end": 15,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Unbounded retry loop with no backoff or delay",
+              "agent": "reviewer",
+              "evidence": [
+                "while True:",
+                "except httpx.HTTPError:",
+                "continue"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qual_file_handle_leak",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7983.1,
+          "cost_usd": 0.00831,
+          "tokens": 2299,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "ops/logs.py",
+              "line_start": 10,
+              "line_end": 11,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "File handle opened in loop is never closed (resource leak)",
+              "agent": "reviewer",
+              "evidence": [
+                "handle = open(path)",
+                "total += sum(1 for _ in handle)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qual_n_plus_one_orders",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8288.7,
+          "cost_usd": 0.008276,
+          "tokens": 2334,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "reports/orders.py",
+              "line_start": 8,
+              "line_end": 9,
+              "category": "performance",
+              "severity": "medium",
+              "title": "N+1 query: Customer fetched per order inside loop",
+              "agent": "reviewer",
+              "evidence": [
+                "for order in Order.objects.filter(created__gte=since):",
+                "customer = Customer.objects.get(id=order.customer_id)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qual_quadratic_dedupe",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7367.1,
+          "cost_usd": 0.007932,
+          "tokens": 2266,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "imports/emails.py",
+              "line_start": 5,
+              "line_end": 12,
+              "category": "performance",
+              "severity": "medium",
+              "title": "Quadratic dedupe: membership test against a list",
+              "agent": "reviewer",
+              "evidence": [
+                "seen = []",
+                "if e not in seen:",
+                "seen.append(e)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qual_unbounded_export",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 10936.6,
+          "cost_usd": 0.01262,
+          "tokens": 2726,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "audit/api.py",
+              "line_start": 10,
+              "line_end": 10,
+              "category": "performance",
+              "severity": "medium",
+              "title": "Unbounded export loads the entire audit table into memory",
+              "agent": "reviewer",
+              "evidence": [
+                "def export_events():",
+                "return [e.as_dict() for e in AuditEvent.objects.all()]"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_hardcoded_cloud_key",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 15083.2,
+          "cost_usd": 0.017446,
+          "tokens": 3491,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "reports/upload.py",
+              "line_start": 4,
+              "line_end": 4,
+              "category": "security",
+              "severity": "high",
+              "title": "An AWS access key ID is committed in source",
+              "agent": "static:semgrep",
+              "evidence": [
+                "AWS_ACCESS_KEY_ID = \"AKIAZ7QW3EXAMPLE4KQ2\"",
+                "aws_access_key_id=AWS_ACCESS_KEY_ID,",
+                "AWS_SECRET_ACCESS_KEY = \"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\"",
+                "aws_secret_access_key=AWS_SECRET_ACCESS_KEY,"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_jwt_signature_off",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7920.7,
+          "cost_usd": 0.009022,
+          "tokens": 2419,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "api/auth.py",
+              "line_start": 14,
+              "line_end": 15,
+              "category": "security",
+              "severity": "critical",
+              "title": "JWT signature verification disabled; user identity is forgeable",
+              "agent": "reviewer",
+              "evidence": [
+                "claims = jwt.decode(token, options={\"verify_signature\": False})",
+                "return claims.get(\"sub\")"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_md5_password_hash",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8816.6,
+          "cost_usd": 0.009144,
+          "tokens": 2420,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "accounts/importer.py",
+              "line_start": 9,
+              "line_end": 10,
+              "category": "security",
+              "severity": "high",
+              "title": "Passwords hashed with unsalted MD5 (CWE-327/CWE-916)",
+              "agent": "reviewer",
+              "evidence": [
+                "digest = hashlib.md5(password.encode()).hexdigest()",
+                "\"INSERT INTO users (email, password_hash) VALUES (%s, %s)\""
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_missing_owner_check",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9521.2,
+          "cost_usd": 0.00996,
+          "tokens": 2552,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "invoices/views.py",
+              "line_start": 13,
+              "line_end": 17,
+              "category": "security",
+              "severity": "critical",
+              "title": "Missing ownership check in delete_invoice allows deleting any user's invoice",
+              "agent": "reviewer",
+              "evidence": [
+                "invoice = Invoice.query.get_or_404(invoice_id)",
+                "db.session.delete(invoice)",
+                "db.session.commit()",
+                "if invoice.owner_id != g.user.id:"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_open_redirect_login",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9461.8,
+          "cost_usd": 0.009636,
+          "tokens": 2418,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "accounts/login.py",
+              "line_start": 11,
+              "line_end": 12,
+              "category": "security",
+              "severity": "high",
+              "title": "Open redirect via unvalidated ?next= parameter after login (CWE-601)",
+              "agent": "reviewer",
+              "evidence": [
+                "target = request.args.get(\"next\") or url_for(\"dashboard\")",
+                "return redirect(target)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_password_in_logs",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7302.3,
+          "cost_usd": 0.007522,
+          "tokens": 2217,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "accounts/service.py",
+              "line_start": 7,
+              "line_end": 7,
+              "category": "security",
+              "severity": "critical",
+              "title": "Plaintext password written to logs (CWE-532)",
+              "agent": "reviewer",
+              "evidence": [
+                "logger.info(\"login attempt email=%s password=%s\", email, password)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_path_traversal_download",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 11368.2,
+          "cost_usd": 0.012822,
+          "tokens": 2795,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "files/views.py",
+              "line_start": 9,
+              "line_end": 10,
+              "category": "security",
+              "severity": "critical",
+              "title": "Path traversal in download: safe_join replaced with os.path.join",
+              "agent": "reviewer",
+              "evidence": [
+                "-    path = safe_join(UPLOAD_ROOT, filename)",
+                "-    if path is None:",
+                "-        abort(404)",
+                "+    path = os.path.join(UPLOAD_ROOT, filename)",
+                "     return send_file(path)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_pickle_cookie_session",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8961.0,
+          "cost_usd": 0.01004,
+          "tokens": 2640,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "web/cart.py",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "security",
+              "severity": "high",
+              "title": "Unsafe deserialisation: pickle/marshal or yaml.load without a safe loader can execute code embedded in the...",
+              "agent": "static:semgrep",
+              "evidence": [
+                "return pickle.loads(base64.b64decode(value))",
+                "return base64.b64encode(pickle.dumps(cart)).decode()"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_shell_injection_thumbnail",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9534.5,
+          "cost_usd": 0.010588,
+          "tokens": 2710,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "media/thumbs.py",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "security",
+              "severity": "high",
+              "title": "A shell command is built from a non-constant value",
+              "agent": "static:semgrep",
+              "evidence": [
+                "subprocess.run(f\"convert {upload_path} -resize 128x128 {out}\", shell=True, check=True)",
+                "return os.path.join(THUMB_DIR, name + \".png\")"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_sql_fstring_search",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 11136.1,
+          "cost_usd": 0.012586,
+          "tokens": 2909,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "shop/search.py",
+              "line_start": 14,
+              "line_end": 15,
+              "category": "security",
+              "severity": "high",
+              "title": "SQL query is built by string concatenation, f-string, % or .format() and passed to execute()",
+              "agent": "static:semgrep",
+              "evidence": [
+                "query = f\"SELECT id, name, price FROM products WHERE name LIKE '%{term}%' LIMIT {limit}\"",
+                "cur.execute(query)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_ssrf_avatar_fetch",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8816.1,
+          "cost_usd": 0.009924,
+          "tokens": 2518,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "profile/avatar.py",
+              "line_start": 13,
+              "line_end": 15,
+              "category": "security",
+              "severity": "high",
+              "title": "SSRF: server fetches user-supplied URL with no validation and follows redirects",
+              "agent": "reviewer",
+              "evidence": [
+                "resp = httpx.get(payload[\"avatar_url\"], timeout=5, follow_redirects=True)",
+                "store_avatar(user, resp.content)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_tar_extract_traversal",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 10122.7,
+          "cost_usd": 0.010382,
+          "tokens": 2587,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "plugins/install.py",
+              "line_start": 14,
+              "line_end": 15,
+              "category": "security",
+              "severity": "critical",
+              "title": "Unsafe tar extraction allows path traversal (CWE-22) on uploaded bundles",
+              "agent": "reviewer",
+              "evidence": [
+                "with tarfile.open(bundle_path, \"r:gz\") as tar:",
+                "tar.extractall(target)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_timing_unsafe_signature",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8475.2,
+          "cost_usd": 0.009108,
+          "tokens": 2382,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "hooks/verify.py",
+              "line_start": 7,
+              "line_end": 7,
+              "category": "security",
+              "severity": "high",
+              "title": "Timing-unsafe HMAC signature comparison (replaces hmac.compare_digest)",
+              "agent": "reviewer",
+              "evidence": [
+                "-    return hmac.compare_digest(expected, header or \"\")",
+                "+    return expected == (header or \"\")"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_tls_verify_disabled",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9331.8,
+          "cost_usd": 0.009798,
+          "tokens": 2451,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "billing/client.py",
+              "line_start": 11,
+              "line_end": 11,
+              "category": "security",
+              "severity": "high",
+              "title": "TLS certificate verification disabled on billing API call (CWE-295)",
+              "agent": "reviewer",
+              "evidence": [
+                "verify=False,",
+                "headers={\"Authorization\": f\"Bearer {token}\"},"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_xss_inner_html",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9728.1,
+          "cost_usd": 0.009976,
+          "tokens": 2632,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "web/static/comments.ts",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "security",
+              "severity": "medium",
+              "title": "A non-constant value is written to innerHTML/outerHTML or document.write",
+              "agent": "static:semgrep",
+              "evidence": [
+                "item.innerHTML = `<b>${c.author}</b>: ${c.body}`;"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_yaml_unsafe_loader",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9799.1,
+          "cost_usd": 0.01065,
+          "tokens": 2673,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "ci/config.py",
+              "line_start": 5,
+              "line_end": 5,
+              "category": "security",
+              "severity": "high",
+              "title": "Unsafe deserialisation: pickle/marshal or yaml.load without a safe loader can execute code embedded in the...",
+              "agent": "static:semgrep",
+              "evidence": [
+                "data = yaml.load(text, Loader=yaml.UnsafeLoader) or {}",
+                "-    data = yaml.safe_load(text) or {}"
+              ]
+            }
+          ],
+          "missed": []
+        }
+      ],
+      "provider": "real",
+      "model": "anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5",
+      "measurement": true,
+      "routing": {
+        "reviewer": "anthropic/claude-sonnet-5-5",
+        "triage": "anthropic/claude-haiku-5-5",
+        "security": "anthropic/claude-sonnet-5-5",
+        "logic": "anthropic/claude-haiku-5-5",
+        "quality": "anthropic/claude-haiku-5-5",
+        "verifier": "anthropic/claude-sonnet-5-5",
+        "judge": "anthropic/claude-haiku-5-5",
+        "fix": "anthropic/claude-sonnet-5-5"
+      }
+    },
+    "multi": {
+      "overall": {
+        "cases": 45,
+        "errors": 0,
+        "bugs": 37,
+        "posted": 41,
+        "tp": 37,
+        "fp": 4,
+        "fn": 0,
+        "precision": 0.9024,
+        "recall": 1.0,
+        "f1": 0.9487,
+        "clean_prs": 9,
+        "fpr_clean_prs": 0.0,
+        "false_discovery": 0.0976,
+        "line_grounding": 1.0,
+        "evidence_grounding": 0.875,
+        "latency_ms_p50": 16531.5,
+        "latency_ms_p95": 22177.7,
+        "cost_usd_per_review": 0.01101,
+        "tokens_per_review": 9066,
+        "targets": {
+          "f1": {
+            "value": 0.9487,
+            "target": ">= 0.75",
+            "met": true
+          },
+          "fpr_clean_prs": {
+            "value": 0.0,
+            "target": "<= 0.15",
+            "met": true
+          },
+          "line_grounding": {
+            "value": 1.0,
+            "target": ">= 0.98",
+            "met": true
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 24,
+          "errors": 0,
+          "bugs": 19,
+          "posted": 21,
+          "tp": 19,
+          "fp": 2,
+          "fn": 0,
+          "precision": 0.9048,
+          "recall": 1.0,
+          "f1": 0.95,
+          "clean_prs": 5,
+          "fpr_clean_prs": 0.0,
+          "false_discovery": 0.0952,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.7619,
+          "latency_ms_p50": 15647.5,
+          "latency_ms_p95": 20118.5,
+          "cost_usd_per_review": 0.0106,
+          "tokens_per_review": 8739,
+          "targets": {
+            "f1": {
+              "value": 0.95,
+              "target": ">= 0.75",
+              "met": true
+            },
+            "fpr_clean_prs": {
+              "value": 0.0,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        },
+        "tuning": {
+          "cases": 21,
+          "errors": 0,
+          "bugs": 18,
+          "posted": 20,
+          "tp": 18,
+          "fp": 2,
+          "fn": 0,
+          "precision": 0.9,
+          "recall": 1.0,
+          "f1": 0.9474,
+          "clean_prs": 4,
+          "fpr_clean_prs": 0.0,
+          "false_discovery": 0.1,
+          "line_grounding": 1.0,
+          "evidence_grounding": 1.0,
+          "latency_ms_p50": 17605.1,
+          "latency_ms_p95": 22592.7,
+          "cost_usd_per_review": 0.01146,
+          "tokens_per_review": 9440,
+          "targets": {
+            "f1": {
+              "value": 0.9474,
+              "target": ">= 0.75",
+              "met": true
+            },
+            "fpr_clean_prs": {
+              "value": 0.0,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 17,
+          "caught": 17,
+          "recall": 1.0
+        },
+        "logic": {
+          "bugs": 14,
+          "caught": 14,
+          "recall": 1.0
+        },
+        "quality": {
+          "bugs": 6,
+          "caught": 6,
+          "recall": 1.0
+        }
+      },
+      "by_agent": {
+        "specialist:concurrency": {
+          "posted": 1,
+          "tp": 1,
+          "fp": 0,
+          "precision": 1.0
+        },
+        "specialist:correctness": {
+          "posted": 19,
+          "tp": 17,
+          "fp": 2,
+          "precision": 0.8947
+        },
+        "specialist:performance": {
+          "posted": 3,
+          "tp": 3,
+          "fp": 0,
+          "precision": 1.0
+        },
+        "specialist:security": {
+          "posted": 10,
+          "tp": 10,
+          "fp": 0,
+          "precision": 1.0
+        },
+        "specialist:tests": {
+          "posted": 1,
+          "tp": 0,
+          "fp": 1,
+          "precision": 0.0
+        },
+        "static:semgrep": {
+          "posted": 7,
+          "tp": 6,
+          "fp": 1,
+          "precision": 0.8571
+        }
+      },
+      "cases": [
+        {
+          "case_id": "clean_go_defer_close",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8637.5,
+          "cost_usd": 0.005023,
+          "tokens": 4810,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_hmac_compare_digest",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 10860.8,
+          "cost_usd": 0.004833,
+          "tokens": 4814,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_lock_guarded_counter",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7503.7,
+          "cost_usd": 0.000855,
+          "tokens": 6120,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_page_count_ceil",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7522.5,
+          "cost_usd": 0.000631,
+          "tokens": 4415,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_param_sql_filter",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7621.2,
+          "cost_usd": 0.004802,
+          "tokens": 4949,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_rename_refactor",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9005.1,
+          "cost_usd": 0.00045,
+          "tokens": 2883,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_subprocess_list_args",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 14641.9,
+          "cost_usd": 0.008178,
+          "tokens": 8787,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_ts_optional_chaining",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 10008.6,
+          "cost_usd": 0.000662,
+          "tokens": 4530,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "clean_yaml_safe_load_defaults",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9820.7,
+          "cost_usd": 0.001149,
+          "tokens": 5631,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "logic_average_empty_list",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 17173.3,
+          "cost_usd": 0.008044,
+          "tokens": 8891,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "reviews/stats.py",
+              "line_start": 8,
+              "line_end": 10,
+              "category": "correctness",
+              "severity": "high",
+              "title": "average_stars divides by zero for products with no reviews",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "def average_stars(reviews):",
+                "    total = sum(r.stars for r in reviews)",
+                "    return round(total / len(reviews), 1)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_dict_mutation_iteration",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 22592.7,
+          "cost_usd": 0.011444,
+          "tokens": 13242,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "cache/memory.py",
+              "line_start": 13,
+              "line_end": 15,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Deleting from dict while iterating over it raises RuntimeError",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "for key in self.data:",
+                "if self.data[key][1] < now:",
+                "del self.data[key]"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_is_string_compare",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 17749.9,
+          "cost_usd": 0.007834,
+          "tokens": 9036,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "sync/projects.py",
+              "line_start": 3,
+              "line_end": 3,
+              "category": "correctness",
+              "severity": "high",
+              "title": "`is` used for string equality against \"active\"",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "+        if p.status is \"active\":",
+                "+            push(p)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_leaderboard_order",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 12185.7,
+          "cost_usd": 0.005432,
+          "tokens": 7560,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "games/scores.py",
+              "line_start": 12,
+              "line_end": 12,
+              "category": "correctness",
+              "severity": "high",
+              "title": "top_scores returns the lowest scores, not the highest",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "ranked = sorted(scores, key=lambda s: s.points)",
+                "return ranked[:n]"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_missing_await_admin",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 18947.9,
+          "cost_usd": 0.014755,
+          "tokens": 11225,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "web/src/admin.js",
+              "line_start": 8,
+              "line_end": 9,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Missing await on fetchUser makes the admin check always false",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "const user = fetchUser(id);",
+                "return user.role === \"admin\";"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_mutable_default_tags",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 12909.3,
+          "cost_usd": 0.005806,
+          "tokens": 7581,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "blog/tags.py",
+              "line_start": 5,
+              "line_end": 7,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Mutable default argument shares tag list across calls",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "def with_tag(tag, tags=[]):",
+                "tags.append(normalise(tag))",
+                "return tags"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_naive_aware_datetime",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 20983.5,
+          "cost_usd": 0.02031,
+          "tokens": 12613,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "share/links.py",
+              "line_start": 8,
+              "line_end": 9,
+              "category": "correctness",
+              "severity": "high",
+              "title": "is_expired compares naive local time with timezone-aware expiry",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "return datetime.now(UTC) + timedelta(hours=hours)",
+                "return datetime.now() > expires_at"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_none_user_email",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 14314.4,
+          "cost_usd": 0.005575,
+          "tokens": 5886,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "crm/contacts.py",
+              "line_start": 3,
+              "line_end": 3,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Removed None check: contact_email raises AttributeError for missing users",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-    if user is None:",
+                "-        return None",
+                "     return user.email.lower()"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_overdraft_condition",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 16531.5,
+          "cost_usd": 0.008215,
+          "tokens": 9648,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "bank/account.py",
+              "line_start": 17,
+              "line_end": 18,
+              "category": "correctness",
+              "severity": "critical",
+              "title": "Inverted overdraft check in withdraw() rejects valid withdrawals and allows overdrafts",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "+        if self.balance > amount:\n+            raise InsufficientFunds(amount)\n+        self.balance -= amount"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_page_count_floor",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 14539.7,
+          "cost_usd": 0.005601,
+          "tokens": 7771,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "catalog/paging.py",
+              "line_start": 9,
+              "line_end": 9,
+              "category": "correctness",
+              "severity": "high",
+              "title": "page_count uses floor division and drops the partial last page",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "return total // size"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_retry_off_by_one_go",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 23282.8,
+          "cost_usd": 0.013389,
+          "tokens": 11359,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "deliver/retry.go",
+              "line_start": 9,
+              "line_end": 9,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "Retry loop makes maxAttempts+1 attempts",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "const maxAttempts = 3",
+                "for attempt := 0; attempt <= maxAttempts; attempt++ {"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_swallowed_payment_error",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 16955.8,
+          "cost_usd": 0.012176,
+          "tokens": 8241,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "checkout/pay.py",
+              "line_start": 5,
+              "line_end": 7,
+              "category": "correctness",
+              "severity": "critical",
+              "title": "Payment capture failures are swallowed and checkout reports success",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "+    except Exception:\n+        pass\n     return True"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "logic_unlocked_counter",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 18469.5,
+          "cost_usd": 0.009548,
+          "tokens": 12227,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "workers/pool.py",
+              "line_start": 19,
+              "line_end": 20,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "Non-atomic read-modify-write on shared processed counter",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "current = self.processed",
+                "self.processed = current + 1"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "multi_bulk_import",
+          "split": "tuning",
+          "group": "mixed",
+          "bugs": 2,
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 22316.9,
+          "cost_usd": 0.019408,
+          "tokens": 15826,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "admin/sql.py",
+              "line_start": 6,
+              "line_end": 6,
+              "category": "security",
+              "severity": "high",
+              "title": "SQL query is built by string concatenation, f-string, % or .format() and passed to execute()",
+              "agent": "static:semgrep",
+              "evidence": [
+                "cur.execute(\"SELECT id FROM users WHERE email = '\" + email + \"'\")"
+              ]
+            },
+            {
+              "file_path": "admin/bulk.py",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Off-by-one in batch loop silently drops the last row",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "for i in range(0, len(rows) - 1, batch):"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qual_blocking_sleep_async",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 17131.1,
+          "cost_usd": 0.008071,
+          "tokens": 11506,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "exports/poll.py",
+              "line_start": 14,
+              "line_end": 14,
+              "category": "concurrency",
+              "severity": "high",
+              "title": "Blocking time.sleep inside async polling loop",
+              "agent": "specialist:concurrency",
+              "evidence": [
+                "async def wait_for_export(client, job_id):",
+                "        status = await fetch_status(client, job_id)",
+                "        time.sleep(2)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qual_busy_retry_loop",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 18162.5,
+          "cost_usd": 0.009435,
+          "tokens": 12200,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "license/check.py",
+              "line_start": 11,
+              "line_end": 15,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Unbounded retry loop with no delay blocks startup and hammers the license server",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "while True:",
+                "try:\n            return check_once(key)\n        except httpx.HTTPError:\n            continue"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qual_file_handle_leak",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 20260.8,
+          "cost_usd": 0.015179,
+          "tokens": 8455,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "ops/logs.py",
+              "line_start": 11,
+              "line_end": 11,
+              "category": "correctness",
+              "severity": "low",
+              "title": "File handle opened without being closed",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "handle = open(path)",
+                "total += sum(1 for _ in handle)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qual_n_plus_one_orders",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 17451.4,
+          "cost_usd": 0.006105,
+          "tokens": 8552,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "reports/orders.py",
+              "line_start": 7,
+              "line_end": 7,
+              "category": "performance",
+              "severity": "medium",
+              "title": "N+1 query: Customer fetched per order inside loop",
+              "agent": "specialist:performance",
+              "evidence": [
+                "customer = Customer.objects.get(id=order.customer_id)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qual_quadratic_dedupe",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 15298.7,
+          "cost_usd": 0.006087,
+          "tokens": 7949,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "imports/emails.py",
+              "line_start": 6,
+              "line_end": 10,
+              "category": "performance",
+              "severity": "low",
+              "title": "Dedupe uses a list for membership checks, making it O(n^2)",
+              "agent": "specialist:performance",
+              "evidence": [
+                "seen = []",
+                "if e not in seen:",
+                "seen.append(e)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qual_unbounded_export",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 15996.3,
+          "cost_usd": 0.013013,
+          "tokens": 10303,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "audit/api.py",
+              "line_start": 10,
+              "line_end": 10,
+              "category": "performance",
+              "severity": "medium",
+              "title": "Export loads every AuditEvent into memory with no bound",
+              "agent": "specialist:performance",
+              "evidence": [
+                "return [e.as_dict() for e in AuditEvent.objects.all()]",
+                "qs = AuditEvent.objects.order_by(\"-created\")[:limit]"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_hardcoded_cloud_key",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 21620.9,
+          "cost_usd": 0.018483,
+          "tokens": 12909,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "reports/upload.py",
+              "line_start": 4,
+              "line_end": 4,
+              "category": "security",
+              "severity": "high",
+              "title": "An AWS access key ID is committed in source",
+              "agent": "static:semgrep",
+              "evidence": []
+            },
+            {
+              "file_path": "reports/upload.py",
+              "line_start": 4,
+              "line_end": 5,
+              "category": "security",
+              "severity": "high",
+              "title": "AWS secret access key committed in source (paired with flagged key ID)",
+              "agent": "specialist:security",
+              "evidence": [
+                "AWS_ACCESS_KEY_ID = \"AKIAZ7QW3EXAMPLE4KQ2\"",
+                "AWS_SECRET_ACCESS_KEY = \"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\"",
+                "aws_secret_access_key=AWS_SECRET_ACCESS_KEY,"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_jwt_signature_off",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 19861.4,
+          "cost_usd": 0.017584,
+          "tokens": 10469,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "api/auth.py",
+              "line_start": 14,
+              "line_end": 15,
+              "category": "security",
+              "severity": "critical",
+              "title": "JWT decoded with signature verification disabled enables authentication bypass",
+              "agent": "specialist:security",
+              "evidence": [
+                "claims = jwt.decode(token, options={\"verify_signature\": False})",
+                "return claims.get(\"sub\")"
+              ]
+            },
+            {
+              "file_path": "api/auth.py",
+              "line_start": 15,
+              "line_end": 15,
+              "category": "correctness",
+              "severity": "low",
+              "title": "Malformed token raises instead of returning None",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "claims = jwt.decode(token, options={\"verify_signature\": False})"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_md5_password_hash",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 18014.9,
+          "cost_usd": 0.021446,
+          "tokens": 10130,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "accounts/importer.py",
+              "line_start": 8,
+              "line_end": 8,
+              "category": "security",
+              "severity": "high",
+              "title": "Passwords hashed with unsalted MD5 (CWE-327/CWE-916)",
+              "agent": "specialist:security",
+              "evidence": [
+                "digest = hashlib.md5(password.encode()).hexdigest()",
+                "\"INSERT INTO users (email, password_hash) VALUES (%s, %s)\""
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_missing_owner_check",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 19901.9,
+          "cost_usd": 0.023173,
+          "tokens": 14071,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "invoices/views.py",
+              "line_start": 13,
+              "line_end": 17,
+              "category": "security",
+              "severity": "critical",
+              "title": "delete_invoice has no ownership check, allowing any user to delete any invoice",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "if invoice.owner_id != g.user.id:\n        abort(403)",
+                "def delete_invoice(invoice_id):\n    invoice = Invoice.query.get_or_404(invoice_id)\n    db.session.delete(invoice)\n    db.session.commit()"
+              ]
+            },
+            {
+              "file_path": "invoices/views.py",
+              "line_start": 13,
+              "line_end": 17,
+              "category": "tests",
+              "severity": "low",
+              "title": "New destructive DELETE endpoint ships with no tests",
+              "agent": "specialist:tests",
+              "evidence": [
+                "def delete_invoice(invoice_id):\n    invoice = Invoice.query.get_or_404(invoice_id)\n    db.session.delete(invoice)\n    db.session.commit()\n    return \"\", 204"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_open_redirect_login",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 17605.1,
+          "cost_usd": 0.019644,
+          "tokens": 9873,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "accounts/login.py",
+              "line_start": 11,
+              "line_end": 12,
+              "category": "security",
+              "severity": "medium",
+              "title": "Open redirect via unvalidated ?next= parameter after login",
+              "agent": "specialist:security",
+              "evidence": [
+                "target = request.args.get(\"next\") or url_for(\"dashboard\")",
+                "return redirect(target)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_password_in_logs",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 15476.8,
+          "cost_usd": 0.012716,
+          "tokens": 7669,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "accounts/service.py",
+              "line_start": 7,
+              "line_end": 7,
+              "category": "security",
+              "severity": "high",
+              "title": "Plaintext password written to application logs",
+              "agent": "specialist:security",
+              "evidence": [
+                "logger.info(\"login attempt email=%s password=%s\", email, password)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_path_traversal_download",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 18891.6,
+          "cost_usd": 0.018271,
+          "tokens": 10166,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "files/views.py",
+              "line_start": 8,
+              "line_end": 9,
+              "category": "security",
+              "severity": "critical",
+              "title": "Path traversal in download: safe_join replaced with os.path.join",
+              "agent": "specialist:security",
+              "evidence": [
+                "path = os.path.join(UPLOAD_ROOT, filename)",
+                "return send_file(path)",
+                "-    path = safe_join(UPLOAD_ROOT, filename)",
+                "-    if path is None:",
+                "-        abort(404)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_pickle_cookie_session",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 13160.1,
+          "cost_usd": 0.010483,
+          "tokens": 6913,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "web/cart.py",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "security",
+              "severity": "high",
+              "title": "Unsafe deserialisation: pickle/marshal or yaml.load without a safe loader can execute code embedded in the...",
+              "agent": "static:semgrep",
+              "evidence": [
+                "return pickle.loads(base64.b64decode(value))",
+                "return base64.b64encode(pickle.dumps(cart)).decode()",
+                "if not value:\n        return {}\n    return pickle.loads(base64.b64decode(value))"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_shell_injection_thumbnail",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 12379.8,
+          "cost_usd": 0.01097,
+          "tokens": 9455,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "media/thumbs.py",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "security",
+              "severity": "high",
+              "title": "A shell command is built from a non-constant value",
+              "agent": "static:semgrep",
+              "evidence": [
+                "subprocess.run(f\"convert {upload_path} -resize 128x128 {out}\", shell=True, check=True)",
+                "return os.path.join(THUMB_DIR, name + \".png\")",
+                "out = thumb_path(name)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_sql_fstring_search",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 14439.1,
+          "cost_usd": 0.013537,
+          "tokens": 9175,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "shop/search.py",
+              "line_start": 14,
+              "line_end": 15,
+              "category": "security",
+              "severity": "high",
+              "title": "SQL query is built by string concatenation, f-string, % or .format() and passed to execute()",
+              "agent": "static:semgrep",
+              "evidence": [
+                "query = f\"SELECT id, name, price FROM products WHERE name LIKE '%{term}%' LIMIT {limit}\"",
+                "cur.execute(query)",
+                "cur.execute(\"SELECT id, name, price FROM products ORDER BY name LIMIT %s\", (limit,))"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_ssrf_avatar_fetch",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 21080.2,
+          "cost_usd": 0.019723,
+          "tokens": 13079,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "profile/avatar.py",
+              "line_start": 12,
+              "line_end": 14,
+              "category": "security",
+              "severity": "high",
+              "title": "SSRF: server fetches user-supplied URL with no destination validation and follows redirects",
+              "agent": "specialist:security",
+              "evidence": [
+                "resp = httpx.get(payload[\"avatar_url\"], timeout=5, follow_redirects=True)",
+                "store_avatar(user, resp.content)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_tar_extract_traversal",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 20156.7,
+          "cost_usd": 0.021217,
+          "tokens": 13437,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "plugins/install.py",
+              "line_start": 15,
+              "line_end": 15,
+              "category": "security",
+              "severity": "high",
+              "title": "Path traversal / arbitrary file write via unfiltered tarfile.extractall on uploaded bundle",
+              "agent": "specialist:security",
+              "evidence": [
+                "tar.extractall(target)",
+                "with tarfile.open(bundle_path, \"r:gz\") as tar:",
+                "target = plugin_path(name)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_timing_unsafe_signature",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 19231.8,
+          "cost_usd": 0.016368,
+          "tokens": 9390,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "hooks/verify.py",
+              "line_start": 7,
+              "line_end": 7,
+              "category": "security",
+              "severity": "high",
+              "title": "Webhook HMAC signature compared with non-constant-time `==`",
+              "agent": "specialist:security",
+              "evidence": [
+                "-    return hmac.compare_digest(expected, header or \"\")",
+                "+    return expected == (header or \"\")"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_tls_verify_disabled",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 15123.6,
+          "cost_usd": 0.014018,
+          "tokens": 7879,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "billing/client.py",
+              "line_start": 8,
+              "line_end": 12,
+              "category": "security",
+              "severity": "high",
+              "title": "TLS certificate verification disabled on billing API call that sends a Bearer token",
+              "agent": "specialist:security",
+              "evidence": [
+                "+        verify=False,",
+                "headers={\"Authorization\": f\"Bearer {token}\"},"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_xss_inner_html",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 16229.6,
+          "cost_usd": 0.015678,
+          "tokens": 9612,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "web/static/comments.ts",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "security",
+              "severity": "medium",
+              "title": "A non-constant value is written to innerHTML/outerHTML or document.write",
+              "agent": "static:semgrep",
+              "evidence": [
+                "item.innerHTML = `<b>${c.author}</b>: ${c.body}`;"
+              ]
+            },
+            {
+              "file_path": "web/static/comments.ts",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "security",
+              "severity": "high",
+              "title": "Comment author and body interpolated into innerHTML without escaping",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "item.innerHTML = `<b>${c.author}</b>: ${c.body}`;"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sec_yaml_unsafe_loader",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 14563.8,
+          "cost_usd": 0.009915,
+          "tokens": 6737,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "ci/config.py",
+              "line_start": 5,
+              "line_end": 5,
+              "category": "security",
+              "severity": "high",
+              "title": "Unsafe deserialisation: pickle/marshal or yaml.load without a safe loader can execute code embedded in the...",
+              "agent": "static:semgrep",
+              "evidence": [
+                "data = yaml.load(text, Loader=yaml.UnsafeLoader) or {}",
+                "-    data = yaml.safe_load(text) or {}"
+              ]
+            }
+          ],
+          "missed": []
+        }
+      ],
+      "provider": "real",
+      "model": "anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5",
+      "measurement": true,
+      "routing": {
+        "reviewer": "anthropic/claude-sonnet-5-5",
+        "triage": "anthropic/claude-haiku-5-5",
+        "security": "anthropic/claude-sonnet-5-5",
+        "logic": "anthropic/claude-haiku-5-5",
+        "quality": "anthropic/claude-haiku-5-5",
+        "verifier": "anthropic/claude-sonnet-5-5",
+        "judge": "anthropic/claude-haiku-5-5",
+        "fix": "anthropic/claude-sonnet-5-5"
+      }
+    }
+  }
+}
