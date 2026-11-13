@@ -301,6 +301,7 @@ def run_multi_pipeline(
             "roles": list(specialist_results),
             "skipped_for_budget": list(specialist_stops),
             "drafts": len(drafts),
+            "model_injection_flag": injection_flag,
             "usage": {role: a.usage.cost_dict() for role, a in specialist_results.items()},
         },
     )
@@ -637,7 +638,11 @@ def run_multi_pipeline(
             rejected_count=result.rejected_findings,
             truncated=ctx.truncated,
             skipped=ctx.skipped,
-            injection_flag=injection_flag or scan.detected,
+            # The PR note claims instruction-like text was found in the PR title/description, so it
+            # is shown only when the deterministic scan of that text found it. A model's own
+            # injection_flag is kept in the agent output and audit trail, not posted: on 13 Nov a
+            # clean PR got the note because an agent flagged ordinary code.
+            injection_flag=scan.detected,
             model_summary=(judge_result.output.summary if judge_result else ""),
             prompt_version=(judge_result.prompt_version if judge_result else "n/a"),
             model_id=(judge_result.usage.model if judge_result else "multi"),
