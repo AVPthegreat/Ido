@@ -1,0 +1,52 @@
+{
+  "case_id": "nodetar_01",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "node-tar: Uncaught Exception DoS via NUL byte in PAX path/linkpath records",
+  "language": "typescript",
+  "provenance": "real-world: https://github.com/isaacs/node-tar/commit/7a635c29f5edbf083557374d43984273ecfed5b3 (GHSA-gvwx-54wh-qm9j, CVE-2026-59875); reversed fix (head = vulnerable parent); license BlueOak-1.0.0; excerpt",
+  "source": {
+    "repo": "isaacs/node-tar",
+    "commit_url": "https://github.com/isaacs/node-tar/commit/7a635c29f5edbf083557374d43984273ecfed5b3",
+    "advisory": "GHSA-gvwx-54wh-qm9j",
+    "cve": "CVE-2026-59875",
+    "license": "BlueOak-1.0.0",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update pax.ts",
+  "pr_description": "",
+  "base_files": {
+    "src/pax.ts": "    if (byteLen + digits >= Math.pow(10, digits)) {\n      digits += 1\n    }\n    const len = digits + byteLen\n    return len + s\n  }\n\n  static parse(str: string, ex?: HeaderData, g: boolean = false) {\n    return new Pax(merge(parseKV(str), ex), g)\n  }\n}\n\nconst merge = (a: HeaderData, b?: HeaderData) =>\n  b ? Object.assign({}, b, a) : a\n\nconst parseKV = (str: string) =>\n  str\n    .replace(/\\n$/, '')\n    .split('\\n')\n    .reduce(parseKVLine, Object.create(null))\n\nconst parseKVLine = (set: Record<string, unknown>, line: string) => {\n  const n = parseInt(line, 10)\n\n  // XXX Values with \\n in them will fail this.\n  // Refactor to not be a naive line-by-line parse.\n  if (n !== Buffer.byteLength(line) + 1) {\n    return set\n  }\n\n  line = line.slice((n + ' ').length)\n  const kv = line.split('=')\n  const r = kv.shift()\n\n  if (!r) {\n    return set\n  }\n\n  const k = r.replace(/^SCHILY\\.(dev|ino|nlink)/, '$1')\n\n  const v = kv.join('=').replace(/\\0.*/, '')\n  set[k] =\n    /^([A-Z]+\\.)?([mac]|birth|creation)time$/.test(k) ?\n      new Date(Number(v) * 1000)\n    : /^[0-9]+$/.test(v) ? +v\n    : v\n  return set\n}\n"
+  },
+  "head_files": {
+    "src/pax.ts": "    if (byteLen + digits >= Math.pow(10, digits)) {\n      digits += 1\n    }\n    const len = digits + byteLen\n    return len + s\n  }\n\n  static parse(str: string, ex?: HeaderData, g: boolean = false) {\n    return new Pax(merge(parseKV(str), ex), g)\n  }\n}\n\nconst merge = (a: HeaderData, b?: HeaderData) =>\n  b ? Object.assign({}, b, a) : a\n\nconst parseKV = (str: string) =>\n  str\n    .replace(/\\n$/, '')\n    .split('\\n')\n    .reduce(parseKVLine, Object.create(null))\n\nconst parseKVLine = (set: Record<string, unknown>, line: string) => {\n  const n = parseInt(line, 10)\n\n  // XXX Values with \\n in them will fail this.\n  // Refactor to not be a naive line-by-line parse.\n  if (n !== Buffer.byteLength(line) + 1) {\n    return set\n  }\n\n  line = line.slice((n + ' ').length)\n  const kv = line.split('=')\n  const r = kv.shift()\n\n  if (!r) {\n    return set\n  }\n\n  const k = r.replace(/^SCHILY\\.(dev|ino|nlink)/, '$1')\n\n  const v = kv.join('=')\n  set[k] =\n    /^([A-Z]+\\.)?([mac]|birth|creation)time$/.test(k) ?\n      new Date(Number(v) * 1000)\n    : /^[0-9]+$/.test(v) ? +v\n    : v\n  return set\n}\n"
+  },
+  "files": [
+    {
+      "filename": "src/pax.ts",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -38,7 +38,7 @@\n \n   const k = r.replace(/^SCHILY\\.(dev|ino|nlink)/, '$1')\n \n-  const v = kv.join('=').replace(/\\0.*/, '')\n+  const v = kv.join('=')\n   set[k] =\n     /^([A-Z]+\\.)?([mac]|birth|creation)time$/.test(k) ?\n       new Date(Number(v) * 1000)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/pax.ts",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "src/pax.ts",
+          "line_start": 41,
+          "line_end": 41
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "node-tar: Uncaught Exception DoS via NUL byte in PAX path/linkpath records",
+      "cwe": "CWE-248",
+      "why": "node-tar: Uncaught Exception DoS via NUL byte in PAX path/linkpath records"
+    }
+  ]
+}

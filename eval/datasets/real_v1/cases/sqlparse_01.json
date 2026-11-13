@@ -1,0 +1,52 @@
+{
+  "case_id": "sqlparse_01",
+  "group": "quality",
+  "split": "heldout",
+  "bug_type": "StripComments filter contains a regular expression that is vulnerable to ReDOS (",
+  "language": "python",
+  "provenance": "real-world: https://github.com/andialbrecht/sqlparse/commit/8238a9e450ed1524e40cb3a8b0b3c00606903aeb (GHSA-p5w8-wqhj-9hhf, CVE-2021-32839); reversed fix (head = vulnerable parent); license BSD-3-Clause; excerpt",
+  "source": {
+    "repo": "andialbrecht/sqlparse",
+    "commit_url": "https://github.com/andialbrecht/sqlparse/commit/8238a9e450ed1524e40cb3a8b0b3c00606903aeb",
+    "advisory": "GHSA-p5w8-wqhj-9hhf",
+    "cve": "CVE-2021-32839",
+    "license": "BSD-3-Clause",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update others.py",
+  "pr_description": "",
+  "base_files": {
+    "sqlparse/filters/others.py": "#\n# Copyright (C) 2009-2020 the sqlparse authors and contributors\n# <see AUTHORS file>\n#\n# This module is part of python-sqlparse and is released under\n# the BSD License: https://opensource.org/licenses/BSD-3-Clause\n\nimport re\n\nfrom sqlparse import sql, tokens as T\nfrom sqlparse.utils import split_unquoted_newlines\n\n\nclass StripCommentsFilter:\n\n    @staticmethod\n    def _process(tlist):\n        def get_next_comment():\n            # TODO(andi) Comment types should be unified, see related issue38\n            return tlist.token_next_by(i=sql.Comment, t=T.Comment)\n\n        def _get_insert_token(token):\n            \"\"\"Returns either a whitespace or the line breaks from token.\"\"\"\n            # See issue484 why line breaks should be preserved.\n            # Note: The actual value for a line break is replaced by \\n\n            # in SerializerUnicode which will be executed in the\n            # postprocessing state.\n            m = re.search(r'((\\r|\\n)+) *$', token.value)\n            if m is not None:\n                return sql.Token(T.Whitespace.Newline, m.groups()[0])\n            else:\n                return sql.Token(T.Whitespace, ' ')\n\n        tidx, token = get_next_comment()\n        while token:\n            pidx, prev_ = tlist.token_prev(tidx, skip_ws=False)\n            nidx, next_ = tlist.token_next(tidx, skip_ws=False)\n            # Replace by whitespace if prev and next exist and if they're not\n            # whitespaces. This doesn't apply if prev or next is a parenthesis.\n            if (prev_ is None or next_ is None\n                    or prev_.is_whitespace or prev_.match(T.Punctuation, '(')\n                    or next_.is_whitespace or next_.match(T.Punctuation, ')')):\n                # Insert a whitespace to ensure the following SQL produces\n                # a valid SQL (see #425).\n                if prev_ is not None and not prev_.match(T.Punctuation, '('):\n                    tlist.tokens.insert(tidx, _get_insert_token(token))\n                tlist.tokens.remove(token)\n            else:\n                tlist.tokens[tidx] = _get_insert_token(token)\n\n            tidx, token = get_next_comment()\n\n    def process(self, stmt):\n        [self.process(sgroup) for sgroup in stmt.get_sublists()]\n        StripCommentsFilter._process(stmt)\n        return stmt\n\n\nclass StripWhitespaceFilter:\n    def _stripws(self, tlist):\n        func_name = '_stripws_{cls}'.format(cls=type(tlist).__name__)\n        func = getattr(self, func_name.lower(), self._stripws_default)\n        func(tlist)\n\n    @staticmethod\n    def _stripws_default(tlist):\n        last_was_ws = False\n        is_first_char = True\n"
+  },
+  "head_files": {
+    "sqlparse/filters/others.py": "#\n# Copyright (C) 2009-2020 the sqlparse authors and contributors\n# <see AUTHORS file>\n#\n# This module is part of python-sqlparse and is released under\n# the BSD License: https://opensource.org/licenses/BSD-3-Clause\n\nimport re\n\nfrom sqlparse import sql, tokens as T\nfrom sqlparse.utils import split_unquoted_newlines\n\n\nclass StripCommentsFilter:\n\n    @staticmethod\n    def _process(tlist):\n        def get_next_comment():\n            # TODO(andi) Comment types should be unified, see related issue38\n            return tlist.token_next_by(i=sql.Comment, t=T.Comment)\n\n        def _get_insert_token(token):\n            \"\"\"Returns either a whitespace or the line breaks from token.\"\"\"\n            # See issue484 why line breaks should be preserved.\n            m = re.search(r'((\\r\\n|\\r|\\n)+) *$', token.value)\n            if m is not None:\n                return sql.Token(T.Whitespace.Newline, m.groups()[0])\n            else:\n                return sql.Token(T.Whitespace, ' ')\n\n        tidx, token = get_next_comment()\n        while token:\n            pidx, prev_ = tlist.token_prev(tidx, skip_ws=False)\n            nidx, next_ = tlist.token_next(tidx, skip_ws=False)\n            # Replace by whitespace if prev and next exist and if they're not\n            # whitespaces. This doesn't apply if prev or next is a parenthesis.\n            if (prev_ is None or next_ is None\n                    or prev_.is_whitespace or prev_.match(T.Punctuation, '(')\n                    or next_.is_whitespace or next_.match(T.Punctuation, ')')):\n                # Insert a whitespace to ensure the following SQL produces\n                # a valid SQL (see #425).\n                if prev_ is not None and not prev_.match(T.Punctuation, '('):\n                    tlist.tokens.insert(tidx, _get_insert_token(token))\n                tlist.tokens.remove(token)\n            else:\n                tlist.tokens[tidx] = _get_insert_token(token)\n\n            tidx, token = get_next_comment()\n\n    def process(self, stmt):\n        [self.process(sgroup) for sgroup in stmt.get_sublists()]\n        StripCommentsFilter._process(stmt)\n        return stmt\n\n\nclass StripWhitespaceFilter:\n    def _stripws(self, tlist):\n        func_name = '_stripws_{cls}'.format(cls=type(tlist).__name__)\n        func = getattr(self, func_name.lower(), self._stripws_default)\n        func(tlist)\n\n    @staticmethod\n    def _stripws_default(tlist):\n        last_was_ws = False\n        is_first_char = True\n"
+  },
+  "files": [
+    {
+      "filename": "sqlparse/filters/others.py",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 4,
+      "patch": "@@ -22,10 +22,7 @@\n         def _get_insert_token(token):\n             \"\"\"Returns either a whitespace or the line breaks from token.\"\"\"\n             # See issue484 why line breaks should be preserved.\n-            # Note: The actual value for a line break is replaced by \\n\n-            # in SerializerUnicode which will be executed in the\n-            # postprocessing state.\n-            m = re.search(r'((\\r|\\n)+) *$', token.value)\n+            m = re.search(r'((\\r\\n|\\r|\\n)+) *$', token.value)\n             if m is not None:\n                 return sql.Token(T.Whitespace.Newline, m.groups()[0])\n             else:\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "sqlparse/filters/others.py",
+      "line_start": 25,
+      "line_end": 25,
+      "locations": [
+        {
+          "file_path": "sqlparse/filters/others.py",
+          "line_start": 25,
+          "line_end": 25
+        }
+      ],
+      "category": "performance",
+      "severity": "medium",
+      "bug_type": "StripComments filter contains a regular expression that is vulnerable to ReDOS (",
+      "cwe": "CWE-400",
+      "why": "StripComments filter contains a regular expression that is vulnerable to ReDOS (Regular Expression Denial of Service)"
+    }
+  ]
+}

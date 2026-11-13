@@ -10,8 +10,11 @@ Spec (BRD section 9 "Success Metrics", TRD "Evaluation", "ML/GenAI Evaluation"):
 
 Matching (one-to-one, nearest first): a posted finding matches a known bug
 when it is in the same file and its line range comes within +-2 lines of the
-bug line. A finding 3+ lines away is a wrong comment, so it is a false
-positive AND the bug is a miss.
+bug's line range. A finding 3+ lines away is a wrong comment, so it is a false
+positive AND the bug is a miss. A real-world bug can live in several hunks
+(real_v1: the lines a security fix changed); such a bug lists them under
+`locations`, and a comment near ANY of them matches that one bug (it is still
+one bug: one true positive at most).
 
 The spec does not define FPR's denominator, so two numbers are reported:
   fpr_clean_prs   share of bug-free PRs on which at least one comment was
@@ -62,6 +65,8 @@ class CaseResult:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     error: str = ""
+    # per pipeline stage: {"calls", "prompt_tokens", "completion_tokens", "cost_usd"}
+    stages: dict[str, dict] = field(default_factory=dict)
     matches: list[tuple[int, int]] = field(default_factory=list)  # (bug_idx, posted_idx)
     grounded: list[bool] = field(default_factory=list)
     evidence_grounded: list[bool | None] = field(default_factory=list)
@@ -79,19 +84,33 @@ class CaseResult:
         return len(self.bugs) - self.tp
 
 
-def _distance(finding: dict, bug_line: int) -> int:
-    lo, hi = finding["line_start"], max(finding["line_start"], finding.get("line_end") or 0)
-    if lo <= bug_line <= hi:
-        return 0
-    return min(abs(lo - bug_line), abs(hi - bug_line))
+def _span(item: dict) -> tuple[int, int]:
+    lo = item["line_start"]
+    return lo, max(lo, item.get("line_end") or 0)
+
+
+def _distance(finding: dict, bug: dict) -> int:
+    """Lines between a finding's range and a bug location's range (0 = overlap)."""
+    f_lo, f_hi = _span(finding)
+    b_lo, b_hi = _span(bug)
+    return max(0, b_lo - f_hi, f_lo - b_hi)
+
+
+def _bug_distance(finding: dict, bug: dict) -> int | None:
+    """Nearest distance to any location of the bug in the finding's file."""
+    locations = bug.get("locations") or [bug]
+    near = [
+        _distance(finding, loc) for loc in locations if loc["file_path"] == finding["file_path"]
+    ]
+    return min(near) if near else None
 
 
 def match(bugs: list[dict], posted: list[dict]) -> list[tuple[int, int]]:
     pairs = sorted(
-        (_distance(f, b["line_start"]), bi, fi)
+        (d, bi, fi)
         for bi, b in enumerate(bugs)
         for fi, f in enumerate(posted)
-        if f["file_path"] == b["file_path"] and _distance(f, b["line_start"]) <= MATCH_LINES
+        if (d := _bug_distance(f, b)) is not None and d <= MATCH_LINES
     )
     used_b: set[int] = set()
     used_f: set[int] = set()
@@ -178,6 +197,10 @@ def aggregate(results: list[CaseResult]) -> dict:
         "cost_usd_per_review": (
             round(sum(costs) / len(costs), 5) if len(costs) == len(latencies) and costs else None
         ),
+        "cost_usd_total": round(sum(costs), 5) if costs else None,
+        "cost_usd_per_true_bug": (
+            round(sum(costs) / tp, 5) if tp and len(costs) == len(latencies) and costs else None
+        ),
         "tokens_per_review": (
             round(sum(r.prompt_tokens + r.completion_tokens for r in results) / len(results))
             if results
@@ -224,4 +247,56 @@ def breakdown_by_agent(results: list[CaseResult]) -> dict:
     for row in out.values():
         row["fp"] = row["posted"] - row["tp"]
         row["precision"] = _ratio(row["tp"], row["posted"])
+    return dict(sorted(out.items()))
+
+
+def breakdown_by(results: list[CaseResult], key_of: dict[str, str]) -> dict:
+    """Recall, posted comments and clean-PR false alarms per key (e.g. the
+    case's language or project); `key_of` maps case_id -> key."""
+    out: dict[str, dict] = {}
+    for r in results:
+        row = out.setdefault(
+            key_of.get(r.case_id, "unknown"),
+            {
+                "cases": 0,
+                "bugs": 0,
+                "caught": 0,
+                "posted": 0,
+                "fp": 0,
+                "clean_prs": 0,
+                "flagged": 0,
+            },
+        )
+        row["cases"] += 1
+        row["bugs"] += len(r.bugs)
+        row["caught"] += r.tp
+        row["posted"] += len(r.posted)
+        row["fp"] += r.fp
+        if not r.bugs:
+            row["clean_prs"] += 1
+            row["flagged"] += bool(r.posted)
+    for row in out.values():
+        row["recall"] = _ratio(row["caught"], row["bugs"])
+        row["precision"] = _ratio(row["posted"] - row["fp"], row["posted"])
+        row["fpr_clean_prs"] = _ratio(row["flagged"], row["clean_prs"])
+    return dict(sorted(out.items()))
+
+
+def cost_by_stage(results: list[CaseResult]) -> dict:
+    """Where the tokens and dollars go: totals per pipeline stage, and each
+    stage's share of the run's known cost."""
+    out: dict[str, dict] = {}
+    for r in results:
+        for stage, row in r.stages.items():
+            acc = out.setdefault(
+                stage, {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0}
+            )
+            acc["calls"] += row["calls"]
+            acc["prompt_tokens"] += row["prompt_tokens"]
+            acc["completion_tokens"] += row["completion_tokens"]
+            acc["cost_usd"] += row.get("cost_usd") or 0.0
+    total = sum(row["cost_usd"] for row in out.values())
+    for row in out.values():
+        row["cost_usd"] = round(row["cost_usd"], 5)
+        row["share"] = _ratio(row["cost_usd"], total)
     return dict(sorted(out.items()))

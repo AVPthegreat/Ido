@@ -1,0 +1,52 @@
+{
+  "case_id": "twisted_01",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "Twisted: Denial of Service in the Twisted IMAP4 Server via a Negative Literal Si",
+  "language": "python",
+  "provenance": "real-world: https://github.com/twisted/twisted/commit/3d125548bcbe955007cb97f480bb699a5e074741 (GHSA-2qrf-pqgx-qh9v, CVE-2026-115774); reversed fix (head = vulnerable parent); license NOASSERTION; excerpt",
+  "source": {
+    "repo": "twisted/twisted",
+    "commit_url": "https://github.com/twisted/twisted/commit/3d125548bcbe955007cb97f480bb699a5e074741",
+    "advisory": "GHSA-2qrf-pqgx-qh9v",
+    "cve": "CVE-2026-115774",
+    "license": "NOASSERTION",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update imap4.py",
+  "pr_description": "",
+  "base_files": {
+    "src/twisted/mail/imap4.py": "def parseNestedParens(s, handleLiteral=1):\n    \"\"\"\n    Parse an s-exp-like string into a more useful data structure.\n\n    @type s: L{bytes}\n    @param s: The s-exp-like string to parse\n\n    @rtype: L{list} of L{bytes} and L{list}\n    @return: A list containing the tokens present in the input.\n\n    @raise MismatchedNesting: Raised if the number or placement\n    of opening or closing parenthesis is invalid.\n    \"\"\"\n    s = s.strip()\n    inQuote = 0\n    contentStack = [[]]\n    try:\n        i = 0\n        L = len(s)\n        while i < L:\n            c = s[i : i + 1]\n            if inQuote:\n                if c == b\"\\\\\":\n                    contentStack[-1].append(s[i : i + 2])\n                    i += 2\n                    continue\n                elif c == b'\"':\n                    inQuote = not inQuote\n                contentStack[-1].append(c)\n                i += 1\n            else:\n                if c == b'\"':\n                    contentStack[-1].append(c)\n                    inQuote = not inQuote\n                    i += 1\n                elif handleLiteral and c == b\"{\":\n                    end = s.find(b\"}\", i)\n                    if end == -1:\n                        raise ValueError(\"Malformed literal\")\n                    literalSize = int(s[i + 1 : end])\n                    if literalSize < 0:\n                        raise ValueError(\"Illegal literal size\")\n                    contentStack[-1].append((s[end + 3 : end + 3 + literalSize],))\n                    i = end + 3 + literalSize\n                elif c == b\"(\" or c == b\"[\":\n                    contentStack.append([])\n                    i += 1\n                elif c == b\")\" or c == b\"]\":\n                    contentStack[-2].append(contentStack.pop())\n                    i += 1\n                else:\n                    contentStack[-1].append(c)\n                    i += 1\n    except IndexError:\n        raise MismatchedNesting(s)\n    if len(contentStack) != 1:\n        raise MismatchedNesting(s)\n    return collapseStrings(contentStack[0])\n\n\ndef _quote(s):\n    qu = _matchingString('\"', s)\n    esc = _matchingString(\"\\x5c\", s)\n    return qu + s.replace(esc, esc + esc).replace(qu, esc + qu) + qu\n\n\ndef _literal(s: bytes) -> bytes:\n    return b\"{%d}\\r\\n%b\" % (len(s), s)\n\n\nclass DontQuoteMe:\n    def __init__(self, value):\n        self.value = value\n\n    def __str__(self) -> str:\n        return str(self.value)\n\n\n_ATOM_SPECIALS = b'(){ %*\"'\n\n\ndef _needsQuote(s):\n"
+  },
+  "head_files": {
+    "src/twisted/mail/imap4.py": "def parseNestedParens(s, handleLiteral=1):\n    \"\"\"\n    Parse an s-exp-like string into a more useful data structure.\n\n    @type s: L{bytes}\n    @param s: The s-exp-like string to parse\n\n    @rtype: L{list} of L{bytes} and L{list}\n    @return: A list containing the tokens present in the input.\n\n    @raise MismatchedNesting: Raised if the number or placement\n    of opening or closing parenthesis is invalid.\n    \"\"\"\n    s = s.strip()\n    inQuote = 0\n    contentStack = [[]]\n    try:\n        i = 0\n        L = len(s)\n        while i < L:\n            c = s[i : i + 1]\n            if inQuote:\n                if c == b\"\\\\\":\n                    contentStack[-1].append(s[i : i + 2])\n                    i += 2\n                    continue\n                elif c == b'\"':\n                    inQuote = not inQuote\n                contentStack[-1].append(c)\n                i += 1\n            else:\n                if c == b'\"':\n                    contentStack[-1].append(c)\n                    inQuote = not inQuote\n                    i += 1\n                elif handleLiteral and c == b\"{\":\n                    end = s.find(b\"}\", i)\n                    if end == -1:\n                        raise ValueError(\"Malformed literal\")\n                    literalSize = int(s[i + 1 : end])\n                    contentStack[-1].append((s[end + 3 : end + 3 + literalSize],))\n                    i = end + 3 + literalSize\n                elif c == b\"(\" or c == b\"[\":\n                    contentStack.append([])\n                    i += 1\n                elif c == b\")\" or c == b\"]\":\n                    contentStack[-2].append(contentStack.pop())\n                    i += 1\n                else:\n                    contentStack[-1].append(c)\n                    i += 1\n    except IndexError:\n        raise MismatchedNesting(s)\n    if len(contentStack) != 1:\n        raise MismatchedNesting(s)\n    return collapseStrings(contentStack[0])\n\n\ndef _quote(s):\n    qu = _matchingString('\"', s)\n    esc = _matchingString(\"\\x5c\", s)\n    return qu + s.replace(esc, esc + esc).replace(qu, esc + qu) + qu\n\n\ndef _literal(s: bytes) -> bytes:\n    return b\"{%d}\\r\\n%b\" % (len(s), s)\n\n\nclass DontQuoteMe:\n    def __init__(self, value):\n        self.value = value\n\n    def __str__(self) -> str:\n        return str(self.value)\n\n\n_ATOM_SPECIALS = b'(){ %*\"'\n\n\ndef _needsQuote(s):\n"
+  },
+  "files": [
+    {
+      "filename": "src/twisted/mail/imap4.py",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 2,
+      "patch": "@@ -38,8 +38,6 @@\n                     if end == -1:\n                         raise ValueError(\"Malformed literal\")\n                     literalSize = int(s[i + 1 : end])\n-                    if literalSize < 0:\n-                        raise ValueError(\"Illegal literal size\")\n                     contentStack[-1].append((s[end + 3 : end + 3 + literalSize],))\n                     i = end + 3 + literalSize\n                 elif c == b\"(\" or c == b\"[\":\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/twisted/mail/imap4.py",
+      "line_start": 40,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "src/twisted/mail/imap4.py",
+          "line_start": 40,
+          "line_end": 41
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Twisted: Denial of Service in the Twisted IMAP4 Server via a Negative Literal Si",
+      "cwe": "CWE-400,CWE-835",
+      "why": "Twisted: Denial of Service in the Twisted IMAP4 Server via a Negative Literal Size in SEARCH"
+    }
+  ]
+}

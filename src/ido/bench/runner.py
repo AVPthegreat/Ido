@@ -49,8 +49,10 @@ from ido import __version__
 from ido.bench.metrics import (
     CaseResult,
     aggregate,
+    breakdown_by,
     breakdown_by_agent,
     breakdown_by_area,
+    cost_by_stage,
     score_case,
 )
 from ido.bench.pricing import cost_usd
@@ -318,6 +320,15 @@ def run_pipeline_case(
     prompt = sum(r.prompt_tokens for r in records)
     completion = sum(r.completion_tokens for r in records)
     costs = [cost_usd(r.model, r.prompt_tokens, r.completion_tokens) for r in records]
+    stages: dict[str, dict] = {}
+    for rec, c in zip(records, costs, strict=True):
+        row = stages.setdefault(
+            rec.stage, {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0}
+        )
+        row["calls"] += 1
+        row["prompt_tokens"] += rec.prompt_tokens
+        row["completion_tokens"] += rec.completion_tokens
+        row["cost_usd"] += c or 0.0
     return CaseResult(
         case_id=case.case_id,
         split=case.split,
@@ -329,6 +340,7 @@ def run_pipeline_case(
         prompt_tokens=prompt,
         completion_tokens=completion,
         error=error,
+        stages=stages,
     )
 
 
@@ -342,6 +354,11 @@ def _summarise(results: list[CaseResult], cases: list[BenchCase]) -> dict:
         "splits": {s: aggregate([r for r in results if r.split == s]) for s in splits},
         "by_area": breakdown_by_area(results),
         "by_agent": breakdown_by_agent(results),
+        "cost_by_stage": cost_by_stage(results),
+        "by_language": breakdown_by(results, {c.case_id: c.language for c in cases}),
+        "by_project": breakdown_by(
+            results, {c.case_id: c.case_id.rsplit("_", 1)[0] for c in cases}
+        ),
         "cases": [
             {
                 "case_id": r.case_id,

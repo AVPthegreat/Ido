@@ -1,0 +1,57 @@
+{
+  "case_id": "send_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "Directory Traversal in send",
+  "language": "javascript",
+  "provenance": "real-world: https://github.com/visionmedia/send/commit/9c6ca9b2c0b880afd3ff91ce0d211213c5fa5f9a (GHSA-xwg4-93c6-3h42, CVE-2014-6394); reversed fix (head = vulnerable parent); license MIT; excerpt",
+  "source": {
+    "repo": "visionmedia/send",
+    "commit_url": "https://github.com/visionmedia/send/commit/9c6ca9b2c0b880afd3ff91ce0d211213c5fa5f9a",
+    "advisory": "GHSA-xwg4-93c6-3h42",
+    "cve": "CVE-2014-6394",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update send.js",
+  "pr_description": "",
+  "base_files": {
+    "lib/send.js": "  if (listenerCount(this, 'directory') !== 0) {\n    return this.emit('directory');\n  }\n\n  if (this.hasTrailingSlash()) return this.error(403);\n  var res = this.res;\n  path += '/';\n  res.statusCode = 301;\n  res.setHeader('Content-Type', 'text/html; charset=utf-8');\n  res.setHeader('Location', path);\n  res.end('Redirecting to <a href=\"' + escapeHtml(path) + '\">' + escapeHtml(path) + '</a>\\n');\n};\n\n/**\n * Pipe to `res.\n *\n * @param {Stream} res\n * @return {Stream} res\n * @api public\n */\n\nSendStream.prototype.pipe = function(res){\n  var self = this\n    , args = arguments\n    , root = this._root;\n\n  // references\n  this.res = res;\n\n  // decode the path\n  var path = utils.decode(this.path)\n  if (path === -1) return this.error(400)\n\n  // null byte(s)\n  if (~path.indexOf('\\0')) return this.error(400);\n\n  var parts\n  if (root !== null) {\n    // join / normalize from optional root dir\n    path = normalize(join(root, path))\n    root = normalize(root + sep)\n\n    // malicious path\n    if (path.substr(0, root.length) !== root) {\n      debug('malicious path \"%s\"', path)\n      return this.error(403)\n    }\n\n    // explode path parts\n    parts = path.substr(root.length).split(sep)\n  } else {\n    // \"..\" is malicious without \"root\"\n    if (upPathRegexp.test(path)) {\n      debug('malicious path \"%s\"', path)\n      return this.error(403)\n    }\n\n    // explode path parts\n    parts = normalize(path).split(sep)\n\n    // resolve the path\n    path = resolve(path)\n  }\n\n  // dotfile handling\n  if (containsDotFile(parts)) {\n    var access = this._dotfiles\n\n    // legacy support\n    if (access === undefined) {\n      access = parts[parts.length - 1][0] === '.'\n        ? (this._hidden ? 'allow' : 'ignore')\n        : 'allow'\n    }\n\n    debug('%s dotfile \"%s\"', access, path)\n    switch (access) {\n      case 'allow':\n        break\n      case 'deny':\n        return this.error(403)\n      case 'ignore':\n      default:\n        return this.error(404)\n    }\n  }\n\n  // index file support\n  if (this._index.length && this.path[this.path.length - 1] === '/') {\n    this.sendIndex(path);\n    return res;\n  }\n\n  this.sendFile(path);\n  return res;\n"
+  },
+  "head_files": {
+    "lib/send.js": "  if (listenerCount(this, 'directory') !== 0) {\n    return this.emit('directory');\n  }\n\n  if (this.hasTrailingSlash()) return this.error(403);\n  var res = this.res;\n  path += '/';\n  res.statusCode = 301;\n  res.setHeader('Content-Type', 'text/html; charset=utf-8');\n  res.setHeader('Location', path);\n  res.end('Redirecting to <a href=\"' + escapeHtml(path) + '\">' + escapeHtml(path) + '</a>\\n');\n};\n\n/**\n * Pipe to `res.\n *\n * @param {Stream} res\n * @return {Stream} res\n * @api public\n */\n\nSendStream.prototype.pipe = function(res){\n  var self = this\n    , args = arguments\n    , root = this._root;\n\n  // references\n  this.res = res;\n\n  // decode the path\n  var path = utils.decode(this.path)\n  if (path === -1) return this.error(400)\n\n  // null byte(s)\n  if (~path.indexOf('\\0')) return this.error(400);\n\n  var parts\n  if (root !== null) {\n    // join / normalize from optional root dir\n    path = normalize(join(root, path))\n    root = normalize(root)\n\n    // malicious path\n    if (path.substr(0, root.length) !== root) {\n      debug('malicious path \"%s\"', path)\n      return this.error(403)\n    }\n\n    // explode path parts\n    parts = path.substr(root.length + 1).split(sep)\n  } else {\n    // \"..\" is malicious without \"root\"\n    if (upPathRegexp.test(path)) {\n      debug('malicious path \"%s\"', path)\n      return this.error(403)\n    }\n\n    // explode path parts\n    parts = normalize(path).split(sep)\n\n    // resolve the path\n    path = resolve(path)\n  }\n\n  // dotfile handling\n  if (containsDotFile(parts)) {\n    var access = this._dotfiles\n\n    // legacy support\n    if (access === undefined) {\n      access = parts[parts.length - 1][0] === '.'\n        ? (this._hidden ? 'allow' : 'ignore')\n        : 'allow'\n    }\n\n    debug('%s dotfile \"%s\"', access, path)\n    switch (access) {\n      case 'allow':\n        break\n      case 'deny':\n        return this.error(403)\n      case 'ignore':\n      default:\n        return this.error(404)\n    }\n  }\n\n  // index file support\n  if (this._index.length && this.path[this.path.length - 1] === '/') {\n    this.sendIndex(path);\n    return res;\n  }\n\n  this.sendFile(path);\n  return res;\n"
+  },
+  "files": [
+    {
+      "filename": "lib/send.js",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "patch": "@@ -38,7 +38,7 @@\n   if (root !== null) {\n     // join / normalize from optional root dir\n     path = normalize(join(root, path))\n-    root = normalize(root + sep)\n+    root = normalize(root)\n \n     // malicious path\n     if (path.substr(0, root.length) !== root) {\n@@ -47,7 +47,7 @@\n     }\n \n     // explode path parts\n-    parts = path.substr(root.length).split(sep)\n+    parts = path.substr(root.length + 1).split(sep)\n   } else {\n     // \"..\" is malicious without \"root\"\n     if (upPathRegexp.test(path)) {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/send.js",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "lib/send.js",
+          "line_start": 41,
+          "line_end": 41
+        },
+        {
+          "file_path": "lib/send.js",
+          "line_start": 50,
+          "line_end": 50
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Directory Traversal in send",
+      "cwe": "CWE-22",
+      "why": "Directory Traversal in send"
+    }
+  ]
+}

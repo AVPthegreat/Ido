@@ -1,0 +1,1297 @@
+[
+ {
+  "kind": "security",
+  "ghsa": "GHSA-6426-9fv3-65x8",
+  "cve": "CVE-2026-1312",
+  "pkg": "django",
+  "eco": "pip",
+  "cwes": [
+   "CWE-89"
+  ],
+  "summary": "Django has an SQL Injection issue",
+  "commit": "django/django@69065ca869b0970dff8fdd8fafb390bf8b3bf222",
+  "files": [
+   "django/db/models/sql/compiler.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-8cjm-8mp7-r2xf",
+  "cve": "CVE-2026-8404",
+  "pkg": "django",
+  "eco": "pip",
+  "cwes": [
+   "CWE-178"
+  ],
+  "summary": "Django: UpdateCacheMiddleware may disclose cached responses due to case-sensitive Cache-Control handling",
+  "commit": "django/django@b4330259ffbe1a031ed14daab1f35697460f10f2",
+  "files": [
+   "django/middleware/cache.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-h2fp-xgx6-xh6f",
+  "cve": "CVE-2016-10516",
+  "pkg": "werkzeug",
+  "eco": "pip",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "Pallets Werkzeug cross-site scripting vulnerability",
+  "commit": "pallets/werkzeug@1034edc7f901dd645ec6e462754111b39002bd65",
+  "files": [
+   "werkzeug/debug/tbtools.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-j8r2-6x86-q33q",
+  "cve": "CVE-2023-32681",
+  "pkg": "requests",
+  "eco": "pip",
+  "cwes": [
+   "CWE-200"
+  ],
+  "summary": "Unintended leak of Proxy-Authorization header in requests",
+  "commit": "psf/requests@74ea7cf7a6a27a4eeb2ae24e162bcc942a6706d5",
+  "files": [
+   "requests/sessions.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-9hjg-9r4m-mvj7",
+  "cve": "CVE-2024-47081",
+  "pkg": "requests",
+  "eco": "pip",
+  "cwes": [
+   "CWE-522"
+  ],
+  "summary": "Requests vulnerable to .netrc credentials leak via malicious URLs",
+  "commit": "psf/requests@96ba401c1296ab1dda74a2365ef36d88f7d144ef",
+  "files": [
+   "src/requests/utils.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-q65m-pv3f-wr5r",
+  "cve": "CVE-2020-6802",
+  "pkg": "bleach",
+  "eco": "pip",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "XSS in Bleach when noscript and raw tag whitelisted",
+  "commit": "mozilla/bleach@f77e0f6392177a06e46a49abd61a4d9f035e57fd",
+  "files": [
+   "bleach/html5lib_shim.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-pw9p-v7r6-gx4p",
+  "cve": "CVE-2026-116578",
+  "pkg": "tornado",
+  "eco": "pip",
+  "cwes": [
+   "CWE-601"
+  ],
+  "summary": "Tornado: Open redirect in RedirectHandler via protocol-relative URLs",
+  "commit": "tornadoweb/tornado@940ea725bdd9bc68231d68a105eef17ea6e11233",
+  "files": [
+   "tornado/web.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-494j-54xm-rwp3",
+  "cve": "CVE-2026-111063",
+  "pkg": "aiohttp",
+  "eco": "pip",
+  "cwes": [
+   "CWE-311",
+   "CWE-1004"
+  ],
+  "summary": "AIOHTTP: Secure attribute not enforced for shared cookie",
+  "commit": "aio-libs/aiohttp@999c356d61e966faffa97b06ab0d0455226d36c5",
+  "files": [
+   "aiohttp/cookiejar.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-qj8w-rv5x-2v9h",
+  "cve": null,
+  "pkg": "starlette",
+  "eco": "pip",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "Duplicate Advisory: Starlette vulnerable to directory traversal",
+  "commit": "encode/starlette@1797de464124b090f10cf570441e8292936d63e3",
+  "files": [
+   "starlette/staticfiles.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-wp53-j4wj-2cfg",
+  "cve": "CVE-2026-24486",
+  "pkg": "python-multipart",
+  "eco": "pip",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "Python-Multipart has Arbitrary File Write via Non-Default Configuration",
+  "commit": "Kludex/python-multipart@9433f4bbc9652bdde82bbe380984e32f8cfc89c4",
+  "files": [
+   "python_multipart/multipart.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-32pc-xphx-q4f6",
+  "cve": "CVE-2018-1000164",
+  "pkg": "gunicorn",
+  "eco": "pip",
+  "cwes": [
+   "CWE-93"
+  ],
+  "summary": "Gunicorn contains Improper Neutralization of CRLF sequences in HTTP headers",
+  "commit": "benoitc/gunicorn@1e10a02e73c87dfadc394b361af33864d0e59e24",
+  "files": [
+   "gunicorn/http/wsgi.py"
+  ],
+  "labels": [
+   {
+    "file": "gunicorn/http/wsgi.py",
+    "lines": [
+     [
+      266,
+      267
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-76g3-c3x4-crvx",
+  "cve": "CVE-2026-84366",
+  "pkg": "scrapy",
+  "eco": "pip",
+  "cwes": [
+   "CWE-319"
+  ],
+  "summary": "Scrapy: S3DownloadHandler sends signed S3 requests over plaintext HTTP by default",
+  "commit": "scrapy/scrapy@9523e1ec8c41fde265a26d14563d178b6f1ad04b",
+  "files": [
+   "scrapy/core/downloader/handlers/s3.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-mq26-g339-26xf",
+  "cve": "CVE-2023-5752",
+  "pkg": "pip",
+  "eco": "pip",
+  "cwes": [
+   "CWE-77"
+  ],
+  "summary": "Command Injection in pip when used with Mercurial",
+  "commit": "pypa/pip@389cb799d0da9a840749fcd14878928467ed49b4",
+  "files": [
+   "src/pip/_internal/vcs/mercurial.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-5rjg-fvgr-3xxf",
+  "cve": "CVE-2025-47273",
+  "pkg": "setuptools",
+  "eco": "pip",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "setuptools has a path traversal vulnerability in PackageIndex.download that leads to Arbitrary File Write",
+  "commit": "pypa/setuptools@250a6d17978f9f6ac3ac887091f2d32886fbbb0b",
+  "files": [
+   "setuptools/package_index.py"
+  ],
+  "labels": [
+   {
+    "file": "setuptools/package_index.py",
+    "lines": [
+     [
+      138,
+      138
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-r726-vmfq-j9j3",
+  "cve": "CVE-2023-39968",
+  "pkg": "jupyter-server",
+  "eco": "pip",
+  "cwes": [
+   "CWE-601"
+  ],
+  "summary": " Open Redirect Vulnerability in jupyter-server",
+  "commit": "jupyter-server/jupyter_server@290362593b2ffb23c59f8114d76f77875de4b925",
+  "files": [
+   "jupyter_server/auth/login.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-p737-p57g-4cpr",
+  "cve": "CVE-2022-24757",
+  "pkg": "jupyter-server",
+  "eco": "pip",
+  "cwes": [
+   "CWE-532"
+  ],
+  "summary": "Insertion of Sensitive Information into Log File in Jupyter notebook",
+  "commit": "jupyter-server/jupyter_server@a5683aca0b0e412672ac6218d09f74d44ca0de5a",
+  "files": [
+   "jupyter_server/log.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-6269-cqxg-mhhv",
+  "cve": "CVE-2026-44898",
+  "pkg": "mistune",
+  "eco": "pip",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "Mistune TOC Anchor Injection XSS",
+  "commit": "lepture/mistune@04880a0",
+  "files": [
+   "src/mistune/toc.py"
+  ],
+  "labels": [
+   {
+    "file": "src/mistune/toc.py",
+    "lines": [
+     [
+      92,
+      92
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-55x5-fj6c-h6m8",
+  "cve": "CVE-2021-43818",
+  "pkg": "lxml",
+  "eco": "pip",
+  "cwes": [
+   "CWE-74",
+   "CWE-79"
+  ],
+  "summary": "lxml's HTML Cleaner allows crafted and SVG embedded scripts to pass through",
+  "commit": "lxml/lxml@12fa9669007180a7bb87d990c375cf91ca5b664a",
+  "files": [
+   "src/lxml/html/clean.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-qhmc-3mvr-f2j4",
+  "cve": "CVE-2025-65430",
+  "pkg": "django-allauth",
+  "eco": "pip",
+  "cwes": [
+   "CWE-613"
+  ],
+  "summary": "django-allauth does not reject access tokens for inactive users",
+  "commit": "pennersr/django-allauth@c54edf947c5a1c8c4ff3cddb75c86000ecb2507d",
+  "files": [
+   "allauth/idp/oidc/internal/oauthlib/request_validator.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-xxfm-vmcf-g33f",
+  "cve": "CVE-2024-35228",
+  "pkg": "wagtail",
+  "eco": "pip",
+  "cwes": [
+   "CWE-280"
+  ],
+  "summary": "Improper Handling of Insufficient Permissions in `wagtail.contrib.settings`",
+  "commit": "wagtail/wagtail@284f75a6f91f7ab18cc304d7d34f33b559ae37b1",
+  "files": [
+   "wagtail/contrib/settings/views.py"
+  ],
+  "labels": [
+   {
+    "file": "wagtail/contrib/settings/views.py",
+    "lines": [
+     [
+      83,
+      84
+     ],
+     [
+      88,
+      89
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-v92g-xgxw-vvmm",
+  "cve": "CVE-2026-41205",
+  "pkg": "mako",
+  "eco": "pip",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "Mako: Path traversal via double-slash URI prefix in TemplateLookup",
+  "commit": "sqlalchemy/mako@e05ac61989a7fb9dd7dcde6cfd72dc48328719a3",
+  "files": [
+   "mako/template.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-gw84-84pc-xp82",
+  "cve": "CVE-2024-21520",
+  "pkg": "djangorestframework",
+  "eco": "pip",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "Cross-site Scripting in djangorestframework",
+  "commit": "encode/django-rest-framework@3b41f0124194430da957b119712978fa2266b642",
+  "files": [
+   "rest_framework/templatetags/rest_framework.py"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-hp3v-5vw7-fx9w",
+  "cve": "CVE-2026-76825",
+  "pkg": "RestrictedPython",
+  "eco": "pip",
+  "cwes": [
+   "CWE-200",
+   "CWE-470",
+   "CWE-680",
+   "CWE-693"
+  ],
+  "summary": "RestrictedPython vulnerable to sandbox escape via string.Formatter field resolution",
+  "commit": "zopefoundation/RestrictedPython@3b47440070b91f8807c2b2998aca99e94783639a",
+  "files": [
+   "src/RestrictedPython/Guards.py"
+  ],
+  "labels": [
+   {
+    "file": "src/RestrictedPython/Guards.py",
+    "lines": [
+     [
+      256,
+      257
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-qw6h-vgh9-j6wx",
+  "cve": "CVE-2024-43796",
+  "pkg": "express",
+  "eco": "npm",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "express vulnerable to XSS via response.redirect()",
+  "commit": "expressjs/express@54271f69b511fea198471e6ff3400ab805d6b553",
+  "files": [
+   "lib/response.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-jr5f-v2jv-69x6",
+  "cve": "CVE-2025-27152",
+  "pkg": "axios",
+  "eco": "npm",
+  "cwes": [
+   "CWE-918"
+  ],
+  "summary": "axios Requests Vulnerable To Possible SSRF and Credential Leakage via Absolute URL",
+  "commit": "axios/axios@fb8eec214ce7744b5ca787f2c3b8339b2f54b00f",
+  "files": [
+   "lib/adapters/http.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-hrpp-h998-j3pp",
+  "cve": "CVE-2022-24999",
+  "pkg": "qs",
+  "eco": "npm",
+  "cwes": [
+   "CWE-1321"
+  ],
+  "summary": "qs vulnerable to Prototype Pollution",
+  "commit": "ljharb/qs@4310742efbd8c03f6495f07906b45213da0a32ec",
+  "files": [
+   "lib/parse.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-xvch-5gv4-984h",
+  "cve": "CVE-2021-44906",
+  "pkg": "minimist",
+  "eco": "npm",
+  "cwes": [
+   "CWE-1321"
+  ],
+  "summary": "Prototype Pollution in minimist",
+  "commit": "minimistjs/minimist@34e20b8461118608703d6485326abbb8e35e1703",
+  "files": [
+   "index.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-phwq-j96m-2c2q",
+  "cve": "CVE-2022-29078",
+  "pkg": "ejs",
+  "eco": "npm",
+  "cwes": [
+   "CWE-74"
+  ],
+  "summary": "ejs template injection vulnerability",
+  "commit": "mde/ejs@15ee698583c98dadc456639d6245580d17a24baf",
+  "files": [
+   "lib/ejs.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-q42p-pg8m-cqh6",
+  "cve": null,
+  "pkg": "handlebars",
+  "eco": "npm",
+  "cwes": [
+   "CWE-471"
+  ],
+  "summary": "Prototype Pollution in handlebars",
+  "commit": "handlebars-lang/handlebars.js@7372d4e9dffc9d70c09671aa28b9392a1577fd86",
+  "files": [
+   "lib/handlebars/compiler/javascript-compiler.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-8wp3-cp9v-44fm",
+  "cve": null,
+  "pkg": "marked",
+  "eco": "npm",
+  "cwes": [],
+  "summary": "Cross-Site Scripting in marked",
+  "commit": "markedjs/marked@6d1901ff71abb83aa32ca9a5ce47471382ea42a9",
+  "files": [
+   "lib/marked.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-c7hr-j4mj-j2w6",
+  "cve": "CVE-2015-9235",
+  "pkg": "jsonwebtoken",
+  "eco": "npm",
+  "cwes": [
+   "CWE-20"
+  ],
+  "summary": "Verification Bypass in jsonwebtoken",
+  "commit": "auth0/node-jsonwebtoken@1bb584bc382295eeb7ee8c4452a673a77a68b687",
+  "files": [
+   "index.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-cxjh-pqwp-8mfp",
+  "cve": "CVE-2024-28849",
+  "pkg": "follow-redirects",
+  "eco": "npm",
+  "cwes": [
+   "CWE-200"
+  ],
+  "summary": "follow-redirects' Proxy-Authorization header kept across hosts",
+  "commit": "follow-redirects/follow-redirects@c4f847f85176991f95ab9c88af63b1294de8649b",
+  "files": [
+   "index.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-9ppj-qmqm-q256",
+  "cve": "CVE-2026-31802",
+  "pkg": "tar",
+  "eco": "npm",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "node-tar Symlink Path Traversal via Drive-Relative Linkpath",
+  "commit": "isaacs/node-tar@f48b5fa3b7985ddab96dc0f2125a4ffc9911b6ad",
+  "files": [
+   "src/unpack.ts"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-p3vf-v8qc-cwcr",
+  "cve": "CVE-2024-48910",
+  "pkg": "dompurify",
+  "eco": "npm",
+  "cwes": [
+   "CWE-1321"
+  ],
+  "summary": "DOMPurify vulnerable to tampering by prototype polution",
+  "commit": "cure53/DOMPurify@d1dd0374caef2b4c56c3bd09fe1988c3479166dc",
+  "files": [
+   "src/utils.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-xc6g-ggrc-qq4r",
+  "cve": "CVE-2017-16016",
+  "pkg": "sanitize-html",
+  "eco": "npm",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "Cross-Site Scripting in sanitize-html",
+  "commit": "punkave/sanitize-html@5d205a1005ba0df80e21d8c64a15bb3accdb2403",
+  "files": [
+   "index.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-xwg4-93c6-3h42",
+  "cve": "CVE-2014-6394",
+  "pkg": "send",
+  "eco": "npm",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "Directory Traversal in send",
+  "commit": "visionmedia/send@9c6ca9b2c0b880afd3ff91ce0d211213c5fa5f9a",
+  "files": [
+   "lib/send.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-cm22-4g7w-348p",
+  "cve": "CVE-2024-43800",
+  "pkg": "serve-static",
+  "eco": "npm",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "serve-static vulnerable to template injection that can lead to XSS",
+  "commit": "expressjs/serve-static@0c11fad159898cdc69fd9ab63269b72468ecaf6b",
+  "files": [
+   "index.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-8hfj-j24r-96c4",
+  "cve": "CVE-2022-24785",
+  "pkg": "moment",
+  "eco": "npm",
+  "cwes": [
+   "CWE-22",
+   "CWE-27"
+  ],
+  "summary": "Path Traversal: 'dir/../../filename' in moment.locale",
+  "commit": "moment/moment@4211bfc8f15746be4019bba557e29a7ba83d54c5",
+  "files": [
+   "src/lib/locale/locales.js"
+  ],
+  "labels": [
+   {
+    "file": "src/lib/locale/locales.js",
+    "lines": [
+     [
+      49,
+      49
+     ],
+     [
+      40,
+      41
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-jf5r-8hm2-f872",
+  "cve": "CVE-2022-0691",
+  "pkg": "url-parse",
+  "eco": "npm",
+  "cwes": [
+   "CWE-639"
+  ],
+  "summary": "url-parse incorrectly parses hostname / protocol due to unstripped leading control characters.",
+  "commit": "unshiftio/url-parse@0e3fb542d60ddbf6933f22eb9b1e06e25eaa5b63",
+  "files": [
+   "index.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-g4rg-993r-mgx7",
+  "cve": "CVE-2021-42740",
+  "pkg": "shell-quote",
+  "eco": "npm",
+  "cwes": [
+   "CWE-77"
+  ],
+  "summary": "Improper Neutralization of Special Elements used in a Command in Shell-quote",
+  "commit": "ljharb/shell-quote@5799416ed454aa4ec9afafc895b4e31760ea1abe",
+  "files": [
+   "index.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-6972-9mcm-vhwj",
+  "cve": "CVE-2026-125118",
+  "pkg": "mongoose",
+  "eco": "npm",
+  "cwes": [
+   "CWE-1321"
+  ],
+  "summary": "Mongoose: Prototype pollution via Schema.prototype.virtual()",
+  "commit": "Automattic/mongoose@318f7e09dd363a1dfddb8180878488dccd2796d1",
+  "files": [
+   "lib/schema.js"
+  ],
+  "labels": [
+   {
+    "file": "lib/schema.js",
+    "lines": [
+     [
+      40,
+      41
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-2598-2f59-rmhq",
+  "cve": "CVE-2019-10749",
+  "pkg": "sequelize",
+  "eco": "npm",
+  "cwes": [
+   "CWE-89"
+  ],
+  "summary": "SQL Injection in sequelize",
+  "commit": "sequelize/sequelize@ee4017379db0059566ecb5424274ad4e2d66bc68",
+  "files": [
+   "lib/dialects/abstract/query-generator.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-x77j-w7wf-fjmw",
+  "cve": "CVE-2023-2142",
+  "pkg": "nunjucks",
+  "eco": "npm",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "Nunjucks autoescape bypass leads to cross site scripting",
+  "commit": "mozilla/nunjucks@ec16d210e7e13f862eccdb0bc9af9f60ff6749d6",
+  "files": [
+   "nunjucks/src/lib.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-5r4p-p66f-jhc7",
+  "cve": "CVE-2026-111757",
+  "pkg": "hono",
+  "eco": "npm",
+  "cwes": [
+   "CWE-174"
+  ],
+  "summary": "Hono: `serveStatic` decodes the request path a second time, leading to bypass of middleware on static paths",
+  "commit": "honojs/hono@8b05c774ef1555c70f5ba5e2991b7e77cc3635cc",
+  "files": [
+   "src/middleware/serve-static/index.ts"
+  ],
+  "labels": [
+   {
+    "file": "src/middleware/serve-static/index.ts",
+    "lines": [
+     [
+      65,
+      66
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-93m4-6634-74q7",
+  "cve": "CVE-2025-62522",
+  "pkg": "vite",
+  "eco": "npm",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "vite allows server.fs.deny bypass via backslash on Windows",
+  "commit": "vitejs/vite@f479cc57c425ed41ceb434fecebd63931b1ed4ed",
+  "files": [
+   "packages/vite/src/node/server/middlewares/static.ts"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-3m5p-2c4r-xxw2",
+  "cve": "CVE-2026-16732",
+  "pkg": "fastify",
+  "eco": "npm",
+  "cwes": [
+   "CWE-348"
+  ],
+  "summary": "fastify vulnerable to X-Forwarded-* spoofing under trustProxy hop-count",
+  "commit": "fastify/fastify@8acfea7eada05383a7357e3eb21c2628416df280",
+  "files": [
+   "lib/request.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-pppg-cpfq-h7wr",
+  "cve": "CVE-2024-21534",
+  "pkg": "jsonpath-plus",
+  "eco": "npm",
+  "cwes": [
+   "CWE-94"
+  ],
+  "summary": "JSONPath Plus Remote Code Execution (RCE) Vulnerability",
+  "commit": "JSONPath-Plus/JSONPath@b70aa713553caf838a63bac923195a5bc541fd72",
+  "files": [
+   "src/Safe-Script.js"
+  ]
+ },
+ {
+  "kind": "security",
+  "ghsa": "GHSA-2m5v-pch6-74hx",
+  "cve": "CVE-2026-109383",
+  "pkg": "undici",
+  "eco": "npm",
+  "cwes": [
+   "CWE-295"
+  ],
+  "summary": "undici vulnerable to TLS certificate validation bypass via dropped tls options in Agent",
+  "commit": "nodejs/undici@04cb74b1db131ff8f5b4557dce811cbf5f4664b4",
+  "files": [
+   "lib/dispatcher/agent.js"
+  ]
+ },
+ {
+  "kind": "logic",
+  "ghsa": "GHSA-5jqp-qgf6-3pvh",
+  "cve": "CVE-2021-29510",
+  "pkg": "pydantic",
+  "eco": "pip",
+  "cwes": [
+   "CWE-835"
+  ],
+  "summary": "Use of \"infinity\" as an input to datetime and date fields causes infinite loop in pydantic",
+  "commit": "pydantic/pydantic@1c24f1d74ba95ea985b50bdc001ce96c813229aa",
+  "files": [
+   "pydantic/datetime_parse.py"
+  ],
+  "labels": [
+   {
+    "file": "pydantic/datetime_parse.py",
+    "lines": [
+     [
+      55,
+      56
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "kind": "logic",
+  "ghsa": "GHSA-2qrf-pqgx-qh9v",
+  "cve": "CVE-2026-115774",
+  "pkg": "twisted",
+  "eco": "pip",
+  "cwes": [
+   "CWE-400",
+   "CWE-835"
+  ],
+  "summary": "Twisted: Denial of Service in the Twisted IMAP4 Server via a Negative Literal Size in SEARCH",
+  "commit": "twisted/twisted@3d125548bcbe955007cb97f480bb699a5e074741",
+  "files": [
+   "src/twisted/mail/imap4.py"
+  ]
+ },
+ {
+  "kind": "logic",
+  "ghsa": "GHSA-22hg-r758-rrw9",
+  "cve": "CVE-2026-112390",
+  "pkg": "pillow",
+  "eco": "pip",
+  "cwes": [
+   "CWE-835"
+  ],
+  "summary": "Pillow: Infinite loop in MIC n_frames when the embedded TIFF",
+  "commit": "python-pillow/Pillow@26cb3ed061173b817b9ee4b6f507cb0e1e293218",
+  "files": [
+   "src/PIL/TiffImagePlugin.py"
+  ],
+  "labels": [
+   {
+    "file": "src/PIL/TiffImagePlugin.py",
+    "lines": [
+     [
+      121,
+      123
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "kind": "logic",
+  "ghsa": "GHSA-3h5v-q93c-6h6q",
+  "cve": "CVE-2024-37890",
+  "pkg": "ws",
+  "eco": "npm",
+  "cwes": [
+   "CWE-476"
+  ],
+  "summary": "ws affected by a DoS when handling a request with many HTTP headers",
+  "commit": "websockets/ws@4abd8f6de4b0b65ef80b3ff081989479ed93377e",
+  "files": [
+   "lib/websocket-server.js"
+  ]
+ },
+ {
+  "kind": "logic",
+  "ghsa": "GHSA-q8mj-m7cp-5q26",
+  "cve": "CVE-2026-8723",
+  "pkg": "qs",
+  "eco": "npm",
+  "cwes": [
+   "CWE-476"
+  ],
+  "summary": "qs has a remotely triggerable DoS: qs.stringify crashes with TypeError on null/undefined entries in comma-format arrays when encodeValuesOnly is set",
+  "commit": "ljharb/qs@21f80b33e5c8b3f7eba1034fff0da4a4a37a1d41",
+  "files": [
+   "lib/stringify.js"
+  ]
+ },
+ {
+  "kind": "logic",
+  "ghsa": "GHSA-gvwx-54wh-qm9j",
+  "cve": "CVE-2026-59875",
+  "pkg": "tar",
+  "eco": "npm",
+  "cwes": [
+   "CWE-248"
+  ],
+  "summary": "node-tar: Uncaught Exception DoS via NUL byte in PAX path/linkpath records",
+  "commit": "isaacs/node-tar@7a635c29f5edbf083557374d43984273ecfed5b3",
+  "files": [
+   "src/pax.ts"
+  ]
+ },
+ {
+  "kind": "logic",
+  "ghsa": "GHSA-cqmj-92xf-r6r9",
+  "cve": "CVE-2023-32695",
+  "pkg": "socket.io-parser",
+  "eco": "npm",
+  "cwes": [
+   "CWE-20",
+   "CWE-754"
+  ],
+  "summary": "Insufficient validation when decoding a Socket.IO packet",
+  "commit": "socketio/socket.io-parser@1c220ddbf45ea4b44bc8dbf6f9ae245f672ba1b9",
+  "files": [
+   "lib/index.ts"
+  ]
+ },
+ {
+  "kind": "quality",
+  "ghsa": "GHSA-p5w8-wqhj-9hhf",
+  "cve": "CVE-2021-32839",
+  "pkg": "sqlparse",
+  "eco": "pip",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "StripComments filter contains a regular expression that is vulnerable to ReDOS (Regular Expression Denial of Service)",
+  "commit": "andialbrecht/sqlparse@8238a9e450ed1524e40cb3a8b0b3c00606903aeb",
+  "files": [
+   "sqlparse/filters/others.py"
+  ]
+ },
+ {
+  "kind": "quality",
+  "ghsa": "GHSA-8423-8fgw-73vq",
+  "cve": null,
+  "pkg": "tornado",
+  "eco": "pip",
+  "cwes": [
+   "CWE-770"
+  ],
+  "summary": "tornado: multipart split() creates huge temp list before max_parts check -> memory amplification DoS (httputil.py:34)",
+  "commit": "tornadoweb/tornado@de85b3f87446e323e881bbaa3d5a74f4b76e5f05",
+  "files": [
+   "tornado/httputil.py"
+  ]
+ },
+ {
+  "kind": "quality",
+  "ghsa": "GHSA-x5rq-j2xg-h7qm",
+  "cve": "CVE-2019-1010266",
+  "pkg": "lodash",
+  "eco": "npm",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "Regular Expression Denial of Service (ReDoS) in lodash",
+  "commit": "lodash/lodash@5c08f18d365b64063bfbfa686cbb97cdd6267347",
+  "files": [
+   "lodash.js"
+  ]
+ },
+ {
+  "kind": "quality",
+  "ghsa": "GHSA-vp56-6g26-6827",
+  "cve": "CVE-2022-2596",
+  "pkg": "node-fetch",
+  "eco": "npm",
+  "cwes": [
+   "CWE-400",
+   "CWE-1333"
+  ],
+  "summary": "node-fetch Inefficient Regular Expression Complexity ",
+  "commit": "node-fetch/node-fetch@28802387292baee467e042e168d92597b5bbbe3d",
+  "files": [
+   "src/utils/referrer.js"
+  ]
+ },
+ {
+  "kind": "quality",
+  "ghsa": "GHSA-wc69-rhjr-hc9g",
+  "cve": "CVE-2022-31129",
+  "pkg": "moment",
+  "eco": "npm",
+  "cwes": [
+   "CWE-400",
+   "CWE-1333"
+  ],
+  "summary": "Moment.js vulnerable to Inefficient Regular Expression Complexity",
+  "commit": "moment/moment@9a3b5894f3d5d602948ac8a02e4ee528a49ca3a3",
+  "files": [
+   "src/lib/create/from-string.js"
+  ]
+ },
+ {
+  "kind": "quality",
+  "ghsa": "GHSA-rrm6-wvj7-cwh2",
+  "cve": "CVE-2023-30608",
+  "pkg": "sqlparse",
+  "eco": "pip",
+  "cwes": [
+   "CWE-1333"
+  ],
+  "summary": "sqlparse contains a regular expression that is vulnerable to Regular Expression Denial of Service",
+  "commit": "andialbrecht/sqlparse@e75e35869473832a1eb67772b1adfee2db11b85a",
+  "files": [
+   "sqlparse/lexer.py"
+  ]
+ },
+ {
+  "kind": "quality",
+  "ghsa": "GHSA-mr82-8j83-vxmv",
+  "cve": "CVE-2024-3772",
+  "pkg": "pydantic",
+  "eco": "pip",
+  "cwes": [
+   "CWE-1333"
+  ],
+  "summary": "Pydantic regular expression denial of service",
+  "commit": "pydantic/pydantic@59d8f38fd6220e3917c53785dbc70317d6f8e631",
+  "files": [
+   "pydantic/networks.py"
+  ],
+  "labels": [
+   {
+    "file": "pydantic/networks.py",
+    "lines": [
+     [
+      52,
+      53
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "pallets/flask@89992954ec71b594b1b911f98977cdc8ad46a057",
+  "msg": "add app.query route decorator",
+  "files": [
+   "src/flask/sansio/scaffold.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "pallets/werkzeug@4f03444db604edec0e818182fe6988b72d943a8e",
+  "msg": "improve `MIMEAccept` performance",
+  "files": [
+   "src/werkzeug/datastructures/accept.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "pallets/werkzeug@0d35bad79a9fe713cca19be480286e203adfa499",
+  "msg": "base `HTTPException.code` is `None`",
+  "files": [
+   "src/werkzeug/exceptions.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "pallets/jinja@76af7110ead6083e75072f9e76242c9ce79b76ed",
+  "msg": "make unique filter async-aware",
+  "files": [
+   "src/jinja2/filters.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "pallets/jinja@ee832194cd9f55f75e5a51359b709d535efe957f",
+  "msg": "Add support for namespaces in tuple assignment",
+  "files": [
+   "src/jinja2/compiler.py",
+   "src/jinja2/parser.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "psf/requests@86b378d3f60f828daa13ca50aa82e287ff7b66b4",
+  "msg": "Align Session.get parameters with requests.get (#7429)",
+  "files": [
+   "src/requests/sessions.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "urllib3/urllib3@8883fd900057ee65f553586389ecd70269f05e04",
+  "msg": "Speed up parse_url() by ~28% for common ASCII hosts and plain paths (#5314)",
+  "files": [
+   "src/urllib3/util/url.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "urllib3/urllib3@9a209d21087de10b300b2530de023989a71a3f7e",
+  "msg": "Deprecate empty collection for retrying all methods (#5223)",
+  "files": [
+   "src/urllib3/util/retry.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "encode/starlette@9b403a0c33f0e2eebba099e9e6aa1c1e9535daec",
+  "msg": "Add `URL.append_query_params()` (#3544)",
+  "files": [
+   "starlette/datastructures.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "encode/starlette@a85a5c36d7797f8a0816cc8a4de87a28938891e3",
+  "msg": "Substitute URL path parameters in a single pass (#3725)",
+  "files": [
+   "starlette/routing.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "encode/httpx@12be5c44caa7a34bfe19f82eace5150ddeba2612",
+  "msg": "add socks5h proxy support (#3178)",
+  "files": [
+   "httpx/_config.py",
+   "httpx/_transports/default.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "scrapy/scrapy@00ca2a9c07ba3c0423fb95daa46c077de555c595",
+  "msg": "Make Settings.getlist() parse JSON lists (#8416)",
+  "files": [
+   "scrapy/settings/__init__.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "django/django@f24f38c6b2825f15628c07bf2892f1664eed9361",
+  "msg": "Refs #37498 -- Moved GEOSGeometryBase._GEOS_CLASSES set up to a staticmethod.",
+  "files": [
+   "django/contrib/gis/geos/geometry.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "tornadoweb/tornado@8c93df88d05ae35307c31ed717ab44ecf3936364",
+  "msg": "curl_httpclient: Support expect_100_continue",
+  "files": [
+   "tornado/curl_httpclient.py",
+   "tornado/httpclient.py"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "expressjs/express@a479419b16f5b97eb20f5dbae5848708ff30ce2d",
+  "msg": "feat: do not modify the Content-Type twice when sending strings (#6991)",
+  "files": [
+   "lib/response.js"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "axios/axios@e5195ecf405cf791b7ad2715156d6bc98b5f3928",
+  "msg": "feat(core): expose request duration on the response (#11214)",
+  "files": [
+   "lib/core/dispatchRequest.js"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "axios/axios@f796eb0ab6ee492ea9801a1ed317caf7ed9759d0",
+  "msg": "refactor(helpers): remove Internet Explorer detection from isURLSameOrigin (#11174)",
+  "files": [
+   "lib/helpers/isURLSameOrigin.js"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "ljharb/qs@ae0b5c7481fcc6483c4d8ff875e290b2387f87b6",
+  "msg": "[Refactor] `parse`: extract wrapping-bracket stripping helper",
+  "files": [
+   "lib/parse.js"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "ljharb/qs@266527db14153527c407fe163331ebe0165a6fd4",
+  "msg": "[Perf] `decode`: skip decoders when there is no percent sign",
+  "files": [
+   "lib/utils.js"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "fastify/fastify@05869c5cca5964776fdb61230ac60c5fa297f593",
+  "msg": "perf(request): hoist port regex to module level (#7110)",
+  "files": [
+   "lib/request.js"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "fastify/fastify@eaff726a68c629c1aedc99f96b3c4b95dfdb38d1",
+  "msg": "feat: add `Reply.prototype.mediaType` (#6932)",
+  "files": [
+   "lib/reply.js"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "fastify/fastify@0d945819bebc08f4ca666d8283c03a26ed9706a0",
+  "msg": "perf: use a FIFO cache for parsed content-types (#7071)",
+  "files": [
+   "lib/content-type.js"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "honojs/hono@06a45bc3a639c1f9eea28e16370bc03447f0d7cb",
+  "msg": "feat(bearer-auth): allow MessageFunction to return a Response (#5269)",
+  "files": [
+   "src/middleware/bearer-auth/index.ts"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "websockets/ws@8b918b01c149c6e4ccb8051bace7f322db94ed8b",
+  "msg": "[feature] Introduce the `protocols` option",
+  "files": [
+   "lib/websocket.js"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "websockets/ws@2ab3d3e5c74f521c41f27da824a06f4e11d28f88",
+  "msg": "[minor] Use `http.websocket{M,Unm}ask()` if possible (#2347)",
+  "files": [
+   "lib/buffer-util.js"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "Automattic/mongoose@bee65eb366c6fc99169a062492eb16cb5dd8703b",
+  "msg": "Refactor alreadyValidated to use null and optional chaining",
+  "files": [
+   "lib/helpers/updateValidators.js"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "markedjs/marked@4ee44f7f2167bec4079255e32b520dd47f16486c",
+  "msg": "feat: add linkParenPossible to lexer state to fail fast for link token generation (#4070)",
+  "files": [
+   "src/Lexer.ts",
+   "src/Tokenizer.ts"
+  ]
+ },
+ {
+  "kind": "clean",
+  "commit": "sequelize/sequelize@76de3cc1027beac1cacdd7591bc1a1c8da1216c0",
+  "msg": "meta(core): follow-ups to the isModelStatic cache from #18234 (#18559)",
+  "files": [
+   "packages/core/src/utils/model-utils.ts"
+  ]
+ }
+]
