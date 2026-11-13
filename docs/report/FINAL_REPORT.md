@@ -374,27 +374,34 @@ Semgrep's start-up and scan time per PR, well inside the spec's 30-second static
 The fake-provider pass (all 45 cases, all six configurations, 0 errors) only proves the plumbing; its
 numbers are not results and are not reported here.
 
-### 8.3 Results with LLMs (to be filled after the real run)
+### 8.3 Results with LLMs (measured 13 Nov 2026)
 
-Not measured yet: no API key was available during the build. Command (about $4 for one pass over
-the 45 cases with the default routing, about $12 for three passes; estimate from the fake run's prompt
-sizes, in `docs/report/bench.md`):
+One real pass over all 45 cases on 13 Nov 2026 (`ido eval run --config static,single,multi --llm real
+--split all`), routing as in 5.2 (Sonnet 5.5 for security and the verifier, Haiku 5.5 for the rest).
+Report: `eval/results/bench/20261113-181056-bench_v1-all-measured.md` (per case, per agent, chart);
+the dashboard's Benchmark page reads `latest.json`. Total spend for the pass: about $0.89.
 
-```bash
-export IDO_LLM_API_KEY=...                       # prepaid, with a hard limit
-uv run ido eval run --config static,single,multi,multi-mcp,pragent --llm real --split all --max-usd 15
-```
-
-| Configuration | Precision | Recall | F1 (≥ 0.75) | FPR clean PRs (≤ 15%) | Line grounding (≥ 98%) | p50 latency | Cost / PR |
+| Configuration | Precision | Recall | F1 (>= 0.75) | FPR clean PRs (<= 15%) | Line grounding (>= 98%) | p50 / p95 latency | Cost / PR |
 |---|---|---|---|---|---|---|---|
-| single | | | | | | | |
-| multi | | | | | | | |
-| multi-mcp | | | | | | | |
-| pragent (baseline) | | | | | | | |
+| static (Semgrep) | 100% | 19% | 0.32 (not met) | 0% (met) | 100% (met) | 4.2 s / 8.2 s | $0 |
+| single (one reviewer) | 100% | 97% | 0.99 (met) | 0% (met) | 100% (met) | 8.5 s / 11.1 s | $0.0087 |
+| multi (triage, specialists, verifier, judge) | 90% | 100% | 0.95 (met) | 0% (met) | 100% (met) | 16.5 s / 22.2 s | $0.0110 |
 
-Report the held-out split as the headline (the tuning split was used to write the prompts), run three
-times and give the spread, and compare against the `static` row: the LLM layer is worth it only if it
-adds recall without breaking the precision and false-positive targets.
+Held-out split (24 cases, never used to write prompts): single F1 1.00, multi F1 0.95, static F1 0.35.
+Recall by area for multi: security 17/17, logic 14/14, quality 6/6.
+
+What this shows, honestly:
+- The LLM layer is what makes the targets reachable: static analysis alone stays at F1 0.32.
+- Both LLM pipelines meet every BRD target (F1, false-positive rate, grounding, latency well under
+  the 60 s webhook-to-comment bound, cost far under the $0.50 cap).
+- On this small dataset the **single reviewer scored higher F1 than the multi-agent pipeline**
+  (0.99 vs 0.95). Multi found every bug (recall 100%) but posted 4 extra comments that were not
+  labelled bugs (the correctness specialist 2, the tests specialist 1, Semgrep 1), so its
+  precision is 90%. The cases are small (one or two bugs each); multi's advantage, depth on larger
+  and mixed PRs, is not exercised by this dataset. This is a limitation of the dataset, stated here
+  rather than tuned away.
+- One pass only: the spread over repeated runs, `multi-mcp` and the PR-Agent baseline with a real
+  model are not yet measured (commands in `docs/report/bench.md`).
 
 ### 8.4 SLA
 The spec's SLAs (static P95 < 30 s for diffs under 500 lines; agent fan-out P95 < 15 s;
@@ -473,7 +480,7 @@ live: `docs/DEPLOY.md`. Status: smoke-tested on the build server; not yet public
 | 1 GitHub App + webhook | built; not yet live |
 | 2 Diff parsing and context | built |
 | 3 Semgrep + CodeQL | built (CodeQL opt-in) |
-| 4 Multi-agent review | built (default); not yet run on a real model |
+| 4 Multi-agent review | built (default); measured with real models (section 8.3) |
 | 5 Aggregation and dedup | built |
 | 6 Evidence-grounded inline comments | built; not yet posted to a real PR |
 | 7 Human resolve workflow | built |
