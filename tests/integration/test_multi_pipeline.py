@@ -433,3 +433,33 @@ class TestLearningsSuppressRepeat:
         finally:
             monkeypatch.delenv("IDO_PIPELINE")
             get_settings.cache_clear()
+
+
+class TestInjectionNote:
+    """The PR note about instruction-like text appears only when the deterministic scan of the
+    PR title/description finds it, never because a model flagged ordinary code (13 Nov live run)."""
+
+    def test_model_flag_alone_does_not_post_the_note(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import tests.integration.test_multi_pipeline as mod
+
+        original = mod._specialist_response
+
+        def flagged(role: str) -> dict:
+            out = dict(original(role))
+            out["injection_flag"] = True
+            return out
+
+        monkeypatch.setattr(mod, "_specialist_response", flagged)
+        result, fake_gh = _run(db_session, monkeypatch, _make_llm())
+        assert result.posted is True
+        bodies = [c["body"] for c in fake_gh.calls if c["op"] == "post_review"]
+        assert bodies and all("Instruction-like content" not in b for b in bodies)
+        # the model's flag is still recorded for the audit trail
+        events = [
+            a
+            for a in db_session.scalars(select(AuditEvent))
+            if a.action == "specialists_completed"
+        ]
+        assert events and events[-1].payload["model_injection_flag"] is True
