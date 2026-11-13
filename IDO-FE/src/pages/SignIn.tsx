@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { PaletteSwitcher } from "../components/PaletteSwitcher";
 import { ArrowLeft, KeyRound, Loader2, ShieldCheck, Workflow } from "lucide-react";
 import { ApiError } from "../api";
 import { href } from "../lib";
@@ -37,17 +38,18 @@ export function SignIn() {
   return (
     <main className="relative grid min-h-full place-items-center px-4 py-12">
       <div aria-hidden className="ido-backdrop" />
+      <PaletteSwitcher className="!absolute right-4 top-4" />
       <div className="rise w-full max-w-md">
         <div className="card rounded-3xl p-7 sm:p-10">
-          <p className="text-center text-5xl font-medium tracking-tight text-white">Ido</p>
+          <p className="wordmark gradient-text text-center text-6xl font-semibold tracking-tight">Ido</p>
           <p className="eyebrow mt-3 text-center">Beyond linting. Into reasoning.</p>
-          <h1 className="mt-8 text-xl font-medium text-white">Sign in to the review dashboard</h1>
-          <p className="mt-2 text-sm leading-relaxed text-white/70">
+          <h1 className="mt-8 text-xl font-medium text-fg">Sign in to the review dashboard</h1>
+          <p className="mt-2 text-sm leading-relaxed text-fg/80">
             The dashboard is for team leads and repository owners: every repository and pull request Ido has
             reviewed, the decisions people made on its findings, and how accurate it has measured.
           </p>
           <form onSubmit={submit} className="mt-6 space-y-3" noValidate>
-            <label htmlFor="api-key" className="block text-sm font-medium text-white">
+            <label htmlFor="api-key" className="block text-sm font-medium text-fg">
               API key
             </label>
             <input
@@ -63,7 +65,7 @@ export function SignIn() {
               className="input w-full font-mono"
             />
             {error && (
-              <p id="signin-error" role="alert" className="text-sm text-rose-300">
+              <p id="signin-error" role="alert" className="text-sm text-danger">
                 {error}
               </p>
             )}
@@ -72,19 +74,19 @@ export function SignIn() {
               {busy ? "Checking…" : "Sign in"}
             </button>
           </form>
-          <div id="signin-help" className="mt-6 space-y-3 border-t border-white/10 pt-5 text-xs leading-relaxed text-white/65">
+          <div id="signin-help" className="mt-6 space-y-3 border-t border-fg/10 pt-5 text-xs leading-relaxed text-fg/80">
             <p className="flex gap-2">
               <KeyRound aria-hidden size={14} className="mt-0.5 shrink-0" />
               <span>
-                <span className="text-white/85">Where the key comes from:</span> your Ido administrator creates one
-                for your GitHub login with <code className="text-white/85">ido keys create &lt;login&gt;</code>. Your
+                <span className="text-fg/85">Where the key comes from:</span> your Ido administrator creates one
+                for your GitHub login with <code className="text-fg/85">ido keys create &lt;login&gt;</code>. Your
                 role (viewer, reviewer or admin) decides what you can do.
               </span>
             </p>
             <p className="flex gap-2">
               <ShieldCheck aria-hidden size={14} className="mt-0.5 shrink-0" />
               <span>
-                <span className="text-white/85">Where it stays:</span> only in this browser tab, and it is forgotten
+                <span className="text-fg/85">Where it stays:</span> only in this browser tab, and it is forgotten
                 when the tab closes. It is sent to the Ido API and nowhere else.
               </span>
             </p>

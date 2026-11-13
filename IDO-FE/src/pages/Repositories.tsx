@@ -8,24 +8,24 @@ import type { Installation, Summary } from "../types";
 function InstallStatus({ inst }: { inst: Installation }) {
   if (inst.status === "suspended")
     return (
-      <span className="inline-flex items-center gap-1.5 text-amber-200">
+      <span className="inline-flex items-center gap-1.5 text-warn">
         <PauseCircle aria-hidden size={14} /> App suspended on GitHub
       </span>
     );
   if (inst.status === "removed")
     return (
-      <span className="inline-flex items-center gap-1.5 text-rose-300">
+      <span className="inline-flex items-center gap-1.5 text-danger">
         <CircleAlert aria-hidden size={14} /> App removed from GitHub
       </span>
     );
   if (!inst.webhookActive)
     return (
-      <span className="inline-flex items-center gap-1.5 text-amber-200">
+      <span className="inline-flex items-center gap-1.5 text-warn">
         <CircleAlert aria-hidden size={14} /> Installed, no webhook event yet
       </span>
     );
   return (
-    <span className="inline-flex items-center gap-1.5 text-emerald-300">
+    <span className="inline-flex items-center gap-1.5 text-ok">
       <CheckCircle2 aria-hidden size={14} />
       <span>
         <Term k="webhook" align="left">
@@ -45,18 +45,18 @@ function DismissalByCategory({ rows }: { rows: Summary["humanDismissalRateByCate
       <h2 id="by-category" className="eyebrow mb-1">
         Where reviewers disagree with Ido
       </h2>
-      <p className="mb-3 text-sm text-white/65">
+      <p className="mb-3 text-sm text-fg/80">
         Per category, the share of decided findings that reviewers dismissed or marked false positive. A long bar is a
         category where Ido is noisy.
       </p>
-      <ul className="card divide-y divide-white/10">
+      <ul className="card divide-y divide-fg/10">
         {decided.map((r) => (
           <li key={r.category} className="grid grid-cols-[7rem_1fr_3.5rem] items-center gap-3 px-4 py-3 text-sm sm:grid-cols-[10rem_1fr_4rem]">
-            <span className="capitalize text-white">{r.category}</span>
-            <span aria-hidden className="h-1.5 overflow-hidden rounded-full bg-white/10">
-              <span className="block h-full rounded-full bg-white/70" style={{ width: `${(r.dismissalRate ?? 0) * 100}%` }} />
+            <span className="capitalize text-fg">{r.category}</span>
+            <span aria-hidden className="h-1.5 overflow-hidden rounded-full bg-fg/10">
+              <span className="block h-full rounded-full bg-fg/70" style={{ width: `${(r.dismissalRate ?? 0) * 100}%` }} />
             </span>
-            <span className="text-right tabular-nums text-white/85">
+            <span className="text-right tabular-nums text-fg/85">
               {pct(r.dismissalRate)}
               <span className="sr-only">
                 {" "}
@@ -128,7 +128,7 @@ export function Repositories() {
           Search repositories
         </label>
         <div className="relative flex-1">
-          <Search aria-hidden size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/50" />
+          <Search aria-hidden size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-fg/80" />
           <input
             id="repo-search"
             className="input w-full pl-10"
@@ -164,11 +164,11 @@ export function Repositories() {
               {repos.data.data.map((r) => (
                 <li key={r.id} className="card card-hover p-5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <a className="group inline-flex items-center gap-1 text-lg font-medium text-white" href={href("/pulls", { repo: r.id })}>
-                      <span className="break-all underline decoration-transparent underline-offset-4 transition group-hover:decoration-white/60">
+                    <a className="group inline-flex items-center gap-1 text-lg font-medium text-fg" href={href("/pulls", { repo: r.id })}>
+                      <span className="break-all underline decoration-transparent underline-offset-4 transition group-hover:decoration-fg/60">
                         {r.fullName}
                       </span>
-                      <ArrowUpRight aria-hidden size={16} className="text-white/60 transition group-hover:text-white" />
+                      <ArrowUpRight aria-hidden size={16} className="text-fg/80 transition group-hover:text-fg" />
                     </a>
                     {r.demo && <span className="tag">Demo data</span>}
                     {!r.active && <span className="tag">Inactive</span>}
@@ -176,7 +176,7 @@ export function Repositories() {
                   <p className="mt-1.5 text-sm">
                     <InstallStatus inst={r.installation} />
                   </p>
-                  <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-white/10 pt-4 text-sm">
+                  <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-fg/10 pt-4 text-sm">
                     <div>
                       <dt className="eyebrow !tracking-[0.14em]">Pull requests</dt>
                       <dd className="mt-1 text-xl font-medium tabular-nums">{r.pullRequestCount}</dd>
@@ -190,7 +190,7 @@ export function Repositories() {
                       <dd className="mt-1 text-sm font-medium leading-7">{timeAgo(r.lastActivityAt)}</dd>
                     </div>
                   </dl>
-                  <p className="mt-3 text-xs text-white/60">
+                  <p className="mt-3 text-xs text-fg/80">
                     Installed on {r.installation.account} · default branch <code>{r.defaultBranch}</code>
                   </p>
                 </li>
@@ -208,20 +208,20 @@ export function Repositories() {
           <h2 id="recent" className="eyebrow mb-1">
             Recent reviewer decisions
           </h2>
-          <p className="mb-3 text-sm text-white/65">
+          <p className="mb-3 text-sm text-fg/80">
             The latest things people did. The full history is in the{" "}
             <a className="link" href={href("/audit")}>
               audit trail
             </a>
             .
           </p>
-          <ul className="card divide-y divide-white/10">
+          <ul className="card divide-y divide-fg/10">
             {s.recentActivity.map((e) => (
               <li key={e.id} className="flex flex-wrap items-baseline gap-x-2 px-4 py-2.5 text-sm">
-                <span className="font-medium text-white">{e.actor.replace(/^user:/, "")}</span>
-                <span className="text-white/70">{actionLabel(e.action)}</span>
-                {typeof e.payload.finding === "string" && <code className="text-xs text-white/80">{e.payload.finding}</code>}
-                <span className="ml-auto text-xs text-white/60">{timeAgo(e.occurredAt)}</span>
+                <span className="font-medium text-fg">{e.actor.replace(/^user:/, "")}</span>
+                <span className="text-fg/80">{actionLabel(e.action)}</span>
+                {typeof e.payload.finding === "string" && <code className="text-xs text-fg/80">{e.payload.finding}</code>}
+                <span className="ml-auto text-xs text-fg/80">{timeAgo(e.occurredAt)}</span>
               </li>
             ))}
           </ul>
