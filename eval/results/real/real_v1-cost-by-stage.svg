@@ -1,0 +1,60 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='800' height='362' viewBox='0 0 800 362' role='img' aria-label='Where the money goes: USD per review by stage'>
+<title>Where the money goes: USD per review by stage</title>
+<rect width='100%' height='100%' fill='#fcfcfb'/>
+<text x='16' y='26' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='15' font-weight='600' fill='#0b0b0b'>Where the money goes: USD per review by stage</text>
+<rect x='16' y='40' width='10' height='10' rx='2' fill='#2a78d6'/>
+<text x='31' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>reviewer</text>
+<rect x='176' y='40' width='10' height='10' rx='2' fill='#eb6834'/>
+<text x='191' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>verifier</text>
+<rect x='336' y='40' width='10' height='10' rx='2' fill='#1baf7a'/>
+<text x='351' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>specialist:security</text>
+<rect x='496' y='40' width='10' height='10' rx='2' fill='#eda100'/>
+<text x='511' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>specialist:correctness</text>
+<rect x='16' y='62' width='10' height='10' rx='2' fill='#e87ba4'/>
+<text x='31' y='71' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>specialist:tests</text>
+<rect x='176' y='62' width='10' height='10' rx='2' fill='#008300'/>
+<text x='191' y='71' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>judge</text>
+<rect x='336' y='62' width='10' height='10' rx='2' fill='#6250d6'/>
+<text x='351' y='71' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>triage</text>
+<text x='162' y='99' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b' text-anchor='end'>single Sonnet</text>
+<rect x='170.0' y='84' width='397.4' height='22' fill='#2a78d6'><title>single Sonnet - reviewer: $0.01011/review</title></rect>
+<text x='575.4' y='99' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>$0.0101</text>
+<text x='162' y='133' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b' text-anchor='end'>single Sonnet r2</text>
+<rect x='170.0' y='118' width='410.8' height='22' fill='#2a78d6'><title>single Sonnet r2 - reviewer: $0.01045/review</title></rect>
+<text x='588.8' y='133' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>$0.0105</text>
+<text x='162' y='167' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b' text-anchor='end'>single Haiku</text>
+<rect x='170.0' y='152' width='37.9' height='22' fill='#2a78d6'><title>single Haiku - reviewer: $0.00101/review</title></rect>
+<text x='215.9' y='167' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>$0.0010</text>
+<text x='162' y='201' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b' text-anchor='end'>single Haiku r2</text>
+<rect x='170.0' y='186' width='38.6' height='22' fill='#2a78d6'><title>single Haiku r2 - reviewer: $0.00103/review</title></rect>
+<text x='216.6' y='201' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>$0.0010</text>
+<text x='162' y='235' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b' text-anchor='end'>multi</text>
+<rect x='170.0' y='220' width='188.1' height='22' fill='#eb6834'><title>multi - verifier: $0.00481/review</title></rect>
+<rect x='360.1' y='220' width='266.4' height='22' fill='#1baf7a'><title>multi - specialist:security: $0.00680/review</title></rect>
+<rect x='628.5' y='220' width='25.6' height='22' fill='#eda100'><title>multi - specialist:correctness: $0.00070/review</title></rect>
+<rect x='656.1' y='220' width='14.9' height='22' fill='#e87ba4'><title>multi - specialist:tests: $0.00043/review</title></rect>
+<rect x='672.9' y='220' width='6.6' height='22' fill='#008300'><title>multi - judge: $0.00022/review</title></rect>
+<rect x='681.5' y='220' width='6.0' height='22' fill='#6250d6'><title>multi - triage: $0.00020/review</title></rect>
+<rect x='689.5' y='220' width='1.0' height='22' fill='#e4e3df'><title>multi - specialist:performance: $0.00001/review</title></rect>
+<text x='696.0' y='235' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>$0.0132</text>
+<text x='162' y='269' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b' text-anchor='end'>multi Haiku-security</text>
+<rect x='170.0' y='254' width='180.5' height='22' fill='#eb6834'><title>multi Haiku-security - verifier: $0.00462/review</title></rect>
+<rect x='352.5' y='254' width='18.8' height='22' fill='#1baf7a'><title>multi Haiku-security - specialist:security: $0.00053/review</title></rect>
+<rect x='373.3' y='254' width='25.8' height='22' fill='#eda100'><title>multi Haiku-security - specialist:correctness: $0.00070/review</title></rect>
+<rect x='401.1' y='254' width='14.8' height='22' fill='#e87ba4'><title>multi Haiku-security - specialist:tests: $0.00042/review</title></rect>
+<rect x='417.8' y='254' width='6.3' height='22' fill='#008300'><title>multi Haiku-security - judge: $0.00021/review</title></rect>
+<rect x='426.1' y='254' width='6.0' height='22' fill='#6250d6'><title>multi Haiku-security - triage: $0.00020/review</title></rect>
+<rect x='434.1' y='254' width='1.0' height='22' fill='#e4e3df'><title>multi Haiku-security - specialist:performance: $0.00001/review</title></rect>
+<rect x='434.7' y='254' width='1.0' height='22' fill='#e4e3df'><title>multi Haiku-security - specialist:concurrency: $0.00000/review</title></rect>
+<text x='440.8' y='269' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>$0.0067</text>
+<text x='162' y='303' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b' text-anchor='end'>multi all-Haiku</text>
+<rect x='170.0' y='288' width='17.1' height='22' fill='#eb6834'><title>multi all-Haiku - verifier: $0.00048/review</title></rect>
+<rect x='189.1' y='288' width='20.0' height='22' fill='#1baf7a'><title>multi all-Haiku - specialist:security: $0.00056/review</title></rect>
+<rect x='211.2' y='288' width='24.9' height='22' fill='#eda100'><title>multi all-Haiku - specialist:correctness: $0.00068/review</title></rect>
+<rect x='238.0' y='288' width='14.7' height='22' fill='#e87ba4'><title>multi all-Haiku - specialist:tests: $0.00042/review</title></rect>
+<rect x='254.7' y='288' width='6.0' height='22' fill='#008300'><title>multi all-Haiku - judge: $0.00020/review</title></rect>
+<rect x='262.7' y='288' width='5.9' height='22' fill='#6250d6'><title>multi all-Haiku - triage: $0.00020/review</title></rect>
+<rect x='270.6' y='288' width='1.0' height='22' fill='#e4e3df'><title>multi all-Haiku - specialist:performance: $0.00001/review</title></rect>
+<rect x='271.0' y='288' width='1.0' height='22' fill='#e4e3df'><title>multi all-Haiku - specialist:concurrency: $0.00000/review</title></rect>
+<text x='277.2' y='303' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>$0.0026</text>
+</svg>

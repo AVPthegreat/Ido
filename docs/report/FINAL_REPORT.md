@@ -401,13 +401,43 @@ What this shows, honestly:
   and mixed PRs, is not exercised by this dataset. This is a limitation of the dataset, stated here
   rather than tuned away.
 - One pass only: the spread over repeated runs, `multi-mcp` and the PR-Agent baseline with a real
-  model are not yet measured (commands in `docs/report/bench.md`).
+  model are not yet measured on bench_v1 (commands in `docs/report/bench.md`); PR-Agent and
+  repeated runs are measured on real-world PRs in 8.5.
 
 ### 8.4 SLA
 The spec's SLAs (static P95 < 30 s for diffs under 500 lines; agent fan-out P95 < 15 s;
 webhook-to-comment < 60 s) can only be measured on the deployed system with a real model; the audit
 trail's timestamps give webhook-to-comment per job. Semgrep took 2 to 4 s per PR on the fixtures;
 CodeQL 13 to 28 s per language, which is why it is opt-in.
+
+### 8.5 Real-world evaluation (measured 13 Nov 2026)
+
+To check the synthetic numbers against real code, we built `eval/datasets/real_v1`. It has 87
+pull requests from 52 public projects (Python, JavaScript, TypeScript). 60 are reversed security
+fixes taken from the GitHub Advisory Database, so each PR re-introduces the real bug; 27 are clean
+merged commits. Every configuration reviewed all 87 PRs with the real model. Full analysis:
+[`docs/report/real_world.md`](real_world.md). Tables and charts: `eval/results/real/`.
+
+| Configuration | Precision | Recall | F1 | Clean PRs flagged | Cost / PR |
+|---|---|---|---|---|---|
+| static (Semgrep) | n/a | 0% | 0.00 | 0% | $0 |
+| single, Sonnet (2 runs) | 85% / 84% | 73% / 70% | 0.79 / 0.76 | 11% | $0.0101 |
+| single, Haiku (2 runs) | 83% / 90% | 73% / 73% | 0.78 / 0.81 | 11% / 4% | $0.0010 |
+| multi (default routing) | 86% | 70% | 0.77 | 15% | $0.0132 |
+| multi, all Haiku | 82% | 67% | 0.73 | 11% | $0.0026 |
+| PR-Agent (Sonnet) | 51% | 93% | 0.66 | 70% | $0.0122 |
+
+- Real code is harder: F1 falls from 0.95-0.99 (bench_v1) to 0.76-0.81. The single reviewer
+  still meets the 0.75 target.
+- PR-Agent finds more of the bugs but flags 70% of clean PRs. Ido's precision stays at 83-90%.
+- Static analysis found none of the real bugs. Ido's 16 Semgrep rules match application sink
+  patterns (SQL strings, `shell=True`, `eval`, unsafe YAML), and these library-internal bugs have
+  no such sink.
+- **Cost:** single on Haiku matches single on Sonnet within run-to-run noise at a tenth of the cost
+  ($0.001 per review). We recommend it as the default; the code default was not changed. It
+  missed one logic bug more on average (3-4 of 7 against 4-5 of 7).
+- Limits: 87 PRs, at most two runs per configuration, file excerpts only, and "clean" means no
+  known bug. Total spend: about $5.10.
 
 ## 9. Security
 

@@ -4,9 +4,12 @@
 
 `runs.json` lists the measured runs: [{"label", "json", "config", "what"}], where
 `json` is a report written by `ido eval run` and `config` the configuration key
-inside it. Writes eval/results/real/summary.json, results.md and the charts
-(plain SVG, no plotting library needed). Every number comes from those reports;
-nothing is re-scored or estimated here.
+inside it (optional "variant": runs with the same variant are repeats). Writes
+eval/results/real/summary.json, results.md and the charts (plain SVG, no
+plotting library needed). Every number comes from those reports, except one
+clearly labelled sensitivity table: the same posted comments re-scored with
+each comment reduced to its FIRST line (so a comment spanning a wide range can
+not match a bug just by covering it).
 """
 
 from __future__ import annotations
@@ -29,6 +32,26 @@ def pct(v: float | None) -> str:
 
 def num(v: float | None, fmt: str = "{:.3f}") -> str:
     return "n/a" if v is None else fmt.format(v)
+
+
+DATASET = Path(__file__).resolve().parents[1] / "eval" / "datasets" / "real_v1" / "cases"
+
+
+def start_line_rescore(row: dict) -> dict:
+    """P/R/F1 when every posted comment is reduced to its first line."""
+    from ido.bench.metrics import match
+
+    tp = posted = bugs = 0
+    for case in row["cases"]:
+        gt = json.loads((DATASET / f"{case['case_id']}.json").read_text())["ground_truth"]
+        points = [{**f, "line_end": f["line_start"]} for f in case["posted"]]
+        tp += len(match(gt, points))
+        posted += len(points)
+        bugs += len(gt)
+    p = tp / posted if posted else None
+    r = tp / bugs if bugs else None
+    f1 = 2 * p * r / (p + r) if p and r else 0.0
+    return {"tp": tp, "posted": posted, "bugs": bugs, "precision": p, "recall": r, "f1": f1}
 
 
 def load(runs: list[dict]) -> list[dict]:
@@ -64,12 +87,14 @@ def grouped_bars(
     width = max(560, left + len(groups) * group_w + 24)
     height = top + plot_h + 96
     body = []
+    x = 16
     for i, name in enumerate(series):  # legend, one row above the plot
-        x = 16 + i * 150
         body.append(f"<rect x='{x}' y='40' width='10' height='10' rx='2' fill='{SERIES[i]}'/>")
         body.append(
             f"<text x='{x + 15}' y='49' {FONT} font-size='12' fill='{INK2}'>{escape(name)}</text>"
         )
+        x += 15 + 7 * len(name) + 22
+    width = max(width, x + 16)
     for t in range(0, 101, 25):
         y = top + plot_h - plot_h * t / 100
         body.append(f"<line x1='{left}' x2='{width - 16}' y1='{y}' y2='{y}' stroke='{GRID}'/>")
@@ -108,8 +133,8 @@ def scatter_cost_f1(rows: list[dict], path: Path) -> None:
     ]
     left, top, w, h = 70, 50, 560, 300
     width, height = left + w + 200, top + h + 60
-    lo = math.floor(math.log10(min(p[1] for p in pts)))
-    hi = math.ceil(math.log10(max(p[1] for p in pts)))
+    lo = math.floor(math.log10(min(p[1] for p in pts)) - 0.15)
+    hi = math.ceil(math.log10(max(p[1] for p in pts)) + 0.15)
     span = max(1, hi - lo)
 
     def px(c: float) -> float:
@@ -216,6 +241,8 @@ def stage_bars(rows: list[dict], path: Path) -> None:
 def main() -> None:
     runs = json.loads(Path(sys.argv[1]).read_text())
     rows = load(runs)
+    for r in rows:
+        r["start_line"] = start_line_rescore(r)
     OUT.mkdir(parents=True, exist_ok=True)
     labels = [r["label"] for r in rows]
     grouped_bars(
@@ -270,6 +297,8 @@ def main() -> None:
                     "by_project",
                     "cost_by_stage",
                     "by_agent",
+                    "start_line",
+                    "variant",
                 )
             }
             for r in rows
@@ -374,6 +403,44 @@ def main() -> None:
                 f"| {r['label']} | {s} | {c['calls']} | {c['prompt_tokens']} | {c['completion_tokens']} | "
                 f"{c['cost_usd'] / n:.5f} | {pct(c['share'])} |"
             )
+    md += [
+        "",
+        "## Sensitivity: comments scored by their first line only",
+        "",
+        "Same comments, but a comment's line range is cut to its first line before matching.",
+        "A reviewer that marks wide ranges loses the matches it got only by covering a bug.",
+        "",
+        "| run | TP (normal) | TP (first line) | P | R | F1 (first line) | F1 (normal) |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for r in rows:
+        s1 = r["start_line"]
+        md.append(
+            f"| {r['label']} | {r['overall']['tp']} | {s1['tp']} | {pct(s1['precision'])} | "
+            f"{pct(s1['recall'])} | {num(s1['f1'])} | {num(r['overall']['f1'])} |"
+        )
+    variants: dict[str, list[dict]] = {}
+    for r in rows:
+        variants.setdefault(r.get("variant") or r["label"], []).append(r)
+    md += [
+        "",
+        "## Run-to-run variance (repeats of the same configuration)",
+        "",
+        "| configuration | runs | F1 per run | recall per run | USD/review per run |",
+        "|---|---|---|---|---|",
+    ]
+    for name, rs in variants.items():
+        if len(rs) < 2:
+            continue
+        md.append(
+            f"| {name} | {len(rs)} | "
+            + ", ".join(num(x["overall"]["f1"]) for x in rs)
+            + " | "
+            + ", ".join(pct(x["overall"]["recall"]) for x in rs)
+            + " | "
+            + ", ".join(num(x["overall"]["cost_usd_per_review"], "{:.4f}") for x in rs)
+            + " |"
+        )
     md += [
         "",
         "## Charts",
