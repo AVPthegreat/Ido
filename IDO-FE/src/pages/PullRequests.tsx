@@ -50,7 +50,7 @@ export function PullRequests() {
           Search pull requests
         </label>
         <div className="relative flex-1">
-          <Search aria-hidden size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-fg/70" />
+          <Search aria-hidden size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-fg/80" />
           <input
             id="pr-search"
             className="input w-full pl-10"
@@ -90,7 +90,7 @@ export function PullRequests() {
                     <a className="text-[15px] font-medium text-fg after:absolute after:inset-0 after:content-['']" href={href(`/pulls/${pr.id}`)}>
                       {pr.title}
                     </a>
-                    <p className="mt-1 truncate text-xs text-fg/70">
+                    <p className="mt-1 truncate text-xs text-fg/80">
                       {pr.repository.fullName} <span className="text-fg/80">#{pr.number}</span> · by{" "}
                       {pr.author || "unknown"} · updated {timeAgo(pr.updatedAt)}
                     </p>
@@ -104,7 +104,7 @@ export function PullRequests() {
                         </span>
                       </span>
                     ))}
-                    {pr.findingCounts.total === 0 && <span className="text-xs text-fg/70">No findings</span>}
+                    {pr.findingCounts.total === 0 && <span className="text-xs text-fg/80">No findings</span>}
                     <ReviewStateBadge state={pr.reviewState} />
                     <ChevronRight aria-hidden size={16} className="hidden text-fg/40 transition group-hover:text-fg sm:block" />
                   </div>

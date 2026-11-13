@@ -25,7 +25,7 @@ function ReviewSummary({ p }: { p: PRDetail }) {
   const r = p.latestReview;
   if (!r)
     return (
-      <div className="card p-5 text-sm text-fg/70">
+      <div className="card p-5 text-sm text-fg/80">
         <p className="eyebrow mb-1">Latest review</p>
         Not reviewed yet. Ido reviews a pull request when it is opened or updated
         {" "}(or when someone with reviewer rights presses Re-run review).
@@ -37,7 +37,7 @@ function ReviewSummary({ p }: { p: PRDetail }) {
         <h2 id="review-summary" className="eyebrow flex items-center gap-1.5">
           <Sparkles aria-hidden size={13} /> Latest review summary
         </h2>
-        <span className="text-xs text-fg/70">
+        <span className="text-xs text-fg/80">
           {PIPELINE_LABEL[r.pipeline] ?? r.pipeline} · commit <code>{r.commitSha.slice(0, 7)}</code> ·{" "}
           {r.createdAt ? timeAgo(r.createdAt) : "time unknown"}
           {r.commentId ? " · posted on GitHub" : ""}
@@ -120,14 +120,14 @@ export function PullRequestDetail({ id }: { id: number }) {
         <div className="min-w-0 flex-1">
           <p className="eyebrow mb-2">Pull request #{p.number}</p>
           <h1 className="text-2xl font-medium tracking-tight text-fg sm:text-3xl">
-            {p.title} <span className="text-fg/70">#{p.number}</span>
+            {p.title} <span className="text-fg/80">#{p.number}</span>
           </h1>
-          <p className="mt-2 break-words text-sm text-fg/75">
+          <p className="mt-2 break-words text-sm text-fg/80">
             by {p.author || "unknown"} · <code className="text-fg/80">{p.headRef || "head"}</code> →{" "}
             <code className="text-fg/80">{p.baseRef || "base"}</code> · head <code className="text-fg/80">{p.headSha.slice(0, 7)}</code> ·
             updated {timeAgo(p.updatedAt)}
           </p>
-          <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-fg/70">
+          <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-fg/80">
             What Ido found in this pull request. Each finding shows its evidence, who found it and whether the verifier
             agreed; reviewers decide what happens to it.
           </p>
@@ -160,11 +160,11 @@ export function PullRequestDetail({ id }: { id: number }) {
             </div>
           ))}
           <div className="card flex items-center justify-between p-3">
-            <dt className="text-xs text-fg/70">Agent findings</dt>
+            <dt className="text-xs text-fg/80">Agent findings</dt>
             <dd className="text-xl font-medium tabular-nums">{counts.bySource.agent ?? 0}</dd>
           </div>
           <div className="card flex items-center justify-between p-3">
-            <dt className="text-xs text-fg/70">Static-tool findings</dt>
+            <dt className="text-xs text-fg/80">Static-tool findings</dt>
             <dd className="text-xl font-medium tabular-nums">{counts.bySource.tool ?? 0}</dd>
           </div>
         </dl>
@@ -224,7 +224,7 @@ export function PullRequestDetail({ id }: { id: number }) {
               <summary className="flex cursor-pointer items-center gap-2 text-fg/80 hover:text-fg">
                 <HelpCircle aria-hidden size={15} /> How to read a finding, and what the decisions mean
               </summary>
-              <div className="mt-3 grid gap-4 text-fg/70 md:grid-cols-2">
+              <div className="mt-3 grid gap-4 text-fg/80 md:grid-cols-2">
                 <ul className="space-y-1.5">
                   <li>
                     <span className="text-fg">Severity:</span> critical, high, medium or low: how bad it is if it ships.
@@ -247,7 +247,7 @@ export function PullRequestDetail({ id }: { id: number }) {
                       <dt className="inline text-fg">{d.label}:</dt> <dd className="inline">{d.meaning}</dd>
                     </div>
                   ))}
-                  <p className="text-xs text-fg/70">Every decision needs a reason and is kept in the audit trail.</p>
+                  <p className="text-xs text-fg/80">Every decision needs a reason and is kept in the audit trail.</p>
                 </dl>
               </div>
             </details>
@@ -272,7 +272,7 @@ export function PullRequestDetail({ id }: { id: number }) {
                 <section key={name} aria-label={`${name} findings`} className="mb-8">
                   <h2 className="mb-3 flex items-center gap-2 text-sm font-medium capitalize text-fg">
                     {groupBy === "severity" ? <SeverityBadge severity={name} /> : name}
-                    <span className="font-normal text-fg/70">({items.length})</span>
+                    <span className="font-normal text-fg/80">({items.length})</span>
                   </h2>
                   <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
                     {items.map((f) => (
@@ -297,14 +297,14 @@ export function PullRequestDetail({ id }: { id: number }) {
             </Empty>
           ) : (
             <>
-              <p className="mb-3 text-sm text-fg/75">
+              <p className="mb-3 text-sm text-fg/80">
                 Each job is one run of the review pipeline on one commit. A failed job is retried; its error is shown
                 here.
               </p>
               <div className="card overflow-x-auto">
                 <table className="w-full min-w-[560px] text-left text-sm">
                   <caption className="sr-only">Review jobs, newest first</caption>
-                  <thead className="border-b border-fg/10 text-[11px] uppercase tracking-[0.16em] text-fg/70">
+                  <thead className="border-b border-fg/10 text-[11px] uppercase tracking-[0.16em] text-fg/80">
                     <tr>
                       <th scope="col" className="px-4 py-3 font-medium">Status</th>
                       <th scope="col" className="px-4 py-3 font-medium">Trigger</th>

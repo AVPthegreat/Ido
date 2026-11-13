@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { FolderGit2, GitPullRequest, Gauge, History, LogIn, LogOut, Workflow } from "lucide-react";
 import { useSession } from "../session";
+import { PaletteSwitcher } from "./PaletteSwitcher";
 import { href, useRoute } from "../lib";
 
 export const NAV = [
@@ -50,6 +51,7 @@ export function Layout({ children }: { children: ReactNode }) {
             {links(false)}
           </nav>
           <div className="ml-auto flex items-center gap-2 text-sm">
+            <PaletteSwitcher />
             {me ? (
               <>
                 <span className="hidden items-center gap-2 rounded-full border border-fg/12 bg-fg/[0.04] py-1 pl-1 pr-3 text-fg/80 sm:inline-flex">
@@ -60,7 +62,7 @@ export function Layout({ children }: { children: ReactNode }) {
                     {me.login.slice(0, 1)}
                   </span>
                   {me.login}
-                  <span className="text-[10px] uppercase tracking-[0.18em] text-fg/70">
+                  <span className="text-[10px] uppercase tracking-[0.18em] text-fg/80">
                     {ROLE_LABEL[me.role] ?? me.role}
                   </span>
                 </span>
@@ -87,7 +89,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 outline-none sm:px-6 sm:py-10">
         {children}
       </main>
-      <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-fg/10 px-4 py-6 text-xs text-fg/70 sm:px-6">
+      <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-fg/10 px-4 py-6 text-xs text-fg/80 sm:px-6">
         <p>
           <span className="uppercase tracking-[0.2em]">Beyond linting. Into reasoning.</span>
         </p>

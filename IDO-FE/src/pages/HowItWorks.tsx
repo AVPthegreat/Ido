@@ -31,7 +31,7 @@ export function FlowSteps() {
               <span className="eyebrow">Step {i + 1}</span>
             </div>
             <h3 className="mt-4 text-base font-medium text-fg">{step.title}</h3>
-            <p className="mt-1.5 text-sm leading-relaxed text-fg/70">{step.body}</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-fg/80">{step.body}</p>
           </li>
         );
       })}
@@ -53,7 +53,7 @@ export function HowItWorks() {
           The review, step by step
         </h2>
         <FlowSteps />
-        <p className="mt-4 text-sm leading-relaxed text-fg/75">
+        <p className="mt-4 text-sm leading-relaxed text-fg/80">
           Ido usually answers within about a minute. Large changes (over 1,000 changed lines or 20 files) get static
           analysis only, and the summary on the pull request says why. If the daily or monthly spending cap is reached,
           reviews fall back to static analysis the same way.
@@ -68,7 +68,7 @@ export function HowItWorks() {
           <div className="card p-6">
             <Code2 aria-hidden size={20} className="text-fg/80" />
             <h3 className="mt-3 text-lg font-medium text-fg">Developers work on the pull request</h3>
-            <p className="mt-2 text-sm leading-relaxed text-fg/70">
+            <p className="mt-2 text-sm leading-relaxed text-fg/80">
               Everything a developer needs arrives on GitHub: inline comments on the changed lines, one summary, and
               reply commands such as <code className="text-fg/85">/ido resolve F-XXXXX &lt;reason&gt;</code>. They
               never have to open this dashboard.
@@ -77,7 +77,7 @@ export function HowItWorks() {
           <div className="card p-6">
             <LayoutDashboard aria-hidden size={20} className="text-fg/80" />
             <h3 className="mt-3 text-lg font-medium text-fg">Leads and owners see the whole picture here</h3>
-            <ul className="mt-2 space-y-1.5 text-sm leading-relaxed text-fg/70">
+            <ul className="mt-2 space-y-1.5 text-sm leading-relaxed text-fg/80">
               <li>
                 <span className="text-fg">Overview:</span> every repository and pull request, and what is still open.
               </li>
@@ -107,11 +107,11 @@ export function HowItWorks() {
           ].map(([name, text]) => (
             <div key={name} className="grid gap-1 px-5 py-3.5 sm:grid-cols-[12rem_1fr] sm:gap-4">
               <dt className="text-sm font-medium text-fg">{name}</dt>
-              <dd className="text-sm text-fg/70">{text}</dd>
+              <dd className="text-sm text-fg/80">{text}</dd>
             </div>
           ))}
         </dl>
-        <p className="mt-4 flex items-center gap-2 text-sm text-fg/75">
+        <p className="mt-4 flex items-center gap-2 text-sm text-fg/80">
           <History aria-hidden size={15} /> Ido never merges or approves code: a person always makes that call.
         </p>
       </section>

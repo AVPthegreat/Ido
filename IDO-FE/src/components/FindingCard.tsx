@@ -28,9 +28,9 @@ function SourceTag({ f }: { f: Finding }) {
           {s.kind === "tool" ? "Static tool" : "Agent"}: {s.name}
         </span>
       </p>
-      {detail.length > 0 && <p className="mt-0.5 break-words text-xs text-fg/75">{detail.join(" · ")}</p>}
-      {fused && <p className="mt-0.5 text-xs text-fg/75">Found by {s.contributors!.join(" + ")}</p>}
-      {s.mergedInto && <p className="mt-0.5 text-xs text-fg/75">Merged into static finding {s.mergedInto}</p>}
+      {detail.length > 0 && <p className="mt-0.5 break-words text-xs text-fg/80">{detail.join(" · ")}</p>}
+      {fused && <p className="mt-0.5 text-xs text-fg/80">Found by {s.contributors!.join(" + ")}</p>}
+      {s.mergedInto && <p className="mt-0.5 text-xs text-fg/80">Merged into static finding {s.mergedInto}</p>}
     </div>
   );
 }
@@ -49,24 +49,24 @@ function History({ findingId }: { findingId: number }) {
             .catch((x: Error) => setErr(x.message));
       }}
     >
-      <summary className="cursor-pointer text-fg/75 hover:text-fg">Decision history</summary>
+      <summary className="cursor-pointer text-fg/80 hover:text-fg">Decision history</summary>
       {err && (
         <p role="alert" className="mt-1 text-danger">
           {err}
         </p>
       )}
-      {rows === null && !err && <p className="mt-1 text-fg/70">Loading…</p>}
-      {rows && rows.length === 0 && <p className="mt-1 text-fg/70">No human decisions yet.</p>}
+      {rows === null && !err && <p className="mt-1 text-fg/80">Loading…</p>}
+      {rows && rows.length === 0 && <p className="mt-1 text-fg/80">No human decisions yet.</p>}
       {rows && rows.length > 0 && (
         <ol className="mt-2 space-y-2 border-l border-fg/15 pl-3">
           {rows.map((r) => (
             <li key={r.id}>
               <span className="font-medium text-fg">{STATUS_LABELS[r.resolution] ?? r.resolution.toLowerCase()}</span>{" "}
-              <span className="text-fg/70">
+              <span className="text-fg/80">
                 by {r.resolvedBy.replace(/^user:/, "")} via {r.via === "pr_comment" ? "PR comment" : "dashboard/API"} ·{" "}
                 <time dateTime={r.createdAt ?? undefined}>{formatDate(r.createdAt)}</time>
               </span>
-              <p className="text-fg/70">“{r.reason}”</p>
+              <p className="text-fg/80">“{r.reason}”</p>
             </li>
           ))}
         </ol>
@@ -92,10 +92,10 @@ export function FindingCard({
       <header className="flex flex-wrap items-center gap-2">
         <SeverityBadge severity={f.severity} />
         <span className="tag capitalize">{f.category}</span>
-        <code className="text-xs text-fg/70">{f.key}</code>
+        <code className="text-xs text-fg/80">{f.key}</code>
         <span className="ml-auto">
           {rejected ? (
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-fg/70">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-fg/80">
               <XCircle aria-hidden size={14} /> Rejected by gate (not posted)
             </span>
           ) : (
@@ -106,7 +106,7 @@ export function FindingCard({
       <h3 id={`f-${f.id}`} className="mt-3 text-lg font-medium leading-snug text-fg">
         {f.title}
       </h3>
-      <p className="mt-1.5 inline-flex max-w-full items-center gap-1.5 text-xs text-fg/70">
+      <p className="mt-1.5 inline-flex max-w-full items-center gap-1.5 text-xs text-fg/80">
         <FileCode2 aria-hidden size={13} className="shrink-0" />
         <code className="break-all">
           {f.filePath}:{f.lineStart}
@@ -140,7 +140,7 @@ export function FindingCard({
                 {verdict.toLowerCase()}
               </span>
             ) : (
-              <span className="text-xs text-fg/70">not run</span>
+              <span className="text-xs text-fg/80">not run</span>
             )}
           </dd>
         </div>
@@ -152,14 +152,14 @@ export function FindingCard({
         <div className="mt-4">
           <p className="eyebrow">
             Evidence from the diff{" "}
-            {f.evidence.hunkHeader && <code className="normal-case tracking-normal text-fg/70">{f.evidence.hunkHeader}</code>}
+            {f.evidence.hunkHeader && <code className="normal-case tracking-normal text-fg/80">{f.evidence.hunkHeader}</code>}
           </p>
           <pre className="code mt-1.5">{f.evidence.quotes.join("\n")}</pre>
         </div>
       )}
 
       {(f.evidence.verifier?.justification || f.evidence.staticSignals.length > 0) && (
-        <ul className="mt-3 space-y-1 text-xs text-fg/70">
+        <ul className="mt-3 space-y-1 text-xs text-fg/80">
           {f.evidence.verifier?.justification && (
             <li>
               <span className="text-fg/85">Verifier's reason:</span>{" "}
@@ -188,7 +188,7 @@ export function FindingCard({
       )}
 
       <details className="mt-4 text-sm">
-        <summary className="cursor-pointer text-fg/75 hover:text-fg">
+        <summary className="cursor-pointer text-fg/80 hover:text-fg">
           Verification gate: {f.gateChecks.length - failedChecks.length}/{f.gateChecks.length} checks passed
         </summary>
         <ul className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
@@ -200,7 +200,7 @@ export function FindingCard({
                 <CheckCircle2 aria-hidden size={12} className="text-ok" />
               )}
               <code className="text-fg/80">{c.name}</code>:{" "}
-              <span className={c.result === "fail" ? "font-semibold text-danger" : "text-fg/70"}>{c.result}</span>
+              <span className={c.result === "fail" ? "font-semibold text-danger" : "text-fg/80"}>{c.result}</span>
             </li>
           ))}
         </ul>

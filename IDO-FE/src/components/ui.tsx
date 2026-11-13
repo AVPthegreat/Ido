@@ -62,8 +62,8 @@ export function SeverityBadge({ severity }: { severity: string }) {
 const STATUS_STYLE: Record<string, { cls: string; icon: ReactNode }> = {
   OPEN: { cls: "text-fg", icon: <CircleDot aria-hidden size={14} /> },
   RESOLVED: { cls: "text-ok", icon: <CheckCircle2 aria-hidden size={14} /> },
-  DISMISSED: { cls: "text-fg/70", icon: <XCircle aria-hidden size={14} /> },
-  FALSE_POSITIVE: { cls: "text-fg/70", icon: <RotateCcw aria-hidden size={14} /> },
+  DISMISSED: { cls: "text-fg/80", icon: <XCircle aria-hidden size={14} /> },
+  FALSE_POSITIVE: { cls: "text-fg/80", icon: <RotateCcw aria-hidden size={14} /> },
 };
 
 export function StatusBadge({ status }: { status: string }) {
@@ -131,7 +131,7 @@ export function Term({
 
 export function Loading({ label = "Loading" }: { label?: string }) {
   return (
-    <div role="status" className="flex items-center gap-2 py-12 text-sm text-fg/70">
+    <div role="status" className="flex items-center gap-2 py-12 text-sm text-fg/80">
       <Loader2 aria-hidden size={16} className="animate-spin" />
       {label}…
     </div>
@@ -142,14 +142,14 @@ export function ErrorState({ error, onRetry }: { error: Error; onRetry?: () => v
   const api = error instanceof ApiError ? error : null;
   const network = api?.code === "NETWORK_ERROR";
   return (
-    <div role="alert" className="my-6 rounded-2xl border border-danger/30 bg-danger/[0.08] p-4 text-sm text-danger">
-      <p className="flex items-center gap-2 font-semibold">
+    <div role="alert" className="card my-6 border-l-4 !border-l-danger p-4 text-sm text-fg">
+      <p className="flex items-center gap-2 font-semibold text-danger">
         {network ? <WifiOff aria-hidden size={16} /> : <XCircle aria-hidden size={16} />}
         {api?.status === 403 ? "Not allowed" : network ? "Could not reach Ido" : "Something went wrong"}
       </p>
-      <p className="mt-1 text-danger/90">{error.message}</p>
+      <p className="mt-1 text-fg/90">{error.message}</p>
       {api?.requestId && (
-        <p className="mt-1 text-xs text-danger/75">
+        <p className="mt-1 text-xs text-fg/80">
           Reference: <code>{api.requestId}</code>
         </p>
       )}
@@ -172,7 +172,7 @@ export function Empty({ title, icon: Icon, children }: { title: string; icon?: L
         </span>
       )}
       <p className="font-display text-base font-medium text-fg">{title}</p>
-      {children && <div className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-fg/70">{children}</div>}
+      {children && <div className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-fg/80">{children}</div>}
     </div>
   );
 }
@@ -184,7 +184,7 @@ export function Pager({ p, onPage }: { p: Pagination; onPage: (page: number) => 
       <button type="button" className="btn-secondary" disabled={p.page <= 1} onClick={() => onPage(p.page - 1)}>
         <ChevronLeft aria-hidden size={16} /> Previous
       </button>
-      <span className="text-center text-fg/75">
+      <span className="text-center text-fg/80">
         Page {p.page} of {p.totalPages} · {p.total} total
       </span>
       <button
@@ -216,7 +216,7 @@ export function PageHeader({
       <div className="min-w-0 max-w-2xl">
         {eyebrow && <p className="eyebrow mb-2">{eyebrow}</p>}
         <h1 className="text-3xl font-medium tracking-tight text-fg sm:text-4xl">{title}</h1>
-        {description && <p className="mt-2 text-[15px] leading-relaxed text-fg/70">{description}</p>}
+        {description && <p className="mt-2 text-[15px] leading-relaxed text-fg/80">{description}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>
@@ -228,7 +228,7 @@ export function Stat({ label, value, hint }: { label: ReactNode; value: ReactNod
     <div className="card p-4 sm:p-5">
       <dt className="eyebrow">{label}</dt>
       <dd className="font-display mt-2 text-3xl font-semibold tracking-tight text-fg">{value}</dd>
-      {hint && <p className="mt-1 text-xs text-fg/70">{hint}</p>}
+      {hint && <p className="mt-1 text-xs text-fg/80">{hint}</p>}
     </div>
   );
 }
@@ -236,8 +236,8 @@ export function Stat({ label, value, hint }: { label: ReactNode; value: ReactNod
 /** A small "what is this?" box: a heading, a sentence, and optional extra content. */
 export function Note({ icon: Icon = Info, title, children }: { icon?: LucideIcon; title: string; children: ReactNode }) {
   return (
-    <aside className="card flex gap-3 p-4 text-sm leading-relaxed text-fg/75">
-      <Icon aria-hidden size={18} className="mt-0.5 shrink-0 text-fg/70" />
+    <aside className="card flex gap-3 p-4 text-sm leading-relaxed text-fg/80">
+      <Icon aria-hidden size={18} className="mt-0.5 shrink-0 text-fg/80" />
       <div className="min-w-0">
         <p className="font-medium text-fg">{title}</p>
         <div className="mt-1">{children}</div>

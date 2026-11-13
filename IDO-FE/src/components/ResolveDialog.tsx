@@ -93,7 +93,7 @@ export function ResolveDialog({
             <h2 id={`${id}-title`} className="mt-1 text-2xl font-medium tracking-tight text-fg">
               {copy.title}
             </h2>
-            <p id={`${id}-desc`} className="mt-1.5 text-sm text-fg/70">
+            <p id={`${id}-desc`} className="mt-1.5 text-sm text-fg/80">
               <code className="text-fg/85">{finding.key}</code> · {finding.title}
             </p>
           </div>
@@ -104,12 +104,12 @@ export function ResolveDialog({
 
         <div className="rounded-2xl border border-fg/15 bg-fg/[0.05] p-4">
           <p className="text-sm font-medium text-fg">{chosen.meaning}</p>
-          <p className="mt-1 text-sm text-fg/70">{chosen.effect}</p>
+          <p className="mt-1 text-sm text-fg/80">{chosen.effect}</p>
         </div>
 
         <div>
           <label htmlFor={`${id}-reason`} className="block text-sm font-medium text-fg">
-            Reason <span aria-hidden className="text-fg/70">(required)</span>
+            Reason <span aria-hidden className="text-fg/80">(required)</span>
           </label>
           <textarea
             id={`${id}-reason`}
@@ -125,7 +125,7 @@ export function ResolveDialog({
             onChange={(e) => setReason(e.target.value)}
             autoFocus
           />
-          <p id={`${id}-count`} className="mt-1 text-xs text-fg/70">
+          <p id={`${id}-count`} className="mt-1 text-xs text-fg/80">
             {reason.length}/{MAX_REASON} · saved in the audit trail with your name and the time, and cannot be edited
             later
           </p>
@@ -137,12 +137,12 @@ export function ResolveDialog({
         </div>
 
         <details className="text-sm">
-          <summary className="cursor-pointer text-fg/70 hover:text-fg">The other choices</summary>
+          <summary className="cursor-pointer text-fg/80 hover:text-fg">The other choices</summary>
           <dl className="mt-2 space-y-2">
             {others.map((d) => (
               <div key={d.action}>
                 <dt className="font-medium text-fg">{d.label}</dt>
-                <dd className="text-fg/75">
+                <dd className="text-fg/80">
                   {d.meaning} {d.effect}
                 </dd>
               </div>

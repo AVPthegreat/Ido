@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { PaletteSwitcher } from "../components/PaletteSwitcher";
 import { ArrowLeft, KeyRound, Loader2, ShieldCheck, Workflow } from "lucide-react";
 import { ApiError } from "../api";
 import { href } from "../lib";
@@ -37,12 +38,13 @@ export function SignIn() {
   return (
     <main className="relative grid min-h-full place-items-center px-4 py-12">
       <div aria-hidden className="ido-backdrop" />
+      <PaletteSwitcher className="!absolute right-4 top-4" />
       <div className="rise w-full max-w-md">
         <div className="card rounded-3xl p-7 sm:p-10">
           <p className="wordmark gradient-text text-center text-6xl font-semibold tracking-tight">Ido</p>
           <p className="eyebrow mt-3 text-center">Beyond linting. Into reasoning.</p>
           <h1 className="mt-8 text-xl font-medium text-fg">Sign in to the review dashboard</h1>
-          <p className="mt-2 text-sm leading-relaxed text-fg/70">
+          <p className="mt-2 text-sm leading-relaxed text-fg/80">
             The dashboard is for team leads and repository owners: every repository and pull request Ido has
             reviewed, the decisions people made on its findings, and how accurate it has measured.
           </p>
@@ -72,7 +74,7 @@ export function SignIn() {
               {busy ? "Checking…" : "Sign in"}
             </button>
           </form>
-          <div id="signin-help" className="mt-6 space-y-3 border-t border-fg/10 pt-5 text-xs leading-relaxed text-fg/75">
+          <div id="signin-help" className="mt-6 space-y-3 border-t border-fg/10 pt-5 text-xs leading-relaxed text-fg/80">
             <p className="flex gap-2">
               <KeyRound aria-hidden size={14} className="mt-0.5 shrink-0" />
               <span>

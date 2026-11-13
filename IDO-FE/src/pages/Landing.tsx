@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { motion, MotionConfig } from "motion/react";
 import {
   ArrowRight,
@@ -20,9 +20,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { FLOW } from "../glossary";
+import { PaletteSwitcher } from "../components/PaletteSwitcher";
 
 // The Ido landing page. UI v2 (13 Nov 2026): the video background is gone; the page follows the
-// chosen visual concept (glass or clay, src/index.css + src/theme.ts) like the dashboard does.
+// chosen colour palette (src/index.css + src/palette.ts) like the dashboard does.
 // The wordmark and the tagline "Beyond linting. Into reasoning." stay the heart of the hero.
 
 /** Measured on Ido's own 45-case benchmark (eval/results/bench/latest.json, 13 Nov 2026). */
@@ -73,19 +74,6 @@ const DIFFERENT: { icon: LucideIcon; title: string; body: string }[] = [
 
 const STEP_ICONS: LucideIcon[] = [GitPullRequest, ScanSearch, Filter, Bot, BadgeCheck, Gavel, UserCheck];
 
-// Clay tiles take a colour each (ignored by the glass theme, where tiles are frosted).
-const TILE_COLOURS: [string, string][] = [
-  ["#a28bff", "#6d4aff"],
-  ["#7fe0c0", "#14a37f"],
-  ["#ffb59a", "#f0643c"],
-  ["#9cc4ff", "#3b6cf0"],
-  ["#ffd27a", "#e89a12"],
-  ["#f6a6d8", "#d9468f"],
-  ["#8fd3f0", "#1c8fc0"],
-];
-const tile = (i: number) =>
-  ({ "--tile-a": TILE_COLOURS[i % TILE_COLOURS.length][0], "--tile-b": TILE_COLOURS[i % TILE_COLOURS.length][1] }) as CSSProperties;
-
 function Reveal({ children, className = "", delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {
   return (
     <motion.div
@@ -129,7 +117,7 @@ function Metric({ value, label, note }: { value: string; label: string; note: st
     <div className="card card-hover p-6 md:p-7">
       <p className="font-display gradient-text whitespace-nowrap text-4xl font-semibold tracking-tight md:text-[2.6rem]">{value}</p>
       <p className="eyebrow mt-3">{label}</p>
-      <p className="mt-2 text-sm leading-relaxed text-fg/75">{note}</p>
+      <p className="mt-2 text-sm leading-relaxed text-fg/80">{note}</p>
     </div>
   );
 }
@@ -144,7 +132,7 @@ function F1Bars() {
           return (
             <li key={r.name}>
               <div className="flex items-baseline justify-between gap-3 text-sm">
-                <span className={ido ? "font-semibold text-fg" : "text-fg/75"}>{r.name}</span>
+                <span className={ido ? "font-semibold text-fg" : "text-fg/80"}>{r.name}</span>
                 <span className="font-display tabular-nums font-semibold text-fg">{r.value.toFixed(2)}</span>
               </div>
               <div aria-hidden className="bar-track mt-2">
@@ -154,7 +142,7 @@ function F1Bars() {
           );
         })}
       </ul>
-      <p className="mt-6 text-xs leading-relaxed text-fg/70">
+      <p className="mt-6 text-xs leading-relaxed text-fg/80">
         F1 balances finding bugs with not crying wolf; 1.00 is perfect. Static tools alone found none of these bugs.
       </p>
     </figure>
@@ -165,18 +153,18 @@ function F1Bars() {
 function ReviewPreview() {
   return (
     <div className="relative mx-auto w-full max-w-md lg:max-w-none" aria-label="Example of an Ido finding" role="img">
-      <span aria-hidden className="orb float -right-6 -top-10 size-28" style={{ "--orb": "#a7f3d0", "--orb-deep": "#10b981" } as CSSProperties} />
-      <span aria-hidden className="orb float -bottom-8 -left-8 size-20 [animation-delay:-2s]" style={{ "--orb": "#fed7aa", "--orb-deep": "#fb923c" } as CSSProperties} />
+      <span aria-hidden className="orb float -right-6 -top-10 size-28" />
+      <span aria-hidden className="orb float -bottom-8 -left-8 size-20 [animation-delay:-2s]" />
       <div className="card relative p-5 sm:p-6">
         <div className="flex flex-wrap items-center gap-2">
           <span className="sev sev-critical">
             <AlertOctagon aria-hidden size={13} /> critical
           </span>
           <span className="tag">security</span>
-          <span className="ml-auto text-[11px] font-semibold uppercase tracking-[0.18em] text-fg/70">Example</span>
+          <span className="ml-auto text-[11px] font-semibold uppercase tracking-[0.18em] text-fg/80">Example</span>
         </div>
         <p className="font-display mt-3 text-lg font-semibold leading-snug text-fg">SQL query built by string concatenation</p>
-        <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-fg/70">
+        <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-fg/80">
           <FileCode2 aria-hidden size={13} /> <code>app/payments/refunds.py:42</code>
         </p>
         <pre className="code mt-3">{'cursor.execute("SELECT * FROM refunds WHERE id = " + rid)'}</pre>
@@ -223,6 +211,7 @@ export function Landing() {
             <a className="btn-ghost hidden sm:inline-flex" href="/dashboard#/benchmark">
               Benchmark
             </a>
+            <PaletteSwitcher className="mx-1" />
             <a className="btn-secondary" href="/dashboard">
               Dashboard
             </a>
@@ -289,13 +278,13 @@ export function Landing() {
                   className="card card-hover p-6"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="icon-tile" style={tile(i)}>
+                    <span className="icon-tile">
                       <Icon size={19} aria-hidden="true" />
                     </span>
-                    <span className="font-display text-sm font-semibold text-fg/70">{String(i + 1).padStart(2, "0")}</span>
+                    <span className="font-display text-sm font-semibold text-fg/80">{String(i + 1).padStart(2, "0")}</span>
                   </div>
                   <h3 className="mt-5 text-lg font-semibold text-fg">{step.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-fg/75">{step.body}</p>
+                  <p className="mt-2 text-sm leading-relaxed text-fg/80">{step.body}</p>
                 </motion.li>
               );
             })}
@@ -319,11 +308,11 @@ export function Landing() {
                 transition={{ duration: 0.6, ease: "easeOut", delay: (i % 3) * 0.08 }}
                 className="card card-hover p-7"
               >
-                <span className="icon-tile" style={tile(i + 2)}>
+                <span className="icon-tile">
                   <Icon size={19} aria-hidden="true" />
                 </span>
                 <h3 className="mt-5 text-lg font-semibold text-fg">{title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-fg/75">{body}</p>
+                <p className="mt-2 text-sm leading-relaxed text-fg/80">{body}</p>
               </motion.li>
             ))}
           </ul>
@@ -334,7 +323,7 @@ export function Landing() {
             <Heading id="results-title" eyebrow="Measured results">
               Ido beats PR-Agent on quality, with 4–6× fewer false alarms, and can run at 1/10th of a cent per review.
             </Heading>
-            <p className="mt-5 text-sm text-fg/75">
+            <p className="mt-5 text-sm text-fg/80">
               Measured on 87 real bug fixes from 52 open-source projects, Nov 2026.{" "}
               <a className="link" href="/dashboard#/benchmark">
                 See the method and every number
@@ -368,13 +357,13 @@ export function Landing() {
             {STEPS.map(({ icon: Icon, title, body }, i) => (
               <li key={title} className="card card-hover p-7">
                 <div className="flex items-center justify-between">
-                  <span className="icon-tile" style={tile(i * 2 + 1)}>
+                  <span className="icon-tile">
                     <Icon size={19} aria-hidden="true" />
                   </span>
                   <span className="eyebrow">Step {i + 1}</span>
                 </div>
                 <h3 className="mt-5 text-lg font-semibold text-fg">{title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-fg/75">{body}</p>
+                <p className="mt-2 text-sm leading-relaxed text-fg/80">{body}</p>
               </li>
             ))}
           </ol>
@@ -393,9 +382,9 @@ export function Landing() {
             {[
               { name: "Anant Vardhan Pandey", role: "Product, backend and deployment" },
               { name: "Pranjal Thange", role: "Agents, static analysis and evaluation" },
-            ].map((p, i) => (
+            ].map((p) => (
               <li key={p.name} className="card flex items-center gap-5 p-7">
-                <span aria-hidden="true" className="icon-tile font-display size-14 rounded-full text-lg font-semibold" style={tile(i * 3)}>
+                <span aria-hidden="true" className="icon-tile font-display size-14 rounded-full text-lg font-semibold">
                   {p.name
                     .split(" ")
                     .filter((_, j, a) => j === 0 || j === a.length - 1)
@@ -428,7 +417,7 @@ export function Landing() {
                 Benchmark
               </a>
             </nav>
-            <p className="text-xs text-fg/70">Team G66 · 2026. Ido comments; people decide.</p>
+            <p className="text-xs text-fg/80">Team G66 · 2026. Ido comments; people decide.</p>
           </div>
         </footer>
       </main>
