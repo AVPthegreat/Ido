@@ -13,6 +13,7 @@ import type {
   Paged,
   PullRequest,
   PullRequestDetail,
+  RealSummary,
   Repository,
   Resolution,
   ResolutionAction,
@@ -34,6 +35,7 @@ export const PATHS = {
   summary: "/stats/summary",
   benchmark: "/stats/benchmark",
   benchLatest: "/api/eval/bench/latest",
+  realSummary: "/api/eval/real/summary",
 } as const;
 
 export const API_BASE: string = (import.meta.env.VITE_IDO_API_BASE ?? "").replace(/\/$/, "");
@@ -118,19 +120,25 @@ export async function request<T>(
   return data as T;
 }
 
-/** The public, read-only benchmark summary (no API key; not under /api/v1).
- * Resolves to null when no measured benchmark exists yet (404). */
-export async function benchLatest(): Promise<BenchLatest | null> {
+/** A public, read-only results file (no API key; not under /api/v1).
+ * Resolves to null when nothing has been measured yet (404). */
+async function publicResults<T>(path: string): Promise<T | null> {
   let resp: Response;
   try {
-    resp = await fetch(`${API_BASE}${PATHS.benchLatest}`, { headers: { Accept: "application/json" } });
+    resp = await fetch(`${API_BASE}${path}`, { headers: { Accept: "application/json" } });
   } catch {
     throw new ApiError(0, "NETWORK_ERROR", NETWORK_MESSAGE, null);
   }
   if (resp.status === 404) return null;
   if (!resp.ok) throw new ApiError(resp.status, "HTTP_ERROR", `Request failed (${resp.status}).`, null);
-  return (await resp.json()) as BenchLatest;
+  return (await resp.json()) as T;
 }
+
+/** The synthetic benchmark (bench_v1, 45 cases): latest measured result per configuration. */
+export const benchLatest = () => publicResults<BenchLatest>(PATHS.benchLatest);
+
+/** The real-world benchmark (real_v1, 87 real pull requests): one entry per measured run. */
+export const realSummary = () => publicResults<RealSummary>(PATHS.realSummary);
 
 export const api = {
   me: (token?: string) => request<Me>("/me", { token }),
@@ -154,4 +162,5 @@ export const api = {
   audit: (query?: Query) => request<Paged<AuditEvent>>("/audit-events", { query }),
   benchmark: (query?: Query) => request<Benchmark>(PATHS.benchmark, { query }),
   benchLatest,
+  realSummary,
 };

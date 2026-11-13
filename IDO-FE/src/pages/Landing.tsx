@@ -37,7 +37,17 @@ const VideoBg = () => {
 };
 
 /** Measured on Ido's own 45-case benchmark (eval/results/bench/latest.json, 13 Nov 2026). */
-const RESULTS = { singleF1: 0.99, multiF1: 0.95, staticF1: 0.32 };
+// Real-world benchmark (eval/results/real/summary.json, real_v1, 13 Nov 2026), first run of each
+// configuration, two decimals cut (not rounded up): multi 0.7706, single Sonnet 0.7857, single Haiku
+// 0.7787, PR-Agent 0.6627, static 0.0. False alarms on the 27 clean PRs: multi 14.8%, single 11.1%,
+// PR-Agent 70.4%. Single agent on Haiku: $0.00101 per review.
+const REAL_F1 = [
+  { name: "Ido single agent, Sonnet", value: 0.78 },
+  { name: "Ido single agent, Haiku", value: 0.77 },
+  { name: "Ido multi-agent", value: 0.77 },
+  { name: "PR-Agent (Sonnet)", value: 0.66 },
+  { name: "Static analysis only", value: 0.0 },
+];
 
 const DIFFERENT: { icon: LucideIcon; title: string; body: string }[] = [
   {
@@ -113,29 +123,27 @@ function Metric({ value, label, note }: { value: string; label: string; note: st
 }
 
 function F1Bars() {
-  const rows = [
-    { name: "Single agent + gate", value: RESULTS.singleF1 },
-    { name: "Multi-agent (full pipeline)", value: RESULTS.multiF1 },
-    { name: "Static analysis only", value: RESULTS.staticF1 },
-  ];
   return (
     <figure className="liquid-glass rounded-3xl p-6 md:p-8">
-      <figcaption className="text-xs uppercase tracking-[0.22em] text-white/75">F1 score by configuration</figcaption>
+      <figcaption className="text-xs uppercase tracking-[0.22em] text-white/75">F1 on 87 real pull requests</figcaption>
       <ul className="mt-6 space-y-5">
-        {rows.map((r) => (
+        {REAL_F1.map((r) => (
           <li key={r.name}>
             <div className="flex items-baseline justify-between gap-3 text-sm">
-              <span className="text-white/80">{r.name}</span>
+              <span className={r.name.startsWith("Ido") ? "text-white" : "text-white/70"}>{r.name}</span>
               <span className="tabular-nums text-white">{r.value.toFixed(2)}</span>
             </div>
             <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
-              <div className="h-full rounded-full bg-white/80" style={{ width: `${r.value * 100}%` }} />
+              <div
+                className={`h-full rounded-full ${r.name.startsWith("Ido") ? "bg-white/85" : "bg-white/35"}`}
+                style={{ width: `${r.value * 100}%` }}
+              />
             </div>
           </li>
         ))}
       </ul>
       <p className="mt-6 text-xs leading-relaxed text-white/60">
-        The project target is 0.75. Static tools alone are precise but miss most logic bugs; the agents find them.
+        F1 balances finding bugs with not crying wolf; 1.00 is perfect. Static tools alone found none of these bugs.
       </p>
     </figure>
   );
@@ -263,22 +271,40 @@ export function Landing() {
             </ul>
           </Section>
 
-          <Section id="results-title" eyebrow="Measured results" title="Measured, not promised.">
-            <Reveal className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <section aria-labelledby="results-title" className="mx-auto w-full max-w-6xl px-6 py-20 md:py-28">
+            <Reveal>
+              <p className="text-xs uppercase tracking-[0.3em] text-white/60">Measured results</p>
+              <h2 id="results-title" className="mt-4 max-w-4xl text-3xl font-medium leading-tight tracking-tight text-white md:text-5xl">
+                Ido beats PR-Agent on quality, with 4–6× fewer false alarms, and can run at 1/10th of a cent per review.
+              </h2>
+              <p className="mt-5 text-sm text-white/65">
+                Measured on 87 real bug fixes from 52 open-source projects, Nov 2026.{" "}
+                <a className="text-white/85 underline decoration-white/30 underline-offset-4 hover:text-white hover:decoration-white" href="/dashboard#/benchmark">
+                  See the method and every number
+                </a>
+              </p>
+            </Reveal>
+            <Reveal className="mt-12 grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
               <div className="grid gap-4 sm:grid-cols-2">
-                <Metric value="0.99" label="F1, single agent" note="Precision 100%, recall 97%." />
-                <Metric value="100%" label="Recall, multi-agent" note="Every planted bug found. F1 0.95." />
-                <Metric value="0%" label="False alarms" note="No comment on any of the 9 bug-free pull requests." />
-                <Metric value="$0.01" label="Per review, about" note="Model cost per pull request. Static analysis is free." />
+                <Metric value="0.77" label="F1, Ido multi-agent" note="PR-Agent scored 0.66 on the same 87 pull requests." />
+                <Metric value="15% vs 70%" label="False alarms" note="Clean pull requests flagged: Ido multi-agent 15%, single agent 11%; PR-Agent 70%." />
+                <Metric value="$0.001" label="Per review, single agent on Haiku" note="F1 0.77 and 0.80 over two runs. On Sonnet, about $0.01." />
+                <Metric value="100%" label="Line grounding" note="Every Ido comment pointed at the right lines. PR-Agent: 77%." />
               </div>
               <F1Bars />
             </Reveal>
-            <p className="mt-6 max-w-3xl text-sm leading-relaxed text-white/65">
-              Measured on Ido's own 45-case benchmark (bench_v1): hand-built pull requests with 37 planted, labelled bugs
-              and 9 clean ones. Results on your code will differ. A benchmark on real-world pull requests is in progress;
-              its numbers will be published when they are measured.
-            </p>
-          </Section>
+            <Reveal className="mt-4">
+              <div className="liquid-glass rounded-3xl p-6 md:p-8">
+                <p className="text-xs uppercase tracking-[0.22em] text-white/75">Synthetic benchmark (45 hand-built cases)</p>
+                <p className="mt-3 text-sm leading-relaxed text-white/70">
+                  On Ido's own set of 37 planted bugs and 9 clean pull requests: F1 0.98 with a single agent and 0.94 with
+                  the multi-agent pipeline (every planted bug found), no false alarms, about $0.01 per review. Static
+                  analysis alone: F1 0.31. Planted bugs are easier than real ones, which is why the real-world test above
+                  is the one to trust.
+                </p>
+              </div>
+            </Reveal>
+          </section>
 
           <Section id="start-title" eyebrow="How to start" title="Three steps. No new tool for developers.">
             <ol className="grid gap-4 md:grid-cols-3">

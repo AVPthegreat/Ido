@@ -108,11 +108,11 @@ export function Term({
 }: {
   k: GlossaryKey;
   children: ReactNode;
-  align?: "center" | "left";
+  align?: "center" | "left" | "right";
   below?: boolean;
 }) {
   const id = useId();
-  const pos = `${align === "left" ? "left-0" : "left-1/2 -translate-x-1/2"} ${below ? "top-full mt-2" : "bottom-full mb-2"}`;
+  const pos = `${align === "left" ? "left-0" : align === "right" ? "right-0" : "left-1/2 -translate-x-1/2"} ${below ? "top-full mt-2" : "bottom-full mb-2"}`;
   return (
     <span className="group relative inline-block">
       <span tabIndex={0} className="term" aria-describedby={id}>
@@ -121,7 +121,7 @@ export function Term({
       <span
         id={id}
         role="tooltip"
-        className={`pointer-events-none invisible absolute z-30 w-64 max-w-[70vw] rounded-xl border border-white/15 bg-[#121216] px-3 py-2 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-white/85 opacity-0 shadow-2xl transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 ${pos}`}
+        className={`pointer-events-none absolute z-30 hidden w-64 max-w-[70vw] rounded-xl border border-white/15 bg-[#121216] px-3 py-2 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-white/85 shadow-2xl group-focus-within:block group-hover:block ${pos}`}
       >
         {GLOSSARY[k]}
       </span>

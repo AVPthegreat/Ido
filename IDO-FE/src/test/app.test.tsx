@@ -277,3 +277,53 @@ describe("explaining the product", () => {
     for (const label of ["Resolve", "Dismiss", "Reopen"]) expect(within(dialog).getByText(label)).toBeTruthy();
   });
 });
+
+describe("real-world benchmark", () => {
+  it("shows real_v1 runs apart from the synthetic set, with the external baseline marked", async () => {
+    const o = (x: object) => ({ cases: 87, errors: 0, bugs: 60, clean_prs: 27, posted: 0, tp: 0, fp: 0, precision: null, recall: null, f1: null, fpr_clean_prs: null, line_grounding: null, latency_ms_p50: null, cost_usd_per_review: null, ...x });
+    signedIn((url) => {
+      if (url.pathname === "/api/eval/real/summary")
+        return {
+          body: {
+            dataset: "real_v1",
+            runs: [
+              { label: "multi", config: "multi", what: "full pipeline", model: "sonnet, haiku", overall: o({ precision: 0.8571, recall: 0.7, f1: 0.7706, fpr_clean_prs: 0.1481, line_grounding: 1, cost_usd_per_review: 0.01317 }) },
+              { label: "PR-Agent", config: "pragent", what: "PR-Agent 0.49 /review", model: "pr-agent", overall: o({ f1: 0.6627, fpr_clean_prs: 0.7037, errors: 3 }) },
+            ],
+          },
+        };
+      if (url.pathname === "/api/v1/stats/benchmark")
+        return { body: { targets: { f1: 0.75, falsePositiveRate: 0.15, lineGroundingAccuracy: 0.98 }, data: [], pagination: { page: 1, perPage: 10, total: 0, totalPages: 1 } } };
+      return undefined;
+    });
+    window.location.hash = "#/benchmark";
+    render(<App />);
+    expect(await screen.findByText("Real-world (87 real PRs)")).toBeTruthy();
+    expect(screen.getByText("Synthetic (45 cases)")).toBeTruthy();
+    const multi = (await screen.findByRole("rowheader", { name: /Multi-agent \(default routing\)/ })).closest("tr") as HTMLElement;
+    expect(within(multi).getByText(/77\.1%/)).toBeTruthy();
+    expect(within(multi).getByText(/14\.8%/)).toBeTruthy();
+    expect(within(multi).getAllByText("meets target").length).toBe(3);
+    const pra = screen.getByRole("rowheader", { name: /PR-Agent/ }).closest("tr") as HTMLElement;
+    expect(within(pra).getByText("External baseline")).toBeTruthy();
+    expect(within(pra).getByText(/70\.4%/)).toBeTruthy();
+    expect(within(pra).getByText("3 error(s)")).toBeTruthy();
+    // the synthetic section has no data in this test and says so
+    expect(await screen.findByText("No measured benchmark yet")).toBeTruthy();
+  });
+});
+
+describe("public benchmark", () => {
+  it("opens without a key and never calls the key-only API", async () => {
+    const m = mockFetch((url) =>
+      url.pathname === "/api/eval/real/summary" ? { body: { dataset: "real_v1", runs: [] } } : undefined,
+    );
+    vi.stubGlobal("fetch", m.fn);
+    window.location.hash = "#/benchmark";
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Benchmark" })).toBeTruthy();
+    expect(await screen.findByText("No real-world results yet")).toBeTruthy();
+    expect(screen.getByText(/smoke-test runs are listed here for people who are/)).toBeTruthy();
+    expect(m.calls.some((c) => c.url.pathname.startsWith("/api/v1/"))).toBe(false);
+  });
+});

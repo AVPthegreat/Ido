@@ -103,7 +103,7 @@ export function HowItWorks() {
             ["Pull requests", "Every reviewed pull request with its review state and findings by severity."],
             ["Pull request detail", "The findings themselves: evidence, who found them, the verifier's verdict, and the buttons to decide."],
             ["Audit trail", "An append-only record of every pipeline step and every human decision."],
-            ["Benchmark", "Ido's measured accuracy, speed and cost on a labelled set of pull requests with known bugs."],
+            ["Benchmark", "Ido’s measured accuracy, speed and cost on 87 real open-source pull requests and 45 hand-built cases, against PR-Agent and static analysis alone. Open to everyone."],
           ].map(([name, text]) => (
             <div key={name} className="grid gap-1 px-5 py-3.5 sm:grid-cols-[12rem_1fr] sm:gap-4">
               <dt className="text-sm font-medium text-white">{name}</dt>

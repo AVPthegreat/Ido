@@ -21,7 +21,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const { me, signOut } = useSession();
   const route = useRoute();
   const current = route.path[0] ?? "repositories";
-  const nav = me ? NAV : NAV.filter((n) => n.path === "how-it-works");
+  const nav = me ? NAV : NAV.filter((n) => n.path === "how-it-works" || n.path === "benchmark");
   const links = (compact: boolean) =>
     nav.map(({ path, label, icon: Icon }) => (
       <a

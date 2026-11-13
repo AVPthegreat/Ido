@@ -22,11 +22,19 @@ function Routes() {
         <Loading label="Checking your session" />
       </div>
     );
-  // "How Ido works" is public: it explains the product before anyone has a key.
+  // "How Ido works" and the Benchmark are public: they explain the product and its measured
+  // accuracy before anyone has a key. The benchmark results endpoints are public, read-only
+  // aggregates; the part of the Benchmark page that needs a key is hidden when signed out.
   if (section === "how-it-works")
     return (
       <Layout>
         <HowItWorks />
+      </Layout>
+    );
+  if (section === "benchmark" && !me)
+    return (
+      <Layout>
+        <Benchmark />
       </Layout>
     );
   if (!me) return <SignIn />;

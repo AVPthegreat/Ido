@@ -107,7 +107,7 @@ export function Repositories() {
             <Stat label="Pull requests" value={s.pullRequests} />
             <Stat label="Open findings" value={s.findings.open} hint={`${s.findings.total} posted in the latest reviews`} />
             <Stat
-              label={<Term k="dismissalRate">Dismissal rate</Term>}
+              label={<Term k="dismissalRate" align="right">Dismissal rate</Term>}
               value={decided ? pct((s.findings.dismissed + s.findings.falsePositive) / decided) : "n/a"}
               hint={`${decided} findings decided by reviewers`}
             />

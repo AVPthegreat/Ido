@@ -11,6 +11,7 @@ The full, always-current contract is the OpenAPI document the running API serves
 | GET | `/readyz` | Postgres + Redis readiness (503 on failure), whether an LLM is configured, the pipeline |
 | POST | `/api/webhooks/github` (also `/api/v1/webhooks/github`) | GitHub webhooks, HMAC-verified on the raw body |
 | GET | `/api/eval/bench/latest` | the newest **measured** benchmark summary per configuration (`eval/results/bench/latest.json`); 404 before any run; fake-provider runs never appear |
+| GET | `/api/eval/real/summary` | the real-world benchmark (real_v1: 87 real pull requests from 52 open-source projects): headline numbers per run from `eval/results/real/summary.json`; 404 before any run |
 
 ### Webhook behaviour
 

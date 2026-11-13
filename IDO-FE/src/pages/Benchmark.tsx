@@ -3,8 +3,9 @@ import { CheckCircle2, FlaskConical, Gauge, Target, XCircle } from "lucide-react
 import { api } from "../api";
 import { Empty, ErrorState, Loading, PageHeader, Pager, Term } from "../components/ui";
 import { GLOSSARY } from "../glossary";
-import { formatDate, pct, useAsync } from "../lib";
-import type { BenchConfig, BenchmarkRun } from "../types";
+import { formatDate, href, pct, useAsync } from "../lib";
+import { useSession } from "../session";
+import type { BenchConfig, BenchmarkRun, RealRun } from "../types";
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -141,15 +142,23 @@ function Th({ children }: { children: ReactNode }) {
   );
 }
 
-function BenchTable({ configs }: { configs: Record<string, BenchConfig> }) {
-  const rows = Object.entries(configs);
+interface Row {
+  key: string;
+  name: string;
+  help?: string;
+  meta?: string;
+  external?: boolean;
+  o: Pick<
+    BenchConfig["overall"],
+    "cases" | "errors" | "precision" | "recall" | "f1" | "fpr_clean_prs" | "line_grounding" | "latency_ms_p50" | "cost_usd_per_review"
+  >;
+}
+
+function BenchTable({ rows, caption }: { rows: Row[]; caption: string }) {
   return (
     <div className="card overflow-x-auto">
-      <table className="w-full min-w-[900px] text-left text-sm">
-        <caption className="px-4 pt-4 text-left text-sm text-white/65">
-          Latest measured result per configuration on the labelled known-bug dataset (bench_v1). One row per way of
-          reviewing; read across to compare.
-        </caption>
+      <table className="w-full min-w-[1000px] text-left text-sm">
+        <caption className="px-4 pt-4 text-left text-sm text-white/65">{caption}</caption>
         <thead className="border-b border-white/10">
           <tr>
             <Th>Configuration</Th>
@@ -195,44 +204,94 @@ function BenchTable({ configs }: { configs: Record<string, BenchConfig> }) {
           </tr>
         </thead>
         <tbody className="divide-y divide-white/10">
-          {rows.map(([name, c]) => {
-            const o = c.overall;
-            return (
-              <tr key={name} className="align-top">
-                <th scope="row" className="px-4 py-3.5 font-medium text-white">
-                  {CONFIG_LABELS[name] ?? name}
-                  {CONFIG_HELP[name] && <span className="block text-xs font-normal text-white/70">{CONFIG_HELP[name]}</span>}
-                  <span className="mt-0.5 block text-xs font-normal text-white/55">
-                    {c.model ?? "no LLM"} · {c.split} · {c.run_at}
-                  </span>
-                </th>
-                <td className="px-4 py-3.5 tabular-nums">
-                  {o.cases}
-                  {o.errors > 0 && <span className="block text-xs text-rose-300">{o.errors} error(s)</span>}
-                </td>
-                <td className="px-4 py-3.5">
-                  <Verdict value={o.precision} />
-                </td>
-                <td className="px-4 py-3.5">
-                  <Verdict value={o.recall} />
-                </td>
-                <td className="px-4 py-3.5">
-                  <Verdict value={o.f1} target={TARGETS.f1} />
-                </td>
-                <td className="px-4 py-3.5">
-                  <Verdict value={o.fpr_clean_prs} target={TARGETS.fpr} lowerIsBetter />
-                </td>
-                <td className="px-4 py-3.5">
-                  <Verdict value={o.line_grounding} target={TARGETS.grounding} />
-                </td>
-                <td className="px-4 py-3.5 tabular-nums">{fmtLatency(o.latency_ms_p50)}</td>
-                <td className="px-4 py-3.5 tabular-nums">{fmtCost(o.cost_usd_per_review)}</td>
-              </tr>
-            );
-          })}
+          {rows.map(({ key, name, help, meta, external, o }) => (
+            <tr key={key} className="align-top">
+              <th scope="row" className="min-w-[15rem] px-4 py-3.5 font-medium text-white">
+                {name}
+                {external && <span className="tag ml-2 align-middle">External baseline</span>}
+                {help && <span className="block text-xs font-normal text-white/70">{help}</span>}
+                {meta && <span className="mt-0.5 block text-xs font-normal text-white/55">{meta}</span>}
+              </th>
+              <td className="px-4 py-3.5 tabular-nums">
+                {o.cases}
+                {o.errors > 0 && <span className="block text-xs text-rose-300">{o.errors} error(s)</span>}
+              </td>
+              <td className="px-4 py-3.5">
+                <Verdict value={o.precision} />
+              </td>
+              <td className="px-4 py-3.5">
+                <Verdict value={o.recall} />
+              </td>
+              <td className="px-4 py-3.5">
+                <Verdict value={o.f1} target={TARGETS.f1} />
+              </td>
+              <td className="px-4 py-3.5">
+                <Verdict value={o.fpr_clean_prs} target={TARGETS.fpr} lowerIsBetter />
+              </td>
+              <td className="px-4 py-3.5">
+                <Verdict value={o.line_grounding} target={TARGETS.grounding} />
+              </td>
+              <td className="px-4 py-3.5 tabular-nums">{fmtLatency(o.latency_ms_p50)}</td>
+              <td className="px-4 py-3.5 tabular-nums">{fmtCost(o.cost_usd_per_review)}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
+  );
+}
+
+const REAL_LABELS: Record<string, string> = {
+  static: "Static only (Semgrep, Ido rules)",
+  "single Sonnet": "Single agent, Sonnet",
+  "single Sonnet r2": "Single agent, Sonnet (run 2)",
+  "single Haiku": "Single agent, Haiku",
+  "single Haiku r2": "Single agent, Haiku (run 2)",
+  multi: "Multi-agent (default routing)",
+  "multi Haiku-security": "Multi-agent, security agent on Haiku",
+  "multi all-Haiku": "Multi-agent, every agent on Haiku",
+  "PR-Agent": "PR-Agent (Sonnet)",
+};
+
+export function realRows(runs: RealRun[]): Row[] {
+  return runs.map((r) => ({
+    key: r.label,
+    name: REAL_LABELS[r.label] ?? r.label,
+    help: r.what,
+    external: r.config === "pragent",
+    o: r.overall,
+  }));
+}
+
+function RealWorldSection() {
+  const res = useAsync(() => api.realSummary(), []);
+  return (
+    <section aria-labelledby="bench-real" className="mb-12">
+      <p className="eyebrow mb-2">Real-world (87 real PRs)</p>
+      <h2 id="bench-real" className="mb-1 text-xl font-medium text-white">
+        Real open-source pull requests (real_v1)
+      </h2>
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-white/65">
+        87 real pull requests from 52 open-source projects (Python, JavaScript, TypeScript). 60 re-introduce a real bug
+        taken from a published security-advisory fix; 27 are ordinary merged changes with no known bug, to count false
+        alarms. PR-Agent, an open-source AI reviewer, ran on the same cases for comparison. This is the harder,
+        more honest test.
+      </p>
+      {res.loading && !res.data ? (
+        <Loading label="Loading the real-world results" />
+      ) : res.error ? (
+        <ErrorState error={res.error} onRetry={res.reload} />
+      ) : !res.data || res.data.runs.length === 0 ? (
+        <Empty title="No real-world results yet" icon={Gauge}>
+          Results appear here once the real-world benchmark has been run and its summary published.
+        </Empty>
+      ) : (
+        <BenchTable
+          rows={realRows(res.data.runs)}
+          caption="One row per measured run on all 87 pull requests. Runs marked run 2 repeat the same setup, to show how much results vary between runs."
+        />
+      )}
+    </section>
   );
 }
 
@@ -240,13 +299,14 @@ function BenchLatestSection() {
   const res = useAsync(() => api.benchLatest(), []);
   return (
     <section aria-labelledby="bench-latest" className="mb-12">
+      <p className="eyebrow mb-2">Synthetic (45 cases)</p>
       <h2 id="bench-latest" className="mb-1 text-xl font-medium text-white">
         Known-bug benchmark (bench_v1)
       </h2>
       <p className="mb-4 max-w-3xl text-sm leading-relaxed text-white/65">
         45 hand-built pull requests with 37 planted, labelled bugs (security, logic and quality) and 9 clean ones. Every
-        configuration reviews the same cases, so the rows show what each layer adds. These are measured runs on Ido's own
-        benchmark, not a promise about every codebase.
+        configuration reviews the same cases, so the rows show what each layer adds. Because the bugs were written for the
+        test, scores here are higher than on real code.
       </p>
       {res.loading && !res.data ? (
         <Loading label="Loading the benchmark summary" />
@@ -259,7 +319,17 @@ function BenchLatestSection() {
         </Empty>
       ) : (
         <>
-          <BenchTable configs={res.data.configs} />
+          <BenchTable
+            caption="Latest measured result per configuration on the labelled known-bug dataset (bench_v1)."
+            rows={Object.entries(res.data.configs).map(([name, c]) => ({
+              key: name,
+              name: CONFIG_LABELS[name] ?? name,
+              help: CONFIG_HELP[name],
+              meta: `${c.model ?? "no LLM"} · ${c.split} · ${c.run_at}`,
+              external: name === "pragent",
+              o: c.overall,
+            }))}
+          />
           <p className="mt-2 text-xs text-white/60">Updated {res.data.updated_at}. {res.data.note}</p>
         </>
       )}
@@ -307,62 +377,81 @@ function Legend() {
   );
 }
 
-export function Benchmark() {
+/** Engineers' smoke runs stored in the database: these need an API key. */
+function SmokeRuns() {
   const [page, setPage] = useState(1);
   const [realOnly, setRealOnly] = useState(false);
   const res = useAsync(() => api.benchmark({ page, perPage: 10, includeSimulated: !realOnly }), [page, realOnly]);
+  return (
+    <section aria-labelledby="smoke">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id="smoke" className="text-xl font-medium text-white">
+            Smoke harness runs
+          </h2>
+          <p className="mt-1 max-w-2xl text-sm text-white/65">
+            Quick runs on a tiny dataset that check the measuring machinery still works. Useful for engineers; the tables
+            above are the real measure.
+          </p>
+        </div>
+        <label className="flex items-center gap-2 text-sm text-white/80">
+          <input
+            type="checkbox"
+            className="size-4 accent-white"
+            checked={realOnly}
+            onChange={(e) => {
+              setPage(1);
+              setRealOnly(e.target.checked);
+            }}
+          />
+          Hide simulated runs
+        </label>
+      </div>
+      {res.loading && !res.data ? (
+        <Loading label="Loading benchmark runs" />
+      ) : res.error ? (
+        <ErrorState error={res.error} onRetry={res.reload} />
+      ) : !res.data || res.data.data.length === 0 ? (
+        <Empty title="No benchmark runs yet" icon={FlaskConical}>
+          Runs appear here after <code>ido eval run</code> writes them to the database.
+        </Empty>
+      ) : (
+        <>
+          <ul className="grid gap-3">
+            {res.data.data.map((r) => (
+              <RunCard key={r.id} run={r} targets={res.data!.targets} />
+            ))}
+          </ul>
+          <Pager p={res.data.pagination} onPage={setPage} />
+        </>
+      )}
+    </section>
+  );
+}
+
+export function Benchmark() {
+  const { me } = useSession();
   return (
     <>
       <PageHeader
         eyebrow="Measured quality"
         title="Benchmark"
-        description="How often Ido is right, how fast it is and what a review costs, measured on pull requests whose bugs are known in advance. Use it to judge how much to trust Ido's comments."
+        description="How often Ido is right, how fast it is and what a review costs, measured on pull requests whose bugs are known in advance: 87 real open-source changes, and 45 hand-built cases. Use it to judge how much to trust Ido's comments."
       />
       <Legend />
+      <RealWorldSection />
       <BenchLatestSection />
-      <section aria-labelledby="smoke">
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 id="smoke" className="text-xl font-medium text-white">
-              Smoke harness runs
-            </h2>
-            <p className="mt-1 max-w-2xl text-sm text-white/65">
-              Quick runs on a tiny dataset that check the measuring machinery still works. Useful for engineers; the table
-              above is the real measure.
-            </p>
-          </div>
-          <label className="flex items-center gap-2 text-sm text-white/80">
-            <input
-              type="checkbox"
-              className="size-4 accent-white"
-              checked={realOnly}
-              onChange={(e) => {
-                setPage(1);
-                setRealOnly(e.target.checked);
-              }}
-            />
-            Hide simulated runs
-          </label>
-        </div>
-        {res.loading && !res.data ? (
-          <Loading label="Loading benchmark runs" />
-        ) : res.error ? (
-          <ErrorState error={res.error} onRetry={res.reload} />
-        ) : !res.data || res.data.data.length === 0 ? (
-          <Empty title="No benchmark runs yet" icon={FlaskConical}>
-            Runs appear here after <code>ido eval run</code> writes them to the database.
-          </Empty>
-        ) : (
-          <>
-            <ul className="grid gap-3">
-              {res.data.data.map((r) => (
-                <RunCard key={r.id} run={r} targets={res.data!.targets} />
-              ))}
-            </ul>
-            <Pager p={res.data.pagination} onPage={setPage} />
-          </>
-        )}
-      </section>
+      {me ? (
+        <SmokeRuns />
+      ) : (
+        <p className="text-sm text-white/65">
+          Engineers' smoke-test runs are listed here for people who are{" "}
+          <a className="link" href={href("/repositories")}>
+            signed in
+          </a>
+          .
+        </p>
+      )}
     </>
   );
 }
