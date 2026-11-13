@@ -117,6 +117,33 @@ def by_class(cases: list[dict], meta: dict) -> dict:
     return out
 
 
+def judged(row: dict, verdicts: dict) -> dict | None:
+    """Location-matched bugs whose matched comments the judge says describe the bug
+    (scripts/real_v2_judge.py). None when the run was not judged."""
+    import real_v2_judge as judge
+
+    if not verdicts:
+        return None
+    ok = seen = 0
+    for _cid, why, titles in judge.pairs(str(ROOT / row["json"]), row["config"]):
+        v = verdicts.get(judge.key_of(why, titles))
+        if v is None:
+            return None
+        seen += 1
+        ok += v["yes"]
+    bugs = row["overall"]["bugs"]
+    posted = row["overall"]["posted"]
+    p = ok / posted if posted else None
+    rr = ok / bugs if bugs else None
+    return {
+        "caught_by_location": seen,
+        "caught_with_reason": ok,
+        "recall": rr,
+        "precision": p,
+        "f1": 2 * p * rr / (p + rr) if p and rr else 0.0,
+    }
+
+
 def caught_ids(row: dict) -> set[str]:
     return {c["case_id"] for c in row["cases"] if c["bugs"] and c["tp"] > 0}
 
@@ -270,8 +297,11 @@ def main() -> None:
     runs = json.loads(Path(sys.argv[1]).read_text())
     rows = v1.load(runs)
     meta = case_meta()
+    jpath = OUT / "judge.json"
+    verdicts = json.loads(jpath.read_text()) if jpath.is_file() else {}
     for r in rows:
         r["start_line"] = v1.start_line_rescore(r)
+        r["judged"] = judged(r, verdicts)
         r["ci"] = bootstrap(r["cases"])
         r["by_class"] = by_class(r["cases"], meta)
         r["by_lang2"] = breakdown(r["cases"], meta, "language")
@@ -367,6 +397,7 @@ def main() -> None:
         "by_diff",
         "by_size",
         "by_origin",
+        "judged",
     )
     for r in rows:
         summary_runs[r["label"]] = {k: r.get(k) for k in keep}
@@ -427,6 +458,29 @@ def main() -> None:
             f"| {r['label']} | {r['overall']['tp']} | {s1['tp']} | {pct(s1['precision'])} | "
             f"{pct(s1['recall'])} | {num(s1['f1'])} | {num(r['overall']['f1'])} |"
         )
+
+    md += [
+        "",
+        "## Strictest: caught AND the comment names the bug (LLM judge)",
+        "",
+        "A location match only says a comment sat on the bug's lines. Here a judge model",
+        "(Sonnet 5.5, scripts/real_v2_judge.py) read the bug's one-line description and the",
+        "titles of the comments on those lines, blind to the tool, and answered whether one",
+        "of them names that bug. Titles only, so this is a conservative lower bound.",
+        "Precision here = comments that name a known bug / all comments.",
+        "",
+        "| run | caught by location | caught with the right reason | recall | precision | F1 |",
+        "|---|---|---|---|---|---|",
+    ]
+    for r in rows:
+        j = r.get("judged")
+        if j:
+            md.append(
+                f"| {r['label']} | {j['caught_by_location']} | {j['caught_with_reason']} | "
+                f"{pct(j['recall'])} | {pct(j['precision'])} | {num(j['f1'])} |"
+            )
+        else:
+            md.append(f"| {r['label']} | {r['overall']['tp']} | not judged | - | - | - |")
 
     def table(title: str, key: str, cols: list[str], cell) -> None:
         md.extend(
