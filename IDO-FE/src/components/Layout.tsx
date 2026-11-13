@@ -40,10 +40,10 @@ export function Layout({ children }: { children: ReactNode }) {
       <a href="#main" className="skip-link">
         Skip to content
       </a>
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#050506]/70 backdrop-blur-xl">
+      <header className="sticky top-0 z-20 ido-header">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6">
           <a href="/" className="flex items-baseline gap-2 rounded-md" aria-label="Ido home page">
-            <span className="text-2xl font-medium tracking-tight text-white">Ido</span>
+            <span className="wordmark text-2xl font-semibold tracking-tight text-fg">Ido</span>
             <span className="eyebrow hidden sm:inline">Review dashboard</span>
           </a>
           <nav aria-label="Main" className="ml-4 hidden gap-1 lg:flex">
@@ -52,15 +52,15 @@ export function Layout({ children }: { children: ReactNode }) {
           <div className="ml-auto flex items-center gap-2 text-sm">
             {me ? (
               <>
-                <span className="hidden items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] py-1 pl-1 pr-3 text-white/80 sm:inline-flex">
+                <span className="hidden items-center gap-2 rounded-full border border-fg/12 bg-fg/[0.04] py-1 pl-1 pr-3 text-fg/80 sm:inline-flex">
                   <span
                     aria-hidden
-                    className="grid size-6 place-items-center rounded-full bg-white/15 text-[11px] font-semibold uppercase text-white"
+                    className="grid size-6 place-items-center rounded-full bg-fg/15 text-[11px] font-semibold uppercase text-fg"
                   >
                     {me.login.slice(0, 1)}
                   </span>
                   {me.login}
-                  <span className="text-[10px] uppercase tracking-[0.18em] text-white/60">
+                  <span className="text-[10px] uppercase tracking-[0.18em] text-fg/60">
                     {ROLE_LABEL[me.role] ?? me.role}
                   </span>
                 </span>
@@ -79,7 +79,7 @@ export function Layout({ children }: { children: ReactNode }) {
         {/* smaller screens: the same links in a scrollable row */}
         <nav
           aria-label="Main (compact)"
-          className="flex gap-1 overflow-x-auto border-t border-white/10 px-3 py-2 [scrollbar-width:none] lg:hidden"
+          className="flex gap-1 overflow-x-auto border-t border-fg/10 px-3 py-2 [scrollbar-width:none] lg:hidden"
         >
           {links(true)}
         </nav>
@@ -87,7 +87,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 outline-none sm:px-6 sm:py-10">
         {children}
       </main>
-      <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-white/10 px-4 py-6 text-xs text-white/60 sm:px-6">
+      <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-fg/10 px-4 py-6 text-xs text-fg/60 sm:px-6">
         <p>
           <span className="uppercase tracking-[0.2em]">Beyond linting. Into reasoning.</span>
         </p>

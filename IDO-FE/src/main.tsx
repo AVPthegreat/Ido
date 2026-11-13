@@ -4,6 +4,9 @@ import "./index.css";
 import App from "./App.tsx";
 import { pickEntry } from "./entry";
 import { Landing } from "./pages/Landing";
+import { applyTheme } from "./theme";
+
+applyTheme();
 
 // "/" is the landing page, "/dashboard" the review dashboard (src/entry.ts).
 const entry = pickEntry(window.location.pathname, window.location.hash);

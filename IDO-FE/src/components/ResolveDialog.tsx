@@ -90,11 +90,11 @@ export function ResolveDialog({
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <p className="eyebrow">Your decision</p>
-            <h2 id={`${id}-title`} className="mt-1 text-2xl font-medium tracking-tight text-white">
+            <h2 id={`${id}-title`} className="mt-1 text-2xl font-medium tracking-tight text-fg">
               {copy.title}
             </h2>
-            <p id={`${id}-desc`} className="mt-1.5 text-sm text-white/70">
-              <code className="text-white/85">{finding.key}</code> · {finding.title}
+            <p id={`${id}-desc`} className="mt-1.5 text-sm text-fg/70">
+              <code className="text-fg/85">{finding.key}</code> · {finding.title}
             </p>
           </div>
           <button type="button" className="btn-ghost -mr-2 -mt-1 px-2" onClick={onClose} disabled={busy} aria-label="Close">
@@ -102,14 +102,14 @@ export function ResolveDialog({
           </button>
         </div>
 
-        <div className="rounded-2xl border border-white/15 bg-white/[0.05] p-4">
-          <p className="text-sm font-medium text-white">{chosen.meaning}</p>
-          <p className="mt-1 text-sm text-white/70">{chosen.effect}</p>
+        <div className="rounded-2xl border border-fg/15 bg-fg/[0.05] p-4">
+          <p className="text-sm font-medium text-fg">{chosen.meaning}</p>
+          <p className="mt-1 text-sm text-fg/70">{chosen.effect}</p>
         </div>
 
         <div>
-          <label htmlFor={`${id}-reason`} className="block text-sm font-medium text-white">
-            Reason <span aria-hidden className="text-white/60">(required)</span>
+          <label htmlFor={`${id}-reason`} className="block text-sm font-medium text-fg">
+            Reason <span aria-hidden className="text-fg/60">(required)</span>
           </label>
           <textarea
             id={`${id}-reason`}
@@ -125,24 +125,24 @@ export function ResolveDialog({
             onChange={(e) => setReason(e.target.value)}
             autoFocus
           />
-          <p id={`${id}-count`} className="mt-1 text-xs text-white/60">
+          <p id={`${id}-count`} className="mt-1 text-xs text-fg/60">
             {reason.length}/{MAX_REASON} · saved in the audit trail with your name and the time, and cannot be edited
             later
           </p>
           {error && (
-            <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-rose-300">
+            <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-danger">
               {error}
             </p>
           )}
         </div>
 
         <details className="text-sm">
-          <summary className="cursor-pointer text-white/70 hover:text-white">The other choices</summary>
+          <summary className="cursor-pointer text-fg/70 hover:text-fg">The other choices</summary>
           <dl className="mt-2 space-y-2">
             {others.map((d) => (
               <div key={d.action}>
-                <dt className="font-medium text-white">{d.label}</dt>
-                <dd className="text-white/65">
+                <dt className="font-medium text-fg">{d.label}</dt>
+                <dd className="text-fg/65">
                   {d.meaning} {d.effect}
                 </dd>
               </div>

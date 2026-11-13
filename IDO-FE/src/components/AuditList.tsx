@@ -35,7 +35,7 @@ export function AuditList({
     );
   return (
     <>
-      <ol className="card divide-y divide-white/10" aria-label="Audit events, newest first">
+      <ol className="card divide-y divide-fg/10" aria-label="Audit events, newest first">
         {res.data.data.map((e) => {
           const human = e.actor.startsWith("user:");
           const summary = payloadSummary(e);
@@ -44,26 +44,26 @@ export function AuditList({
               <span
                 aria-hidden
                 className={`mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border ${
-                  human ? "border-white/30 bg-white/15 text-white" : "border-white/10 bg-white/[0.04] text-white/60"
+                  human ? "border-fg/30 bg-fg/15 text-fg" : "border-fg/10 bg-fg/[0.04] text-fg/60"
                 }`}
               >
                 {human ? <User size={14} /> : <Cpu size={14} />}
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <span className={human ? "font-medium text-white" : "text-white/75"}>
+                  <span className={human ? "font-medium text-fg" : "text-fg/75"}>
                     {human ? e.actor.slice(5) : e.actor}
                     <span className="sr-only">{human ? " (person)" : " (system)"}</span>
                   </span>
-                  <span className="text-white">{actionLabel(e.action)}</span>
-                  <span className="text-xs text-white/60">
+                  <span className="text-fg">{actionLabel(e.action)}</span>
+                  <span className="text-xs text-fg/60">
                     {e.entityType} {e.entityId.length > 12 ? e.entityId.slice(0, 8) : e.entityId}
                   </span>
-                  <time className="ml-auto whitespace-nowrap text-xs text-white/60" dateTime={e.occurredAt ?? undefined}>
+                  <time className="ml-auto whitespace-nowrap text-xs text-fg/60" dateTime={e.occurredAt ?? undefined}>
                     {formatDate(e.occurredAt)}
                   </time>
                 </div>
-                {summary && <p className="mt-0.5 break-words text-xs text-white/65">{summary}</p>}
+                {summary && <p className="mt-0.5 break-words text-xs text-fg/65">{summary}</p>}
               </div>
             </li>
           );

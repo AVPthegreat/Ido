@@ -50,7 +50,7 @@ export function PullRequests() {
           Search pull requests
         </label>
         <div className="relative flex-1">
-          <Search aria-hidden size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/50" />
+          <Search aria-hidden size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-fg/50" />
           <input
             id="pr-search"
             className="input w-full pl-10"
@@ -83,15 +83,15 @@ export function PullRequests() {
       ) : (
         prs.data && (
           <>
-            <ul className="card divide-y divide-white/10">
+            <ul className="card divide-y divide-fg/10">
               {prs.data.data.map((pr) => (
-                <li key={pr.id} className="group relative flex flex-col gap-3 p-4 transition hover:bg-white/[0.03] sm:flex-row sm:items-center sm:p-5">
+                <li key={pr.id} className="group relative flex flex-col gap-3 p-4 transition hover:bg-fg/[0.03] sm:flex-row sm:items-center sm:p-5">
                   <div className="min-w-0 flex-1">
-                    <a className="text-[15px] font-medium text-white after:absolute after:inset-0 after:content-['']" href={href(`/pulls/${pr.id}`)}>
+                    <a className="text-[15px] font-medium text-fg after:absolute after:inset-0 after:content-['']" href={href(`/pulls/${pr.id}`)}>
                       {pr.title}
                     </a>
-                    <p className="mt-1 truncate text-xs text-white/60">
-                      {pr.repository.fullName} <span className="text-white/80">#{pr.number}</span> · by{" "}
+                    <p className="mt-1 truncate text-xs text-fg/60">
+                      {pr.repository.fullName} <span className="text-fg/80">#{pr.number}</span> · by{" "}
                       {pr.author || "unknown"} · updated {timeAgo(pr.updatedAt)}
                     </p>
                   </div>
@@ -99,14 +99,14 @@ export function PullRequests() {
                     {SEVERITIES.filter((s) => pr.findingCounts.bySeverity[s]).map((s) => (
                       <span key={s} className="inline-flex items-center gap-1">
                         <SeverityBadge severity={s} />
-                        <span className="text-xs font-medium tabular-nums text-white/80" aria-label={`${pr.findingCounts.bySeverity[s]} ${s}`}>
+                        <span className="text-xs font-medium tabular-nums text-fg/80" aria-label={`${pr.findingCounts.bySeverity[s]} ${s}`}>
                           ×{pr.findingCounts.bySeverity[s]}
                         </span>
                       </span>
                     ))}
-                    {pr.findingCounts.total === 0 && <span className="text-xs text-white/60">No findings</span>}
+                    {pr.findingCounts.total === 0 && <span className="text-xs text-fg/60">No findings</span>}
                     <ReviewStateBadge state={pr.reviewState} />
-                    <ChevronRight aria-hidden size={16} className="hidden text-white/40 transition group-hover:text-white sm:block" />
+                    <ChevronRight aria-hidden size={16} className="hidden text-fg/40 transition group-hover:text-fg sm:block" />
                   </div>
                 </li>
               ))}
