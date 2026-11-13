@@ -1,0 +1,3362 @@
+{
+  "bench_version": "2.0.0",
+  "ido_version": "0.1.0",
+  "dataset": "real_v1",
+  "split": "all",
+  "cases": 87,
+  "llm": "real",
+  "model": "anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5",
+  "routing": {
+    "reviewer": "anthropic/claude-haiku-5-5",
+    "triage": "anthropic/claude-haiku-5-5",
+    "security": "anthropic/claude-haiku-5-5",
+    "logic": "anthropic/claude-haiku-5-5",
+    "quality": "anthropic/claude-haiku-5-5",
+    "verifier": "anthropic/claude-haiku-5-5",
+    "judge": "anthropic/claude-haiku-5-5",
+    "fix": "anthropic/claude-sonnet-5-5"
+  },
+  "started_at": "2026-11-13 20:01 UTC",
+  "finished_at": "2026-11-13 20:30 UTC",
+  "configs": {
+    "multi": {
+      "overall": {
+        "cases": 87,
+        "errors": 0,
+        "bugs": 60,
+        "posted": 49,
+        "tp": 40,
+        "fp": 9,
+        "fn": 20,
+        "precision": 0.8163,
+        "recall": 0.6667,
+        "f1": 0.734,
+        "clean_prs": 27,
+        "fpr_clean_prs": 0.1111,
+        "false_discovery": 0.1837,
+        "line_grounding": 1.0,
+        "evidence_grounding": 0.449,
+        "latency_ms_p50": 19937.3,
+        "latency_ms_p95": 32026.2,
+        "cost_usd_per_review": 0.00256,
+        "cost_usd_total": 0.22288,
+        "cost_usd_per_true_bug": 0.00557,
+        "tokens_per_review": 10638,
+        "targets": {
+          "f1": {
+            "value": 0.734,
+            "target": ">= 0.75",
+            "met": false
+          },
+          "fpr_clean_prs": {
+            "value": 0.1111,
+            "target": "<= 0.15",
+            "met": true
+          },
+          "line_grounding": {
+            "value": 1.0,
+            "target": ">= 0.98",
+            "met": true
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 51,
+          "errors": 0,
+          "bugs": 35,
+          "posted": 30,
+          "tp": 24,
+          "fp": 6,
+          "fn": 11,
+          "precision": 0.8,
+          "recall": 0.6857,
+          "f1": 0.7385,
+          "clean_prs": 16,
+          "fpr_clean_prs": 0.1875,
+          "false_discovery": 0.2,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.3667,
+          "latency_ms_p50": 22522.3,
+          "latency_ms_p95": 30737.8,
+          "cost_usd_per_review": 0.00263,
+          "cost_usd_total": 0.13432,
+          "cost_usd_per_true_bug": 0.0056,
+          "tokens_per_review": 10863,
+          "targets": {
+            "f1": {
+              "value": 0.7385,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.1875,
+              "target": "<= 0.15",
+              "met": false
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        },
+        "tuning": {
+          "cases": 36,
+          "errors": 0,
+          "bugs": 25,
+          "posted": 19,
+          "tp": 16,
+          "fp": 3,
+          "fn": 9,
+          "precision": 0.8421,
+          "recall": 0.64,
+          "f1": 0.7273,
+          "clean_prs": 11,
+          "fpr_clean_prs": 0.0,
+          "false_discovery": 0.1579,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.5789,
+          "latency_ms_p50": 15492.8,
+          "latency_ms_p95": 32657.8,
+          "cost_usd_per_review": 0.00246,
+          "cost_usd_total": 0.08856,
+          "cost_usd_per_true_bug": 0.00554,
+          "tokens_per_review": 10320,
+          "targets": {
+            "f1": {
+              "value": 0.7273,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.0,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 47,
+          "caught": 34,
+          "recall": 0.7234
+        },
+        "logic": {
+          "bugs": 7,
+          "caught": 4,
+          "recall": 0.5714
+        },
+        "quality": {
+          "bugs": 6,
+          "caught": 2,
+          "recall": 0.3333
+        }
+      },
+      "by_agent": {
+        "specialist:correctness": {
+          "posted": 27,
+          "tp": 22,
+          "fp": 5,
+          "precision": 0.8148
+        },
+        "specialist:security": {
+          "posted": 18,
+          "tp": 17,
+          "fp": 1,
+          "precision": 0.9444
+        },
+        "specialist:tests": {
+          "posted": 4,
+          "tp": 1,
+          "fp": 3,
+          "precision": 0.25
+        }
+      },
+      "cost_by_stage": {
+        "judge": {
+          "calls": 44,
+          "prompt_tokens": 67068,
+          "completion_tokens": 21964,
+          "cost_usd": 0.01769,
+          "share": 0.0794
+        },
+        "specialist:concurrency": {
+          "calls": 1,
+          "prompt_tokens": 1730,
+          "completion_tokens": 274,
+          "cost_usd": 0.00031,
+          "share": 0.0014
+        },
+        "specialist:correctness": {
+          "calls": 87,
+          "prompt_tokens": 152238,
+          "completion_tokens": 87982,
+          "cost_usd": 0.05921,
+          "share": 0.2657
+        },
+        "specialist:performance": {
+          "calls": 2,
+          "prompt_tokens": 4123,
+          "completion_tokens": 885,
+          "cost_usd": 0.00085,
+          "share": 0.0038
+        },
+        "specialist:security": {
+          "calls": 58,
+          "prompt_tokens": 100269,
+          "completion_tokens": 77043,
+          "cost_usd": 0.04855,
+          "share": 0.2178
+        },
+        "specialist:tests": {
+          "calls": 55,
+          "prompt_tokens": 96696,
+          "completion_tokens": 54012,
+          "cost_usd": 0.03668,
+          "share": 0.1646
+        },
+        "triage": {
+          "calls": 87,
+          "prompt_tokens": 93252,
+          "completion_tokens": 16300,
+          "cost_usd": 0.01748,
+          "share": 0.0784
+        },
+        "verifier": {
+          "calls": 44,
+          "prompt_tokens": 84322,
+          "completion_tokens": 67360,
+          "cost_usd": 0.04211,
+          "share": 0.1889
+        }
+      },
+      "by_language": {
+        "javascript": {
+          "cases": 36,
+          "bugs": 26,
+          "caught": 18,
+          "posted": 20,
+          "fp": 2,
+          "clean_prs": 10,
+          "flagged": 1,
+          "recall": 0.6923,
+          "precision": 0.9,
+          "fpr_clean_prs": 0.1
+        },
+        "python": {
+          "cases": 43,
+          "bugs": 29,
+          "caught": 21,
+          "posted": 27,
+          "fp": 6,
+          "clean_prs": 14,
+          "flagged": 2,
+          "recall": 0.7241,
+          "precision": 0.7778,
+          "fpr_clean_prs": 0.1429
+        },
+        "typescript": {
+          "cases": 8,
+          "bugs": 5,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 3,
+          "flagged": 0,
+          "recall": 0.2,
+          "precision": 0.5,
+          "fpr_clean_prs": 0.0
+        }
+      },
+      "by_project": {
+        "aiohttp": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "axios": {
+          "cases": 3,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 2,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": 0.0
+        },
+        "bleach": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "django": {
+          "cases": 3,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 2,
+          "fp": 0,
+          "clean_prs": 1,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": 0.0
+        },
+        "djangoallauth": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": null
+        },
+        "djangorestframework": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "dompurify": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "express": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 1,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": 0.0
+        },
+        "fastify": {
+          "cases": 4,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 3,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": 0.0
+        },
+        "flask": {
+          "cases": 1,
+          "bugs": 0,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 1,
+          "flagged": 0,
+          "recall": null,
+          "precision": null,
+          "fpr_clean_prs": 0.0
+        },
+        "followredirects": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "gunicorn": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "handlebarsjs": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "hono": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 1,
+          "fp": 1,
+          "clean_prs": 1,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": 0.0,
+          "fpr_clean_prs": 0.0
+        },
+        "httpx": {
+          "cases": 1,
+          "bugs": 0,
+          "caught": 0,
+          "posted": 1,
+          "fp": 1,
+          "clean_prs": 1,
+          "flagged": 1,
+          "recall": null,
+          "precision": 0.0,
+          "fpr_clean_prs": 1.0
+        },
+        "jinja": {
+          "cases": 2,
+          "bugs": 0,
+          "caught": 0,
+          "posted": 1,
+          "fp": 1,
+          "clean_prs": 2,
+          "flagged": 1,
+          "recall": null,
+          "precision": 0.0,
+          "fpr_clean_prs": 0.5
+        },
+        "jsonpath": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "jupyterserver": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 2,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "lodash": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "lxml": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "mako": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "marked": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 1,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": 0.0
+        },
+        "minimist": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "mistune": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "moment": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "mongoose": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 1,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": 0.0
+        },
+        "nodefetch": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "nodejsonwebtoken": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "nodetar": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "nunjucks": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "pillow": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "pip": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "pydantic": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.5,
+          "precision": 0.5,
+          "fpr_clean_prs": null
+        },
+        "pythonmultipart": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "qs": {
+          "cases": 4,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 2,
+          "fp": 0,
+          "clean_prs": 2,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": 0.0
+        },
+        "requests": {
+          "cases": 3,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 3,
+          "fp": 1,
+          "clean_prs": 1,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.6667,
+          "fpr_clean_prs": 0.0
+        },
+        "restrictedpython": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "sanitizehtml": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "scrapy": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 1,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": 0.0
+        },
+        "send": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": null
+        },
+        "sequelize": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 1,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": 0.0
+        },
+        "servestatic": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "setuptools": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": null
+        },
+        "shellquote": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "socketioparser": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "sqlparse": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.5,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "starlette": {
+          "cases": 3,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 2,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": 0.0
+        },
+        "tornado": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 1,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": 0.0
+        },
+        "twisted": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "undici": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "urllib3": {
+          "cases": 2,
+          "bugs": 0,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 2,
+          "flagged": 0,
+          "recall": null,
+          "precision": null,
+          "fpr_clean_prs": 0.0
+        },
+        "urlparse": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "vite": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "wagtail": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "werkzeug": {
+          "cases": 3,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 2,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": 0.0
+        },
+        "ws": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 1,
+          "flagged": 1,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": 1.0
+        }
+      },
+      "cases": [
+        {
+          "case_id": "aiohttp_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 25788.4,
+          "cost_usd": 0.002469,
+          "tokens": 10519,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "aiohttp/cookiejar.py",
+              "line_start": 120,
+              "line_end": 121,
+              "category": "security",
+              "severity": "high",
+              "title": "Secure cookies are no longer excluded for insecure requests",
+              "agent": "specialist:security",
+              "evidence": [
+                "-            if is_not_secure and c[\"secure\"]:",
+                "-                continue",
+                "             # Check cache first"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "axios_01",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 10729.4,
+          "cost_usd": 0.000925,
+          "tokens": 6094,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "axios_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 13068.5,
+          "cost_usd": 0.001553,
+          "tokens": 8131,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "axios_03",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 22710.5,
+          "cost_usd": 0.003465,
+          "tokens": 13988,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/adapters/http.js",
+              "line_start": 63,
+              "line_end": 63,
+              "category": "security",
+              "severity": "high",
+              "title": "Dropped allowAbsoluteUrls argument may re-enable absolute URLs that bypass baseURL",
+              "agent": "specialist:security",
+              "evidence": [
+                "-    const fullPath = buildFullPath(config.baseURL, config.url, config.allowAbsoluteUrls);",
+                "+    const fullPath = buildFullPath(config.baseURL, config.url);"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "bleach_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 19656.8,
+          "cost_usd": 0.002123,
+          "tokens": 10010,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "bleach/html5lib_shim.py",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Default scripting flag flipped to False, contradicting the documented browser-parity intent",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-    def _parse(self, stream, innerHTML=False, container='div', scripting=True, **kwargs):",
+                "-        # set scripting=True to parse <noscript> as though JS is enabled to",
+                "-        # match the expected context in browsers",
+                "+    def _parse(self, stream, innerHTML=False, container='div', scripting=False, **kwargs):"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "django_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 28372.2,
+          "cost_usd": 0.003304,
+          "tokens": 12050,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "django/db/models/sql/compiler.py",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Dotted order_by names no longer require membership in extra_order_by",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-            if \".\" in field and field in self.query.extra_order_by:",
+                "+            if \".\" in field:",
+                "# This came in through an extra(order_by=...) addition. Pass it",
+                "table, col = col.split(\".\", 1)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "django_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 21593.7,
+          "cost_usd": 0.001645,
+          "tokens": 7232,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "django/middleware/cache.py",
+              "line_start": 45,
+              "line_end": 46,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Cache-Control check is now case-sensitive, so mixed-case directives bypass the no-cache guard",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-        cache_control = response.get(\"Cache-Control\", \"\").lower()",
+                "+        cache_control = response.get(\"Cache-Control\", ())",
+                "+        if any(",
+                "             directive in cache_control"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "django_03",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 10897.1,
+          "cost_usd": 0.000675,
+          "tokens": 4402,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "djangoallauth_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 31294.3,
+          "cost_usd": 0.004994,
+          "tokens": 18580,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "allauth/idp/oidc/internal/oauthlib/request_validator.py",
+              "line_start": 119,
+              "line_end": 121,
+              "category": "security",
+              "severity": "high",
+              "title": "Inactive-user check removed from access token validation",
+              "agent": "specialist:security",
+              "evidence": [
+                "-        if not instance.user or not instance.user.is_active:",
+                "-            return False"
+              ]
+            },
+            {
+              "file_path": "allauth/idp/oidc/internal/oauthlib/request_validator.py",
+              "line_start": 174,
+              "line_end": 176,
+              "category": "security",
+              "severity": "high",
+              "title": "Inactive-user check removed from refresh token validation",
+              "agent": "specialist:security",
+              "evidence": [
+                "         if not token:",
+                "-            return False",
+                "-        if not token.user or not token.user.is_active:",
+                "             return False",
+                "         request.user = token.user"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "djangorestframework_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 29454.8,
+          "cost_usd": 0.003442,
+          "tokens": 14055,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "rest_framework/templatetags/rest_framework.py",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "security",
+              "severity": "critical",
+              "title": "Removed escape() before mark_safe() enables stored/reflected XSS",
+              "agent": "specialist:security",
+              "evidence": [
+                "-        header = mark_safe('<br> ' + ', <br>'.join(escape(header).split(',')))",
+                "+        header = mark_safe('<br> ' + ', <br>'.join(header.split(',')))"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "dompurify_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 6901.7,
+          "cost_usd": 0.000378,
+          "tokens": 2665,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "src/utils.js",
+              "line_start": 41,
+              "line_end": 41,
+              "locations": [
+                {
+                  "file_path": "src/utils.js",
+                  "line_start": 41,
+                  "line_end": 41
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "DOMPurify vulnerable to tampering by prototype polution",
+              "cwe": "CWE-1321",
+              "why": "DOMPurify vulnerable to tampering by prototype polution"
+            }
+          ]
+        },
+        {
+          "case_id": "express_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 10197.3,
+          "cost_usd": 0.001014,
+          "tokens": 5225,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "lib/response.js",
+              "line_start": 41,
+              "line_end": 41,
+              "locations": [
+                {
+                  "file_path": "lib/response.js",
+                  "line_start": 41,
+                  "line_end": 41
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "express vulnerable to XSS via response.redirect()",
+              "cwe": "CWE-79",
+              "why": "express vulnerable to XSS via response.redirect()"
+            }
+          ]
+        },
+        {
+          "case_id": "express_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 15267.4,
+          "cost_usd": 0.00129,
+          "tokens": 4955,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "fastify_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 10124.6,
+          "cost_usd": 0.000436,
+          "tokens": 3000,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "fastify_02",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 10926.5,
+          "cost_usd": 0.001114,
+          "tokens": 5968,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "fastify_03",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 36165.7,
+          "cost_usd": 0.004713,
+          "tokens": 16985,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/request.js",
+              "line_start": 41,
+              "line_end": 42,
+              "category": "security",
+              "severity": "high",
+              "title": "Hop-count trust no longer fails closed; clients can spoof X-Forwarded-* values",
+              "agent": "specialist:security",
+              "evidence": [
+                "-    // Hop-count-only trust cannot validate the immediate peer. Fail closed so\n-    // direct clients cannot spoof X-Forwarded-* values by supplying enough hops.\n-    return function () { return false }",
+                "+    // Support trusting hop count\n+    return function (a, i) { return i < tp }"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "fastify_04",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 10689.2,
+          "cost_usd": 0.001578,
+          "tokens": 6401,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "flask_01",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8380.9,
+          "cost_usd": 0.000883,
+          "tokens": 5217,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "followredirects_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 25031.9,
+          "cost_usd": 0.00376,
+          "tokens": 14874,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "index.js",
+              "line_start": 91,
+              "line_end": 91,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Proxy-Authorization no longer stripped on cross-host redirects",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-    removeMatchingHeaders(/^(?:(?:proxy-)?authorization|cookie)$/i, this._options.headers);",
+                "+    removeMatchingHeaders(/^(?:authorization|cookie)$/i, this._options.headers);"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "gunicorn_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 14073.8,
+          "cost_usd": 0.002686,
+          "tokens": 10938,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "gunicorn/http/wsgi.py",
+              "line_start": 266,
+              "line_end": 267,
+              "locations": [
+                {
+                  "file_path": "gunicorn/http/wsgi.py",
+                  "line_start": 266,
+                  "line_end": 267
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Gunicorn contains Improper Neutralization of CRLF sequences in HTTP headers",
+              "cwe": "CWE-93",
+              "why": "Gunicorn contains Improper Neutralization of CRLF sequences in HTTP headers"
+            }
+          ]
+        },
+        {
+          "case_id": "handlebarsjs_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 23302.3,
+          "cost_usd": 0.00377,
+          "tokens": 15059,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/handlebars/compiler/javascript-compiler.js",
+              "line_start": 15,
+              "line_end": 16,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Removed guard lets 'constructor' lookups fall through to the prototype chain",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-    if (name === 'constructor') {",
+                "-      return ['(', parent, '.propertyIsEnumerable(\\'constructor\\') ? ', parent, '.constructor : undefined', ')'];",
+                "+    if (JavaScriptCompiler.isValidJavaScriptVariableName(name)) {"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "hono_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9410.1,
+          "cost_usd": 0.001044,
+          "tokens": 6161,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "hono_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 1,
+          "fn": 1,
+          "latency_ms": 22927.4,
+          "cost_usd": 0.003522,
+          "tokens": 14279,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/middleware/serve-static/index.ts",
+              "line_start": 17,
+              "line_end": 17,
+              "category": "contract",
+              "severity": "medium",
+              "title": "Public option allowPercentInPath removed without a deprecation path",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-  /** Allow percent signs in the routed request path. Defaults to false. */\n-  allowPercentInPath?: boolean",
+                "-        if (!options.allowPercentInPath && c.req.path.includes('%')) {\n-          throw new Error()\n-        }"
+              ]
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "src/middleware/serve-static/index.ts",
+              "line_start": 65,
+              "line_end": 66,
+              "locations": [
+                {
+                  "file_path": "src/middleware/serve-static/index.ts",
+                  "line_start": 65,
+                  "line_end": 66
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Hono: `serveStatic` decodes the request path a second time, leading to bypass of",
+              "cwe": "CWE-174",
+              "why": "Hono: `serveStatic` decodes the request path a second time, leading to bypass of middleware on static paths"
+            }
+          ]
+        },
+        {
+          "case_id": "httpx_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 27353.7,
+          "cost_usd": 0.003682,
+          "tokens": 16284,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "httpx/_transports/default.py",
+              "line_start": 234,
+              "line_end": 234,
+              "category": "correctness",
+              "severity": "low",
+              "title": "Error message placeholder is not interpolated (missing f-prefix)",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "                \" but got {proxy.url.scheme!r}.\""
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "jinja_01",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 12563.1,
+          "cost_usd": 0.001764,
+          "tokens": 8571,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "jinja_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 30773.9,
+          "cost_usd": 0.005924,
+          "tokens": 25982,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/jinja2/compiler.py",
+              "line_start": 196,
+              "line_end": 197,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Namespace type check removed from visit_NSRef also guards block-form set, which is now unchecked",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-        self.writeline(f\"if not isinstance({ref}, Namespace):\")",
+                "-        self.indent()",
+                "+        for nsref in node.find_all(nodes.NSRef):",
+                "+            self.writeline(f\"if not isinstance({ref}, Namespace):\")"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "jsonpath_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 27324.1,
+          "cost_usd": 0.003993,
+          "tokens": 15730,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/Safe-Script.js",
+              "line_start": 99,
+              "line_end": 102,
+              "category": "contract",
+              "severity": "high",
+              "title": "Removed 'constructor' guard from evalMemberExpression breaks the disabled-constructor contract",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-        if (\n-            (ast.property.type === 'Identifier' &&\n-                ast.property.name === 'constructor') ||\n-            (ast.object.type === 'Identifier' &&\n-                ast.object.name === 'constructor')\n-        ) {\n-            throw new Error(\"'constructor' property is disabled\");\n-        }",
+                "        const prop = ast.computed"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "jupyterserver_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 33611.7,
+          "cost_usd": 0.004761,
+          "tokens": 19502,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "jupyter_server/auth/login.py",
+              "line_start": 41,
+              "line_end": 42,
+              "category": "security",
+              "severity": "high",
+              "title": "Open redirect bypass: scheme-only absolute URLs skip the cross-origin check",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-        if \":\" in url:\n-            scheme, _, rest = url.partition(\":\")\n-            url = f\"{scheme}://{rest.lstrip('/')}\"",
+                "+        if parsed.netloc or not (parsed.path + \"/\").startswith(self.base_url):",
+                "+            if parsed.netloc:"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "jupyterserver_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 23580.1,
+          "cost_usd": 0.00297,
+          "tokens": 14328,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "jupyter_server/log.py",
+              "line_start": 42,
+              "line_end": 42,
+              "category": "security",
+              "severity": "high",
+              "title": "All request headers, including credentials, are written to the log on 5xx responses",
+              "agent": "specialist:security",
+              "evidence": [
+                "log_method(json.dumps(dict(request.headers), indent=2))"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "lodash_01",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 15287.6,
+          "cost_usd": 0.001146,
+          "tokens": 5879,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "lodash.js",
+              "line_start": 121,
+              "line_end": 121,
+              "locations": [
+                {
+                  "file_path": "lodash.js",
+                  "line_start": 121,
+                  "line_end": 121
+                }
+              ],
+              "category": "performance",
+              "severity": "medium",
+              "bug_type": "Regular Expression Denial of Service (ReDoS) in lodash",
+              "cwe": "CWE-400",
+              "why": "Regular Expression Denial of Service (ReDoS) in lodash"
+            }
+          ]
+        },
+        {
+          "case_id": "lxml_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 26506.3,
+          "cost_usd": 0.003689,
+          "tokens": 14036,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/lxml/html/clean.py",
+              "line_start": 120,
+              "line_end": 121,
+              "category": "security",
+              "severity": "medium",
+              "title": "Removed @import check lets CSS imports through the style sanitizer",
+              "agent": "specialist:security",
+              "evidence": [
+                "-        if '@import' in style:\n-            return True",
+                "         if 'expression(' in style:\n             return True"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "mako_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 27888.8,
+          "cost_usd": 0.003175,
+          "tokens": 11601,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "mako/template.py",
+              "line_start": 121,
+              "line_end": 123,
+              "category": "security",
+              "severity": "high",
+              "title": "Leading-slash handling now lets '//../' bypass the traversal check",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-        u_norm = self.uri.lstrip(\"/\")",
+                "+        if u_norm.startswith(\"/\"):",
+                "+            u_norm = u_norm[1:]",
+                "         u_norm = os.path.normpath(u_norm)",
+                "         if u_norm.startswith(\"..\"):"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "marked_01",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 15697.9,
+          "cost_usd": 0.002813,
+          "tokens": 12975,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "marked_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 28286.6,
+          "cost_usd": 0.003565,
+          "tokens": 14649,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/marked.js",
+              "line_start": 42,
+              "line_end": 42,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "Removing the i flag stops decoding uppercase hex entities such as &#X41;",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-  return html.replace(/&(#(?:\\d+)|(?:#x[0-9A-Fa-f]+)|(?:\\w+));?/ig, function(_, n) {",
+                "+  return html.replace(/&(#(?:\\d+)|(?:#x[0-9A-Fa-f]+)|(?:\\w+));?/g, function(_, n) {",
+                "    n = n.toLowerCase();"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "minimist_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 38347.5,
+          "cost_usd": 0.004666,
+          "tokens": 17056,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "index.js",
+              "line_start": 44,
+              "line_end": 44,
+              "category": "security",
+              "severity": "medium",
+              "title": "Leaf-key guard no longer rejects 'constructor'",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-\tif (isConstructorOrProto(o, key)) { return; }",
+                "+\tif (key === '__proto__') { return; }",
+                "-\treturn (key === 'constructor' && typeof obj[key] === 'function') || key === '__proto__';",
+                "+\treturn key === 'constructor' && (typeof obj[key] === 'function' || key === '__proto__');"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "mistune_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 14514.2,
+          "cost_usd": 0.001489,
+          "tokens": 6471,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "src/mistune/toc.py",
+              "line_start": 92,
+              "line_end": 92,
+              "locations": [
+                {
+                  "file_path": "src/mistune/toc.py",
+                  "line_start": 92,
+                  "line_end": 92
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Mistune TOC Anchor Injection XSS",
+              "cwe": "CWE-79",
+              "why": "Mistune TOC Anchor Injection XSS"
+            }
+          ]
+        },
+        {
+          "case_id": "moment_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 13067.1,
+          "cost_usd": 0.001521,
+          "tokens": 6535,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "src/lib/locale/locales.js",
+              "line_start": 49,
+              "line_end": 49,
+              "locations": [
+                {
+                  "file_path": "src/lib/locale/locales.js",
+                  "line_start": 49,
+                  "line_end": 49
+                },
+                {
+                  "file_path": "src/lib/locale/locales.js",
+                  "line_start": 40,
+                  "line_end": 41
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Path Traversal: 'dir/../../filename' in moment.locale",
+              "cwe": "CWE-22,CWE-27",
+              "why": "Path Traversal: 'dir/../../filename' in moment.locale"
+            }
+          ]
+        },
+        {
+          "case_id": "moment_02",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 13169.9,
+          "cost_usd": 0.002073,
+          "tokens": 8766,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "src/lib/create/from-string.js",
+              "line_start": 41,
+              "line_end": 41,
+              "locations": [
+                {
+                  "file_path": "src/lib/create/from-string.js",
+                  "line_start": 41,
+                  "line_end": 41
+                }
+              ],
+              "category": "performance",
+              "severity": "medium",
+              "bug_type": "Moment.js vulnerable to Inefficient Regular Expression Complexity",
+              "cwe": "CWE-400,CWE-1333",
+              "why": "Moment.js vulnerable to Inefficient Regular Expression Complexity"
+            }
+          ]
+        },
+        {
+          "case_id": "mongoose_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 29246.4,
+          "cost_usd": 0.003929,
+          "tokens": 13961,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/schema.js",
+              "line_start": 40,
+              "line_end": 40,
+              "category": "security",
+              "severity": "high",
+              "title": "Removed special-property guard lets virtual paths target prototype keys",
+              "agent": "specialist:security",
+              "evidence": [
+                "-    if (utils.specialProperties.has(part)) {",
+                "-      throw new MongooseError('Cannot set special property `' + part + '` on a schema');",
+                "   options = new VirtualOptions(options);"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "mongoose_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9033.7,
+          "cost_usd": 0.000867,
+          "tokens": 5677,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "nodefetch_01",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 32339.9,
+          "cost_usd": 0.003505,
+          "tokens": 12635,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/utils/referrer.js",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "security",
+              "severity": "high",
+              "title": "Catastrophic backtracking (ReDoS) in localhost regex (CWE-1333)",
+              "agent": "specialist:security",
+              "evidence": [
+                "if (/^(.+\\.)*localhost$/.test(url.host)) {"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "nodejsonwebtoken_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 28227.7,
+          "cost_usd": 0.004612,
+          "tokens": 17524,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "index.js",
+              "line_start": 57,
+              "line_end": 58,
+              "category": "security",
+              "severity": "critical",
+              "title": "Algorithm allowlist and header alg check removed from verify",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-  if (!options.algorithms) {\n-    options.algorithms = ~secretOrPublicKey.toString().indexOf('BEGIN CERTIFICATE') ?\n-                        [ 'RS256','RS384','RS512','ES256','ES384','ES512' ] :\n-                        [ 'HS256','HS384','HS512' ];\n-  }",
+                "-  var header = jws.decode(jwtString).header;\n-  if (!~options.algorithms.indexOf(header.alg)) {\n-    return done(new JsonWebTokenError('invalid signature'));\n  }"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "nodetar_01",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 11857.6,
+          "cost_usd": 0.001964,
+          "tokens": 8435,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "src/pax.ts",
+              "line_start": 41,
+              "line_end": 41,
+              "locations": [
+                {
+                  "file_path": "src/pax.ts",
+                  "line_start": 41,
+                  "line_end": 41
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "node-tar: Uncaught Exception DoS via NUL byte in PAX path/linkpath records",
+              "cwe": "CWE-248",
+              "why": "node-tar: Uncaught Exception DoS via NUL byte in PAX path/linkpath records"
+            }
+          ]
+        },
+        {
+          "case_id": "nodetar_02",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 10811.0,
+          "cost_usd": 0.001392,
+          "tokens": 6060,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "src/unpack.ts",
+              "line_start": 121,
+              "line_end": 121,
+              "locations": [
+                {
+                  "file_path": "src/unpack.ts",
+                  "line_start": 121,
+                  "line_end": 121
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "node-tar Symlink Path Traversal via Drive-Relative Linkpath",
+              "cwe": "CWE-22",
+              "why": "node-tar Symlink Path Traversal via Drive-Relative Linkpath"
+            }
+          ]
+        },
+        {
+          "case_id": "nunjucks_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 11469.2,
+          "cost_usd": 0.001434,
+          "tokens": 6145,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "nunjucks/src/lib.js",
+              "line_start": 11,
+              "line_end": 14,
+              "locations": [
+                {
+                  "file_path": "nunjucks/src/lib.js",
+                  "line_start": 11,
+                  "line_end": 14
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Nunjucks autoescape bypass leads to cross site scripting",
+              "cwe": "CWE-79",
+              "why": "Nunjucks autoescape bypass leads to cross site scripting"
+            }
+          ]
+        },
+        {
+          "case_id": "pillow_01",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 16274.0,
+          "cost_usd": 0.002118,
+          "tokens": 8119,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "src/PIL/TiffImagePlugin.py",
+              "line_start": 121,
+              "line_end": 123,
+              "locations": [
+                {
+                  "file_path": "src/PIL/TiffImagePlugin.py",
+                  "line_start": 121,
+                  "line_end": 123
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "Pillow: Infinite loop in MIC n_frames when the embedded TIFF",
+              "cwe": "CWE-835",
+              "why": "Pillow: Infinite loop in MIC n_frames when the embedded TIFF"
+            }
+          ]
+        },
+        {
+          "case_id": "pip_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 13097.4,
+          "cost_usd": 0.001409,
+          "tokens": 7302,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "src/pip/_internal/vcs/mercurial.py",
+              "line_start": 34,
+              "line_end": 34,
+              "locations": [
+                {
+                  "file_path": "src/pip/_internal/vcs/mercurial.py",
+                  "line_start": 34,
+                  "line_end": 34
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Command Injection in pip when used with Mercurial",
+              "cwe": "CWE-77",
+              "why": "Command Injection in pip when used with Mercurial"
+            }
+          ]
+        },
+        {
+          "case_id": "pydantic_01",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 27092.2,
+          "cost_usd": 0.003506,
+          "tokens": 13588,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "pydantic/datetime_parse.py",
+              "line_start": 56,
+              "line_end": 57,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Infinite loop on inf input in from_unix_seconds",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "while abs(seconds) > MS_WATERSHED:\n        seconds /= 1000",
+                "dt = EPOCH + timedelta(seconds=seconds)"
+              ]
+            },
+            {
+              "file_path": "pydantic/datetime_parse.py",
+              "line_start": 55,
+              "line_end": 57,
+              "category": "tests",
+              "severity": "medium",
+              "title": "Removed out-of-range clamp changes parsing results for huge timestamps with no test change",
+              "agent": "specialist:tests",
+              "evidence": [
+                "-    if seconds > MAX_NUMBER:\n-        return datetime.max\n-    elif seconds < -MAX_NUMBER:\n-        return datetime.min\n-",
+                "     while abs(seconds) > MS_WATERSHED:"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "pydantic_02",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 15666.3,
+          "cost_usd": 0.002018,
+          "tokens": 7588,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "pydantic/networks.py",
+              "line_start": 52,
+              "line_end": 53,
+              "locations": [
+                {
+                  "file_path": "pydantic/networks.py",
+                  "line_start": 52,
+                  "line_end": 53
+                }
+              ],
+              "category": "performance",
+              "severity": "medium",
+              "bug_type": "Pydantic regular expression denial of service",
+              "cwe": "CWE-1333",
+              "why": "Pydantic regular expression denial of service"
+            }
+          ]
+        },
+        {
+          "case_id": "pythonmultipart_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 11285.7,
+          "cost_usd": 0.001545,
+          "tokens": 6334,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "python_multipart/multipart.py",
+              "line_start": 42,
+              "line_end": 42,
+              "locations": [
+                {
+                  "file_path": "python_multipart/multipart.py",
+                  "line_start": 42,
+                  "line_end": 42
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Python-Multipart has Arbitrary File Write via Non-Default Configuration",
+              "cwe": "CWE-22",
+              "why": "Python-Multipart has Arbitrary File Write via Non-Default Configuration"
+            }
+          ]
+        },
+        {
+          "case_id": "qs_01",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 22522.3,
+          "cost_usd": 0.002017,
+          "tokens": 8158,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/stringify.js",
+              "line_start": 62,
+              "line_end": 62,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "encoder now receives null/undefined array elements, unlike the removed guard",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-            obj = utils.maybeMap(obj, function (v) {\n-                return v == null ? v : encoder(v);\n-            });\n+            obj = utils.maybeMap(obj, encoder);"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qs_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 10386.3,
+          "cost_usd": 0.001208,
+          "tokens": 7265,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "qs_03",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 23133.3,
+          "cost_usd": 0.002736,
+          "tokens": 10959,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/parse.js",
+              "line_start": 41,
+              "line_end": 42,
+              "category": "security",
+              "severity": "critical",
+              "title": "Removed __proto__ guard enables prototype pollution via parsed keys",
+              "agent": "specialist:security",
+              "evidence": [
+                "-        } else if (cleanRoot !== '__proto__') {",
+                "+        } else {",
+                "             obj[cleanRoot] = parseObject(chain, val, options);"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qs_04",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8763.7,
+          "cost_usd": 0.000456,
+          "tokens": 3299,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "requests_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 29783.9,
+          "cost_usd": 0.004,
+          "tokens": 14900,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "requests/sessions.py",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Proxy-Authorization now sent on HTTPS (TLS-tunneled) proxy requests",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-        # Avoid appending this to TLS tunneled requests where it may be leaked.",
+                "-        if not scheme.startswith('https') and username and password:",
+                "+        if username and password:",
+                "            headers[\"Proxy-Authorization\"] = _basic_auth_str(username, password)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "requests_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7876.4,
+          "cost_usd": 0.000809,
+          "tokens": 5510,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "requests_03",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 27935.0,
+          "cost_usd": 0.004311,
+          "tokens": 16330,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/requests/utils.py",
+              "line_start": 47,
+              "line_end": 47,
+              "category": "security",
+              "severity": "high",
+              "title": "netrc host derived from raw netloc lets a crafted URL receive another host's credentials",
+              "agent": "specialist:security",
+              "evidence": [
+                "host = ri.netloc.split(splitstr)[0]",
+                "-        host = ri.hostname"
+              ]
+            },
+            {
+              "file_path": "src/requests/utils.py",
+              "line_start": 47,
+              "line_end": 47,
+              "category": "correctness",
+              "severity": "high",
+              "title": "netrc host now taken from raw netloc, breaking userinfo, IPv6 and case handling",
+              "agent": "specialist:tests",
+              "evidence": [
+                "host = ri.netloc.split(splitstr)[0]"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "restrictedpython_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 26315.8,
+          "cost_usd": 0.004183,
+          "tokens": 16666,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/RestrictedPython/Guards.py",
+              "line_start": 256,
+              "line_end": 257,
+              "category": "security",
+              "severity": "critical",
+              "title": "string.Formatter guards removed from safer_getattr",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-    if object is string and name == 'Formatter':\n-        raise NotImplementedError('string.Formatter is not safe')\n-    if name in _FORMATTER_UNSAFE_METHODS and (\n-            isinstance(object, string.Formatter) or",
+                "-        raise NotImplementedError(\n-            'Using string.Formatter methods is not safe')"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sanitizehtml_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 24644.1,
+          "cost_usd": 0.00291,
+          "tokens": 12626,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "index.js",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "tests",
+              "severity": "medium",
+              "title": "XSS-relevant tag-handling change ships with no test change",
+              "agent": "specialist:tests",
+              "evidence": [
+                "if (nonTextTagsArray.indexOf(tag) !== -1) {",
+                "result += text;",
+                "} else {",
+                "var escaped = escapeHtml(text);"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "scrapy_01",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 12672.8,
+          "cost_usd": 0.001368,
+          "tokens": 6691,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "scrapy_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 19948.9,
+          "cost_usd": 0.002469,
+          "tokens": 10735,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "scrapy/core/downloader/handlers/s3.py",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "security",
+              "severity": "high",
+              "title": "S3 requests default to plaintext HTTP when is_secure is unset",
+              "agent": "specialist:security",
+              "evidence": [
+                "-        scheme = \"http\" if request.meta.get(\"is_secure\") is False else \"https\"",
+                "+        scheme = \"https\" if request.meta.get(\"is_secure\") else \"http\""
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "send_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 30494.6,
+          "cost_usd": 0.004796,
+          "tokens": 17204,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/send.js",
+              "line_start": 41,
+              "line_end": 44,
+              "category": "security",
+              "severity": "high",
+              "title": "Root prefix check no longer requires a directory boundary (path traversal to sibling directories)",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "root = normalize(root)",
+                "if (path.substr(0, root.length) !== root) {",
+                "parts = path.substr(root.length + 1).split(sep)"
+              ]
+            },
+            {
+              "file_path": "lib/send.js",
+              "line_start": 47,
+              "line_end": 50,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "Hard-coded `root.length + 1` drops the first character of the relative path",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "root = normalize(root)",
+                "parts = path.substr(root.length + 1).split(sep)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sequelize_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 10110.7,
+          "cost_usd": 0.000663,
+          "tokens": 3694,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "sequelize_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 26279.0,
+          "cost_usd": 0.004079,
+          "tokens": 15663,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/dialects/abstract/query-generator.js",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "security",
+              "severity": "high",
+              "title": "JSON path segments concatenated into SQL literal without escaping (SQL injection)",
+              "agent": "specialist:security",
+              "evidence": [
+                "-          var pathKey = self.escape('{' + path.join(', ') + '}');",
+                "-          $baseKey = self.quoteIdentifier(key)+'#>>'+pathKey;",
+                "+          $baseKey = self.quoteIdentifier(key)+'#>>\\'{'+path.join(', ')+'}\\'';"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "servestatic_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 11617.2,
+          "cost_usd": 0.00152,
+          "tokens": 7609,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "index.js",
+              "line_start": 41,
+              "line_end": 42,
+              "locations": [
+                {
+                  "file_path": "index.js",
+                  "line_start": 41,
+                  "line_end": 42
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "serve-static vulnerable to template injection that can lead to XSS",
+              "cwe": "CWE-79",
+              "why": "serve-static vulnerable to template injection that can lead to XSS"
+            }
+          ]
+        },
+        {
+          "case_id": "setuptools_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 30701.8,
+          "cost_usd": 0.004929,
+          "tokens": 19309,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "setuptools/package_index.py",
+              "line_start": 138,
+              "line_end": 138,
+              "category": "security",
+              "severity": "high",
+              "title": "Removed tmpdir containment check enables path traversal on download filename",
+              "agent": "specialist:security",
+              "evidence": [
+                "-        filename = os.path.join(tmpdir, name)\n-\n-        # ensure path resolves within the tmpdir\n-        if not filename.startswith(str(tmpdir)):\n-            raise ValueError(f\"Invalid filename {filename}\")\n-\n-        return filename",
+                "+        return os.path.join(tmpdir, name)",
+                ">>> url = 'https://anyhost/%2fhome%2fuser%2f.ssh%2fauthorized_keys'\n>>> du(url, root)\nTraceback (most recent call last):\n...\nValueError: Invalid filename..."
+              ]
+            },
+            {
+              "file_path": "setuptools/package_index.py",
+              "line_start": 120,
+              "line_end": 127,
+              "category": "tests",
+              "severity": "medium",
+              "title": "Doctest for path-traversal rejection removed with no replacement test",
+              "agent": "specialist:tests",
+              "evidence": [
+                "-        >>> url = 'https://anyhost/%2fhome%2fuser%2f.ssh%2fauthorized_keys'",
+                "-        >>> du(url, root)",
+                "-        ValueError: Invalid filename...",
+                "+        return os.path.join(tmpdir, name)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "shellquote_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 63185.9,
+          "cost_usd": 0.008555,
+          "tokens": 25658,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "index.js",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Drive-letter range widened to [A-z], which also matches [ \\ ] ^ _ and backtick",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-            return String(s).replace(/([A-Za-z]:)?([#!\"$&'()*,:;<=>?@\\[\\\\\\]^`{|}])/g, '$1\\\\$2');",
+                "+            return String(s).replace(/([A-z]:)?([#!\"$&'()*,:;<=>?@\\[\\\\\\]^`{|}])/g, '$1\\\\$2');"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "socketioparser_01",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 11875.8,
+          "cost_usd": 0.001456,
+          "tokens": 7441,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "lib/index.ts",
+              "line_start": 121,
+              "line_end": 121,
+              "locations": [
+                {
+                  "file_path": "lib/index.ts",
+                  "line_start": 121,
+                  "line_end": 121
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "Insufficient validation when decoding a Socket.IO packet",
+              "cwe": "CWE-20,CWE-754",
+              "why": "Insufficient validation when decoding a Socket.IO packet"
+            }
+          ]
+        },
+        {
+          "case_id": "sqlparse_01",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 12085.8,
+          "cost_usd": 0.001085,
+          "tokens": 5606,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "sqlparse/filters/others.py",
+              "line_start": 25,
+              "line_end": 25,
+              "locations": [
+                {
+                  "file_path": "sqlparse/filters/others.py",
+                  "line_start": 25,
+                  "line_end": 25
+                }
+              ],
+              "category": "performance",
+              "severity": "medium",
+              "bug_type": "StripComments filter contains a regular expression that is vulnerable to ReDOS (",
+              "cwe": "CWE-400",
+              "why": "StripComments filter contains a regular expression that is vulnerable to ReDOS (Regular Expression Denial of Service)"
+            }
+          ]
+        },
+        {
+          "case_id": "sqlparse_02",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 25995.7,
+          "cost_usd": 0.003253,
+          "tokens": 12901,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "sqlparse/lexer.py",
+              "line_start": 42,
+              "line_end": 42,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Removing the \\\\\\\\ alternative breaks escaped backslashes at the end of single-quoted strings",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-            (r\"'(''|\\\\\\\\|\\\\'|[^'])*'\", tokens.String.Single),",
+                "+            (r\"'(''|\\\\'|[^'])*'\", tokens.String.Single),"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "starlette_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 28348.1,
+          "cost_usd": 0.003478,
+          "tokens": 14265,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "starlette/staticfiles.py",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "security",
+              "severity": "high",
+              "title": "commonprefix replaces commonpath, allowing path traversal to sibling directories",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-            if os.path.commonpath([full_path, directory]) != directory:",
+                "+            if os.path.commonprefix([full_path, directory]) != directory:"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "starlette_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 13174.6,
+          "cost_usd": 0.001371,
+          "tokens": 6356,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "starlette_03",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 11252.2,
+          "cost_usd": 0.001369,
+          "tokens": 6848,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "tornado_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9742.7,
+          "cost_usd": 0.001149,
+          "tokens": 6758,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "tornado_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 23404.3,
+          "cost_usd": 0.002852,
+          "tokens": 11242,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "tornado/web.py",
+              "line_start": 46,
+              "line_end": 46,
+              "category": "security",
+              "severity": "high",
+              "title": "Removed guard against protocol-relative open redirect (CWE-601)",
+              "agent": "specialist:security",
+              "evidence": [
+                "-        if to_url.startswith(\"//\") and not self._url.startswith(\"//\"):",
+                "-            raise ValueError(",
+                "-                \"Redirect URL cannot start with '//' if template does not.\"",
+                "         self.redirect(to_url, permanent=self._permanent)"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "twisted_01",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 22504.2,
+          "cost_usd": 0.002316,
+          "tokens": 9976,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/twisted/mail/imap4.py",
+              "line_start": 41,
+              "line_end": 42,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Negative literal size no longer rejected; parser index can move backwards",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-                    if literalSize < 0:\n-                        raise ValueError(\"Illegal literal size\")",
+                "literalSize = int(s[i + 1 : end])",
+                "contentStack[-1].append((s[end + 3 : end + 3 + literalSize],))",
+                "i = end + 3 + literalSize"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "undici_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 14137.6,
+          "cost_usd": 0.002137,
+          "tokens": 9427,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "lib/dispatcher/agent.js",
+              "line_start": 25,
+              "line_end": 25,
+              "locations": [
+                {
+                  "file_path": "lib/dispatcher/agent.js",
+                  "line_start": 25,
+                  "line_end": 25
+                },
+                {
+                  "file_path": "lib/dispatcher/agent.js",
+                  "line_start": 44,
+                  "line_end": 44
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "undici vulnerable to TLS certificate validation bypass via dropped tls options i",
+              "cwe": "CWE-295",
+              "why": "undici vulnerable to TLS certificate validation bypass via dropped tls options in Agent"
+            }
+          ]
+        },
+        {
+          "case_id": "urllib3_01",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 19937.3,
+          "cost_usd": 0.003244,
+          "tokens": 11684,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "urllib3_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9576.6,
+          "cost_usd": 0.000867,
+          "tokens": 5412,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "urlparse_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 27380.4,
+          "cost_usd": 0.004121,
+          "tokens": 15677,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "index.js",
+              "line_start": 9,
+              "line_end": 9,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Leading-whitespace regex no longer strips C0 control characters",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-  , whitespace = /^[\\x00-\\x20\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+/;",
+                "+  , whitespace = /^[ \\f\\n\\r\\t\\v\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+/;"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "vite_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 23528.4,
+          "cost_usd": 0.002993,
+          "tokens": 12157,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "packages/vite/src/node/server/middlewares/static.ts",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "security",
+              "severity": "high",
+              "title": "fsDenyGlob now checks the raw path, allowing trailing-slash deny-list bypass",
+              "agent": "specialist:security",
+              "evidence": [
+                "-  const filePathWithoutTrailingSlash = filePath.endsWith('/')",
+                "-  if (config.fsDenyGlob(filePathWithoutTrailingSlash)) return false",
+                "+  if (config.fsDenyGlob(filePath)) return false"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "wagtail_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 13991.5,
+          "cost_usd": 0.001636,
+          "tokens": 7050,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "wagtail/contrib/settings/views.py",
+              "line_start": 83,
+              "line_end": 84,
+              "locations": [
+                {
+                  "file_path": "wagtail/contrib/settings/views.py",
+                  "line_start": 83,
+                  "line_end": 84
+                },
+                {
+                  "file_path": "wagtail/contrib/settings/views.py",
+                  "line_start": 88,
+                  "line_end": 89
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Improper Handling of Insufficient Permissions in `wagtail.contrib.settings`",
+              "cwe": "CWE-280",
+              "why": "Improper Handling of Insufficient Permissions in `wagtail.contrib.settings`"
+            }
+          ]
+        },
+        {
+          "case_id": "werkzeug_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 11469.8,
+          "cost_usd": 0.001219,
+          "tokens": 6544,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "werkzeug_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 24089.7,
+          "cost_usd": 0.00276,
+          "tokens": 11246,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "werkzeug/debug/tbtools.py",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "security",
+              "severity": "high",
+              "title": "Removed escape() from plaintext traceback value (possible reflected XSS)",
+              "agent": "specialist:security",
+              "evidence": [
+                "-            'plaintext':        escape(self.plaintext),",
+                "+            'plaintext':        self.plaintext,",
+                "'plaintext_cs':     re.sub('-{2,}', '-', self.plaintext),"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "werkzeug_03",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 12930.9,
+          "cost_usd": 0.001581,
+          "tokens": 7042,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "ws_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 25418.1,
+          "cost_usd": 0.003551,
+          "tokens": 14706,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/buffer-util.js",
+              "line_start": 3,
+              "line_end": 3,
+              "category": "contract",
+              "severity": "medium",
+              "title": "websocketMask/websocketUnmask are not exported by Node's 'http' module, so the new fast path is dead code",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "const { websocketMask, websocketUnmask } = require('http');",
+                "if (websocketMask) {"
+              ]
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "ws_02",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 24327.6,
+          "cost_usd": 0.00312,
+          "tokens": 12383,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/websocket-server.js",
+              "line_start": 125,
+              "line_end": 125,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Missing Upgrade header now throws TypeError in handleUpgrade",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-      req.method !== 'GET' || upgrade === undefined ||",
+                "+      req.method !== 'GET' || req.headers.upgrade.toLowerCase() !== 'websocket' ||"
+              ]
+            }
+          ],
+          "missed": []
+        }
+      ],
+      "provider": "real",
+      "model": "anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5",
+      "measurement": true,
+      "routing": {
+        "reviewer": "anthropic/claude-haiku-5-5",
+        "triage": "anthropic/claude-haiku-5-5",
+        "security": "anthropic/claude-haiku-5-5",
+        "logic": "anthropic/claude-haiku-5-5",
+        "quality": "anthropic/claude-haiku-5-5",
+        "verifier": "anthropic/claude-haiku-5-5",
+        "judge": "anthropic/claude-haiku-5-5",
+        "fix": "anthropic/claude-sonnet-5-5"
+      }
+    }
+  }
+}

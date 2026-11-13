@@ -1,0 +1,11 @@
+[
+ {"label": "static", "json": "eval/results/real/runs/base-static.json", "config": "static", "what": "Semgrep with Ido's rules, no LLM"},
+ {"label": "single Sonnet", "json": "eval/results/real/runs/base-single.json", "config": "single", "what": "one reviewer agent on Sonnet 5.5 (current default)", "variant": "single Sonnet"},
+ {"label": "single Sonnet r2", "json": "eval/results/real/runs/base-single-r2.json", "config": "single", "what": "repeat of single Sonnet", "variant": "single Sonnet"},
+ {"label": "single Haiku", "json": "eval/results/real/runs/v-single-haiku.json", "config": "single", "what": "one reviewer agent on Haiku 5.5 (IDO_LLM_MODEL)", "variant": "single Haiku"},
+ {"label": "single Haiku r2", "json": "eval/results/real/runs/v-single-haiku-r2.json", "config": "single", "what": "repeat of single Haiku", "variant": "single Haiku"},
+ {"label": "multi", "json": "eval/results/real/runs/base-multi.json", "config": "multi", "what": "triage, specialists, verifier, judge; security + verifier on Sonnet, rest Haiku (current default routing)"},
+ {"label": "multi Haiku-security", "json": "eval/results/real/runs/v-multi-haikusec.json", "config": "multi", "what": "multi with the security specialist on Haiku (verifier stays Sonnet)"},
+ {"label": "multi all-Haiku", "json": "eval/results/real/runs/v-multi-haiku.json", "config": "multi", "what": "multi with every agent on Haiku"},
+ {"label": "PR-Agent", "json": "eval/results/real/runs/base-pragent.json", "config": "pragent", "what": "PR-Agent 0.49 /review on Sonnet 5.5 (external baseline)"}
+]

@@ -1,0 +1,3314 @@
+{
+  "bench_version": "2.0.0",
+  "ido_version": "0.1.0",
+  "dataset": "real_v1",
+  "split": "all",
+  "cases": 87,
+  "llm": "real",
+  "model": null,
+  "routing": null,
+  "started_at": "2026-11-13 20:01 UTC",
+  "finished_at": "2026-11-13 20:15 UTC",
+  "configs": {
+    "pragent": {
+      "overall": {
+        "cases": 87,
+        "errors": 3,
+        "bugs": 60,
+        "posted": 109,
+        "tp": 56,
+        "fp": 53,
+        "fn": 4,
+        "precision": 0.5138,
+        "recall": 0.9333,
+        "f1": 0.6627,
+        "clean_prs": 27,
+        "fpr_clean_prs": 0.7037,
+        "false_discovery": 0.4862,
+        "line_grounding": 0.7706,
+        "evidence_grounding": null,
+        "latency_ms_p50": 9041.8,
+        "latency_ms_p95": 14977.4,
+        "cost_usd_per_review": 0.01222,
+        "cost_usd_total": 1.02662,
+        "cost_usd_per_true_bug": 0.01833,
+        "tokens_per_review": 3552,
+        "targets": {
+          "f1": {
+            "value": 0.6627,
+            "target": ">= 0.75",
+            "met": false
+          },
+          "fpr_clean_prs": {
+            "value": 0.7037,
+            "target": "<= 0.15",
+            "met": false
+          },
+          "line_grounding": {
+            "value": 0.7706,
+            "target": ">= 0.98",
+            "met": false
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 51,
+          "errors": 3,
+          "bugs": 35,
+          "posted": 65,
+          "tp": 32,
+          "fp": 33,
+          "fn": 3,
+          "precision": 0.4923,
+          "recall": 0.9143,
+          "f1": 0.64,
+          "clean_prs": 16,
+          "fpr_clean_prs": 0.75,
+          "false_discovery": 0.5077,
+          "line_grounding": 0.8,
+          "evidence_grounding": null,
+          "latency_ms_p50": 8918.0,
+          "latency_ms_p95": 15178.7,
+          "cost_usd_per_review": 0.01248,
+          "cost_usd_total": 0.59906,
+          "cost_usd_per_true_bug": 0.01872,
+          "tokens_per_review": 3482,
+          "targets": {
+            "f1": {
+              "value": 0.64,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.75,
+              "target": "<= 0.15",
+              "met": false
+            },
+            "line_grounding": {
+              "value": 0.8,
+              "target": ">= 0.98",
+              "met": false
+            }
+          }
+        },
+        "tuning": {
+          "cases": 36,
+          "errors": 0,
+          "bugs": 25,
+          "posted": 44,
+          "tp": 24,
+          "fp": 20,
+          "fn": 1,
+          "precision": 0.5455,
+          "recall": 0.96,
+          "f1": 0.6957,
+          "clean_prs": 11,
+          "fpr_clean_prs": 0.6364,
+          "false_discovery": 0.4545,
+          "line_grounding": 0.7273,
+          "evidence_grounding": null,
+          "latency_ms_p50": 9171.4,
+          "latency_ms_p95": 13411.3,
+          "cost_usd_per_review": 0.01188,
+          "cost_usd_total": 0.42756,
+          "cost_usd_per_true_bug": 0.01782,
+          "tokens_per_review": 3652,
+          "targets": {
+            "f1": {
+              "value": 0.6957,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.6364,
+              "target": "<= 0.15",
+              "met": false
+            },
+            "line_grounding": {
+              "value": 0.7273,
+              "target": ">= 0.98",
+              "met": false
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 47,
+          "caught": 44,
+          "recall": 0.9362
+        },
+        "logic": {
+          "bugs": 7,
+          "caught": 6,
+          "recall": 0.8571
+        },
+        "quality": {
+          "bugs": 6,
+          "caught": 6,
+          "recall": 1.0
+        }
+      },
+      "by_agent": {
+        "pr-agent": {
+          "posted": 109,
+          "tp": 56,
+          "fp": 53,
+          "precision": 0.5138
+        }
+      },
+      "cost_by_stage": {},
+      "by_language": {
+        "javascript": {
+          "cases": 36,
+          "bugs": 26,
+          "caught": 25,
+          "posted": 48,
+          "fp": 23,
+          "clean_prs": 10,
+          "flagged": 7,
+          "recall": 0.9615,
+          "precision": 0.5208,
+          "fpr_clean_prs": 0.7
+        },
+        "python": {
+          "cases": 43,
+          "bugs": 29,
+          "caught": 26,
+          "posted": 50,
+          "fp": 24,
+          "clean_prs": 14,
+          "flagged": 9,
+          "recall": 0.8966,
+          "precision": 0.52,
+          "fpr_clean_prs": 0.6429
+        },
+        "typescript": {
+          "cases": 8,
+          "bugs": 5,
+          "caught": 5,
+          "posted": 11,
+          "fp": 6,
+          "clean_prs": 3,
+          "flagged": 3,
+          "recall": 1.0,
+          "precision": 0.4545,
+          "fpr_clean_prs": 1.0
+        }
+      },
+      "by_project": {
+        "aiohttp": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "axios": {
+          "cases": 3,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 5,
+          "fp": 4,
+          "clean_prs": 2,
+          "flagged": 2,
+          "recall": 1.0,
+          "precision": 0.2,
+          "fpr_clean_prs": 1.0
+        },
+        "bleach": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "django": {
+          "cases": 3,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 4,
+          "fp": 2,
+          "clean_prs": 1,
+          "flagged": 1,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": 1.0
+        },
+        "djangoallauth": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": null
+        },
+        "djangorestframework": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "dompurify": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "express": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 4,
+          "fp": 3,
+          "clean_prs": 1,
+          "flagged": 1,
+          "recall": 1.0,
+          "precision": 0.25,
+          "fpr_clean_prs": 1.0
+        },
+        "fastify": {
+          "cases": 4,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 6,
+          "fp": 5,
+          "clean_prs": 3,
+          "flagged": 3,
+          "recall": 1.0,
+          "precision": 0.1667,
+          "fpr_clean_prs": 1.0
+        },
+        "flask": {
+          "cases": 1,
+          "bugs": 0,
+          "caught": 0,
+          "posted": 2,
+          "fp": 2,
+          "clean_prs": 1,
+          "flagged": 1,
+          "recall": null,
+          "precision": 0.0,
+          "fpr_clean_prs": 1.0
+        },
+        "followredirects": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "gunicorn": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": null
+        },
+        "handlebarsjs": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "hono": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 5,
+          "fp": 4,
+          "clean_prs": 1,
+          "flagged": 1,
+          "recall": 1.0,
+          "precision": 0.2,
+          "fpr_clean_prs": 1.0
+        },
+        "httpx": {
+          "cases": 1,
+          "bugs": 0,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 1,
+          "flagged": 0,
+          "recall": null,
+          "precision": null,
+          "fpr_clean_prs": 0.0
+        },
+        "jinja": {
+          "cases": 2,
+          "bugs": 0,
+          "caught": 0,
+          "posted": 4,
+          "fp": 4,
+          "clean_prs": 2,
+          "flagged": 2,
+          "recall": null,
+          "precision": 0.0,
+          "fpr_clean_prs": 1.0
+        },
+        "jsonpath": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": null
+        },
+        "jupyterserver": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 3,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.6667,
+          "fpr_clean_prs": null
+        },
+        "lodash": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "lxml": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "mako": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "marked": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 1,
+          "flagged": 1,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": 1.0
+        },
+        "minimist": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": null
+        },
+        "mistune": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "moment": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 2,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "mongoose": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 1,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": 0.0
+        },
+        "nodefetch": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "nodejsonwebtoken": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 3,
+          "fp": 2,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.3333,
+          "fpr_clean_prs": null
+        },
+        "nodetar": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 2,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "nunjucks": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "pillow": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "pip": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "pydantic": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 3,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.6667,
+          "fpr_clean_prs": null
+        },
+        "pythonmultipart": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "qs": {
+          "cases": 4,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 2,
+          "fp": 0,
+          "clean_prs": 2,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": 0.0
+        },
+        "requests": {
+          "cases": 3,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 5,
+          "fp": 3,
+          "clean_prs": 1,
+          "flagged": 1,
+          "recall": 1.0,
+          "precision": 0.4,
+          "fpr_clean_prs": 1.0
+        },
+        "restrictedpython": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "sanitizehtml": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": null
+        },
+        "scrapy": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 3,
+          "fp": 2,
+          "clean_prs": 1,
+          "flagged": 1,
+          "recall": 1.0,
+          "precision": 0.3333,
+          "fpr_clean_prs": 1.0
+        },
+        "send": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 3,
+          "fp": 2,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.3333,
+          "fpr_clean_prs": null
+        },
+        "sequelize": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 1,
+          "flagged": 1,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": 1.0
+        },
+        "servestatic": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "setuptools": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": null
+        },
+        "shellquote": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "socketioparser": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "sqlparse": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 3,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.6667,
+          "fpr_clean_prs": null
+        },
+        "starlette": {
+          "cases": 3,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 3,
+          "fp": 2,
+          "clean_prs": 2,
+          "flagged": 1,
+          "recall": 1.0,
+          "precision": 0.3333,
+          "fpr_clean_prs": 0.5
+        },
+        "tornado": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 1,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": 0.0
+        },
+        "twisted": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "undici": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": null
+        },
+        "urllib3": {
+          "cases": 2,
+          "bugs": 0,
+          "caught": 0,
+          "posted": 1,
+          "fp": 1,
+          "clean_prs": 2,
+          "flagged": 1,
+          "recall": null,
+          "precision": 0.0,
+          "fpr_clean_prs": 0.5
+        },
+        "urlparse": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "vite": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "wagtail": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "werkzeug": {
+          "cases": 3,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 3,
+          "fp": 2,
+          "clean_prs": 2,
+          "flagged": 1,
+          "recall": 1.0,
+          "precision": 0.3333,
+          "fpr_clean_prs": 0.5
+        },
+        "ws": {
+          "cases": 2,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 3,
+          "fp": 2,
+          "clean_prs": 1,
+          "flagged": 1,
+          "recall": 1.0,
+          "precision": 0.3333,
+          "fpr_clean_prs": 1.0
+        }
+      },
+      "cases": [
+        {
+          "case_id": "aiohttp_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8545.9,
+          "cost_usd": 0.009248,
+          "tokens": 3156,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "aiohttp/cookiejar.py",
+              "line_start": 118,
+              "line_end": 124,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "axios_01",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 3,
+          "fn": 0,
+          "latency_ms": 12551.5,
+          "cost_usd": 0.013556,
+          "tokens": 4026,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/core/dispatchRequest.js",
+              "line_start": 28,
+              "line_end": 41,
+              "category": "pr-agent",
+              "title": "Inaccurate Duration",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "lib/core/dispatchRequest.js",
+              "line_start": 75,
+              "line_end": 75,
+              "category": "pr-agent",
+              "title": "Missing Types/Docs",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "lib/core/dispatchRequest.js",
+              "line_start": 96,
+              "line_end": 98,
+              "category": "pr-agent",
+              "title": "Duration Scope",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "axios_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 8614.7,
+          "cost_usd": 0.008718,
+          "tokens": 3103,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/helpers/isURLSameOrigin.js",
+              "line_start": 4,
+              "line_end": 10,
+              "category": "pr-agent",
+              "title": "Behavior Change",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "axios_03",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8817.1,
+          "cost_usd": 0.010108,
+          "tokens": 3322,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/adapters/http.js",
+              "line_start": 63,
+              "line_end": 63,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "bleach_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9434.2,
+          "cost_usd": 0.010801999999999999,
+          "tokens": 3461,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "bleach/html5lib_shim.py",
+              "line_start": 41,
+              "line_end": 45,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "django_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9619.0,
+          "cost_usd": 0.01125,
+          "tokens": 3365,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "django/db/models/sql/compiler.py",
+              "line_start": 121,
+              "line_end": 124,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "django_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 9263.5,
+          "cost_usd": 0.010814,
+          "tokens": 3279,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "django/middleware/cache.py",
+              "line_start": 45,
+              "line_end": 47,
+              "category": "pr-agent",
+              "title": "Case-sensitivity regression",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "django/middleware/cache.py",
+              "line_start": 45,
+              "line_end": 46,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "django_03",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 8292.3,
+          "cost_usd": 0.011242,
+          "tokens": 4113,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "django/contrib/gis/geos/geometry.py",
+              "line_start": 41,
+              "line_end": 69,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "djangoallauth_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 10166.9,
+          "cost_usd": 0.011578,
+          "tokens": 3697,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "allauth/idp/oidc/internal/oauthlib/request_validator.py",
+              "line_start": 118,
+              "line_end": 124,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "allauth/idp/oidc/internal/oauthlib/request_validator.py",
+              "line_start": 174,
+              "line_end": 178,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "djangorestframework_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9998.0,
+          "cost_usd": 0.009086,
+          "tokens": 3031,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "rest_framework/templatetags/rest_framework.py",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "pr-agent",
+              "title": "XSS Vulnerability",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "dompurify_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7199.7,
+          "cost_usd": 0.008104,
+          "tokens": 2884,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/utils.js",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "pr-agent",
+              "title": "Behavior Change",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "express_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8839.1,
+          "cost_usd": 0.009182,
+          "tokens": 3095,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/response.js",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "pr-agent",
+              "title": "Behavior Change",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "express_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 3,
+          "fn": 0,
+          "latency_ms": 13402.1,
+          "cost_usd": 0.013458000000000001,
+          "tokens": 3893,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/response.js",
+              "line_start": 49,
+              "line_end": 49,
+              "category": "pr-agent",
+              "title": "Lexical Declaration in Case",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "lib/response.js",
+              "line_start": 49,
+              "line_end": 55,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "lib/response.js",
+              "line_start": 45,
+              "line_end": 70,
+              "category": "pr-agent",
+              "title": "Behavior Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "fastify_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 8254.6,
+          "cost_usd": 0.009148,
+          "tokens": 3278,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/request.js",
+              "line_start": 268,
+              "line_end": 269,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "fastify_02",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 9842.3,
+          "cost_usd": 0.010106,
+          "tokens": 3609,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/content-type.js",
+              "line_start": 3,
+              "line_end": 66,
+              "category": "pr-agent",
+              "title": "Cache Policy Change",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "fastify_03",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8530.2,
+          "cost_usd": 0.010848,
+          "tokens": 3332,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/request.js",
+              "line_start": 40,
+              "line_end": 43,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "fastify_04",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 3,
+          "fn": 0,
+          "latency_ms": 9633.5,
+          "cost_usd": 0.011298,
+          "tokens": 3237,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/reply.js",
+              "line_start": 43,
+              "line_end": 48,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "lib/reply.js",
+              "line_start": 46,
+              "line_end": 46,
+              "category": "pr-agent",
+              "title": "Missing Dependency",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "lib/reply.js",
+              "line_start": 43,
+              "line_end": 48,
+              "category": "pr-agent",
+              "title": "Missing Tests",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "flask_01",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 2,
+          "fn": 0,
+          "latency_ms": 9049.8,
+          "cost_usd": 0.010238,
+          "tokens": 3231,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/flask/sansio/scaffold.py",
+              "line_start": 122,
+              "line_end": 128,
+              "category": "pr-agent",
+              "title": "Missing Tests",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "src/flask/sansio/scaffold.py",
+              "line_start": 126,
+              "line_end": 128,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "followredirects_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7839.8,
+          "cost_usd": 0.009542,
+          "tokens": 3299,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "index.js",
+              "line_start": 91,
+              "line_end": 91,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "gunicorn_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 8960.1,
+          "cost_usd": 0.012118,
+          "tokens": 4019,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "gunicorn/http/wsgi.py",
+              "line_start": 263,
+              "line_end": 267,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "gunicorn/http/wsgi.py",
+              "line_start": 263,
+              "line_end": 267,
+              "category": "pr-agent",
+              "title": "Removed Tests",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "handlebarsjs_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9280.3,
+          "cost_usd": 0.010372,
+          "tokens": 3306,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/handlebars/compiler/javascript-compiler.js",
+              "line_start": 15,
+              "line_end": 20,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "hono_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 3,
+          "fn": 0,
+          "latency_ms": 9647.0,
+          "cost_usd": 0.01329,
+          "tokens": 3949,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/middleware/bearer-auth/index.ts",
+              "line_start": 16,
+              "line_end": 20,
+              "category": "pr-agent",
+              "title": "Type Mismatch",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "src/middleware/bearer-auth/index.ts",
+              "line_start": 144,
+              "line_end": 155,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "src/middleware/bearer-auth/index.ts",
+              "line_start": 150,
+              "line_end": 153,
+              "category": "pr-agent",
+              "title": "Body Reuse",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "hono_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 10628.8,
+          "cost_usd": 0.013348,
+          "tokens": 3830,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/middleware/serve-static/index.ts",
+              "line_start": 66,
+              "line_end": 69,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "src/middleware/serve-static/index.ts",
+              "line_start": 13,
+              "line_end": 20,
+              "category": "pr-agent",
+              "title": "Breaking API Change",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "httpx_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 12493.8,
+          "cost_usd": 0.019434,
+          "tokens": 5673,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "jinja_01",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 2,
+          "fn": 0,
+          "latency_ms": 10047.5,
+          "cost_usd": 0.012602,
+          "tokens": 3737,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/jinja2/filters.py",
+              "line_start": 73,
+              "line_end": 82,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "src/jinja2/filters.py",
+              "line_start": 79,
+              "line_end": 79,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "jinja_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 2,
+          "fn": 0,
+          "latency_ms": 22670.4,
+          "cost_usd": 0.035578,
+          "tokens": 8061,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/jinja2/compiler.py",
+              "line_start": 119,
+              "line_end": 135,
+              "category": "pr-agent",
+              "title": "Regression: Missing Check",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "src/jinja2/parser.py",
+              "line_start": 282,
+              "line_end": 286,
+              "category": "pr-agent",
+              "title": "Missing Validation",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "jsonpath_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 9752.8,
+          "cost_usd": 0.012286,
+          "tokens": 3539,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/Safe-Script.js",
+              "line_start": 99,
+              "line_end": 103,
+              "category": "pr-agent",
+              "title": "Sandbox Escape",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "src/Safe-Script.js",
+              "line_start": 100,
+              "line_end": 101,
+              "category": "pr-agent",
+              "title": "Missing Substitutions",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "jupyterserver_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 9718.3,
+          "cost_usd": 0.013492,
+          "tokens": 4046,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "jupyter_server/auth/login.py",
+              "line_start": 42,
+              "line_end": 46,
+              "category": "pr-agent",
+              "title": "Open Redirect",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "jupyter_server/auth/login.py",
+              "line_start": 42,
+              "line_end": 47,
+              "category": "pr-agent",
+              "title": "Syntax Error",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "jupyterserver_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8269.7,
+          "cost_usd": 0.009714,
+          "tokens": 3277,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "jupyter_server/log.py",
+              "line_start": 41,
+              "line_end": 42,
+              "category": "pr-agent",
+              "title": "Sensitive Data Logging",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "lodash_01",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8252.9,
+          "cost_usd": 0.009649999999999999,
+          "tokens": 3441,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lodash.js",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "pr-agent",
+              "title": "Behavior Change",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "lxml_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8608.4,
+          "cost_usd": 0.010146,
+          "tokens": 3229,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/lxml/html/clean.py",
+              "line_start": 119,
+              "line_end": 121,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "mako_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8266.8,
+          "cost_usd": 0.009186,
+          "tokens": 3217,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "mako/template.py",
+              "line_start": 121,
+              "line_end": 124,
+              "category": "pr-agent",
+              "title": "Behavior Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "marked_01",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 20609.1,
+          "cost_usd": 0.027602,
+          "tokens": 5897,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/Lexer.ts",
+              "line_start": 356,
+              "line_end": 357,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "marked_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9905.0,
+          "cost_usd": 0.011272,
+          "tokens": 3520,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/marked.js",
+              "line_start": 42,
+              "line_end": 42,
+              "category": "pr-agent",
+              "title": "Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "minimist_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 9216.3,
+          "cost_usd": 0.013302,
+          "tokens": 4107,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "index.js",
+              "line_start": 10,
+              "line_end": 10,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "index.js",
+              "line_start": 44,
+              "line_end": 44,
+              "category": "pr-agent",
+              "title": "Prototype Pollution",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "mistune_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7973.1,
+          "cost_usd": 0.010178,
+          "tokens": 3365,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/mistune/toc.py",
+              "line_start": 92,
+              "line_end": 92,
+              "category": "pr-agent",
+              "title": "Missing Escaping",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "moment_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7969.4,
+          "cost_usd": 0.010142,
+          "tokens": 3359,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/lib/locale/locales.js",
+              "line_start": 45,
+              "line_end": 50,
+              "category": "pr-agent",
+              "title": "Path Traversal",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "moment_02",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 13151.2,
+          "cost_usd": 0.017542,
+          "tokens": 4071,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/lib/create/from-string.js",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "pr-agent",
+              "title": "Regex Regression (ReDoS)",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "mongoose_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 9362.3,
+          "cost_usd": 0.012580000000000001,
+          "tokens": 3630,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/schema.js",
+              "line_start": 37,
+              "line_end": 41,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "lib/schema.js",
+              "line_start": 134,
+              "line_end": 142,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "mongoose_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 5802.4,
+          "cost_usd": 0.007663999999999999,
+          "tokens": 3556,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "nodefetch_01",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 12326.2,
+          "cost_usd": 0.016392000000000004,
+          "tokens": 4060,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/utils/referrer.js",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "pr-agent",
+              "title": "ReDoS Risk",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "nodejsonwebtoken_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 2,
+          "fn": 0,
+          "latency_ms": 9504.6,
+          "cost_usd": 0.012886000000000002,
+          "tokens": 3887,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "index.js",
+              "line_start": 33,
+              "line_end": 44,
+              "category": "pr-agent",
+              "title": "Algorithm Confusion",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "index.js",
+              "line_start": 52,
+              "line_end": 58,
+              "category": "pr-agent",
+              "title": "Existing Option Ignored",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "index.js",
+              "line_start": 33,
+              "line_end": 58,
+              "category": "pr-agent",
+              "title": "Missing Tests",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "nodetar_01",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 6970.0,
+          "cost_usd": 0.008674,
+          "tokens": 3101,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/pax.ts",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "pr-agent",
+              "title": "Behavior Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "nodetar_02",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 13181.5,
+          "cost_usd": 0.015608000000000002,
+          "tokens": 3804,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/unpack.ts",
+              "line_start": 119,
+              "line_end": 122,
+              "category": "pr-agent",
+              "title": "Possible Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "nunjucks_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9033.7,
+          "cost_usd": 0.009558,
+          "tokens": 3119,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "nunjucks/src/lib.js",
+              "line_start": 6,
+              "line_end": 14,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "pillow_01",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 23043.0,
+          "cost_usd": 0.030114000000000002,
+          "tokens": 5869,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "src/PIL/TiffImagePlugin.py",
+              "line_start": 121,
+              "line_end": 123,
+              "locations": [
+                {
+                  "file_path": "src/PIL/TiffImagePlugin.py",
+                  "line_start": 121,
+                  "line_end": 123
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "Pillow: Infinite loop in MIC n_frames when the embedded TIFF",
+              "cwe": "CWE-835",
+              "why": "Pillow: Infinite loop in MIC n_frames when the embedded TIFF"
+            }
+          ]
+        },
+        {
+          "case_id": "pip_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8999.8,
+          "cost_usd": 0.010318,
+          "tokens": 3219,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/pip/_internal/vcs/mercurial.py",
+              "line_start": 34,
+              "line_end": 34,
+              "category": "pr-agent",
+              "title": "Behavior Change",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "pydantic_01",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 9882.6,
+          "cost_usd": 0.013232,
+          "tokens": 3980,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "pydantic/datetime_parse.py",
+              "line_start": 55,
+              "line_end": 59,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "pydantic/datetime_parse.py",
+              "line_start": 55,
+              "line_end": 59,
+              "category": "pr-agent",
+              "title": "Behavior Change",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "pydantic_02",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8086.9,
+          "cost_usd": 0.011231999999999999,
+          "tokens": 3712,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "pydantic/networks.py",
+              "line_start": 40,
+              "line_end": 53,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "pythonmultipart_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 3305.0,
+          "cost_usd": null,
+          "tokens": 0,
+          "error": "driver exit 1",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "python_multipart/multipart.py",
+              "line_start": 42,
+              "line_end": 42,
+              "locations": [
+                {
+                  "file_path": "python_multipart/multipart.py",
+                  "line_start": 42,
+                  "line_end": 42
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Python-Multipart has Arbitrary File Write via Non-Default Configuration",
+              "cwe": "CWE-22",
+              "why": "Python-Multipart has Arbitrary File Write via Non-Default Configuration"
+            }
+          ]
+        },
+        {
+          "case_id": "qs_01",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7798.6,
+          "cost_usd": 0.00892,
+          "tokens": 3144,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/stringify.js",
+              "line_start": 62,
+              "line_end": 62,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qs_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8744.0,
+          "cost_usd": 0.009885999999999999,
+          "tokens": 3223,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "qs_03",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8389.4,
+          "cost_usd": 0.009644,
+          "tokens": 3162,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/parse.js",
+              "line_start": 41,
+              "line_end": 43,
+              "category": "pr-agent",
+              "title": "Prototype Pollution",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "qs_04",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7711.5,
+          "cost_usd": 0.010072,
+          "tokens": 3536,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "requests_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8154.6,
+          "cost_usd": 0.009498,
+          "tokens": 3165,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "requests/sessions.py",
+              "line_start": 121,
+              "line_end": 122,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "requests_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 2,
+          "fn": 0,
+          "latency_ms": 7842.6,
+          "cost_usd": 0.010898000000000001,
+          "tokens": 3641,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/requests/sessions.py",
+              "line_start": 121,
+              "line_end": 137,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "src/requests/sessions.py",
+              "line_start": 121,
+              "line_end": 126,
+              "category": "pr-agent",
+              "title": "Behavior Change",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "requests_03",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 8659.6,
+          "cost_usd": 0.011418000000000001,
+          "tokens": 3373,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/requests/utils.py",
+              "line_start": 42,
+              "line_end": 47,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "src/requests/utils.py",
+              "line_start": 44,
+              "line_end": 47,
+              "category": "pr-agent",
+              "title": "Runtime Error",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "restrictedpython_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8784.2,
+          "cost_usd": 0.011543999999999999,
+          "tokens": 4004,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/RestrictedPython/Guards.py",
+              "line_start": 249,
+              "line_end": 260,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sanitizehtml_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 8670.2,
+          "cost_usd": 0.011297999999999999,
+          "tokens": 3397,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "index.js",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "index.js",
+              "line_start": 121,
+              "line_end": 123,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "scrapy_01",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 2,
+          "fn": 0,
+          "latency_ms": 8283.9,
+          "cost_usd": 0.011434,
+          "tokens": 3741,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "scrapy/settings/__init__.py",
+              "line_start": 139,
+              "line_end": 143,
+              "category": "pr-agent",
+              "title": "Behavior Change",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "scrapy/settings/__init__.py",
+              "line_start": 140,
+              "line_end": 140,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "scrapy_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9332.8,
+          "cost_usd": 0.009618,
+          "tokens": 3301,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "scrapy/core/downloader/handlers/s3.py",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "pr-agent",
+              "title": "Insecure Default",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "send_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 2,
+          "fn": 0,
+          "latency_ms": 9724.7,
+          "cost_usd": 0.013584,
+          "tokens": 3732,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/send.js",
+              "line_start": 41,
+              "line_end": 44,
+              "category": "pr-agent",
+              "title": "Path Traversal Bypass",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "lib/send.js",
+              "line_start": 50,
+              "line_end": 50,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "lib/send.js",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "pr-agent",
+              "title": "Root Normalization",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sequelize_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 7624.6,
+          "cost_usd": 0.009698,
+          "tokens": 3445,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "packages/core/src/utils/model-utils.ts",
+              "line_start": 8,
+              "line_end": 18,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sequelize_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7797.9,
+          "cost_usd": 0.009857999999999999,
+          "tokens": 3285,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/dialects/abstract/query-generator.js",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "pr-agent",
+              "title": "SQL Injection",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "servestatic_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 6591.1,
+          "cost_usd": 0.006456,
+          "tokens": 2952,
+          "error": "",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "index.js",
+              "line_start": 41,
+              "line_end": 42,
+              "locations": [
+                {
+                  "file_path": "index.js",
+                  "line_start": 41,
+                  "line_end": 42
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "serve-static vulnerable to template injection that can lead to XSS",
+              "cwe": "CWE-79",
+              "why": "serve-static vulnerable to template injection that can lead to XSS"
+            }
+          ]
+        },
+        {
+          "case_id": "setuptools_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 9256.2,
+          "cost_usd": 0.013626,
+          "tokens": 4169,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "setuptools/package_index.py",
+              "line_start": 138,
+              "line_end": 138,
+              "category": "pr-agent",
+              "title": "Path Traversal Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "setuptools/package_index.py",
+              "line_start": 121,
+              "line_end": 126,
+              "category": "pr-agent",
+              "title": "Removed Security Test",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "shellquote_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 15203.8,
+          "cost_usd": 0.018684,
+          "tokens": 4242,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "index.js",
+              "line_start": 13,
+              "line_end": 13,
+              "category": "pr-agent",
+              "title": "Shell escaping bypass",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "socketioparser_01",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 13119.5,
+          "cost_usd": 0.016924,
+          "tokens": 3946,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/index.ts",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "pr-agent",
+              "title": "Behavior Change",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sqlparse_01",
+          "split": "heldout",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7144.5,
+          "cost_usd": 0.009014,
+          "tokens": 3287,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "sqlparse/filters/others.py",
+              "line_start": 25,
+              "line_end": 25,
+              "category": "pr-agent",
+              "title": "Behavior Change",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "sqlparse_02",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 8909.9,
+          "cost_usd": 0.010908000000000001,
+          "tokens": 3710,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "sqlparse/lexer.py",
+              "line_start": 41,
+              "line_end": 42,
+              "category": "pr-agent",
+              "title": "Regression in escaped backslash",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "sqlparse/lexer.py",
+              "line_start": 42,
+              "line_end": 42,
+              "category": "pr-agent",
+              "title": "Missing Tests",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "starlette_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9126.5,
+          "cost_usd": 0.00961,
+          "tokens": 3229,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "starlette/staticfiles.py",
+              "line_start": 121,
+              "line_end": 124,
+              "category": "pr-agent",
+              "title": "Path traversal",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "starlette_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 2,
+          "fn": 0,
+          "latency_ms": 8205.2,
+          "cost_usd": 0.009756,
+          "tokens": 3210,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "starlette/datastructures.py",
+              "line_start": 122,
+              "line_end": 124,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "starlette/datastructures.py",
+              "line_start": 122,
+              "line_end": 128,
+              "category": "pr-agent",
+              "title": "Missing Tests",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "starlette_03",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 10905.7,
+          "cost_usd": 0.012786,
+          "tokens": 3809,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "tornado_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 3227.1,
+          "cost_usd": null,
+          "tokens": 0,
+          "error": "driver exit 1",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "tornado_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 3354.7,
+          "cost_usd": null,
+          "tokens": 0,
+          "error": "driver exit 1",
+          "posted": [],
+          "missed": [
+            {
+              "file_path": "tornado/web.py",
+              "line_start": 45,
+              "line_end": 46,
+              "locations": [
+                {
+                  "file_path": "tornado/web.py",
+                  "line_start": 45,
+                  "line_end": 46
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Tornado: Open redirect in RedirectHandler via protocol-relative URLs",
+              "cwe": "CWE-601",
+              "why": "Tornado: Open redirect in RedirectHandler via protocol-relative URLs"
+            }
+          ]
+        },
+        {
+          "case_id": "twisted_01",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9620.3,
+          "cost_usd": 0.010616,
+          "tokens": 3356,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/twisted/mail/imap4.py",
+              "line_start": 40,
+              "line_end": 42,
+              "category": "pr-agent",
+              "title": "Missing Validation",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "undici_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 9376.3,
+          "cost_usd": 0.011614,
+          "tokens": 3655,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/dispatcher/agent.js",
+              "line_start": 25,
+              "line_end": 44,
+              "category": "pr-agent",
+              "title": "Dropped option",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "lib/dispatcher/agent.js",
+              "line_start": 40,
+              "line_end": 44,
+              "category": "pr-agent",
+              "title": "Behavior change",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "urllib3_01",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 14100.8,
+          "cost_usd": 0.01907,
+          "tokens": 4327,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "urllib3_02",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 12344.2,
+          "cost_usd": 0.015468,
+          "tokens": 3826,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/urllib3/util/retry.py",
+              "line_start": 256,
+              "line_end": 264,
+              "category": "pr-agent",
+              "title": "Repeated Misattributed Warning",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "urlparse_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 9462.5,
+          "cost_usd": 0.01093,
+          "tokens": 3429,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "index.js",
+              "line_start": 9,
+              "line_end": 9,
+              "category": "pr-agent",
+              "title": "Behavior Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "vite_01",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8352.3,
+          "cost_usd": 0.00979,
+          "tokens": 3283,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "packages/vite/src/node/server/middlewares/static.ts",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "pr-agent",
+              "title": "Security Regression",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "wagtail_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8506.0,
+          "cost_usd": 0.010488,
+          "tokens": 3664,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "wagtail/contrib/settings/views.py",
+              "line_start": 81,
+              "line_end": 90,
+              "category": "pr-agent",
+              "title": "Missing Permission Check",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "werkzeug_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 2,
+          "fn": 0,
+          "latency_ms": 15132.1,
+          "cost_usd": 0.020408000000000003,
+          "tokens": 4764,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/werkzeug/exceptions.py",
+              "line_start": 33,
+              "line_end": 33,
+              "category": "pr-agent",
+              "title": "Type/Default Change",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "src/werkzeug/exceptions.py",
+              "line_start": 46,
+              "line_end": 52,
+              "category": "pr-agent",
+              "title": "Behavior Change",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "werkzeug_02",
+          "split": "heldout",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 8453.9,
+          "cost_usd": 0.009928,
+          "tokens": 3276,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "werkzeug/debug/tbtools.py",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "pr-agent",
+              "title": "XSS / Missing Escaping",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "werkzeug_03",
+          "split": "tuning",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 11381.7,
+          "cost_usd": 0.013936,
+          "tokens": 3828,
+          "error": "",
+          "posted": [],
+          "missed": []
+        },
+        {
+          "case_id": "ws_01",
+          "split": "heldout",
+          "group": "clean",
+          "bugs": 0,
+          "tp": 0,
+          "fp": 2,
+          "fn": 0,
+          "latency_ms": 8875.8,
+          "cost_usd": 0.011186,
+          "tokens": 3541,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/buffer-util.js",
+              "line_start": 3,
+              "line_end": 3,
+              "category": "pr-agent",
+              "title": "Nonexistent API",
+              "agent": "pr-agent",
+              "evidence": []
+            },
+            {
+              "file_path": "lib/buffer-util.js",
+              "line_start": 116,
+              "line_end": 126,
+              "category": "pr-agent",
+              "title": "Broken Fallback Chain",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "ws_02",
+          "split": "heldout",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 7687.7,
+          "cost_usd": 0.010218000000000001,
+          "tokens": 3401,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/websocket-server.js",
+              "line_start": 125,
+              "line_end": 125,
+              "category": "pr-agent",
+              "title": "Possible Bug",
+              "agent": "pr-agent",
+              "evidence": []
+            }
+          ],
+          "missed": []
+        }
+      ],
+      "provider": "real",
+      "model": "pr-agent",
+      "measurement": true
+    }
+  }
+}

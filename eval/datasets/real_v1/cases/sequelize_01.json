@@ -1,0 +1,34 @@
+{
+  "case_id": "sequelize_01",
+  "group": "clean",
+  "split": "heldout",
+  "bug_type": "clean",
+  "language": "typescript",
+  "provenance": "real-world: https://github.com/sequelize/sequelize/commit/76de3cc1027beac1cacdd7591bc1a1c8da1216c0; forward commit, no known bug; license MIT; excerpt",
+  "source": {
+    "repo": "sequelize/sequelize",
+    "commit_url": "https://github.com/sequelize/sequelize/commit/76de3cc1027beac1cacdd7591bc1a1c8da1216c0",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "clean-commit"
+  },
+  "pr_title": "Update model-utils.ts",
+  "pr_description": "",
+  "base_files": {
+    "packages/core/src/utils/model-utils.ts": "import { isString } from '@sequelize/utils';\nimport type { TableOrModel } from '../abstract-dialect/query-generator.types.js';\nimport type { TableNameWithSchema } from '../abstract-dialect/query-interface.js';\nimport type { Model, ModelStatic } from '../model';\nimport { ModelDefinition } from '../model-definition.js';\n\n// Cache for the lazily-required Model class, see isModelStatic below.\nlet cachedModelClass: ModelStatic | undefined;\n\n/**\n * Returns true if the value is a model subclass.\n *\n * @param val The value whose type will be checked\n */\nexport function isModelStatic<M extends Model>(val: any): val is ModelStatic<M> {\n  if (cachedModelClass == null) {\n    cachedModelClass = require('../model').Model as ModelStatic;\n  }\n\n  return typeof val === 'function' && val.prototype instanceof cachedModelClass;\n}\n\n/**\n * Returns true if a & b are the same initial model, ignoring variants created by {@link Model.withSchema}, {@link Model.withScope}, and the like.\n *\n * The difference with doing `a === b` is that this method will also\n * return true if one of the models is scoped, or a variant with a different schema.\n *\n * @example\n * isSameInitialModel(a, a.withScope('myScope')) // true;\n *\n * @param a\n * @param b\n */\nexport function isSameInitialModel(a: ModelStatic<any>, b: ModelStatic<any>): boolean {\n  return isModelStatic(a) && isModelStatic(b) && a.getInitialModel() === b.getInitialModel();\n}\n\nexport function extractModelDefinition(tableOrModel: TableOrModel): ModelDefinition | null {\n  if (tableOrModel instanceof ModelDefinition) {\n    return tableOrModel;\n  }\n\n  if (isModelStatic(tableOrModel)) {\n    return tableOrModel.modelDefinition;\n  }\n\n  return null;\n}\n\nexport function extractTableIdentifier(tableOrModel: TableOrModel): TableNameWithSchema {\n  if (isString(tableOrModel)) {\n    return { tableName: tableOrModel };\n  }\n\n  return extractModelDefinition(tableOrModel)?.table ?? (tableOrModel as TableNameWithSchema);\n}\n"
+  },
+  "head_files": {
+    "packages/core/src/utils/model-utils.ts": "import { isString } from '@sequelize/utils';\nimport type { TableOrModel } from '../abstract-dialect/query-generator.types.js';\nimport type { TableNameWithSchema } from '../abstract-dialect/query-interface.js';\nimport type { Model, ModelStatic } from '../model';\nimport { ModelDefinition } from '../model-definition.js';\n\n// Cached because isModelStatic runs on hot paths, see the lazy require below.\nlet cachedModelClass: typeof Model | undefined;\n\n/**\n * Returns true if the value is a model subclass.\n *\n * @param val The value whose type will be checked\n */\nexport function isModelStatic<M extends Model>(val: any): val is ModelStatic<M> {\n  if (cachedModelClass == null) {\n    // Cyclic import: a static import of Model here breaks the module load order.\n    cachedModelClass = require('../model').Model as typeof Model;\n  }\n\n  return typeof val === 'function' && val.prototype instanceof cachedModelClass;\n}\n\n/**\n * Returns true if a & b are the same initial model, ignoring variants created by {@link Model.withSchema}, {@link Model.withScope}, and the like.\n *\n * The difference with doing `a === b` is that this method will also\n * return true if one of the models is scoped, or a variant with a different schema.\n *\n * @example\n * isSameInitialModel(a, a.withScope('myScope')) // true;\n *\n * @param a\n * @param b\n */\nexport function isSameInitialModel(a: ModelStatic<any>, b: ModelStatic<any>): boolean {\n  return isModelStatic(a) && isModelStatic(b) && a.getInitialModel() === b.getInitialModel();\n}\n\nexport function extractModelDefinition(tableOrModel: TableOrModel): ModelDefinition | null {\n  if (tableOrModel instanceof ModelDefinition) {\n    return tableOrModel;\n  }\n\n  if (isModelStatic(tableOrModel)) {\n    return tableOrModel.modelDefinition;\n  }\n\n  return null;\n}\n\nexport function extractTableIdentifier(tableOrModel: TableOrModel): TableNameWithSchema {\n  if (isString(tableOrModel)) {\n    return { tableName: tableOrModel };\n  }\n\n  return extractModelDefinition(tableOrModel)?.table ?? (tableOrModel as TableNameWithSchema);\n}\n"
+  },
+  "files": [
+    {
+      "filename": "packages/core/src/utils/model-utils.ts",
+      "status": "modified",
+      "additions": 4,
+      "deletions": 3,
+      "patch": "@@ -4,8 +4,8 @@\n import type { Model, ModelStatic } from '../model';\n import { ModelDefinition } from '../model-definition.js';\n \n-// Cache for the lazily-required Model class, see isModelStatic below.\n-let cachedModelClass: ModelStatic | undefined;\n+// Cached because isModelStatic runs on hot paths, see the lazy require below.\n+let cachedModelClass: typeof Model | undefined;\n \n /**\n  * Returns true if the value is a model subclass.\n@@ -14,7 +14,8 @@\n  */\n export function isModelStatic<M extends Model>(val: any): val is ModelStatic<M> {\n   if (cachedModelClass == null) {\n-    cachedModelClass = require('../model').Model as ModelStatic;\n+    // Cyclic import: a static import of Model here breaks the module load order.\n+    cachedModelClass = require('../model').Model as typeof Model;\n   }\n \n   return typeof val === 'function' && val.prototype instanceof cachedModelClass;\n"
+    }
+  ],
+  "ground_truth": []
+}

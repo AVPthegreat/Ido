@@ -1,0 +1,52 @@
+{
+  "case_id": "django_02",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Django: UpdateCacheMiddleware may disclose cached responses due to case-sensitiv",
+  "language": "python",
+  "provenance": "real-world: https://github.com/django/django/commit/b4330259ffbe1a031ed14daab1f35697460f10f2 (GHSA-8cjm-8mp7-r2xf, CVE-2026-8404); reversed fix (head = vulnerable parent); license BSD-3-Clause; excerpt",
+  "source": {
+    "repo": "django/django",
+    "commit_url": "https://github.com/django/django/commit/b4330259ffbe1a031ed14daab1f35697460f10f2",
+    "advisory": "GHSA-8cjm-8mp7-r2xf",
+    "cve": "CVE-2026-8404",
+    "license": "BSD-3-Clause",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update cache.py",
+  "pr_description": "",
+  "base_files": {
+    "django/middleware/cache.py": "class UpdateCacheMiddleware(MiddlewareMixin):\n    \"\"\"\n    Response-phase cache middleware that updates the cache if the response is\n    cacheable.\n\n    Must be used as part of the two-part update/fetch cache middleware.\n    UpdateCacheMiddleware must be the first piece of middleware in MIDDLEWARE\n    so that it'll get called last during the response phase.\n    \"\"\"\n\n    def __init__(self, get_response):\n        super().__init__(get_response)\n        self.cache_timeout = settings.CACHE_MIDDLEWARE_SECONDS\n        self.page_timeout = None\n        self.key_prefix = settings.CACHE_MIDDLEWARE_KEY_PREFIX\n        self.cache_alias = settings.CACHE_MIDDLEWARE_ALIAS\n\n    @property\n    def cache(self):\n        return caches[self.cache_alias]\n\n    def _should_update_cache(self, request, response):\n        return hasattr(request, \"_cache_update_cache\") and request._cache_update_cache\n\n    def process_response(self, request, response):\n        \"\"\"Set the cache, if needed.\"\"\"\n        if not self._should_update_cache(request, response):\n            # We don't need to update the cache, just return.\n            return response\n\n        if response.streaming or response.status_code not in (200, 304):\n            return response\n\n        # Don't cache responses that set a user-specific (and maybe security\n        # sensitive) cookie in response to a cookie-less request.\n        if (\n            not request.COOKIES\n            and response.cookies\n            and has_vary_header(response, \"Cookie\")\n        ):\n            return response\n\n        # Don't cache responses when the Cache-Control header is set to\n        # private, no-cache, or no-store.\n        cache_control = response.get(\"Cache-Control\", \"\").lower()\n        if cache_control and any(\n            directive in cache_control\n            for directive in (\n                \"private\",\n                \"no-cache\",\n                \"no-store\",\n            )\n        ):\n            return response\n\n        # Don't cache responses when the Vary header contains '*'.\n        if has_vary_header(response, \"*\"):\n            return response\n\n        # Page timeout takes precedence over the \"max-age\" and the default\n        # cache timeout.\n        timeout = self.page_timeout\n        if timeout is None:\n            # The timeout from the \"max-age\" section of the \"Cache-Control\"\n            # header takes precedence over the default cache timeout.\n            timeout = get_max_age(response)\n            if timeout is None:\n                timeout = self.cache_timeout\n            elif timeout == 0:\n                # max-age was set to 0, don't cache.\n                return response\n        patch_response_headers(response, timeout)\n        if timeout and response.status_code == 200:\n            cache_key = learn_cache_key(\n                request, response, timeout, self.key_prefix, cache=self.cache\n            )\n            if hasattr(response, \"render\") and callable(response.render):\n                response.add_post_render_callback(\n                    lambda r: self.cache.set(cache_key, r, timeout)\n                )\n            else:\n                self.cache.set(cache_key, response, timeout)\n        return response\n\n\nclass FetchFromCacheMiddleware(MiddlewareMixin):\n"
+  },
+  "head_files": {
+    "django/middleware/cache.py": "class UpdateCacheMiddleware(MiddlewareMixin):\n    \"\"\"\n    Response-phase cache middleware that updates the cache if the response is\n    cacheable.\n\n    Must be used as part of the two-part update/fetch cache middleware.\n    UpdateCacheMiddleware must be the first piece of middleware in MIDDLEWARE\n    so that it'll get called last during the response phase.\n    \"\"\"\n\n    def __init__(self, get_response):\n        super().__init__(get_response)\n        self.cache_timeout = settings.CACHE_MIDDLEWARE_SECONDS\n        self.page_timeout = None\n        self.key_prefix = settings.CACHE_MIDDLEWARE_KEY_PREFIX\n        self.cache_alias = settings.CACHE_MIDDLEWARE_ALIAS\n\n    @property\n    def cache(self):\n        return caches[self.cache_alias]\n\n    def _should_update_cache(self, request, response):\n        return hasattr(request, \"_cache_update_cache\") and request._cache_update_cache\n\n    def process_response(self, request, response):\n        \"\"\"Set the cache, if needed.\"\"\"\n        if not self._should_update_cache(request, response):\n            # We don't need to update the cache, just return.\n            return response\n\n        if response.streaming or response.status_code not in (200, 304):\n            return response\n\n        # Don't cache responses that set a user-specific (and maybe security\n        # sensitive) cookie in response to a cookie-less request.\n        if (\n            not request.COOKIES\n            and response.cookies\n            and has_vary_header(response, \"Cookie\")\n        ):\n            return response\n\n        # Don't cache responses when the Cache-Control header is set to\n        # private, no-cache, or no-store.\n        cache_control = response.get(\"Cache-Control\", ())\n        if any(\n            directive in cache_control\n            for directive in (\n                \"private\",\n                \"no-cache\",\n                \"no-store\",\n            )\n        ):\n            return response\n\n        # Don't cache responses when the Vary header contains '*'.\n        if has_vary_header(response, \"*\"):\n            return response\n\n        # Page timeout takes precedence over the \"max-age\" and the default\n        # cache timeout.\n        timeout = self.page_timeout\n        if timeout is None:\n            # The timeout from the \"max-age\" section of the \"Cache-Control\"\n            # header takes precedence over the default cache timeout.\n            timeout = get_max_age(response)\n            if timeout is None:\n                timeout = self.cache_timeout\n            elif timeout == 0:\n                # max-age was set to 0, don't cache.\n                return response\n        patch_response_headers(response, timeout)\n        if timeout and response.status_code == 200:\n            cache_key = learn_cache_key(\n                request, response, timeout, self.key_prefix, cache=self.cache\n            )\n            if hasattr(response, \"render\") and callable(response.render):\n                response.add_post_render_callback(\n                    lambda r: self.cache.set(cache_key, r, timeout)\n                )\n            else:\n                self.cache.set(cache_key, response, timeout)\n        return response\n\n\nclass FetchFromCacheMiddleware(MiddlewareMixin):\n"
+  },
+  "files": [
+    {
+      "filename": "django/middleware/cache.py",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "patch": "@@ -42,8 +42,8 @@\n \n         # Don't cache responses when the Cache-Control header is set to\n         # private, no-cache, or no-store.\n-        cache_control = response.get(\"Cache-Control\", \"\").lower()\n-        if cache_control and any(\n+        cache_control = response.get(\"Cache-Control\", ())\n+        if any(\n             directive in cache_control\n             for directive in (\n                 \"private\",\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "django/middleware/cache.py",
+      "line_start": 45,
+      "line_end": 46,
+      "locations": [
+        {
+          "file_path": "django/middleware/cache.py",
+          "line_start": 45,
+          "line_end": 46
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Django: UpdateCacheMiddleware may disclose cached responses due to case-sensitiv",
+      "cwe": "CWE-178",
+      "why": "Django: UpdateCacheMiddleware may disclose cached responses due to case-sensitive Cache-Control handling"
+    }
+  ]
+}

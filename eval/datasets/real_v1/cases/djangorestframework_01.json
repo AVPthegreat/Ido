@@ -1,0 +1,52 @@
+{
+  "case_id": "djangorestframework_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Cross-site Scripting in djangorestframework",
+  "language": "python",
+  "provenance": "real-world: https://github.com/encode/django-rest-framework/commit/3b41f0124194430da957b119712978fa2266b642 (GHSA-gw84-84pc-xp82, CVE-2024-21520); reversed fix (head = vulnerable parent); license NOASSERTION; excerpt",
+  "source": {
+    "repo": "encode/django-rest-framework",
+    "commit_url": "https://github.com/encode/django-rest-framework/commit/3b41f0124194430da957b119712978fa2266b642",
+    "advisory": "GHSA-gw84-84pc-xp82",
+    "cve": "CVE-2024-21520",
+    "license": "NOASSERTION",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update rest_framework.py",
+  "pr_description": "",
+  "base_files": {
+    "rest_framework/templatetags/rest_framework.py": "    return links\n\n\n@register.filter\ndef add_nested_class(value):\n    if isinstance(value, dict):\n        return 'class=nested'\n    if isinstance(value, list) and any(isinstance(item, (list, dict)) for item in value):\n        return 'class=nested'\n    return ''\n\n\n# Bunch of stuff cloned from urlize\nTRAILING_PUNCTUATION = ['.', ',', ':', ';', '.)', '\"', \"']\", \"'}\", \"'\"]\nWRAPPING_PUNCTUATION = [('(', ')'), ('<', '>'), ('[', ']'), ('&lt;', '&gt;'),\n                        ('\"', '\"'), (\"'\", \"'\")]\nword_split_re = re.compile(r'(\\s+)')\nsimple_url_re = re.compile(r'^https?://\\[?\\w', re.IGNORECASE)\nsimple_url_2_re = re.compile(r'^www\\.|^(?!http)\\w[^@]+\\.(com|edu|gov|int|mil|net|org)$', re.IGNORECASE)\nsimple_email_re = re.compile(r'^\\S+@\\S+\\.\\S+$')\n\n\ndef smart_urlquote_wrapper(matched_url):\n    \"\"\"\n    Simple wrapper for smart_urlquote. ValueError(\"Invalid IPv6 URL\") can\n    be raised here, see issue #1386\n    \"\"\"\n    try:\n        return smart_urlquote(matched_url)\n    except ValueError:\n        return None\n\n\n@register.filter\ndef break_long_headers(header):\n    \"\"\"\n    Breaks headers longer than 160 characters (~page length)\n    when possible (are comma separated)\n    \"\"\"\n    if len(header) > 160 and ',' in header:\n        header = mark_safe('<br> ' + ', <br>'.join(escape(header).split(',')))\n    return header\n"
+  },
+  "head_files": {
+    "rest_framework/templatetags/rest_framework.py": "    return links\n\n\n@register.filter\ndef add_nested_class(value):\n    if isinstance(value, dict):\n        return 'class=nested'\n    if isinstance(value, list) and any(isinstance(item, (list, dict)) for item in value):\n        return 'class=nested'\n    return ''\n\n\n# Bunch of stuff cloned from urlize\nTRAILING_PUNCTUATION = ['.', ',', ':', ';', '.)', '\"', \"']\", \"'}\", \"'\"]\nWRAPPING_PUNCTUATION = [('(', ')'), ('<', '>'), ('[', ']'), ('&lt;', '&gt;'),\n                        ('\"', '\"'), (\"'\", \"'\")]\nword_split_re = re.compile(r'(\\s+)')\nsimple_url_re = re.compile(r'^https?://\\[?\\w', re.IGNORECASE)\nsimple_url_2_re = re.compile(r'^www\\.|^(?!http)\\w[^@]+\\.(com|edu|gov|int|mil|net|org)$', re.IGNORECASE)\nsimple_email_re = re.compile(r'^\\S+@\\S+\\.\\S+$')\n\n\ndef smart_urlquote_wrapper(matched_url):\n    \"\"\"\n    Simple wrapper for smart_urlquote. ValueError(\"Invalid IPv6 URL\") can\n    be raised here, see issue #1386\n    \"\"\"\n    try:\n        return smart_urlquote(matched_url)\n    except ValueError:\n        return None\n\n\n@register.filter\ndef break_long_headers(header):\n    \"\"\"\n    Breaks headers longer than 160 characters (~page length)\n    when possible (are comma separated)\n    \"\"\"\n    if len(header) > 160 and ',' in header:\n        header = mark_safe('<br> ' + ', <br>'.join(header.split(',')))\n    return header\n"
+  },
+  "files": [
+    {
+      "filename": "rest_framework/templatetags/rest_framework.py",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -38,5 +38,5 @@\n     when possible (are comma separated)\n     \"\"\"\n     if len(header) > 160 and ',' in header:\n-        header = mark_safe('<br> ' + ', <br>'.join(escape(header).split(',')))\n+        header = mark_safe('<br> ' + ', <br>'.join(header.split(',')))\n     return header\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "rest_framework/templatetags/rest_framework.py",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "rest_framework/templatetags/rest_framework.py",
+          "line_start": 41,
+          "line_end": 41
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Cross-site Scripting in djangorestframework",
+      "cwe": "CWE-79",
+      "why": "Cross-site Scripting in djangorestframework"
+    }
+  ]
+}
