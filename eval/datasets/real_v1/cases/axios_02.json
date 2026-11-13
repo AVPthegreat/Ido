@@ -1,0 +1,34 @@
+{
+  "case_id": "axios_02",
+  "group": "clean",
+  "split": "heldout",
+  "bug_type": "clean",
+  "language": "javascript",
+  "provenance": "real-world: https://github.com/axios/axios/commit/f796eb0ab6ee492ea9801a1ed317caf7ed9759d0; forward commit, no known bug; license MIT; excerpt",
+  "source": {
+    "repo": "axios/axios",
+    "commit_url": "https://github.com/axios/axios/commit/f796eb0ab6ee492ea9801a1ed317caf7ed9759d0",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "clean-commit"
+  },
+  "pr_title": "Update isURLSameOrigin.js",
+  "pr_description": "",
+  "base_files": {
+    "lib/helpers/isURLSameOrigin.js": "import platform from '../platform/index.js';\n\nexport default platform.hasStandardBrowserEnv\n  ? ((origin, isMSIE) => (url) => {\n      url = new URL(url, document.baseURI || platform.origin);\n\n      return (\n        origin.protocol === url.protocol &&\n        origin.host === url.host &&\n        (isMSIE || origin.port === url.port)\n      );\n    })(\n      new URL(platform.origin),\n      platform.navigator && /(msie|trident)/i.test(platform.navigator.userAgent)\n    )\n  : () => true;\n"
+  },
+  "head_files": {
+    "lib/helpers/isURLSameOrigin.js": "import platform from '../platform/index.js';\n\nexport default platform.hasStandardBrowserEnv\n  ? ((origin) => (url) => {\n      url = new URL(url, document.baseURI || platform.origin);\n\n      return (\n        origin.protocol === url.protocol && origin.host === url.host && origin.port === url.port\n      );\n    })(new URL(platform.origin))\n  : () => true;\n"
+  },
+  "files": [
+    {
+      "filename": "lib/helpers/isURLSameOrigin.js",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 8,
+      "patch": "@@ -1,16 +1,11 @@\n import platform from '../platform/index.js';\n \n export default platform.hasStandardBrowserEnv\n-  ? ((origin, isMSIE) => (url) => {\n+  ? ((origin) => (url) => {\n       url = new URL(url, document.baseURI || platform.origin);\n \n       return (\n-        origin.protocol === url.protocol &&\n-        origin.host === url.host &&\n-        (isMSIE || origin.port === url.port)\n+        origin.protocol === url.protocol && origin.host === url.host && origin.port === url.port\n       );\n-    })(\n-      new URL(platform.origin),\n-      platform.navigator && /(msie|trident)/i.test(platform.navigator.userAgent)\n-    )\n+    })(new URL(platform.origin))\n   : () => true;\n"
+    }
+  ],
+  "ground_truth": []
+}

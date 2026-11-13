@@ -1,0 +1,62 @@
+{
+  "case_id": "minimist_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "Prototype Pollution in minimist",
+  "language": "javascript",
+  "provenance": "real-world: https://github.com/minimistjs/minimist/commit/34e20b8461118608703d6485326abbb8e35e1703 (GHSA-xvch-5gv4-984h, CVE-2021-44906); reversed fix (head = vulnerable parent); license MIT; excerpt",
+  "source": {
+    "repo": "minimistjs/minimist",
+    "commit_url": "https://github.com/minimistjs/minimist/commit/34e20b8461118608703d6485326abbb8e35e1703",
+    "advisory": "GHSA-xvch-5gv4-984h",
+    "cve": "CVE-2021-44906",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update index.js",
+  "pr_description": "",
+  "base_files": {
+    "index.js": "'use strict';\n\nfunction isNumber(x) {\n\tif (typeof x === 'number') { return true; }\n\tif ((/^0x[0-9a-f]+$/i).test(x)) { return true; }\n\treturn (/^[-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(e[-+]?\\d+)?$/).test(x);\n}\n\nfunction isConstructorOrProto(obj, key) {\n\treturn (key === 'constructor' && typeof obj[key] === 'function') || key === '__proto__';\n}\n\nfunction hasKey(obj, keys) {\n\tvar o = obj;\n\tkeys.slice(0, -1).forEach(function (key) {\n\t\to = o[key] || {};\n\t});\n\n\tvar key = keys[keys.length - 1];\n\treturn key in o;\n}\n\nfunction setKey(obj, keys, value) {\n\tvar o = obj;\n\tvar key;\n\tfor (var i = 0; i < keys.length - 1; i++) {\n\t\tkey = keys[i];\n\t\tif (isConstructorOrProto(o, key)) {\n\t\t\treturn;\n\t\t}\n\t\tif (o[key] === undefined) { o[key] = {}; }\n\t\tif (\n\t\t\to[key] === Object.prototype\n\t\t\t|| o[key] === Number.prototype\n\t\t\t|| o[key] === String.prototype\n\t\t) {\n\t\t\to[key] = {};\n\t\t}\n\t\tif (o[key] === Array.prototype) { o[key] = []; }\n\t\to = o[key];\n\t}\n\n\tkey = keys[keys.length - 1];\n\tif (isConstructorOrProto(o, key)) { return; }\n\tif (\n\t\to === Object.prototype\n\t\t|| o === Number.prototype\n\t\t|| o === String.prototype\n\t) {\n\t\to = {};\n\t}\n\tif (o === Array.prototype) { o = []; }\n\tif (o[key] === undefined || typeof o[key] === 'boolean') {\n\t\to[key] = value;\n\t} else if (Array.isArray(o[key])) {\n\t\to[key].push(value);\n\t} else {\n\t\to[key] = [o[key], value];\n\t}\n}\n\nmodule.exports = function (args, opts) {\n\tif (!opts) { opts = {}; }\n\n\tvar flags = { bools: {}, strings: {} };\n\n\tif (typeof opts.boolean === 'boolean' && opts.boolean) {\n\t\tflags.allBools = true;\n\t} else {\n\t\t[].concat(opts.boolean).filter(Boolean).forEach(function (key) {\n\t\t\tflags.bools[key] = true;\n\t\t});\n\t}\n\n\tvar aliases = {};\n\tObject.keys(opts.alias || {}).forEach(function (key) {\n\t\taliases[key] = [].concat(opts.alias[key]);\n\t\taliases[key].forEach(function (x) {\n\t\t\taliases[x] = [key].concat(aliases[key].filter(function (y) {\n\t\t\t\treturn x !== y;\n\t\t\t}));\n\t\t});\n\t});\n\n"
+  },
+  "head_files": {
+    "index.js": "'use strict';\n\nfunction isNumber(x) {\n\tif (typeof x === 'number') { return true; }\n\tif ((/^0x[0-9a-f]+$/i).test(x)) { return true; }\n\treturn (/^[-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(e[-+]?\\d+)?$/).test(x);\n}\n\nfunction isConstructorOrProto(obj, key) {\n\treturn key === 'constructor' && (typeof obj[key] === 'function' || key === '__proto__');\n}\n\nfunction hasKey(obj, keys) {\n\tvar o = obj;\n\tkeys.slice(0, -1).forEach(function (key) {\n\t\to = o[key] || {};\n\t});\n\n\tvar key = keys[keys.length - 1];\n\treturn key in o;\n}\n\nfunction setKey(obj, keys, value) {\n\tvar o = obj;\n\tvar key;\n\tfor (var i = 0; i < keys.length - 1; i++) {\n\t\tkey = keys[i];\n\t\tif (key === '__proto__' || isConstructorOrProto(o, key)) {\n\t\t\treturn;\n\t\t}\n\t\tif (o[key] === undefined) { o[key] = {}; }\n\t\tif (\n\t\t\to[key] === Object.prototype\n\t\t\t|| o[key] === Number.prototype\n\t\t\t|| o[key] === String.prototype\n\t\t) {\n\t\t\to[key] = {};\n\t\t}\n\t\tif (o[key] === Array.prototype) { o[key] = []; }\n\t\to = o[key];\n\t}\n\n\tkey = keys[keys.length - 1];\n\tif (key === '__proto__') { return; }\n\tif (\n\t\to === Object.prototype\n\t\t|| o === Number.prototype\n\t\t|| o === String.prototype\n\t) {\n\t\to = {};\n\t}\n\tif (o === Array.prototype) { o = []; }\n\tif (o[key] === undefined || typeof o[key] === 'boolean') {\n\t\to[key] = value;\n\t} else if (Array.isArray(o[key])) {\n\t\to[key].push(value);\n\t} else {\n\t\to[key] = [o[key], value];\n\t}\n}\n\nmodule.exports = function (args, opts) {\n\tif (!opts) { opts = {}; }\n\n\tvar flags = { bools: {}, strings: {} };\n\n\tif (typeof opts.boolean === 'boolean' && opts.boolean) {\n\t\tflags.allBools = true;\n\t} else {\n\t\t[].concat(opts.boolean).filter(Boolean).forEach(function (key) {\n\t\t\tflags.bools[key] = true;\n\t\t});\n\t}\n\n\tvar aliases = {};\n\tObject.keys(opts.alias || {}).forEach(function (key) {\n\t\taliases[key] = [].concat(opts.alias[key]);\n\t\taliases[key].forEach(function (x) {\n\t\t\taliases[x] = [key].concat(aliases[key].filter(function (y) {\n\t\t\t\treturn x !== y;\n\t\t\t}));\n\t\t});\n\t});\n\n"
+  },
+  "files": [
+    {
+      "filename": "index.js",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 3,
+      "patch": "@@ -7,7 +7,7 @@\n }\n \n function isConstructorOrProto(obj, key) {\n-\treturn (key === 'constructor' && typeof obj[key] === 'function') || key === '__proto__';\n+\treturn key === 'constructor' && (typeof obj[key] === 'function' || key === '__proto__');\n }\n \n function hasKey(obj, keys) {\n@@ -25,7 +25,7 @@\n \tvar key;\n \tfor (var i = 0; i < keys.length - 1; i++) {\n \t\tkey = keys[i];\n-\t\tif (isConstructorOrProto(o, key)) {\n+\t\tif (key === '__proto__' || isConstructorOrProto(o, key)) {\n \t\t\treturn;\n \t\t}\n \t\tif (o[key] === undefined) { o[key] = {}; }\n@@ -41,7 +41,7 @@\n \t}\n \n \tkey = keys[keys.length - 1];\n-\tif (isConstructorOrProto(o, key)) { return; }\n+\tif (key === '__proto__') { return; }\n \tif (\n \t\to === Object.prototype\n \t\t|| o === Number.prototype\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "index.js",
+      "line_start": 10,
+      "line_end": 10,
+      "locations": [
+        {
+          "file_path": "index.js",
+          "line_start": 10,
+          "line_end": 10
+        },
+        {
+          "file_path": "index.js",
+          "line_start": 28,
+          "line_end": 28
+        },
+        {
+          "file_path": "index.js",
+          "line_start": 44,
+          "line_end": 44
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Prototype Pollution in minimist",
+      "cwe": "CWE-1321",
+      "why": "Prototype Pollution in minimist"
+    }
+  ]
+}

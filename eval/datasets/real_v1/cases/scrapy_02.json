@@ -1,0 +1,52 @@
+{
+  "case_id": "scrapy_02",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Scrapy: S3DownloadHandler sends signed S3 requests over plaintext HTTP by defaul",
+  "language": "python",
+  "provenance": "real-world: https://github.com/scrapy/scrapy/commit/9523e1ec8c41fde265a26d14563d178b6f1ad04b (GHSA-76g3-c3x4-crvx, CVE-2026-84366); reversed fix (head = vulnerable parent); license BSD-3-Clause; excerpt",
+  "source": {
+    "repo": "scrapy/scrapy",
+    "commit_url": "https://github.com/scrapy/scrapy/commit/9523e1ec8c41fde265a26d14563d178b6f1ad04b",
+    "advisory": "GHSA-76g3-c3x4-crvx",
+    "cve": "CVE-2026-84366",
+    "license": "BSD-3-Clause",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update s3.py",
+  "pr_description": "",
+  "base_files": {
+    "scrapy/core/downloader/handlers/s3.py": "    from collections.abc import Mapping\n\n    from scrapy import Request\n    from scrapy.crawler import Crawler\n    from scrapy.http import Response\n\n\nclass S3DownloadHandler(BaseDownloadHandler):\n    lazy = True\n\n    def __init__(self, crawler: Crawler):\n        if not is_botocore_available():\n            raise NotConfigured(\"missing botocore library\")\n\n        super().__init__(crawler)\n        aws_access_key_id = crawler.settings[\"AWS_ACCESS_KEY_ID\"]\n        aws_secret_access_key = crawler.settings[\"AWS_SECRET_ACCESS_KEY\"]\n        aws_session_token = crawler.settings[\"AWS_SESSION_TOKEN\"]\n        self.anon = not aws_access_key_id and not aws_secret_access_key\n        self._signer = None\n        if not self.anon:\n            import botocore.auth  # noqa: PLC0415\n            import botocore.credentials  # noqa: PLC0415\n\n            SignerCls = botocore.auth.AUTH_TYPE_MAPS[\"s3\"]\n            # botocore.auth.BaseSigner doesn't have an __init__() with args, only subclasses do\n            self._signer = SignerCls(  # type: ignore[call-arg]\n                botocore.credentials.Credentials(\n                    aws_access_key_id, aws_secret_access_key, aws_session_token\n                )\n            )\n\n        _http_handler: BaseDownloadHandler = build_from_crawler(\n            load_object(crawler.settings.getwithbase(\"DOWNLOAD_HANDLERS\")[\"https\"]),\n            crawler,\n        )\n        self._download_http = _http_handler.download_request\n\n    async def download_request(self, request: Request) -> Response:\n        p = urlparse_cached(request)\n        scheme = \"http\" if request.meta.get(\"is_secure\") is False else \"https\"\n        bucket = p.hostname\n        path = p.path + \"?\" + p.query if p.query else p.path\n        url = f\"{scheme}://{bucket}.s3.amazonaws.com{path}\"\n        if self.anon:\n            request = request.replace(url=url)\n        else:\n            import botocore.awsrequest  # noqa: PLC0415\n\n            awsrequest = botocore.awsrequest.AWSRequest(\n                method=request.method,\n                url=f\"{scheme}://s3.amazonaws.com/{bucket}{path}\",\n                headers=cast(\"Mapping[str, Any]\", request.headers.to_unicode_dict()),\n                data=request.body,\n            )\n            assert self._signer\n            self._signer.add_auth(awsrequest)\n            request = request.replace(url=url, headers=awsrequest.headers.items())\n        return await self._download_http(request)\n"
+  },
+  "head_files": {
+    "scrapy/core/downloader/handlers/s3.py": "    from collections.abc import Mapping\n\n    from scrapy import Request\n    from scrapy.crawler import Crawler\n    from scrapy.http import Response\n\n\nclass S3DownloadHandler(BaseDownloadHandler):\n    lazy = True\n\n    def __init__(self, crawler: Crawler):\n        if not is_botocore_available():\n            raise NotConfigured(\"missing botocore library\")\n\n        super().__init__(crawler)\n        aws_access_key_id = crawler.settings[\"AWS_ACCESS_KEY_ID\"]\n        aws_secret_access_key = crawler.settings[\"AWS_SECRET_ACCESS_KEY\"]\n        aws_session_token = crawler.settings[\"AWS_SESSION_TOKEN\"]\n        self.anon = not aws_access_key_id and not aws_secret_access_key\n        self._signer = None\n        if not self.anon:\n            import botocore.auth  # noqa: PLC0415\n            import botocore.credentials  # noqa: PLC0415\n\n            SignerCls = botocore.auth.AUTH_TYPE_MAPS[\"s3\"]\n            # botocore.auth.BaseSigner doesn't have an __init__() with args, only subclasses do\n            self._signer = SignerCls(  # type: ignore[call-arg]\n                botocore.credentials.Credentials(\n                    aws_access_key_id, aws_secret_access_key, aws_session_token\n                )\n            )\n\n        _http_handler: BaseDownloadHandler = build_from_crawler(\n            load_object(crawler.settings.getwithbase(\"DOWNLOAD_HANDLERS\")[\"https\"]),\n            crawler,\n        )\n        self._download_http = _http_handler.download_request\n\n    async def download_request(self, request: Request) -> Response:\n        p = urlparse_cached(request)\n        scheme = \"https\" if request.meta.get(\"is_secure\") else \"http\"\n        bucket = p.hostname\n        path = p.path + \"?\" + p.query if p.query else p.path\n        url = f\"{scheme}://{bucket}.s3.amazonaws.com{path}\"\n        if self.anon:\n            request = request.replace(url=url)\n        else:\n            import botocore.awsrequest  # noqa: PLC0415\n\n            awsrequest = botocore.awsrequest.AWSRequest(\n                method=request.method,\n                url=f\"{scheme}://s3.amazonaws.com/{bucket}{path}\",\n                headers=cast(\"Mapping[str, Any]\", request.headers.to_unicode_dict()),\n                data=request.body,\n            )\n            assert self._signer\n            self._signer.add_auth(awsrequest)\n            request = request.replace(url=url, headers=awsrequest.headers.items())\n        return await self._download_http(request)\n"
+  },
+  "files": [
+    {
+      "filename": "scrapy/core/downloader/handlers/s3.py",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -38,7 +38,7 @@\n \n     async def download_request(self, request: Request) -> Response:\n         p = urlparse_cached(request)\n-        scheme = \"http\" if request.meta.get(\"is_secure\") is False else \"https\"\n+        scheme = \"https\" if request.meta.get(\"is_secure\") else \"http\"\n         bucket = p.hostname\n         path = p.path + \"?\" + p.query if p.query else p.path\n         url = f\"{scheme}://{bucket}.s3.amazonaws.com{path}\"\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "scrapy/core/downloader/handlers/s3.py",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "scrapy/core/downloader/handlers/s3.py",
+          "line_start": 41,
+          "line_end": 41
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Scrapy: S3DownloadHandler sends signed S3 requests over plaintext HTTP by defaul",
+      "cwe": "CWE-319",
+      "why": "Scrapy: S3DownloadHandler sends signed S3 requests over plaintext HTTP by default"
+    }
+  ]
+}

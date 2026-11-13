@@ -1,0 +1,52 @@
+{
+  "case_id": "hono_02",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Hono: `serveStatic` decodes the request path a second time, leading to bypass of",
+  "language": "typescript",
+  "provenance": "real-world: https://github.com/honojs/hono/commit/8b05c774ef1555c70f5ba5e2991b7e77cc3635cc (GHSA-5r4p-p66f-jhc7, CVE-2026-111757); reversed fix (head = vulnerable parent); license MIT; excerpt",
+  "source": {
+    "repo": "honojs/hono",
+    "commit_url": "https://github.com/honojs/hono/commit/8b05c774ef1555c70f5ba5e2991b7e77cc3635cc",
+    "advisory": "GHSA-5r4p-p66f-jhc7",
+    "cve": "CVE-2026-111757",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update index.ts",
+  "pr_description": "",
+  "base_files": {
+    "src/middleware/serve-static/index.ts": "/**\n * @module\n * Serve Static Middleware for Hono.\n */\n\nimport type { Context, Data } from '../../context'\nimport type { Env, MiddlewareHandler } from '../../types'\nimport { COMPRESSIBLE_CONTENT_TYPE_REGEX } from '../../utils/compress'\nimport { getMimeType } from '../../utils/mime'\nimport { tryDecodeURI } from '../../utils/url'\nimport { defaultJoin } from './path'\n\nexport type ServeStaticOptions<E extends Env = Env> = {\n  root?: string\n  path?: string\n  precompressed?: boolean\n  /** Allow percent signs in the routed request path. Defaults to false. */\n  allowPercentInPath?: boolean\n  mimes?: Record<string, string>\n  rewriteRequestPath?: (path: string) => string\n  onFound?: (path: string, c: Context<E>) => void | Promise<void>\n  onNotFound?: (path: string, c: Context<E>) => void | Promise<void>\n}\n\nconst ENCODINGS = {\n  br: '.br',\n  zstd: '.zst',\n  gzip: '.gz',\n} as const\nconst ENCODINGS_ORDERED_KEYS = Object.keys(ENCODINGS) as (keyof typeof ENCODINGS)[]\n\nconst DEFAULT_DOCUMENT = 'index.html'\n\n/**\n * This middleware is not directly used by the user. Create a wrapper specifying `getContent()` by the environment such as Deno or Bun.\n */\nexport const serveStatic = <E extends Env = Env>(\n  options: ServeStaticOptions<E> & {\n    getContent: (path: string, c: Context<E>) => Promise<Data | Response | null>\n    /**\n     *\n     * `join` option according to the runtime. Example `import { join } from 'node:path`. If not specified, it will fall back to the default join function.`\n     */\n    join?: (...paths: string[]) => string\n    /**\n     * @deprecated Currently, `pathResolve` is no longer used.\n     */\n    pathResolve?: (path: string) => string\n    isDir?: (path: string) => boolean | undefined | Promise<boolean | undefined>\n  }\n): MiddlewareHandler => {\n  const root = options.root ?? './'\n  const optionPath = options.path\n  const join = options.join ?? defaultJoin\n\n  return async (c, next) => {\n    // Do nothing if Response is already set\n    if (c.finalized) {\n      return next()\n    }\n\n    let filename: string\n\n    if (options.path) {\n      filename = options.path\n    } else {\n      try {\n        if (!options.allowPercentInPath && c.req.path.includes('%')) {\n          throw new Error()\n        }\n        filename = tryDecodeURI(c.req.path)\n        if (/(?:^|[\\/\\\\])\\.{1,2}(?:$|[\\/\\\\])|[\\/\\\\]{2,}|\\\\/.test(filename)) {\n          throw new Error()\n        }\n      } catch {\n        await options.onNotFound?.(c.req.path, c)\n        return next()\n      }\n    }\n\n    let path = join(\n      root,\n      !optionPath && options.rewriteRequestPath ? options.rewriteRequestPath(filename) : filename\n    )\n\n    if (options.isDir && (await options.isDir(path))) {\n      path = join(path, DEFAULT_DOCUMENT)\n    }\n\n    const getContent = options.getContent\n    let content = await getContent(path, c)\n\n    if (content instanceof Response) {\n      return c.newResponse(content.body, content)\n    }\n\n    if (content != null) {\n      const mimeType = (options.mimes && getMimeType(path, options.mimes)) || getMimeType(path)\n      c.header('Content-Type', mimeType || 'application/octet-stream')\n\n      if (options.precompressed && (!mimeType || COMPRESSIBLE_CONTENT_TYPE_REGEX.test(mimeType))) {\n        const acceptEncodingSet = new Set(\n          c.req\n            .header('Accept-Encoding')\n            ?.split(',')\n            .map((encoding) => encoding.trim())\n        )\n\n        for (const encoding of ENCODINGS_ORDERED_KEYS) {\n          if (!acceptEncodingSet.has(encoding)) {\n            continue\n          }\n          const compressedContent = (await getContent(path + ENCODINGS[encoding], c)) as Data | null\n\n          if (compressedContent) {\n            content = compressedContent\n            c.header('Content-Encoding', encoding)\n            c.header('Vary', 'Accept-Encoding', { append: true })\n            break\n          }\n        }\n      }\n      await options.onFound?.(path, c)\n      return c.body(content)\n    }\n\n    await options.onNotFound?.(path, c)\n    await next()\n    return\n  }\n"
+  },
+  "head_files": {
+    "src/middleware/serve-static/index.ts": "/**\n * @module\n * Serve Static Middleware for Hono.\n */\n\nimport type { Context, Data } from '../../context'\nimport type { Env, MiddlewareHandler } from '../../types'\nimport { COMPRESSIBLE_CONTENT_TYPE_REGEX } from '../../utils/compress'\nimport { getMimeType } from '../../utils/mime'\nimport { tryDecodeURI } from '../../utils/url'\nimport { defaultJoin } from './path'\n\nexport type ServeStaticOptions<E extends Env = Env> = {\n  root?: string\n  path?: string\n  precompressed?: boolean\n  mimes?: Record<string, string>\n  rewriteRequestPath?: (path: string) => string\n  onFound?: (path: string, c: Context<E>) => void | Promise<void>\n  onNotFound?: (path: string, c: Context<E>) => void | Promise<void>\n}\n\nconst ENCODINGS = {\n  br: '.br',\n  zstd: '.zst',\n  gzip: '.gz',\n} as const\nconst ENCODINGS_ORDERED_KEYS = Object.keys(ENCODINGS) as (keyof typeof ENCODINGS)[]\n\nconst DEFAULT_DOCUMENT = 'index.html'\n\n/**\n * This middleware is not directly used by the user. Create a wrapper specifying `getContent()` by the environment such as Deno or Bun.\n */\nexport const serveStatic = <E extends Env = Env>(\n  options: ServeStaticOptions<E> & {\n    getContent: (path: string, c: Context<E>) => Promise<Data | Response | null>\n    /**\n     *\n     * `join` option according to the runtime. Example `import { join } from 'node:path`. If not specified, it will fall back to the default join function.`\n     */\n    join?: (...paths: string[]) => string\n    /**\n     * @deprecated Currently, `pathResolve` is no longer used.\n     */\n    pathResolve?: (path: string) => string\n    isDir?: (path: string) => boolean | undefined | Promise<boolean | undefined>\n  }\n): MiddlewareHandler => {\n  const root = options.root ?? './'\n  const optionPath = options.path\n  const join = options.join ?? defaultJoin\n\n  return async (c, next) => {\n    // Do nothing if Response is already set\n    if (c.finalized) {\n      return next()\n    }\n\n    let filename: string\n\n    if (options.path) {\n      filename = options.path\n    } else {\n      try {\n        filename = tryDecodeURI(c.req.path)\n        if (/(?:^|[\\/\\\\])\\.{1,2}(?:$|[\\/\\\\])|[\\/\\\\]{2,}|\\\\/.test(filename)) {\n          throw new Error()\n        }\n      } catch {\n        await options.onNotFound?.(c.req.path, c)\n        return next()\n      }\n    }\n\n    let path = join(\n      root,\n      !optionPath && options.rewriteRequestPath ? options.rewriteRequestPath(filename) : filename\n    )\n\n    if (options.isDir && (await options.isDir(path))) {\n      path = join(path, DEFAULT_DOCUMENT)\n    }\n\n    const getContent = options.getContent\n    let content = await getContent(path, c)\n\n    if (content instanceof Response) {\n      return c.newResponse(content.body, content)\n    }\n\n    if (content != null) {\n      const mimeType = (options.mimes && getMimeType(path, options.mimes)) || getMimeType(path)\n      c.header('Content-Type', mimeType || 'application/octet-stream')\n\n      if (options.precompressed && (!mimeType || COMPRESSIBLE_CONTENT_TYPE_REGEX.test(mimeType))) {\n        const acceptEncodingSet = new Set(\n          c.req\n            .header('Accept-Encoding')\n            ?.split(',')\n            .map((encoding) => encoding.trim())\n        )\n\n        for (const encoding of ENCODINGS_ORDERED_KEYS) {\n          if (!acceptEncodingSet.has(encoding)) {\n            continue\n          }\n          const compressedContent = (await getContent(path + ENCODINGS[encoding], c)) as Data | null\n\n          if (compressedContent) {\n            content = compressedContent\n            c.header('Content-Encoding', encoding)\n            c.header('Vary', 'Accept-Encoding', { append: true })\n            break\n          }\n        }\n      }\n      await options.onFound?.(path, c)\n      return c.body(content)\n    }\n\n    await options.onNotFound?.(path, c)\n    await next()\n    return\n  }\n"
+  },
+  "files": [
+    {
+      "filename": "src/middleware/serve-static/index.ts",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 5,
+      "patch": "@@ -14,8 +14,6 @@\n   root?: string\n   path?: string\n   precompressed?: boolean\n-  /** Allow percent signs in the routed request path. Defaults to false. */\n-  allowPercentInPath?: boolean\n   mimes?: Record<string, string>\n   rewriteRequestPath?: (path: string) => string\n   onFound?: (path: string, c: Context<E>) => void | Promise<void>\n@@ -65,9 +63,6 @@\n       filename = options.path\n     } else {\n       try {\n-        if (!options.allowPercentInPath && c.req.path.includes('%')) {\n-          throw new Error()\n-        }\n         filename = tryDecodeURI(c.req.path)\n         if (/(?:^|[\\/\\\\])\\.{1,2}(?:$|[\\/\\\\])|[\\/\\\\]{2,}|\\\\/.test(filename)) {\n           throw new Error()\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/middleware/serve-static/index.ts",
+      "line_start": 65,
+      "line_end": 66,
+      "locations": [
+        {
+          "file_path": "src/middleware/serve-static/index.ts",
+          "line_start": 65,
+          "line_end": 66
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Hono: `serveStatic` decodes the request path a second time, leading to bypass of",
+      "cwe": "CWE-174",
+      "why": "Hono: `serveStatic` decodes the request path a second time, leading to bypass of middleware on static paths"
+    }
+  ]
+}

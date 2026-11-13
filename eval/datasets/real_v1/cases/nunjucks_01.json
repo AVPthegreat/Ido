@@ -1,0 +1,52 @@
+{
+  "case_id": "nunjucks_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Nunjucks autoescape bypass leads to cross site scripting",
+  "language": "javascript",
+  "provenance": "real-world: https://github.com/mozilla/nunjucks/commit/ec16d210e7e13f862eccdb0bc9af9f60ff6749d6 (GHSA-x77j-w7wf-fjmw, CVE-2023-2142); reversed fix (head = vulnerable parent); license BSD-2-Clause; excerpt",
+  "source": {
+    "repo": "mozilla/nunjucks",
+    "commit_url": "https://github.com/mozilla/nunjucks/commit/ec16d210e7e13f862eccdb0bc9af9f60ff6749d6",
+    "advisory": "GHSA-x77j-w7wf-fjmw",
+    "cve": "CVE-2023-2142",
+    "license": "BSD-2-Clause",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update lib.js",
+  "pr_description": "",
+  "base_files": {
+    "nunjucks/src/lib.js": "'use strict';\n\nvar ArrayProto = Array.prototype;\nvar ObjProto = Object.prototype;\n\nvar escapeMap = {\n  '&': '&amp;',\n  '\"': '&quot;',\n  '\\'': '&#39;',\n  '<': '&lt;',\n  '>': '&gt;',\n  '\\\\': '&#92;',\n};\n\nvar escapeRegex = /[&\"'<>\\\\]/g;\n\nvar exports = module.exports = {};\n\nfunction hasOwnProp(obj, k) {\n  return ObjProto.hasOwnProperty.call(obj, k);\n}\n\nexports.hasOwnProp = hasOwnProp;\n\nfunction lookupEscape(ch) {\n  return escapeMap[ch];\n}\n\nfunction _prettifyError(path, withInternals, err) {\n  if (!err.Update) {\n    // not one of ours, cast it\n    err = new exports.TemplateError(err);\n  }\n  err.Update(path);\n\n  // Unless they marked the dev flag, show them a trace from here\n  if (!withInternals) {\n    const old = err;\n    err = new Error(old.message);\n    err.name = old.name;\n  }\n\n  return err;\n}\n\nexports._prettifyError = _prettifyError;\n\nfunction TemplateError(message, lineno, colno) {\n  var err;\n  var cause;\n\n  if (message instanceof Error) {\n    cause = message;\n    message = `${cause.name}: ${cause.message}`;\n  }\n"
+  },
+  "head_files": {
+    "nunjucks/src/lib.js": "'use strict';\n\nvar ArrayProto = Array.prototype;\nvar ObjProto = Object.prototype;\n\nvar escapeMap = {\n  '&': '&amp;',\n  '\"': '&quot;',\n  '\\'': '&#39;',\n  '<': '&lt;',\n  '>': '&gt;'\n};\n\nvar escapeRegex = /[&\"'<>]/g;\n\nvar exports = module.exports = {};\n\nfunction hasOwnProp(obj, k) {\n  return ObjProto.hasOwnProperty.call(obj, k);\n}\n\nexports.hasOwnProp = hasOwnProp;\n\nfunction lookupEscape(ch) {\n  return escapeMap[ch];\n}\n\nfunction _prettifyError(path, withInternals, err) {\n  if (!err.Update) {\n    // not one of ours, cast it\n    err = new exports.TemplateError(err);\n  }\n  err.Update(path);\n\n  // Unless they marked the dev flag, show them a trace from here\n  if (!withInternals) {\n    const old = err;\n    err = new Error(old.message);\n    err.name = old.name;\n  }\n\n  return err;\n}\n\nexports._prettifyError = _prettifyError;\n\nfunction TemplateError(message, lineno, colno) {\n  var err;\n  var cause;\n\n  if (message instanceof Error) {\n    cause = message;\n    message = `${cause.name}: ${cause.message}`;\n  }\n"
+  },
+  "files": [
+    {
+      "filename": "nunjucks/src/lib.js",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 3,
+      "patch": "@@ -8,11 +8,10 @@\n   '\"': '&quot;',\n   '\\'': '&#39;',\n   '<': '&lt;',\n-  '>': '&gt;',\n-  '\\\\': '&#92;',\n+  '>': '&gt;'\n };\n \n-var escapeRegex = /[&\"'<>\\\\]/g;\n+var escapeRegex = /[&\"'<>]/g;\n \n var exports = module.exports = {};\n \n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "nunjucks/src/lib.js",
+      "line_start": 11,
+      "line_end": 14,
+      "locations": [
+        {
+          "file_path": "nunjucks/src/lib.js",
+          "line_start": 11,
+          "line_end": 14
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Nunjucks autoescape bypass leads to cross site scripting",
+      "cwe": "CWE-79",
+      "why": "Nunjucks autoescape bypass leads to cross site scripting"
+    }
+  ]
+}

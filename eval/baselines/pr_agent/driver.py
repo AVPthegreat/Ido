@@ -107,6 +107,20 @@ def main() -> None:
             usage["cost_usd"] += float(litellm.completion_cost(completion_response=response))
 
     litellm.success_callback = [track]
+    # PR-Agent's LiteLLM handler overwrites litellm.success_callback from its own
+    # config, so the callback above never fires; wrap the handler's acompletion
+    # instead (it imports the function by name) so usage is always counted.
+    with contextlib.suppress(ImportError):
+        from pr_agent.algo.ai_handlers import litellm_ai_handler as _handler
+
+        _inner = _handler.acompletion
+
+        async def _tracked(*a, **kw):  # type: ignore[no-untyped-def]
+            response = await _inner(*a, **kw)
+            track(kw, response, None, None)
+            return response
+
+        _handler.acompletion = _tracked
 
     out: dict = {"issues": [], "usage": usage, "model": settings.config.model, "error": ""}
     start = time.perf_counter()

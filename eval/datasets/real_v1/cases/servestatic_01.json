@@ -1,0 +1,52 @@
+{
+  "case_id": "servestatic_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "serve-static vulnerable to template injection that can lead to XSS",
+  "language": "javascript",
+  "provenance": "real-world: https://github.com/expressjs/serve-static/commit/0c11fad159898cdc69fd9ab63269b72468ecaf6b (GHSA-cm22-4g7w-348p, CVE-2024-43800); reversed fix (head = vulnerable parent); license MIT; excerpt",
+  "source": {
+    "repo": "expressjs/serve-static",
+    "commit_url": "https://github.com/expressjs/serve-static/commit/0c11fad159898cdc69fd9ab63269b72468ecaf6b",
+    "advisory": "GHSA-cm22-4g7w-348p",
+    "cve": "CVE-2024-43800",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update index.js",
+  "pr_description": "",
+  "base_files": {
+    "index.js": "    '<title>' + title + '</title>\\n' +\n    '</head>\\n' +\n    '<body>\\n' +\n    '<pre>' + body + '</pre>\\n' +\n    '</body>\\n' +\n    '</html>\\n'\n}\n\n/**\n * Create a directory listener that just 404s.\n * @private\n */\n\nfunction createNotFoundDirectoryListener () {\n  return function notFound () {\n    this.error(404)\n  }\n}\n\n/**\n * Create a directory listener that performs a redirect.\n * @private\n */\n\nfunction createRedirectDirectoryListener () {\n  return function redirect (res) {\n    if (this.hasTrailingSlash()) {\n      this.error(404)\n      return\n    }\n\n    // get original URL\n    var originalUrl = parseUrl.original(this.req)\n\n    // append trailing slash\n    originalUrl.path = null\n    originalUrl.pathname = collapseLeadingSlashes(originalUrl.pathname + '/')\n\n    // reformat the URL\n    var loc = encodeUrl(url.format(originalUrl))\n    var doc = createHtmlDocument('Redirecting', 'Redirecting to ' + escapeHtml(loc))\n\n    // send redirect response\n    res.statusCode = 301\n    res.setHeader('Content-Type', 'text/html; charset=UTF-8')\n    res.setHeader('Content-Length', Buffer.byteLength(doc))\n    res.setHeader('Content-Security-Policy', \"default-src 'none'\")\n    res.setHeader('X-Content-Type-Options', 'nosniff')\n    res.setHeader('Location', loc)\n    res.end(doc)\n  }\n}\n"
+  },
+  "head_files": {
+    "index.js": "    '<title>' + title + '</title>\\n' +\n    '</head>\\n' +\n    '<body>\\n' +\n    '<pre>' + body + '</pre>\\n' +\n    '</body>\\n' +\n    '</html>\\n'\n}\n\n/**\n * Create a directory listener that just 404s.\n * @private\n */\n\nfunction createNotFoundDirectoryListener () {\n  return function notFound () {\n    this.error(404)\n  }\n}\n\n/**\n * Create a directory listener that performs a redirect.\n * @private\n */\n\nfunction createRedirectDirectoryListener () {\n  return function redirect (res) {\n    if (this.hasTrailingSlash()) {\n      this.error(404)\n      return\n    }\n\n    // get original URL\n    var originalUrl = parseUrl.original(this.req)\n\n    // append trailing slash\n    originalUrl.path = null\n    originalUrl.pathname = collapseLeadingSlashes(originalUrl.pathname + '/')\n\n    // reformat the URL\n    var loc = encodeUrl(url.format(originalUrl))\n    var doc = createHtmlDocument('Redirecting', 'Redirecting to <a href=\"' + escapeHtml(loc) + '\">' +\n      escapeHtml(loc) + '</a>')\n\n    // send redirect response\n    res.statusCode = 301\n    res.setHeader('Content-Type', 'text/html; charset=UTF-8')\n    res.setHeader('Content-Length', Buffer.byteLength(doc))\n    res.setHeader('Content-Security-Policy', \"default-src 'none'\")\n    res.setHeader('X-Content-Type-Options', 'nosniff')\n    res.setHeader('Location', loc)\n    res.end(doc)\n  }\n}\n"
+  },
+  "files": [
+    {
+      "filename": "index.js",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 1,
+      "patch": "@@ -38,7 +38,8 @@\n \n     // reformat the URL\n     var loc = encodeUrl(url.format(originalUrl))\n-    var doc = createHtmlDocument('Redirecting', 'Redirecting to ' + escapeHtml(loc))\n+    var doc = createHtmlDocument('Redirecting', 'Redirecting to <a href=\"' + escapeHtml(loc) + '\">' +\n+      escapeHtml(loc) + '</a>')\n \n     // send redirect response\n     res.statusCode = 301\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "index.js",
+      "line_start": 41,
+      "line_end": 42,
+      "locations": [
+        {
+          "file_path": "index.js",
+          "line_start": 41,
+          "line_end": 42
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "serve-static vulnerable to template injection that can lead to XSS",
+      "cwe": "CWE-79",
+      "why": "serve-static vulnerable to template injection that can lead to XSS"
+    }
+  ]
+}

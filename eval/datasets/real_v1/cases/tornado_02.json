@@ -1,0 +1,52 @@
+{
+  "case_id": "tornado_02",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Tornado: Open redirect in RedirectHandler via protocol-relative URLs",
+  "language": "python",
+  "provenance": "real-world: https://github.com/tornadoweb/tornado/commit/940ea725bdd9bc68231d68a105eef17ea6e11233 (GHSA-pw9p-v7r6-gx4p, CVE-2026-116578); reversed fix (head = vulnerable parent); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "tornadoweb/tornado",
+    "commit_url": "https://github.com/tornadoweb/tornado/commit/940ea725bdd9bc68231d68a105eef17ea6e11233",
+    "advisory": "GHSA-pw9p-v7r6-gx4p",
+    "cve": "CVE-2026-116578",
+    "license": "Apache-2.0",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update web.py",
+  "pr_description": "",
+  "base_files": {
+    "tornado/web.py": "class RedirectHandler(RequestHandler):\n    \"\"\"Redirects the client to the given URL for all GET requests.\n\n    You should provide the keyword argument ``url`` to the handler, e.g.::\n\n        application = web.Application([\n            (r\"/oldpath\", web.RedirectHandler, {\"url\": \"/newpath\"}),\n        ])\n\n    `RedirectHandler` supports regular expression substitutions. E.g., to\n    swap the first and second parts of a path while preserving the remainder::\n\n        application = web.Application([\n            (r\"/(.*?)/(.*?)/(.*)\", web.RedirectHandler, {\"url\": \"/{1}/{0}/{2}\"}),\n        ])\n\n    The final URL is formatted with `str.format` and the substrings that match\n    the capturing groups. In the above example, a request to \"/a/b/c\" would be\n    formatted like::\n\n        str.format(\"/{1}/{0}/{2}\", \"a\", \"b\", \"c\")  # -> \"/b/a/c\"\n\n    Use Python's :ref:`format string syntax <formatstrings>` to customize how\n    values are substituted.\n\n    .. versionchanged:: 4.5\n       Added support for substitutions into the destination URL.\n\n    .. versionchanged:: 5.0\n       If any query arguments are present, they will be copied to the\n       destination URL.\n    \"\"\"\n\n    def initialize(self, url: str, permanent: bool = True) -> None:\n        self._url = url\n        self._permanent = permanent\n\n    def get(self, *args: Any, **kwargs: Any) -> None:\n        to_url = self._url.format(*args, **kwargs)\n        if self.request.query_arguments:\n            # TODO: figure out typing for the next line.\n            to_url = httputil.url_concat(\n                to_url,\n                list(httputil.qs_to_qsl(self.request.query_arguments)),  # type: ignore\n            )\n        if to_url.startswith(\"//\") and not self._url.startswith(\"//\"):\n            raise ValueError(\n                \"Redirect URL cannot start with '//' if template does not.\"\n            )\n        self.redirect(to_url, permanent=self._permanent)\n\n\nclass StaticFileHandler(RequestHandler):\n    \"\"\"A simple handler that can serve static content from a directory.\n\n    A `StaticFileHandler` is configured automatically if you pass the\n    ``static_path`` keyword argument to `Application`.  This handler\n    can be customized with the ``static_url_prefix``, ``static_handler_class``,\n    and ``static_handler_args`` settings.\n\n    To map an additional path to this handler for a static data directory\n    you would add a line to your application like::\n\n        application = web.Application([\n            (r\"/content/(.*)\", web.StaticFileHandler, {\"path\": \"/var/www\"}),\n        ])\n\n    The handler constructor requires a ``path`` argument, which specifies the\n    local root directory of the content to be served.\n\n    Note that a capture group in the regex is required to parse the value for\n    the ``path`` argument to the get() method (different than the constructor\n    argument above); see `URLSpec` for details.\n\n    To serve a file like ``index.html`` automatically when a directory is\n    requested, set ``static_handler_args=dict(default_filename=\"index.html\")``\n    in your application settings, or add ``default_filename`` as an initializer\n    argument for your ``StaticFileHandler``.\n\n    Symlinks are not followed out of the directory being served: if a path\n    resolves to a location outside it, the request is rejected with a 403\n    error. Deployments that deliberately serve content through symlinks\n    pointing elsewhere can set the ``allowed_symlink_directory`` initializer\n    argument to a directory containing all of the intended targets, or to a\n    list of such directories. It defaults to the ``path`` argument.\n\n    To maximize the effectiveness of browser caching, this class supports\n    versioned urls (by default using the argument ``?v=``).  If a version\n    is given, we instruct the browser to cache this file indefinitely.\n"
+  },
+  "head_files": {
+    "tornado/web.py": "class RedirectHandler(RequestHandler):\n    \"\"\"Redirects the client to the given URL for all GET requests.\n\n    You should provide the keyword argument ``url`` to the handler, e.g.::\n\n        application = web.Application([\n            (r\"/oldpath\", web.RedirectHandler, {\"url\": \"/newpath\"}),\n        ])\n\n    `RedirectHandler` supports regular expression substitutions. E.g., to\n    swap the first and second parts of a path while preserving the remainder::\n\n        application = web.Application([\n            (r\"/(.*?)/(.*?)/(.*)\", web.RedirectHandler, {\"url\": \"/{1}/{0}/{2}\"}),\n        ])\n\n    The final URL is formatted with `str.format` and the substrings that match\n    the capturing groups. In the above example, a request to \"/a/b/c\" would be\n    formatted like::\n\n        str.format(\"/{1}/{0}/{2}\", \"a\", \"b\", \"c\")  # -> \"/b/a/c\"\n\n    Use Python's :ref:`format string syntax <formatstrings>` to customize how\n    values are substituted.\n\n    .. versionchanged:: 4.5\n       Added support for substitutions into the destination URL.\n\n    .. versionchanged:: 5.0\n       If any query arguments are present, they will be copied to the\n       destination URL.\n    \"\"\"\n\n    def initialize(self, url: str, permanent: bool = True) -> None:\n        self._url = url\n        self._permanent = permanent\n\n    def get(self, *args: Any, **kwargs: Any) -> None:\n        to_url = self._url.format(*args, **kwargs)\n        if self.request.query_arguments:\n            # TODO: figure out typing for the next line.\n            to_url = httputil.url_concat(\n                to_url,\n                list(httputil.qs_to_qsl(self.request.query_arguments)),  # type: ignore\n            )\n        self.redirect(to_url, permanent=self._permanent)\n\n\nclass StaticFileHandler(RequestHandler):\n    \"\"\"A simple handler that can serve static content from a directory.\n\n    A `StaticFileHandler` is configured automatically if you pass the\n    ``static_path`` keyword argument to `Application`.  This handler\n    can be customized with the ``static_url_prefix``, ``static_handler_class``,\n    and ``static_handler_args`` settings.\n\n    To map an additional path to this handler for a static data directory\n    you would add a line to your application like::\n\n        application = web.Application([\n            (r\"/content/(.*)\", web.StaticFileHandler, {\"path\": \"/var/www\"}),\n        ])\n\n    The handler constructor requires a ``path`` argument, which specifies the\n    local root directory of the content to be served.\n\n    Note that a capture group in the regex is required to parse the value for\n    the ``path`` argument to the get() method (different than the constructor\n    argument above); see `URLSpec` for details.\n\n    To serve a file like ``index.html`` automatically when a directory is\n    requested, set ``static_handler_args=dict(default_filename=\"index.html\")``\n    in your application settings, or add ``default_filename`` as an initializer\n    argument for your ``StaticFileHandler``.\n\n    Symlinks are not followed out of the directory being served: if a path\n    resolves to a location outside it, the request is rejected with a 403\n    error. Deployments that deliberately serve content through symlinks\n    pointing elsewhere can set the ``allowed_symlink_directory`` initializer\n    argument to a directory containing all of the intended targets, or to a\n    list of such directories. It defaults to the ``path`` argument.\n\n    To maximize the effectiveness of browser caching, this class supports\n    versioned urls (by default using the argument ``?v=``).  If a version\n    is given, we instruct the browser to cache this file indefinitely.\n"
+  },
+  "files": [
+    {
+      "filename": "tornado/web.py",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 4,
+      "patch": "@@ -43,10 +43,6 @@\n                 to_url,\n                 list(httputil.qs_to_qsl(self.request.query_arguments)),  # type: ignore\n             )\n-        if to_url.startswith(\"//\") and not self._url.startswith(\"//\"):\n-            raise ValueError(\n-                \"Redirect URL cannot start with '//' if template does not.\"\n-            )\n         self.redirect(to_url, permanent=self._permanent)\n \n \n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "tornado/web.py",
+      "line_start": 45,
+      "line_end": 46,
+      "locations": [
+        {
+          "file_path": "tornado/web.py",
+          "line_start": 45,
+          "line_end": 46
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Tornado: Open redirect in RedirectHandler via protocol-relative URLs",
+      "cwe": "CWE-601",
+      "why": "Tornado: Open redirect in RedirectHandler via protocol-relative URLs"
+    }
+  ]
+}

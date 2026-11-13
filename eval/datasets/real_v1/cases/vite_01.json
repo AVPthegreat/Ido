@@ -1,0 +1,52 @@
+{
+  "case_id": "vite_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "vite allows server.fs.deny bypass via backslash on Windows",
+  "language": "typescript",
+  "provenance": "real-world: https://github.com/vitejs/vite/commit/f479cc57c425ed41ceb434fecebd63931b1ed4ed (GHSA-93m4-6634-74q7, CVE-2025-62522); reversed fix (head = vulnerable parent); license MIT; excerpt",
+  "source": {
+    "repo": "vitejs/vite",
+    "commit_url": "https://github.com/vitejs/vite/commit/f479cc57c425ed41ceb434fecebd63931b1ed4ed",
+    "advisory": "GHSA-93m4-6634-74q7",
+    "cve": "CVE-2025-62522",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update static.ts",
+  "pr_description": "",
+  "base_files": {
+    "packages/vite/src/node/server/middlewares/static.ts": "): boolean {\n  const config = (\n    typeof urlOrServer === 'string' ? configOrUrl : urlOrServer.config\n  ) as ResolvedConfig\n  const url = (\n    typeof urlOrServer === 'string' ? urlOrServer : configOrUrl\n  ) as string\n\n  if (!config.server.fs.strict) return true\n  const filePath = fsPathFromUrl(url)\n  return isFileLoadingAllowed(config, filePath)\n}\n\n/**\n * Warning: parameters are not validated, only works with normalized absolute paths\n *\n * @param targetPath - normalized absolute path\n * @param filePath - normalized absolute path\n */\nexport function isFileInTargetPath(\n  targetPath: string,\n  filePath: string,\n): boolean {\n  return (\n    isSameFilePath(targetPath, filePath) ||\n    isParentDirectory(targetPath, filePath)\n  )\n}\n\n/**\n * Warning: parameters are not validated, only works with normalized absolute paths\n */\nexport function isFileLoadingAllowed(\n  config: ResolvedConfig,\n  filePath: string,\n): boolean {\n  const { fs } = config.server\n\n  if (!fs.strict) return true\n\n  // NOTE: `fs.readFile('/foo.png/')` tries to load `'/foo.png'`\n  // so we should check the path without trailing slash\n  const filePathWithoutTrailingSlash = filePath.endsWith('/')\n    ? filePath.slice(0, -1)\n    : filePath\n  if (config.fsDenyGlob(filePathWithoutTrailingSlash)) return false\n\n  if (config.safeModulePaths.has(filePath)) return true\n\n  if (fs.allow.some((uri) => isFileInTargetPath(uri, filePath))) return true\n\n  return false\n}\n\nexport function checkLoadingAccess(\n  config: ResolvedConfig,\n  path: string,\n): 'allowed' | 'denied' | 'fallback' {\n  if (isFileLoadingAllowed(config, slash(path))) {\n    return 'allowed'\n  }\n  if (isFileReadable(path)) {\n    return 'denied'\n  }\n  // if the file doesn't exist, we shouldn't restrict this path as it can\n  // be an API call. Middlewares would issue a 404 if the file isn't handled\n  return 'fallback'\n}\n\nexport function respondWithAccessDenied(\n  id: string,\n  server: ViteDevServer,\n  res: ServerResponse,\n): void {\n  const urlMessage = `The request id \"${id}\" is outside of Vite serving allow list.`\n  const hintMessage = `\n${server.config.server.fs.allow.map((i) => `- ${i}`).join('\\n')}\n\nRefer to docs https://vite.dev/config/server-options.html#server-fs-allow for configurations and more details.`\n\n  server.config.logger.error(urlMessage)\n  server.config.logger.warnOnce(hintMessage + '\\n')\n  res.statusCode = 403\n  res.write(renderRestrictedErrorHTML(urlMessage + '\\n' + hintMessage))\n  res.end()\n}\n"
+  },
+  "head_files": {
+    "packages/vite/src/node/server/middlewares/static.ts": "): boolean {\n  const config = (\n    typeof urlOrServer === 'string' ? configOrUrl : urlOrServer.config\n  ) as ResolvedConfig\n  const url = (\n    typeof urlOrServer === 'string' ? urlOrServer : configOrUrl\n  ) as string\n\n  if (!config.server.fs.strict) return true\n  const filePath = fsPathFromUrl(url)\n  return isFileLoadingAllowed(config, filePath)\n}\n\n/**\n * Warning: parameters are not validated, only works with normalized absolute paths\n *\n * @param targetPath - normalized absolute path\n * @param filePath - normalized absolute path\n */\nexport function isFileInTargetPath(\n  targetPath: string,\n  filePath: string,\n): boolean {\n  return (\n    isSameFilePath(targetPath, filePath) ||\n    isParentDirectory(targetPath, filePath)\n  )\n}\n\n/**\n * Warning: parameters are not validated, only works with normalized absolute paths\n */\nexport function isFileLoadingAllowed(\n  config: ResolvedConfig,\n  filePath: string,\n): boolean {\n  const { fs } = config.server\n\n  if (!fs.strict) return true\n\n  if (config.fsDenyGlob(filePath)) return false\n\n  if (config.safeModulePaths.has(filePath)) return true\n\n  if (fs.allow.some((uri) => isFileInTargetPath(uri, filePath))) return true\n\n  return false\n}\n\nexport function checkLoadingAccess(\n  config: ResolvedConfig,\n  path: string,\n): 'allowed' | 'denied' | 'fallback' {\n  if (isFileLoadingAllowed(config, slash(path))) {\n    return 'allowed'\n  }\n  if (isFileReadable(path)) {\n    return 'denied'\n  }\n  // if the file doesn't exist, we shouldn't restrict this path as it can\n  // be an API call. Middlewares would issue a 404 if the file isn't handled\n  return 'fallback'\n}\n\nexport function respondWithAccessDenied(\n  id: string,\n  server: ViteDevServer,\n  res: ServerResponse,\n): void {\n  const urlMessage = `The request id \"${id}\" is outside of Vite serving allow list.`\n  const hintMessage = `\n${server.config.server.fs.allow.map((i) => `- ${i}`).join('\\n')}\n\nRefer to docs https://vite.dev/config/server-options.html#server-fs-allow for configurations and more details.`\n\n  server.config.logger.error(urlMessage)\n  server.config.logger.warnOnce(hintMessage + '\\n')\n  res.statusCode = 403\n  res.write(renderRestrictedErrorHTML(urlMessage + '\\n' + hintMessage))\n  res.end()\n}\n"
+  },
+  "files": [
+    {
+      "filename": "packages/vite/src/node/server/middlewares/static.ts",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 6,
+      "patch": "@@ -38,12 +38,7 @@\n \n   if (!fs.strict) return true\n \n-  // NOTE: `fs.readFile('/foo.png/')` tries to load `'/foo.png'`\n-  // so we should check the path without trailing slash\n-  const filePathWithoutTrailingSlash = filePath.endsWith('/')\n-    ? filePath.slice(0, -1)\n-    : filePath\n-  if (config.fsDenyGlob(filePathWithoutTrailingSlash)) return false\n+  if (config.fsDenyGlob(filePath)) return false\n \n   if (config.safeModulePaths.has(filePath)) return true\n \n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "packages/vite/src/node/server/middlewares/static.ts",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "packages/vite/src/node/server/middlewares/static.ts",
+          "line_start": 41,
+          "line_end": 41
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "vite allows server.fs.deny bypass via backslash on Windows",
+      "cwe": "CWE-22",
+      "why": "vite allows server.fs.deny bypass via backslash on Windows"
+    }
+  ]
+}

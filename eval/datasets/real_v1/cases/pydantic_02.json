@@ -1,0 +1,52 @@
+{
+  "case_id": "pydantic_02",
+  "group": "quality",
+  "split": "heldout",
+  "bug_type": "Pydantic regular expression denial of service",
+  "language": "python",
+  "provenance": "real-world: https://github.com/pydantic/pydantic/commit/59d8f38fd6220e3917c53785dbc70317d6f8e631 (GHSA-mr82-8j83-vxmv, CVE-2024-3772); reversed fix (head = vulnerable parent); license MIT; excerpt",
+  "source": {
+    "repo": "pydantic/pydantic",
+    "commit_url": "https://github.com/pydantic/pydantic/commit/59d8f38fd6220e3917c53785dbc70317d6f8e631",
+    "advisory": "GHSA-mr82-8j83-vxmv",
+    "cve": "CVE-2024-3772",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update networks.py",
+  "pr_description": "",
+  "base_files": {
+    "pydantic/networks.py": "        yield cls.validate\n\n    @classmethod\n    def validate(cls, value: NetworkType) -> Union[IPv4Interface, IPv6Interface]:\n        try:\n            return IPv4Interface(value)\n        except ValueError:\n            pass\n\n        try:\n            return IPv6Interface(value)\n        except ValueError:\n            raise errors.IPvAnyInterfaceError()\n\n\nclass IPvAnyNetwork(_BaseNetwork):  # type: ignore\n    @classmethod\n    def __modify_schema__(cls, field_schema: Dict[str, Any]) -> None:\n        field_schema.update(type='string', format='ipvanynetwork')\n\n    @classmethod\n    def __get_validators__(cls) -> 'CallableGenerator':\n        yield cls.validate\n\n    @classmethod\n    def validate(cls, value: NetworkType) -> Union[IPv4Network, IPv6Network]:\n        # Assume IP Network is defined with a default value for ``strict`` argument.\n        # Define your own class if you want to specify network address check strictness.\n        try:\n            return IPv4Network(value)\n        except ValueError:\n            pass\n\n        try:\n            return IPv6Network(value)\n        except ValueError:\n            raise errors.IPvAnyNetworkError()\n\n\npretty_email_regex = re.compile(r'([\\w ]*?) *<(.*)> *')\nMAX_EMAIL_LENGTH = 2048\n\"\"\"Maximum length for an email.\nA somewhat arbitrary but very generous number compared to what is allowed by most implementations.\n\"\"\"\n\n\ndef validate_email(value: Union[str]) -> Tuple[str, str]:\n    \"\"\"\n    Email address validation using https://pypi.org/project/email-validator/\n    Notes:\n    * raw ip address (literal) domain parts are not allowed.\n    * \"John Doe <local_part@domain.com>\" style \"pretty\" email addresses are processed\n    * spaces are striped from the beginning and end of addresses but no error is raised\n    \"\"\"\n    if email_validator is None:\n        import_email_validator()\n\n    if len(value) > MAX_EMAIL_LENGTH:\n        raise errors.EmailError()\n\n    m = pretty_email_regex.fullmatch(value)\n    name: Union[str, None] = None\n    if m:\n        name, value = m.groups()\n    email = value.strip()\n    try:\n        parts = email_validator.validate_email(email, check_deliverability=False)\n    except email_validator.EmailNotValidError as e:\n        raise errors.EmailError from e\n\n    if hasattr(parts, 'normalized'):\n        # email-validator >= 2\n        email = parts.normalized\n        assert email is not None\n        name = name or parts.local_part\n        return name, email\n    else:\n        # email-validator >1, <2\n        at_index = email.index('@')\n        local_part = email[:at_index]  # RFC 5321, local part must be case-sensitive.\n        global_part = email[at_index:].lower()\n\n        return name or local_part, local_part + global_part\n"
+  },
+  "head_files": {
+    "pydantic/networks.py": "        yield cls.validate\n\n    @classmethod\n    def validate(cls, value: NetworkType) -> Union[IPv4Interface, IPv6Interface]:\n        try:\n            return IPv4Interface(value)\n        except ValueError:\n            pass\n\n        try:\n            return IPv6Interface(value)\n        except ValueError:\n            raise errors.IPvAnyInterfaceError()\n\n\nclass IPvAnyNetwork(_BaseNetwork):  # type: ignore\n    @classmethod\n    def __modify_schema__(cls, field_schema: Dict[str, Any]) -> None:\n        field_schema.update(type='string', format='ipvanynetwork')\n\n    @classmethod\n    def __get_validators__(cls) -> 'CallableGenerator':\n        yield cls.validate\n\n    @classmethod\n    def validate(cls, value: NetworkType) -> Union[IPv4Network, IPv6Network]:\n        # Assume IP Network is defined with a default value for ``strict`` argument.\n        # Define your own class if you want to specify network address check strictness.\n        try:\n            return IPv4Network(value)\n        except ValueError:\n            pass\n\n        try:\n            return IPv6Network(value)\n        except ValueError:\n            raise errors.IPvAnyNetworkError()\n\n\npretty_email_regex = re.compile(r'([\\w ]*?) *<(.*)> *')\n\n\ndef validate_email(value: Union[str]) -> Tuple[str, str]:\n    \"\"\"\n    Email address validation using https://pypi.org/project/email-validator/\n    Notes:\n    * raw ip address (literal) domain parts are not allowed.\n    * \"John Doe <local_part@domain.com>\" style \"pretty\" email addresses are processed\n    * spaces are striped from the beginning and end of addresses but no error is raised\n    \"\"\"\n    if email_validator is None:\n        import_email_validator()\n    m = pretty_email_regex.fullmatch(value)\n    name: Union[str, None] = None\n    if m:\n        name, value = m.groups()\n    email = value.strip()\n    try:\n        parts = email_validator.validate_email(email, check_deliverability=False)\n    except email_validator.EmailNotValidError as e:\n        raise errors.EmailError from e\n\n    if hasattr(parts, 'normalized'):\n        # email-validator >= 2\n        email = parts.normalized\n        assert email is not None\n        name = name or parts.local_part\n        return name, email\n    else:\n        # email-validator >1, <2\n        at_index = email.index('@')\n        local_part = email[:at_index]  # RFC 5321, local part must be case-sensitive.\n        global_part = email[at_index:].lower()\n\n        return name or local_part, local_part + global_part\n"
+  },
+  "files": [
+    {
+      "filename": "pydantic/networks.py",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 8,
+      "patch": "@@ -38,10 +38,6 @@\n \n \n pretty_email_regex = re.compile(r'([\\w ]*?) *<(.*)> *')\n-MAX_EMAIL_LENGTH = 2048\n-\"\"\"Maximum length for an email.\n-A somewhat arbitrary but very generous number compared to what is allowed by most implementations.\n-\"\"\"\n \n \n def validate_email(value: Union[str]) -> Tuple[str, str]:\n@@ -54,10 +50,6 @@\n     \"\"\"\n     if email_validator is None:\n         import_email_validator()\n-\n-    if len(value) > MAX_EMAIL_LENGTH:\n-        raise errors.EmailError()\n-\n     m = pretty_email_regex.fullmatch(value)\n     name: Union[str, None] = None\n     if m:\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "pydantic/networks.py",
+      "line_start": 52,
+      "line_end": 53,
+      "locations": [
+        {
+          "file_path": "pydantic/networks.py",
+          "line_start": 52,
+          "line_end": 53
+        }
+      ],
+      "category": "performance",
+      "severity": "medium",
+      "bug_type": "Pydantic regular expression denial of service",
+      "cwe": "CWE-1333",
+      "why": "Pydantic regular expression denial of service"
+    }
+  ]
+}
