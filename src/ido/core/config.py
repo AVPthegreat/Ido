@@ -99,6 +99,8 @@ class Settings(BaseSettings):
     # Benchmark (spec BR-010): where `ido eval run` writes reports and latest.json,
     # which GET /api/eval/bench/latest serves to the dashboard
     bench_results_dir: str = "eval/results/bench"
+    # The real-world benchmark (real_v1): summary.json, served by GET /api/eval/real/summary
+    real_results_dir: str = "eval/results/real"
 
     # Learnings v0 (Phase 6): remember verifier-rejected findings per repo
     # and suppress near-identical repeat candidates

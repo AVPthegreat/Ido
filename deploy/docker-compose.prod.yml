@@ -19,6 +19,8 @@ services:
       - ${IDO_KEYS_DIR:-/etc/ido/keys}:/run/secrets/ido:ro
       # measured benchmark results (latest.json) for the dashboard's Benchmark page
       - ./eval/results/bench:/app/eval/results/bench:ro
+      # the real-world benchmark (summary.json) for the same page
+      - ./eval/results/real:/app/eval/results/real:ro
     environment:
       IDO_GITHUB_PRIVATE_KEY_PATH: /run/secrets/ido/github-app.pem
     logging: &logging

@@ -1,28 +1,29 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { api, ApiError } from "../api";
+import { DECISIONS } from "../glossary";
 import type { Finding, ResolutionAction } from "../types";
 
-const COPY: Record<ResolutionAction, { title: string; verb: string; help: string }> = {
+const COPY: Record<ResolutionAction, { title: string; verb: string; placeholder: string }> = {
   RESOLVED: {
     title: "Mark as resolved",
     verb: "Resolve",
-    help: "The issue was real and has been fixed. Say how (for example the commit).",
+    placeholder: "How it was fixed, for example: fixed in commit 3f2a91c",
   },
   DISMISSED: {
     title: "Dismiss finding",
     verb: "Dismiss",
-    help: "Real but not worth acting on. Ido will not raise the same thing again on this file.",
+    placeholder: "Why it is not worth acting on, for example: input is validated upstream",
   },
   FALSE_POSITIVE: {
     title: "Mark as false positive",
     verb: "Mark false positive",
-    help: "The finding is wrong. Ido will not raise the same thing again on this file.",
+    placeholder: "Why the finding is wrong, for example: the value is a constant, not user input",
   },
   REOPENED: {
     title: "Reopen finding",
     verb: "Reopen",
-    help: "Undo the previous decision. Ido will raise this kind of finding again.",
+    placeholder: "Why the earlier decision no longer holds",
   },
 };
 
@@ -46,6 +47,8 @@ export function ResolveDialog({
   const [busy, setBusy] = useState(false);
   const id = useId();
   const copy = COPY[action];
+  const chosen = DECISIONS.find((d) => d.action === action)!;
+  const others = DECISIONS.filter((d) => d.action !== action);
 
   useEffect(() => {
     const d = ref.current;
@@ -83,19 +86,30 @@ export function ResolveDialog({
       }}
       className="dialog"
     >
-      <form onSubmit={submit} className="space-y-4 p-5 sm:p-6" noValidate>
-        <div>
-          <h2 id={`${id}-title`} className="text-lg font-semibold text-slate-900 dark:text-white">
-            {copy.title}
-          </h2>
-          <p id={`${id}-desc`} className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-            <code>{finding.key}</code> · {finding.title}
-          </p>
+      <form onSubmit={submit} className="space-y-5 p-6 sm:p-7" noValidate>
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="eyebrow">Your decision</p>
+            <h2 id={`${id}-title`} className="mt-1 text-2xl font-medium tracking-tight text-white">
+              {copy.title}
+            </h2>
+            <p id={`${id}-desc`} className="mt-1.5 text-sm text-white/70">
+              <code className="text-white/85">{finding.key}</code> · {finding.title}
+            </p>
+          </div>
+          <button type="button" className="btn-ghost -mr-2 -mt-1 px-2" onClick={onClose} disabled={busy} aria-label="Close">
+            <X aria-hidden size={18} />
+          </button>
         </div>
-        <p className="text-sm text-slate-700 dark:text-slate-200">{copy.help}</p>
+
+        <div className="rounded-2xl border border-white/15 bg-white/[0.05] p-4">
+          <p className="text-sm font-medium text-white">{chosen.meaning}</p>
+          <p className="mt-1 text-sm text-white/70">{chosen.effect}</p>
+        </div>
+
         <div>
-          <label htmlFor={`${id}-reason`} className="block text-sm font-medium text-slate-800 dark:text-slate-200">
-            Reason <span aria-hidden>(required)</span>
+          <label htmlFor={`${id}-reason`} className="block text-sm font-medium text-white">
+            Reason <span aria-hidden className="text-white/60">(required)</span>
           </label>
           <textarea
             id={`${id}-reason`}
@@ -105,20 +119,37 @@ export function ResolveDialog({
             aria-describedby={`${id}-count${error ? ` ${id}-error` : ""}`}
             maxLength={MAX_REASON}
             rows={4}
-            className="input mt-1 w-full"
+            className="input mt-1.5 w-full resize-y"
+            placeholder={copy.placeholder}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             autoFocus
           />
-          <p id={`${id}-count`} className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {reason.length}/{MAX_REASON} · stored in the audit trail with your name and the time
+          <p id={`${id}-count`} className="mt-1 text-xs text-white/60">
+            {reason.length}/{MAX_REASON} · saved in the audit trail with your name and the time, and cannot be edited
+            later
           </p>
           {error && (
-            <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-red-700 dark:text-red-300">
+            <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-rose-300">
               {error}
             </p>
           )}
         </div>
+
+        <details className="text-sm">
+          <summary className="cursor-pointer text-white/70 hover:text-white">The other choices</summary>
+          <dl className="mt-2 space-y-2">
+            {others.map((d) => (
+              <div key={d.action}>
+                <dt className="font-medium text-white">{d.label}</dt>
+                <dd className="text-white/65">
+                  {d.meaning} {d.effect}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button type="button" className="btn-secondary justify-center" onClick={onClose} disabled={busy}>
             Cancel

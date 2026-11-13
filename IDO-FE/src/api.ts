@@ -13,6 +13,7 @@ import type {
   Paged,
   PullRequest,
   PullRequestDetail,
+  RealSummary,
   Repository,
   Resolution,
   ResolutionAction,
@@ -21,6 +22,21 @@ import type {
 } from "./types";
 
 const TOKEN_KEY = "ido.apiKey";
+
+/** Shown when fetch() itself fails: no HTTP answer reached the page. Ad-blocking extensions
+ * cause this as often as a real outage, so the message says so. */
+export const NETWORK_MESSAGE =
+  "The request was blocked or the server could not be reached. A browser extension such as an ad blocker can cause this.";
+
+/** Request paths the dashboard calls. They must not contain words that ad-block lists match
+ * (metrics, analytics, track, ads, beacon...): the summary and benchmark used to live under
+ * /metrics and were blocked in real browsers. Tested in src/test/api.test.ts. */
+export const PATHS = {
+  summary: "/stats/summary",
+  benchmark: "/stats/benchmark",
+  benchLatest: "/api/eval/bench/latest",
+  realSummary: "/api/eval/real/summary",
+} as const;
 
 export const API_BASE: string = (import.meta.env.VITE_IDO_API_BASE ?? "").replace(/\/$/, "");
 
@@ -82,7 +98,7 @@ export async function request<T>(
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch {
-    throw new ApiError(0, "NETWORK_ERROR", "Cannot reach the Ido API. Check your connection.", null);
+    throw new ApiError(0, "NETWORK_ERROR", NETWORK_MESSAGE, null);
   }
   const text = await resp.text();
   let data: unknown = null;
@@ -104,23 +120,29 @@ export async function request<T>(
   return data as T;
 }
 
-/** The public, read-only benchmark summary (no API key; not under /api/v1).
- * Resolves to null when no measured benchmark exists yet (404). */
-export async function benchLatest(): Promise<BenchLatest | null> {
+/** A public, read-only results file (no API key; not under /api/v1).
+ * Resolves to null when nothing has been measured yet (404). */
+async function publicResults<T>(path: string): Promise<T | null> {
   let resp: Response;
   try {
-    resp = await fetch(`${API_BASE}/api/eval/bench/latest`, { headers: { Accept: "application/json" } });
+    resp = await fetch(`${API_BASE}${path}`, { headers: { Accept: "application/json" } });
   } catch {
-    throw new ApiError(0, "NETWORK_ERROR", "Cannot reach the Ido API. Check your connection.", null);
+    throw new ApiError(0, "NETWORK_ERROR", NETWORK_MESSAGE, null);
   }
   if (resp.status === 404) return null;
   if (!resp.ok) throw new ApiError(resp.status, "HTTP_ERROR", `Request failed (${resp.status}).`, null);
-  return (await resp.json()) as BenchLatest;
+  return (await resp.json()) as T;
 }
+
+/** The synthetic benchmark (bench_v1, 45 cases): latest measured result per configuration. */
+export const benchLatest = () => publicResults<BenchLatest>(PATHS.benchLatest);
+
+/** The real-world benchmark (real_v1, 87 real pull requests): one entry per measured run. */
+export const realSummary = () => publicResults<RealSummary>(PATHS.realSummary);
 
 export const api = {
   me: (token?: string) => request<Me>("/me", { token }),
-  summary: () => request<Summary>("/metrics/summary"),
+  summary: () => request<Summary>(PATHS.summary),
   repositories: (query?: Query) => request<Paged<Repository>>("/repositories", { query }),
   pullRequests: (query?: Query) => request<Paged<PullRequest>>("/pull-requests", { query }),
   pullRequest: (id: number) => request<PullRequestDetail>(`/pull-requests/${id}`),
@@ -138,6 +160,7 @@ export const api = {
       body: { resolution, reason },
     }),
   audit: (query?: Query) => request<Paged<AuditEvent>>("/audit-events", { query }),
-  benchmark: (query?: Query) => request<Benchmark>("/metrics/benchmark", { query }),
+  benchmark: (query?: Query) => request<Benchmark>(PATHS.benchmark, { query }),
   benchLatest,
+  realSummary,
 };

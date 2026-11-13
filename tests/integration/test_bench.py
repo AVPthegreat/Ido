@@ -373,3 +373,62 @@ def test_static_config_without_semgrep_is_an_error_not_a_zero(tmp_path, monkeypa
         dataset_dir=DATASET, configs=["static"], llm_mode="fake", limit=2, results_dir=tmp_path
     )
     assert out["configs"]["static"]["overall"]["errors"] == 2
+
+
+def test_real_summary_endpoint_serves_headline_numbers(tmp_path, monkeypatch) -> None:
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from ido.api.app import create_app
+    from ido.core.config import get_settings
+
+    monkeypatch.setenv("IDO_REAL_RESULTS_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    client = TestClient(create_app())
+    assert client.get("/api/eval/real/summary").status_code == 404
+    (tmp_path / "summary.json").write_text("{not json", encoding="utf-8")
+    assert client.get("/api/eval/real/summary").status_code == 503
+    summary = {
+        "dataset": "real_v1",
+        "runs": [
+            {
+                "label": "multi",
+                "config": "multi",
+                "what": "full pipeline",
+                "model": "m",
+                "routing": {"judge": "m"},
+                "overall": {"cases": 87, "f1": 0.7706, "fpr_clean_prs": 0.1481, "fn": 18},
+                "splits": {"heldout": {"cases": 51}},
+                "by_project": {"django": {}},
+            }
+        ],
+    }
+    (tmp_path / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    body = client.get("/api/eval/real/summary").json()
+    assert body["dataset"] == "real_v1"
+    run = body["runs"][0]
+    assert run["label"] == "multi" and run["overall"]["f1"] == 0.7706
+    assert run["overall"]["fpr_clean_prs"] == 0.1481
+    # the big breakdowns stay in the report, not in the dashboard payload
+    assert "splits" not in run and "by_project" not in run and "fn" not in run["overall"]
+    get_settings.cache_clear()
+
+
+def test_real_summary_in_repo_is_served_trimmed(monkeypatch) -> None:
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+
+    from ido.api.app import create_app
+    from ido.core.config import get_settings
+
+    repo_results = Path(__file__).resolve().parents[2] / "eval" / "results" / "real"
+    monkeypatch.setenv("IDO_REAL_RESULTS_DIR", str(repo_results))
+    get_settings.cache_clear()
+
+    body = TestClient(create_app()).get("/api/eval/real/summary").json()
+    labels = [r["label"] for r in body["runs"]]
+    assert "multi" in labels and "PR-Agent" in labels
+    assert all(r["overall"]["cases"] == 87 for r in body["runs"])
+    get_settings.cache_clear()

@@ -8,7 +8,9 @@ Spec endpoints (Base URL /api/v1):
   POST /findings/{id}/resolve
 Additions (same auth and error rules): GET /me, /repositories/{id},
 /jobs/{id}, /findings, /findings/{id}, /findings/{id}/resolutions,
-/pull-requests/{id}/audit, /audit-events, /metrics/summary, /metrics/benchmark.
+/pull-requests/{id}/audit, /audit-events, /stats/summary, /stats/benchmark.
+(/metrics/summary and /metrics/benchmark stay as deprecated aliases: ad blockers block
+URLs containing "metrics", so the dashboard uses the /stats paths.)
 
 Every read is scoped to the caller's repositories; a resource outside that
 scope answers 404 (not 403), so ids of other tenants cannot be probed.
@@ -699,10 +701,17 @@ def list_audit_events(
 
 
 @router.get(
+    "/stats/summary",
+    response_model=SummaryOut,
+    tags=["stats"],
+    summary="Dashboard summary: counts, statuses, human dismissal rate per category",
+)
+@router.get(
     "/metrics/summary",
     response_model=SummaryOut,
-    tags=["metrics"],
-    summary="Dashboard summary: counts, statuses, human dismissal rate per category",
+    tags=["stats"],
+    deprecated=True,
+    summary="Alias of /stats/summary (kept for older clients)",
 )
 def metrics_summary(
     session: Session = Depends(get_session),
@@ -789,10 +798,17 @@ def metrics_summary(
 
 
 @router.get(
+    "/stats/benchmark",
+    response_model=BenchmarkOut,
+    tags=["stats"],
+    summary="Benchmark runs (eval harness results) against the spec's targets",
+)
+@router.get(
     "/metrics/benchmark",
     response_model=BenchmarkOut,
-    tags=["metrics"],
-    summary="Benchmark runs (eval harness results) against the spec's targets",
+    tags=["stats"],
+    deprecated=True,
+    summary="Alias of /stats/benchmark (kept for older clients)",
 )
 def metrics_benchmark(
     session: Session = Depends(get_session),

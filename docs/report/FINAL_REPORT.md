@@ -196,8 +196,8 @@ and status codes; `docs/api.md` is the full map and `/docs` serves the OpenAPI d
 | `POST /pull-requests/:id/reanalyze` | yes (409 while a review is running) |
 | `POST /findings/:id/resolve` | yes, `{"resolution", "reason"}`, reason mandatory |
 
-Added: `/me`, finding search and history, PR audit trail, `/audit-events`, `/metrics/summary`,
-`/metrics/benchmark`, `/jobs/:id`; operator endpoints `/metrics`, `/api/admin/spend`, admin review
+Added: `/me`, finding search and history, PR audit trail, `/audit-events`, `/stats/summary` (alias `/metrics/summary`),
+`/stats/benchmark` (alias `/metrics/benchmark`), `/jobs/:id`; operator endpoints `/metrics`, `/api/admin/spend`, admin review
 triggers; the public `/api/eval/bench/latest`.
 
 **Security of the API (spec "API Security").** Authentication by API key (SHA-256 at rest, shown

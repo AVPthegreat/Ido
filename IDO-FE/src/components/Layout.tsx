@@ -1,77 +1,97 @@
 import type { ReactNode } from "react";
-import { FolderGit2, GitPullRequest, Gauge, History, LogOut } from "lucide-react";
+import { FolderGit2, GitPullRequest, Gauge, History, LogIn, LogOut, Workflow } from "lucide-react";
 import { useSession } from "../session";
 import { href, useRoute } from "../lib";
 
-const NAV = [
+export const NAV = [
   { path: "repositories", label: "Repositories", icon: FolderGit2 },
   { path: "pulls", label: "Pull requests", icon: GitPullRequest },
   { path: "audit", label: "Audit trail", icon: History },
   { path: "benchmark", label: "Benchmark", icon: Gauge },
+  { path: "how-it-works", label: "How Ido works", icon: Workflow },
 ];
+
+const ROLE_LABEL: Record<string, string> = {
+  REPO_ADMIN: "Admin",
+  REVIEWER: "Reviewer",
+  VIEWER: "Viewer",
+};
 
 export function Layout({ children }: { children: ReactNode }) {
   const { me, signOut } = useSession();
   const route = useRoute();
   const current = route.path[0] ?? "repositories";
+  const nav = me ? NAV : NAV.filter((n) => n.path === "how-it-works" || n.path === "benchmark");
+  const links = (compact: boolean) =>
+    nav.map(({ path, label, icon: Icon }) => (
+      <a
+        key={path}
+        href={href(`/${path}`)}
+        aria-current={current === path ? "page" : undefined}
+        className={`nav-link${compact ? " shrink-0" : ""}`}
+      >
+        <Icon aria-hidden size={15} />
+        {label}
+      </a>
+    ));
   return (
-    <div className="min-h-full bg-slate-50 dark:bg-slate-950">
+    <div className="relative min-h-full">
+      <div aria-hidden className="ido-backdrop" />
       <a href="#main" className="skip-link">
         Skip to content
       </a>
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
-          <a href={href("/repositories")} className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
-            <span aria-hidden className="grid size-7 place-items-center rounded-md bg-indigo-600 text-sm font-bold text-white">
-              I
-            </span>
-            Ido
+      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#050506]/70 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6">
+          <a href="/" className="flex items-baseline gap-2 rounded-md" aria-label="Ido home page">
+            <span className="text-2xl font-medium tracking-tight text-white">Ido</span>
+            <span className="eyebrow hidden sm:inline">Review dashboard</span>
           </a>
-          <nav aria-label="Main" className="ml-2 hidden gap-1 md:flex">
-            {NAV.map(({ path, label, icon: Icon }) => (
-              <a
-                key={path}
-                href={href(`/${path}`)}
-                aria-current={current === path ? "page" : undefined}
-                className="nav-link"
-              >
-                <Icon aria-hidden size={16} />
-                {label}
-              </a>
-            ))}
+          <nav aria-label="Main" className="ml-4 hidden gap-1 lg:flex">
+            {links(false)}
           </nav>
           <div className="ml-auto flex items-center gap-2 text-sm">
-            {me && (
-              <span className="hidden text-slate-600 sm:inline dark:text-slate-300">
-                {me.login} · <span className="text-xs uppercase tracking-wide">{me.role.replace("_", " ").toLowerCase()}</span>
-              </span>
+            {me ? (
+              <>
+                <span className="hidden items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] py-1 pl-1 pr-3 text-white/80 sm:inline-flex">
+                  <span
+                    aria-hidden
+                    className="grid size-6 place-items-center rounded-full bg-white/15 text-[11px] font-semibold uppercase text-white"
+                  >
+                    {me.login.slice(0, 1)}
+                  </span>
+                  {me.login}
+                  <span className="text-[10px] uppercase tracking-[0.18em] text-white/60">
+                    {ROLE_LABEL[me.role] ?? me.role}
+                  </span>
+                </span>
+                <button type="button" className="btn-ghost" onClick={signOut}>
+                  <LogOut aria-hidden size={15} />
+                  <span>Sign out</span>
+                </button>
+              </>
+            ) : (
+              <a className="btn-secondary" href={href("/repositories")}>
+                <LogIn aria-hidden size={15} /> Sign in
+              </a>
             )}
-            <button type="button" className="btn-ghost" onClick={signOut}>
-              <LogOut aria-hidden size={16} />
-              <span>Sign out</span>
-            </button>
           </div>
         </div>
-        {/* phone navigation: same links, scrollable row */}
-        <nav aria-label="Main (compact)" className="flex gap-1 overflow-x-auto border-t border-slate-200 px-2 py-1.5 md:hidden dark:border-slate-800">
-          {NAV.map(({ path, label, icon: Icon }) => (
-            <a
-              key={path}
-              href={href(`/${path}`)}
-              aria-current={current === path ? "page" : undefined}
-              className="nav-link shrink-0"
-            >
-              <Icon aria-hidden size={16} />
-              {label}
-            </a>
-          ))}
+        {/* smaller screens: the same links in a scrollable row */}
+        <nav
+          aria-label="Main (compact)"
+          className="flex gap-1 overflow-x-auto border-t border-white/10 px-3 py-2 [scrollbar-width:none] lg:hidden"
+        >
+          {links(true)}
         </nav>
       </header>
-      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-6 outline-none">
+      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 outline-none sm:px-6 sm:py-10">
         {children}
       </main>
-      <footer className="mx-auto max-w-6xl px-4 pb-8 text-xs text-slate-500 dark:text-slate-400">
-        Ido is a review-support prototype: findings help a human reviewer, who makes the merge decision.
+      <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-white/10 px-4 py-6 text-xs text-white/60 sm:px-6">
+        <p>
+          <span className="uppercase tracking-[0.2em]">Beyond linting. Into reasoning.</span>
+        </p>
+        <p>Ido helps the reviewer; a human always makes the merge decision.</p>
       </footer>
     </div>
   );

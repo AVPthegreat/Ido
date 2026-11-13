@@ -252,3 +252,21 @@ export interface BenchLatest {
   note: string;
   configs: Record<string, BenchConfig>;
 }
+
+/** The real-world benchmark (GET /api/eval/real/summary, trimmed from eval/results/real/summary.json). */
+export interface RealRun {
+  label: string;
+  config: string;
+  what: string;
+  model: string | null;
+  variant?: unknown;
+  overall: Pick<
+    BenchConfig["overall"],
+    "cases" | "errors" | "bugs" | "posted" | "tp" | "fp" | "precision" | "recall" | "f1" | "fpr_clean_prs" | "line_grounding" | "latency_ms_p50" | "cost_usd_per_review"
+  > & { clean_prs: number | null };
+}
+
+export interface RealSummary {
+  dataset: string;
+  runs: RealRun[];
+}

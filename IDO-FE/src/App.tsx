@@ -1,22 +1,44 @@
+import { Compass } from "lucide-react";
 import { Layout } from "./components/Layout";
-import { Loading } from "./components/ui";
+import { Empty, Loading } from "./components/ui";
 import { useRoute } from "./lib";
 import { Audit } from "./pages/Audit";
 import { Benchmark } from "./pages/Benchmark";
+import { HowItWorks } from "./pages/HowItWorks";
 import { PullRequestDetail } from "./pages/PullRequestDetail";
 import { PullRequests } from "./pages/PullRequests";
 import { Repositories } from "./pages/Repositories";
 import { SignIn } from "./pages/SignIn";
 import { SessionProvider, useSession } from "./session";
-import { Empty } from "./components/ui";
 
 function Routes() {
   const { me, checking } = useSession();
   const route = useRoute();
-  if (checking) return <Loading label="Checking your session" />;
+  const [section, id] = route.path;
+  if (checking)
+    return (
+      <div className="grid min-h-full place-items-center">
+        <div aria-hidden className="ido-backdrop" />
+        <Loading label="Checking your session" />
+      </div>
+    );
+  // "How Ido works" and the Benchmark are public: they explain the product and its measured
+  // accuracy before anyone has a key. The benchmark results endpoints are public, read-only
+  // aggregates; the part of the Benchmark page that needs a key is hidden when signed out.
+  if (section === "how-it-works")
+    return (
+      <Layout>
+        <HowItWorks />
+      </Layout>
+    );
+  if (section === "benchmark" && !me)
+    return (
+      <Layout>
+        <Benchmark />
+      </Layout>
+    );
   if (!me) return <SignIn />;
 
-  const [section, id] = route.path;
   let page;
   switch (section ?? "repositories") {
     case "repositories":
@@ -33,7 +55,8 @@ function Routes() {
       break;
     default:
       page = (
-        <Empty title="Page not found">
+        <Empty title="Page not found" icon={Compass}>
+          This address does not match a dashboard page.{" "}
           <a className="link" href="#/repositories">
             Go to repositories
           </a>

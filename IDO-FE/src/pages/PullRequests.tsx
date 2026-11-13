@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Search } from "lucide-react";
+import { ChevronRight, GitPullRequest, Search } from "lucide-react";
 import { api } from "../api";
 import { Empty, ErrorState, Loading, PageHeader, Pager, ReviewStateBadge, SeverityBadge } from "../components/ui";
 import { href, navigate, SEVERITIES, timeAgo, useAsync, useRoute } from "../lib";
@@ -22,10 +22,14 @@ export function PullRequests() {
 
   return (
     <>
-      <PageHeader title="Pull requests" />
+      <PageHeader
+        eyebrow="Reviews"
+        title="Pull requests"
+        description="Every pull request Ido has reviewed, newest first, with where its review stands and how many findings it has at each severity. Open one to read the findings and decide on them."
+      />
       <form
         role="search"
-        className="mb-4 flex flex-col gap-2 sm:flex-row"
+        className="mb-5 flex flex-col gap-2 sm:flex-row"
         onSubmit={(e) => {
           e.preventDefault();
           go({ q: q.trim() });
@@ -34,12 +38,7 @@ export function PullRequests() {
         <label htmlFor="pr-repo" className="sr-only">
           Repository
         </label>
-        <select
-          id="pr-repo"
-          className="input sm:w-64"
-          value={repo}
-          onChange={(e) => go({ repo: e.target.value })}
-        >
+        <select id="pr-repo" className="input sm:w-64" value={repo} onChange={(e) => go({ repo: e.target.value })}>
           <option value="">All repositories</option>
           {repos.data?.data.map((r) => (
             <option key={r.id} value={r.id}>
@@ -51,16 +50,16 @@ export function PullRequests() {
           Search pull requests
         </label>
         <div className="relative flex-1">
-          <Search aria-hidden size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search aria-hidden size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/50" />
           <input
             id="pr-search"
-            className="input w-full pl-9"
+            className="input w-full pl-10"
             placeholder="Title or #number"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
-        <button className="btn-secondary" type="submit">
+        <button className="btn-secondary justify-center" type="submit">
           Search
         </button>
       </form>
@@ -70,39 +69,44 @@ export function PullRequests() {
       ) : prs.error ? (
         <ErrorState error={prs.error} onRetry={prs.reload} />
       ) : prs.data && prs.data.data.length === 0 ? (
-        <Empty title="No pull requests found">
-          {query || repo
-            ? "Try a different search or repository."
-            : "Ido starts a review automatically when a pull request is opened or updated."}
-        </Empty>
+        query || repo ? (
+          <Empty title="No pull requests found" icon={Search}>
+            Nothing matches this search or repository. Try another title, a number such as <code>#42</code>, or All
+            repositories.
+          </Empty>
+        ) : (
+          <Empty title="No pull requests yet" icon={GitPullRequest}>
+            Open or update a pull request in a repository where the Ido GitHub App is installed. Ido reviews it
+            automatically, usually within a minute, and it appears here.
+          </Empty>
+        )
       ) : (
         prs.data && (
           <>
-            <ul className="card divide-y divide-slate-100 dark:divide-slate-800">
+            <ul className="card divide-y divide-white/10">
               {prs.data.data.map((pr) => (
-                <li key={pr.id} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center">
+                <li key={pr.id} className="group relative flex flex-col gap-3 p-4 transition hover:bg-white/[0.03] sm:flex-row sm:items-center sm:p-5">
                   <div className="min-w-0 flex-1">
-                    <a className="link font-medium" href={href(`/pulls/${pr.id}`)}>
+                    <a className="text-[15px] font-medium text-white after:absolute after:inset-0 after:content-['']" href={href(`/pulls/${pr.id}`)}>
                       {pr.title}
                     </a>
-                    <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                      {pr.repository.fullName} #{pr.number} · by {pr.author || "unknown"} · updated{" "}
-                      {timeAgo(pr.updatedAt)}
+                    <p className="mt-1 truncate text-xs text-white/60">
+                      {pr.repository.fullName} <span className="text-white/80">#{pr.number}</span> · by{" "}
+                      {pr.author || "unknown"} · updated {timeAgo(pr.updatedAt)}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {SEVERITIES.filter((s) => pr.findingCounts.bySeverity[s]).map((s) => (
                       <span key={s} className="inline-flex items-center gap-1">
                         <SeverityBadge severity={s} />
-                        <span className="text-xs font-medium" aria-label={`${pr.findingCounts.bySeverity[s]} ${s}`}>
+                        <span className="text-xs font-medium tabular-nums text-white/80" aria-label={`${pr.findingCounts.bySeverity[s]} ${s}`}>
                           ×{pr.findingCounts.bySeverity[s]}
                         </span>
                       </span>
                     ))}
+                    {pr.findingCounts.total === 0 && <span className="text-xs text-white/60">No findings</span>}
                     <ReviewStateBadge state={pr.reviewState} />
-                    {pr.latestJob && (
-                      <span className="text-xs text-slate-500 dark:text-slate-400">job {pr.latestJob.status}</span>
-                    )}
+                    <ChevronRight aria-hidden size={16} className="hidden text-white/40 transition group-hover:text-white sm:block" />
                   </div>
                 </li>
               ))}
