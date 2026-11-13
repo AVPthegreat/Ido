@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { api, ApiError, setToken } from "../api";
+import { api, ApiError, NETWORK_MESSAGE, PATHS, setToken } from "../api";
 import { headline } from "../pages/Benchmark";
 import { href, timeAgo } from "../lib";
 import { mockFetch } from "./fixtures";
@@ -35,6 +35,30 @@ describe("api client", () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
     const err = await api.summary().catch((e) => e);
     expect(err).toMatchObject({ status: 0, code: "NETWORK_ERROR" });
+    expect(err.message).toBe(NETWORK_MESSAGE);
+    expect(err.message).toMatch(/ad blocker/);
+    const bench = await api.benchLatest().catch((e) => e);
+    expect(bench).toMatchObject({ status: 0, message: NETWORK_MESSAGE });
+  });
+
+  it("calls the summary and benchmark under /stats, not /metrics", async () => {
+    const m = mockFetch(() => ({ body: { data: [], pagination: {}, targets: {} } }));
+    vi.stubGlobal("fetch", m.fn);
+    await api.summary();
+    await api.benchmark({ page: 1 });
+    expect(m.calls[0].url.pathname).toBe("/api/v1/stats/summary");
+    expect(m.calls[1].url.pathname).toBe("/api/v1/stats/benchmark");
+  });
+
+  it("uses no request path an ad blocker would match", () => {
+    // Ad-block lists match these words anywhere in a URL; a blocked call looks like an outage.
+    const bait = /metric|analytic|track|beacon|telemetry|pixel|(^|[/_.-])ads?([/_.-]|$)/i;
+    const paths = [
+      ...Object.values(PATHS),
+      "/me", "/repositories", "/pull-requests", "/pull-requests/1/findings", "/pull-requests/1/audit",
+      "/pull-requests/1/reanalyze", "/findings/1/resolutions", "/findings/1/resolve", "/audit-events",
+    ];
+    for (const p of paths) expect(p, p).not.toMatch(bait);
   });
 
   it("drops empty query params and posts JSON bodies", async () => {

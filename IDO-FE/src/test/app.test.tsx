@@ -25,7 +25,7 @@ describe("sign in", () => {
         return auth === "Bearer good_key_123"
           ? { body: ME }
           : { status: 401, body: { error: { code: "UNAUTHENTICATED", message: "Invalid API key.", requestId: "r" } } };
-      if (url.pathname === "/api/v1/metrics/summary") return { body: SUMMARY };
+      if (url.pathname === "/api/v1/stats/summary") return { body: SUMMARY };
       if (url.pathname === "/api/v1/repositories") return { body: { data: [REPO], pagination: { page: 1, perPage: 20, total: 1, totalPages: 1 } } };
       return undefined;
     });
@@ -51,7 +51,7 @@ describe("sign in", () => {
 describe("repositories", () => {
   it("shows an empty state and an error state with the request id", async () => {
     signedIn((url) => {
-      if (url.pathname === "/api/v1/metrics/summary")
+      if (url.pathname === "/api/v1/stats/summary")
         return { status: 503, body: { error: { code: "SERVICE_UNAVAILABLE", message: "DB down", requestId: "req_42" } } };
       if (url.pathname === "/api/v1/repositories")
         return { body: { data: [], pagination: { page: 1, perPage: 20, total: 0, totalPages: 1 } } };
@@ -105,7 +105,8 @@ describe("pull request detail", () => {
     expect(within(card).getByText(/security agent · demo-model · prompt specialist-v1/)).toBeTruthy();
     expect(within(card).getByText(/order_id = " \+ order_id/)).toBeTruthy();
     expect(within(card).getByText("Suggested fix")).toBeTruthy();
-    expect(within(card).getByText(/confirmed/)).toBeTruthy();
+    expect(within(card).getByText("confirmed")).toBeTruthy();
+    expect(within(card).getByText(/flows from request.json/)).toBeTruthy();
     const tool = screen.getByRole("article", { name: /Hardcoded key found by Semgrep/ });
     expect(within(tool).getByText(/Static tool: semgrep/)).toBeTruthy();
     expect(within(tool).getByText(/rule python.secrets · CWE-798 · v1.180.0/)).toBeTruthy();
@@ -165,7 +166,7 @@ describe("pull request detail", () => {
 describe("benchmark", () => {
   it("labels simulated runs and shows the empty state", async () => {
     signedIn((url) => {
-      if (url.pathname === "/api/v1/metrics/benchmark")
+      if (url.pathname === "/api/v1/stats/benchmark")
         return url.searchParams.get("includeSimulated") === "false"
           ? { body: { targets: { f1: 0.75, falsePositiveRate: 0.15, lineGroundingAccuracy: 0.98 }, data: [], pagination: { page: 1, perPage: 10, total: 0, totalPages: 1 } } }
           : {
@@ -204,7 +205,7 @@ describe("bench_v1 summary", () => {
             },
           },
         };
-      if (url.pathname === "/api/v1/metrics/benchmark")
+      if (url.pathname === "/api/v1/stats/benchmark")
         return { body: { targets: { f1: 0.75, falsePositiveRate: 0.15, lineGroundingAccuracy: 0.98 }, data: [], pagination: { page: 1, perPage: 10, total: 0, totalPages: 1 } } };
       return undefined;
     });
@@ -215,5 +216,64 @@ describe("bench_v1 summary", () => {
     expect(within(row).getAllByText("below target").length).toBe(1); // F1
     expect(within(row).getAllByText("meets target").length).toBe(2); // FPR, grounding
     expect(within(row).getByText("2.50 s")).toBeTruthy();
+  });
+});
+
+describe("explaining the product", () => {
+  it("shows How Ido works without a key, with every review step", async () => {
+    vi.stubGlobal("fetch", mockFetch(() => undefined).fn);
+    window.location.hash = "#/how-it-works";
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "How Ido works" })).toBeTruthy();
+    for (const step of ["Pull request opened", "Static analysis", "Triage", "Specialist agents", "Gate and verifier", "Judge and post", "Human decision"])
+      expect(screen.getByRole("heading", { name: step })).toBeTruthy();
+    expect(screen.getByText("Why this dashboard")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Sign in/ })).toBeTruthy();
+  });
+
+  it("explains terms through accessible tooltips", async () => {
+    signedIn((url) => {
+      if (url.pathname === "/api/v1/stats/summary") return { body: SUMMARY };
+      if (url.pathname === "/api/v1/repositories") return { body: { data: [REPO], pagination: { page: 1, perPage: 20, total: 1, totalPages: 1 } } };
+      return undefined;
+    });
+    render(<App />);
+    const term = await screen.findByText("Dismissal rate");
+    const tip = document.getElementById(term.getAttribute("aria-describedby")!)!;
+    expect(tip.getAttribute("role")).toBe("tooltip");
+    expect(tip.textContent).toMatch(/dismissed or marked false positive/);
+    expect(term.getAttribute("tabindex")).toBe("0");
+  });
+
+  it("teaches in empty states", async () => {
+    signedIn((url) => {
+      if (url.pathname === "/api/v1/pull-requests")
+        return { body: { data: [], pagination: { page: 1, perPage: 20, total: 0, totalPages: 1 } } };
+      if (url.pathname === "/api/v1/repositories")
+        return { body: { data: [], pagination: { page: 1, perPage: 100, total: 0, totalPages: 1 } } };
+      return undefined;
+    });
+    window.location.hash = "#/pulls";
+    render(<App />);
+    expect(await screen.findByText("No pull requests yet")).toBeTruthy();
+    expect(screen.getByText(/Ido reviews it automatically/)).toBeTruthy();
+  });
+
+  it("says what each decision means in the resolve dialog", async () => {
+    signedIn((url) => {
+      if (url.pathname === "/api/v1/pull-requests/1") return { body: PR };
+      if (url.pathname === "/api/v1/pull-requests/1/findings")
+        return { body: { data: FINDINGS, pagination: { page: 1, perPage: 2, total: 2, totalPages: 1 } } };
+      return undefined;
+    });
+    window.location.hash = "#/pulls/1";
+    render(<App />);
+    const card = (await screen.findByRole("article", { name: /SQL query built/ })) as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "False positive" }));
+    const dialog = await screen.findByRole("dialog", { hidden: true });
+    expect(within(dialog).getByText("The finding is wrong: there is no problem.")).toBeTruthy();
+    expect(within(dialog).getByText(/cannot be edited/)).toBeTruthy();
+    // the other three choices are explained too
+    for (const label of ["Resolve", "Dismiss", "Reopen"]) expect(within(dialog).getByText(label)).toBeTruthy();
   });
 });

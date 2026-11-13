@@ -49,8 +49,9 @@ Errors use the spec's format `{"error": {"code", "message", "requestId"}}` with 
 | GET | `/api/v1/findings/{id}/resolutions` | read | the finding's decision history |
 | GET | `/api/v1/jobs/{id}` | read | job status, attempts, timings |
 | GET | `/api/v1/audit-events` | read | the audit trail, with filters |
-| GET | `/api/v1/metrics/summary` | read | counts by status, severity, category and source; dismissal rate per category |
-| GET | `/api/v1/metrics/benchmark` | read | tiny-harness eval runs stored in the database |
+| GET | `/api/v1/stats/summary` | read | counts by status, severity, category and source; dismissal rate per category |
+| GET | `/api/v1/stats/benchmark` | read | tiny-harness eval runs stored in the database |
+| GET | `/api/v1/metrics/summary`, `/api/v1/metrics/benchmark` | read | deprecated aliases of the two `/stats` paths (ad blockers block URLs containing "metrics", so the dashboard does not use them) |
 
 A finding's `source` (provenance) is `{kind: "agent" | "tool", name, agentType, model, promptVersion,
 toolVersion, ruleId, pipeline, cwe, contributors, mergedInto}`. `contributors` lists every source after

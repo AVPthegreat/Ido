@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { KeyRound, Loader2 } from "lucide-react";
+import { ArrowLeft, KeyRound, Loader2, ShieldCheck, Workflow } from "lucide-react";
 import { ApiError } from "../api";
+import { href } from "../lib";
 import { useSession } from "../session";
 
 export function SignIn() {
@@ -34,48 +35,69 @@ export function SignIn() {
   }
 
   return (
-    <main className="grid min-h-full place-items-center bg-slate-50 px-4 py-12 dark:bg-slate-950">
-      <div className="card w-full max-w-md p-6 sm:p-8">
-        <div className="flex items-center gap-2">
-          <span aria-hidden className="grid size-9 place-items-center rounded-lg bg-indigo-600 font-bold text-white">
-            I
-          </span>
-          <h1 className="text-2xl font-semibold text-slate-900 dark:text-white">Sign in to Ido</h1>
-        </div>
-        <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
-          Ido reviews pull requests with static analysis and specialised AI agents, and keeps a human
-          in charge of every decision. Sign in with the API key your administrator created for you.
-        </p>
-        <form onSubmit={submit} className="mt-6 space-y-3" noValidate>
-          <label htmlFor="api-key" className="block text-sm font-medium text-slate-800 dark:text-slate-200">
-            API key
-          </label>
-          <input
-            id="api-key"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            value={token}
-            onChange={(e) => setTokenValue(e.target.value)}
-            placeholder="ido_xxxxxxxxxx_…"
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? "signin-error" : "signin-help"}
-            className="input w-full font-mono"
-          />
-          <p id="signin-help" className="text-xs text-slate-500 dark:text-slate-400">
-            Keys are created with <code>ido keys create &lt;login&gt;</code>. The key stays in this tab
-            only and is sent to the Ido API, nowhere else.
+    <main className="relative grid min-h-full place-items-center px-4 py-12">
+      <div aria-hidden className="ido-backdrop" />
+      <div className="rise w-full max-w-md">
+        <div className="card rounded-3xl p-7 sm:p-10">
+          <p className="text-center text-5xl font-medium tracking-tight text-white">Ido</p>
+          <p className="eyebrow mt-3 text-center">Beyond linting. Into reasoning.</p>
+          <h1 className="mt-8 text-xl font-medium text-white">Sign in to the review dashboard</h1>
+          <p className="mt-2 text-sm leading-relaxed text-white/70">
+            The dashboard is for team leads and repository owners: every repository and pull request Ido has
+            reviewed, the decisions people made on its findings, and how accurate it has measured.
           </p>
-          {error && (
-            <p id="signin-error" role="alert" className="text-sm text-red-700 dark:text-red-300">
-              {error}
+          <form onSubmit={submit} className="mt-6 space-y-3" noValidate>
+            <label htmlFor="api-key" className="block text-sm font-medium text-white">
+              API key
+            </label>
+            <input
+              id="api-key"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={token}
+              onChange={(e) => setTokenValue(e.target.value)}
+              placeholder="ido_xxxxxxxxxx_…"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? "signin-error signin-help" : "signin-help"}
+              className="input w-full font-mono"
+            />
+            {error && (
+              <p id="signin-error" role="alert" className="text-sm text-rose-300">
+                {error}
+              </p>
+            )}
+            <button type="submit" className="btn-primary w-full justify-center py-2.5" disabled={busy}>
+              {busy ? <Loader2 aria-hidden size={16} className="animate-spin" /> : <KeyRound aria-hidden size={16} />}
+              {busy ? "Checking…" : "Sign in"}
+            </button>
+          </form>
+          <div id="signin-help" className="mt-6 space-y-3 border-t border-white/10 pt-5 text-xs leading-relaxed text-white/65">
+            <p className="flex gap-2">
+              <KeyRound aria-hidden size={14} className="mt-0.5 shrink-0" />
+              <span>
+                <span className="text-white/85">Where the key comes from:</span> your Ido administrator creates one
+                for your GitHub login with <code className="text-white/85">ido keys create &lt;login&gt;</code>. Your
+                role (viewer, reviewer or admin) decides what you can do.
+              </span>
             </p>
-          )}
-          <button type="submit" className="btn-primary w-full justify-center" disabled={busy}>
-            {busy ? <Loader2 aria-hidden size={16} className="animate-spin" /> : <KeyRound aria-hidden size={16} />}
-            {busy ? "Checking…" : "Sign in"}
-          </button>
-        </form>
+            <p className="flex gap-2">
+              <ShieldCheck aria-hidden size={14} className="mt-0.5 shrink-0" />
+              <span>
+                <span className="text-white/85">Where it stays:</span> only in this browser tab, and it is forgotten
+                when the tab closes. It is sent to the Ido API and nowhere else.
+              </span>
+            </p>
+          </div>
+        </div>
+        <nav aria-label="More" className="mt-5 flex flex-wrap justify-center gap-2 text-sm">
+          <a className="btn-ghost" href="/">
+            <ArrowLeft aria-hidden size={15} /> Ido home
+          </a>
+          <a className="btn-ghost" href={href("/how-it-works")}>
+            <Workflow aria-hidden size={15} /> How Ido works
+          </a>
+        </nav>
       </div>
     </main>
   );

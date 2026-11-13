@@ -110,7 +110,7 @@ The single-agent pipeline (`IDO_PIPELINE=single`) is the same flow with one revi
 | TR-007 | Evidence-grounded PR comment generation | Built | `verify/evidence.py`, `review/poster.py` |
 | TR-008 | Human resolution workflow | Built | `resolution/service.py`, `resolution/commands.py` |
 | TR-009 | Immutable-style audit records | Built | migration `human_0001` triggers + an ORM guard |
-| TR-010 | Health/metrics endpoints | Built | `/healthz`, `/readyz`, Prometheus `/metrics` (API latency, jobs, findings, confidence, LLM tokens/cost/latency, spend against the caps, queue depth), `/api/v1/metrics/summary` |
+| TR-010 | Health/metrics endpoints | Built | `/healthz`, `/readyz`, Prometheus `/metrics` (API latency, jobs, findings, confidence, LLM tokens/cost/latency, spend against the caps, queue depth), `/api/v1/stats/summary` (old `/api/v1/metrics/summary` kept as an alias) |
 
 Also built beyond the MVP: enforced cost caps (per review, per day, per month, per installation; every LLM call written to `llm_spend`), prompt-injection wrapping and detection, a per-repository `.ido.yml`, a global pause switch, and a safe one-click fix flow (`/ido fix` gives a validated patch preview; `/ido approve` opens a separate fix PR; Ido never pushes to the PR branch).
 

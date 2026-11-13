@@ -602,7 +602,7 @@ class TestMetricsAndAudit:
     def test_summary(self, env) -> None:
         c, s, _ = env
         token = _key(s, "v", "VIEWER")
-        body = c.get("/api/v1/metrics/summary", headers=_h(token)).json()
+        body = c.get("/api/v1/stats/summary", headers=_h(token)).json()
         assert body["repositories"] == 2 and body["pullRequests"] == 4
         assert body["jobsByStatus"] == {"succeeded": 2, "running": 1, "dead": 1}
         assert body["findings"]["total"] == 6
@@ -616,7 +616,7 @@ class TestMetricsAndAudit:
     def test_benchmark_reads_eval_runs_and_flags_simulated(self, env) -> None:
         c, s, _ = env
         token = _key(s, "v", "VIEWER")
-        assert c.get("/api/v1/metrics/benchmark", headers=_h(token)).json()["data"] == []
+        assert c.get("/api/v1/stats/benchmark", headers=_h(token)).json()["data"] == []
         s.add(
             EvalRun(
                 harness_version="1",
@@ -628,13 +628,25 @@ class TestMetricsAndAudit:
             )
         )
         s.commit()
-        body = c.get("/api/v1/metrics/benchmark", headers=_h(token)).json()
+        body = c.get("/api/v1/stats/benchmark", headers=_h(token)).json()
         assert body["targets"]["f1"] == 0.75
         assert body["data"][0]["simulated"] is True
         real_only = c.get(
-            "/api/v1/metrics/benchmark?includeSimulated=false", headers=_h(token)
+            "/api/v1/stats/benchmark?includeSimulated=false", headers=_h(token)
         ).json()
         assert real_only["data"] == []
+
+    def test_old_metrics_paths_are_aliases_of_stats(self, env) -> None:
+        # Ad blockers block URLs containing "metrics"; the dashboard uses /stats, and the
+        # old paths answer the same body for older clients.
+        c, s, _ = env
+        token = _key(s, "v", "VIEWER")
+        for name in ("summary", "benchmark"):
+            new = c.get(f"/api/v1/stats/{name}", headers=_h(token))
+            old = c.get(f"/api/v1/metrics/{name}", headers=_h(token))
+            assert new.status_code == old.status_code == 200
+            assert new.json() == old.json()
+            assert c.get(f"/api/v1/stats/{name}").status_code == 401
 
     def test_audit_filters(self, env) -> None:
         c, s, _ = env
