@@ -1,0 +1,34 @@
+{
+  "case_id": "gin_02",
+  "group": "clean",
+  "split": "heldout",
+  "bug_type": "clean",
+  "language": "go",
+  "provenance": "real-world: https://github.com/gin-gonic/gin/commit/6d880724cc553ccc902a88f7f871fd7ea0b44790; forward commit, no known bug; license MIT; excerpt",
+  "source": {
+    "repo": "gin-gonic/gin",
+    "commit_url": "https://github.com/gin-gonic/gin/commit/6d880724cc553ccc902a88f7f871fd7ea0b44790",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "clean-commit"
+  },
+  "pr_title": "Update test_helpers.go",
+  "pr_description": "",
+  "base_files": {
+    "test_helpers.go": "\n// CreateTestContext returns a fresh Engine and a Context associated with it.\n// This is useful for tests that need to set up a new Gin engine instance\n// along with a context, for example, to test middleware that doesn't depend on\n// specific routes. The ResponseWriter `w` is used to initialize the context's writer.\nfunc CreateTestContext(w http.ResponseWriter) (c *Context, r *Engine) {\n\tr = New()\n\tc = r.allocateContext(0)\n\tc.reset()\n\tc.writermem.reset(w)\n\treturn\n}\n\n// CreateTestContextOnly returns a fresh Context associated with the provided Engine `r`.\n// This is useful for tests that operate on an existing, possibly pre-configured,\n// Gin engine instance and need a new context for it.\n// The ResponseWriter `w` is used to initialize the context's writer.\n// The context is allocated with the `maxParams` setting from the provided engine.\nfunc CreateTestContextOnly(w http.ResponseWriter, r *Engine) (c *Context) {\n\tc = r.allocateContext(r.maxParams)\n\tc.reset()\n\tc.writermem.reset(w)\n\treturn\n}\n\n// waitForServerReady waits for a server to be ready by making HTTP requests\n// with exponential backoff. This is more reliable than time.Sleep() for testing.\nfunc waitForServerReady(url string, maxAttempts int) error {\n\tclient := &http.Client{\n\t\tTimeout: 100 * time.Millisecond,\n\t}\n\n\tfor i := 0; i < maxAttempts; i++ {\n\t\tresp, err := client.Get(url)\n\t\tif err == nil {\n\t\t\tresp.Body.Close()\n\t\t\treturn nil\n\t\t}\n\n\t\t// Exponential backoff: 10ms, 20ms, 40ms, 80ms, 160ms...\n\t\tbackoff := time.Duration(10*(1<<uint(i))) * time.Millisecond\n\t\tif backoff > 500*time.Millisecond {\n\t\t\tbackoff = 500 * time.Millisecond\n\t\t}\n\t\ttime.Sleep(backoff)\n\t}\n\n\treturn fmt.Errorf(\"server at %s did not become ready after %d attempts\", url, maxAttempts)\n}\n"
+  },
+  "head_files": {
+    "test_helpers.go": "\n// CreateTestContext returns a fresh Engine and a Context associated with it.\n// This is useful for tests that need to set up a new Gin engine instance\n// along with a context, for example, to test middleware that doesn't depend on\n// specific routes. The ResponseWriter `w` is used to initialize the context's writer.\nfunc CreateTestContext(w http.ResponseWriter) (c *Context, r *Engine) {\n\tr = New()\n\tc = r.allocateContext(0)\n\tc.reset()\n\tc.writermem.reset(w)\n\treturn\n}\n\n// CreateTestContextOnly returns a fresh Context associated with the provided Engine `r`.\n// This is useful for tests that operate on an existing, possibly pre-configured,\n// Gin engine instance and need a new context for it.\n// The ResponseWriter `w` is used to initialize the context's writer.\n// The context is allocated with the `maxParams` setting from the provided engine.\nfunc CreateTestContextOnly(w http.ResponseWriter, r *Engine) (c *Context) {\n\tc = r.allocateContext(r.maxParams)\n\tc.reset()\n\tc.writermem.reset(w)\n\treturn\n}\n\n// waitForServerReady waits for a server to be ready by making HTTP requests\n// with exponential backoff. This is more reliable than time.Sleep() for testing.\nfunc waitForServerReady(url string, maxAttempts int) error {\n\tclient := &http.Client{\n\t\tTimeout: 100 * time.Millisecond,\n\t}\n\n\tfor i := 0; i < maxAttempts; i++ {\n\t\tresp, err := client.Get(url)\n\t\tif err == nil {\n\t\t\tresp.Body.Close()\n\t\t\treturn nil\n\t\t}\n\n\t\t// Exponential backoff: 10ms, 20ms, 40ms, 80ms, 160ms...\n\t\tbackoff := min(time.Duration(10*(1<<uint(i)))*time.Millisecond, 500*time.Millisecond)\n\t\ttime.Sleep(backoff)\n\t}\n\n\treturn fmt.Errorf(\"server at %s did not become ready after %d attempts\", url, maxAttempts)\n}\n"
+  },
+  "files": [
+    {
+      "filename": "test_helpers.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 4,
+      "patch": "@@ -38,10 +38,7 @@\n \t\t}\n \n \t\t// Exponential backoff: 10ms, 20ms, 40ms, 80ms, 160ms...\n-\t\tbackoff := time.Duration(10*(1<<uint(i))) * time.Millisecond\n-\t\tif backoff > 500*time.Millisecond {\n-\t\t\tbackoff = 500 * time.Millisecond\n-\t\t}\n+\t\tbackoff := min(time.Duration(10*(1<<uint(i)))*time.Millisecond, 500*time.Millisecond)\n \t\ttime.Sleep(backoff)\n \t}\n \n"
+    }
+  ],
+  "ground_truth": []
+}

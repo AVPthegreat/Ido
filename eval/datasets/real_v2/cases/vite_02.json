@@ -1,0 +1,53 @@
+{
+  "case_id": "vite_02",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "fix(bundled-dev): declare utf-8 charset in fallback page",
+  "language": "typescript",
+  "provenance": "real-world: https://github.com/vitejs/vite/commit/197daf6c4c7bfdaa005bebcc41dd2ff22fa3a5b6 (bug-fix PR https://github.com/vitejs/vite/pull/23846); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "vitejs/vite",
+    "commit_url": "https://github.com/vitejs/vite/commit/197daf6c4c7bfdaa005bebcc41dd2ff22fa3a5b6",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/vitejs/vite/pull/23846"
+  },
+  "pr_title": "Update indexHtml.ts",
+  "pr_description": "",
+  "base_files": {
+    "packages/vite/src/node/server/middlewares/indexHtml.ts": "          return next()\n        }\n        servingAccessResult satisfies 'allowed'\n      } else {\n        // `server.fs` options does not apply to the preview server.\n        // But we should disallow serving files outside the output directory.\n        if (!isParentDirectory(root, filePath)) {\n          return next()\n        }\n      }\n\n      if (fs.existsSync(filePath)) {\n        const headers = isDev\n          ? server.config.server.headers\n          : server.config.preview.headers\n\n        try {\n          let html = await fsp.readFile(filePath, 'utf-8')\n          if (isDev) {\n            html = await server.transformIndexHtml(url, html, req.originalUrl)\n          }\n          return send(req, res, html, 'html', { headers })\n        } catch (e) {\n          return next(e)\n        }\n      }\n    }\n    next()\n  }\n}\n\n/** Warm a decoded ModuleURL for a client-side HTML dependency. */\nfunction preTransformRequest(server: ViteDevServer, url: string) {\n  if (!server.config.server.preTransformRequests) return\n\n  server.warmupRequest(url)\n}\n\nasync function generateFallbackHtml(server: ViteDevServer) {\n  const hmrRuntime = await getHmrImplementation(server.config)\n  // The charset must be declared: the inlined HMR runtime contains non-ASCII\n  // characters, and without it browsers may decode this page with a legacy\n  // encoding (e.g. GBK), corrupting the inline module script below.\n  return /* html */ `\n<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\" />\n  <script>globalThis.__vite_is_fallback_page__ = true</script>\n  <script type=\"module\">\n    ${hmrRuntime.replaceAll('</script>', '<\\\\/script>')}\n  </script>\n  <style>\n    :root {\n      --page-bg: #ffffff;\n      --text-color: #1d1d1f;\n      --spinner-track: #f5f5f7;\n      --spinner-accent: #0071e3;\n    }\n    @media (prefers-color-scheme: dark) {\n      :root {\n        --page-bg: #1e1e1e;\n        --text-color: #f5f5f5;\n        --spinner-track: #424242;\n      }\n    }\n\n    body {\n      margin: 0;\n      min-height: 100vh;\n      display: flex;\n      background-color: var(--page-bg);\n      color: var(--text-color);\n    }\n\n    .container {\n      margin: auto;\n      padding: 2rem;\n      text-align: center;\n      border-radius: 1rem;\n    }\n\n    .spinner {\n      width: 3rem;\n      height: 3rem;\n      margin: 2rem auto;\n      border: 3px solid var(--spinner-track);\n      border-top-color: var(--spinner-accent);\n      border-radius: 50%;\n      animation: spin 1s linear infinite;\n    }\n\n    @keyframes spin { to { transform: rotate(360deg) } }\n  </style>\n"
+  },
+  "head_files": {
+    "packages/vite/src/node/server/middlewares/indexHtml.ts": "          return next()\n        }\n        servingAccessResult satisfies 'allowed'\n      } else {\n        // `server.fs` options does not apply to the preview server.\n        // But we should disallow serving files outside the output directory.\n        if (!isParentDirectory(root, filePath)) {\n          return next()\n        }\n      }\n\n      if (fs.existsSync(filePath)) {\n        const headers = isDev\n          ? server.config.server.headers\n          : server.config.preview.headers\n\n        try {\n          let html = await fsp.readFile(filePath, 'utf-8')\n          if (isDev) {\n            html = await server.transformIndexHtml(url, html, req.originalUrl)\n          }\n          return send(req, res, html, 'html', { headers })\n        } catch (e) {\n          return next(e)\n        }\n      }\n    }\n    next()\n  }\n}\n\n/** Warm a decoded ModuleURL for a client-side HTML dependency. */\nfunction preTransformRequest(server: ViteDevServer, url: string) {\n  if (!server.config.server.preTransformRequests) return\n\n  server.warmupRequest(url)\n}\n\nasync function generateFallbackHtml(server: ViteDevServer) {\n  const hmrRuntime = await getHmrImplementation(server.config)\n  return /* html */ `\n<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <script>globalThis.__vite_is_fallback_page__ = true</script>\n  <script type=\"module\">\n    ${hmrRuntime.replaceAll('</script>', '<\\\\/script>')}\n  </script>\n  <style>\n    :root {\n      --page-bg: #ffffff;\n      --text-color: #1d1d1f;\n      --spinner-track: #f5f5f7;\n      --spinner-accent: #0071e3;\n    }\n    @media (prefers-color-scheme: dark) {\n      :root {\n        --page-bg: #1e1e1e;\n        --text-color: #f5f5f5;\n        --spinner-track: #424242;\n      }\n    }\n\n    body {\n      margin: 0;\n      min-height: 100vh;\n      display: flex;\n      background-color: var(--page-bg);\n      color: var(--text-color);\n    }\n\n    .container {\n      margin: auto;\n      padding: 2rem;\n      text-align: center;\n      border-radius: 1rem;\n    }\n\n    .spinner {\n      width: 3rem;\n      height: 3rem;\n      margin: 2rem auto;\n      border: 3px solid var(--spinner-track);\n      border-top-color: var(--spinner-accent);\n      border-radius: 50%;\n      animation: spin 1s linear infinite;\n    }\n\n    @keyframes spin { to { transform: rotate(360deg) } }\n  </style>\n"
+  },
+  "files": [
+    {
+      "filename": "packages/vite/src/node/server/middlewares/indexHtml.ts",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 4,
+      "patch": "@@ -38,14 +38,10 @@\n \n async function generateFallbackHtml(server: ViteDevServer) {\n   const hmrRuntime = await getHmrImplementation(server.config)\n-  // The charset must be declared: the inlined HMR runtime contains non-ASCII\n-  // characters, and without it browsers may decode this page with a legacy\n-  // encoding (e.g. GBK), corrupting the inline module script below.\n   return /* html */ `\n <!DOCTYPE html>\n <html lang=\"en\">\n <head>\n-  <meta charset=\"utf-8\" />\n   <script>globalThis.__vite_is_fallback_page__ = true</script>\n   <script type=\"module\">\n     ${hmrRuntime.replaceAll('</script>', '<\\\\/script>')}\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "packages/vite/src/node/server/middlewares/indexHtml.ts",
+      "line_start": 44,
+      "line_end": 45,
+      "locations": [
+        {
+          "file_path": "packages/vite/src/node/server/middlewares/indexHtml.ts",
+          "line_start": 44,
+          "line_end": 45
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "fix(bundled-dev): declare utf-8 charset in fallback page",
+      "cwe": null,
+      "why": "the fallback page declares no charset, so browsers may decode the non-ASCII inline HMR runtime with a legacy encoding and corrupt the script"
+    }
+  ]
+}

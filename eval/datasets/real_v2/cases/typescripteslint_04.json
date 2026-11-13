@@ -1,0 +1,53 @@
+{
+  "case_id": "typescripteslint_04",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "fix(eslint-plugin): [require-array-sort-compare] check tuples",
+  "language": "typescript",
+  "provenance": "real-world: https://github.com/typescript-eslint/typescript-eslint/commit/e7d57dd6ea0945ae71ba9f68d04270caecda1735 (bug-fix PR https://github.com/typescript-eslint/typescript-eslint/pull/13058); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "typescript-eslint/typescript-eslint",
+    "commit_url": "https://github.com/typescript-eslint/typescript-eslint/commit/e7d57dd6ea0945ae71ba9f68d04270caecda1735",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/typescript-eslint/typescript-eslint/pull/13058"
+  },
+  "pr_title": "Update require-array-sort-compare.ts",
+  "pr_description": "",
+  "base_files": {
+    "packages/eslint-plugin/src/rules/require-array-sort-compare.ts": "import type { TSESTree } from '@typescript-eslint/utils';\nimport type * as ts from 'typescript';\n\nimport * as tsutils from 'ts-api-utils';\n\nimport {\n  createRule,\n  getConstrainedTypeAtLocation,\n  getParserServices,\n  getTypeName,\n  isStaticMemberAccessOfValue,\n} from '../util';\n\nexport type Options = [\n  {\n    ignoreStringArrays?: boolean;\n  },\n];\nexport type MessageIds = 'requireCompare';\n\nexport default createRule<Options, MessageIds>({\n  name: 'require-array-sort-compare',\n  meta: {\n    type: 'problem',\n    docs: {\n      description:\n        'Require `Array#sort` and `Array#toSorted` calls to always provide a `compareFunction`',\n      requiresTypeChecking: true,\n    },\n    messages: {\n      requireCompare: \"Require 'compare' argument.\",\n    },\n    schema: [\n      {\n        type: 'object',\n        additionalProperties: false,\n        properties: {\n          ignoreStringArrays: {\n            type: 'boolean',\n            description:\n              'Whether to ignore arrays in which all elements are strings.',\n          },\n        },\n      },\n    ],\n  },\n\n  // eslint-disable-next-line @typescript-eslint/no-deprecated -- For compatibility with ESLint 8, see #12842\n  defaultOptions: [\n    {\n      ignoreStringArrays: true,\n    },\n  ],\n\n  create(context, [options]) {\n    const services = getParserServices(context);\n    const checker = services.program.getTypeChecker();\n\n    /**\n     * Check if a given node is an array which all elements are string.\n     */\n    function isStringArrayNode(node: TSESTree.Expression): boolean {\n      const type = getConstrainedTypeAtLocation(services, node);\n\n      if (checker.isArrayType(type) || checker.isTupleType(type)) {\n        const typeArgs = checker.getTypeArguments(type);\n        return typeArgs.every(arg => {\n          const typeName = getTypeName(\n            checker,\n            checker.getBaseConstraintOfType(arg) ?? arg,\n          );\n\n          return typeName === 'string';\n        });\n      }\n      return false;\n    }\n\n    function checkSortArgument(callee: TSESTree.MemberExpression): void {\n      if (!isStaticMemberAccessOfValue(callee, context, 'sort', 'toSorted')) {\n        return;\n      }\n      const calleeObjType = getConstrainedTypeAtLocation(\n        services,\n        callee.object,\n      );\n\n      if (options.ignoreStringArrays && isStringArrayNode(callee.object)) {\n        return;\n      }\n\n      if (isAlwaysArray(calleeObjType, checker)) {\n        context.report({ node: callee.parent, messageId: 'requireCompare' });\n      }\n    }\n\n    return {\n      'CallExpression[arguments.length=0] > MemberExpression':\n        checkSortArgument,\n    };\n  },\n});\n\nfunction isAlwaysArray(type: ts.Type, checker: ts.TypeChecker): boolean {\n  return tsutils\n    .unionConstituents(type)\n    .every(t => checker.isArrayType(t) || checker.isTupleType(t));\n}\n"
+  },
+  "head_files": {
+    "packages/eslint-plugin/src/rules/require-array-sort-compare.ts": "import type { TSESTree } from '@typescript-eslint/utils';\n\nimport {\n  createRule,\n  getConstrainedTypeAtLocation,\n  getParserServices,\n  getTypeName,\n  isStaticMemberAccessOfValue,\n  isTypeArrayTypeOrUnionOfArrayTypes,\n} from '../util';\n\nexport type Options = [\n  {\n    ignoreStringArrays?: boolean;\n  },\n];\nexport type MessageIds = 'requireCompare';\n\nexport default createRule<Options, MessageIds>({\n  name: 'require-array-sort-compare',\n  meta: {\n    type: 'problem',\n    docs: {\n      description:\n        'Require `Array#sort` and `Array#toSorted` calls to always provide a `compareFunction`',\n      requiresTypeChecking: true,\n    },\n    messages: {\n      requireCompare: \"Require 'compare' argument.\",\n    },\n    schema: [\n      {\n        type: 'object',\n        additionalProperties: false,\n        properties: {\n          ignoreStringArrays: {\n            type: 'boolean',\n            description:\n              'Whether to ignore arrays in which all elements are strings.',\n          },\n        },\n      },\n    ],\n  },\n\n  // eslint-disable-next-line @typescript-eslint/no-deprecated -- For compatibility with ESLint 8, see #12842\n  defaultOptions: [\n    {\n      ignoreStringArrays: true,\n    },\n  ],\n\n  create(context, [options]) {\n    const services = getParserServices(context);\n    const checker = services.program.getTypeChecker();\n\n    /**\n     * Check if a given node is an array which all elements are string.\n     */\n    function isStringArrayNode(node: TSESTree.Expression): boolean {\n      const type = getConstrainedTypeAtLocation(services, node);\n\n      if (checker.isArrayType(type) || checker.isTupleType(type)) {\n        const typeArgs = checker.getTypeArguments(type);\n        return typeArgs.every(arg => {\n          const typeName = getTypeName(\n            checker,\n            checker.getBaseConstraintOfType(arg) ?? arg,\n          );\n\n          return typeName === 'string';\n        });\n      }\n      return false;\n    }\n\n    function checkSortArgument(callee: TSESTree.MemberExpression): void {\n      if (!isStaticMemberAccessOfValue(callee, context, 'sort', 'toSorted')) {\n        return;\n      }\n      const calleeObjType = getConstrainedTypeAtLocation(\n        services,\n        callee.object,\n      );\n\n      if (options.ignoreStringArrays && isStringArrayNode(callee.object)) {\n        return;\n      }\n\n      if (isTypeArrayTypeOrUnionOfArrayTypes(calleeObjType, checker)) {\n        context.report({ node: callee.parent, messageId: 'requireCompare' });\n      }\n    }\n\n    return {\n      'CallExpression[arguments.length=0] > MemberExpression':\n        checkSortArgument,\n    };\n  },\n});\n"
+  },
+  "files": [
+    {
+      "filename": "packages/eslint-plugin/src/rules/require-array-sort-compare.ts",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 10,
+      "patch": "@@ -1,7 +1,4 @@\n import type { TSESTree } from '@typescript-eslint/utils';\n-import type * as ts from 'typescript';\n-\n-import * as tsutils from 'ts-api-utils';\n \n import {\n   createRule,\n@@ -9,6 +6,7 @@\n   getParserServices,\n   getTypeName,\n   isStaticMemberAccessOfValue,\n+  isTypeArrayTypeOrUnionOfArrayTypes,\n } from '../util';\n \n export type Options = [\n@@ -89,7 +87,7 @@\n         return;\n       }\n \n-      if (isAlwaysArray(calleeObjType, checker)) {\n+      if (isTypeArrayTypeOrUnionOfArrayTypes(calleeObjType, checker)) {\n         context.report({ node: callee.parent, messageId: 'requireCompare' });\n       }\n     }\n@@ -100,9 +98,3 @@\n     };\n   },\n });\n-\n-function isAlwaysArray(type: ts.Type, checker: ts.TypeChecker): boolean {\n-  return tsutils\n-    .unionConstituents(type)\n-    .every(t => checker.isArrayType(t) || checker.isTupleType(t));\n-}\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "packages/eslint-plugin/src/rules/require-array-sort-compare.ts",
+      "line_start": 90,
+      "line_end": 90,
+      "locations": [
+        {
+          "file_path": "packages/eslint-plugin/src/rules/require-array-sort-compare.ts",
+          "line_start": 90,
+          "line_end": 90
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "fix(eslint-plugin): [require-array-sort-compare] check tuples",
+      "cwe": null,
+      "why": "uses an array-only check, so sort() on tuples is not reported"
+    }
+  ]
+}

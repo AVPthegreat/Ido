@@ -1,0 +1,77 @@
+{
+  "case_id": "argoworkflows_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "Argo vulnerable to exposure of artifact repository credentials",
+  "language": "go",
+  "provenance": "real-world: https://github.com/argoproj/argo-workflows/commit/bdd40908580f727c590c8743836e338b04fe4a87 (GHSA-7vf8-2cr6-54mf, CVE-2026-42295); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "argoproj/argo-workflows",
+    "commit_url": "https://github.com/argoproj/argo-workflows/commit/bdd40908580f727c590c8743836e338b04fe4a87",
+    "advisory": "GHSA-7vf8-2cr6-54mf",
+    "cve": "CVE-2026-42295",
+    "license": "Apache-2.0",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update driver.go",
+  "pr_description": "",
+  "base_files": {
+    "workflow/artifacts/logging/driver.go": "package logging\n\nimport (\n\t\"context\"\n\t\"io\"\n\t\"time\"\n\n\twfv1 \"github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1\"\n\t\"github.com/argoproj/argo-workflows/v4/util/logging\"\n\t\"github.com/argoproj/argo-workflows/v4/workflow/artifacts/common\"\n)\n\n// driver adds a logging interceptor to help diagnose issues with artifacts\ntype driver struct {\n\tcommon.ArtifactDriver\n}\n\nfunc New(d common.ArtifactDriver) common.ArtifactDriver {\n\treturn &driver{d}\n}\n\nfunc (d *driver) Load(ctx context.Context, inputArtifact *wfv1.Artifact, path string) error {\n\tlog := logging.RequireLoggerFromContext(ctx)\n\tlog.Info(ctx, \"Loading artifact\")\n\tt := time.Now()\n\tkey, _ := inputArtifact.GetKey()\n\terr := d.ArtifactDriver.Load(ctx, inputArtifact, path)\n\tlog.WithField(\"artifactName\", inputArtifact.Name).\n\t\tWithField(\"key\", key).\n\t\tWithField(\"duration\", time.Since(t)).\n\t\tWithError(err).\n\t\tInfo(ctx, \"Load artifact\")\n\treturn err\n}\n\nfunc (d *driver) OpenStream(ctx context.Context, inputArtifact *wfv1.Artifact) (io.ReadCloser, error) {\n\tlog := logging.RequireLoggerFromContext(ctx)\n\tlog.Info(ctx, \"Opening stream\")\n\tt := time.Now()\n\tkey, _ := inputArtifact.GetKey()\n\trc, err := d.ArtifactDriver.OpenStream(ctx, inputArtifact)\n\tlog.WithField(\"artifactName\", inputArtifact.Name).\n\t\tWithField(\"key\", key).\n\t\tWithField(\"duration\", time.Since(t)).\n\t\tWithError(err).\n\t\tInfo(ctx, \"Stream artifact\")\n\treturn rc, err\n}\n\nfunc (d *driver) Save(ctx context.Context, path string, outputArtifact *wfv1.Artifact) error {\n\tlog := logging.RequireLoggerFromContext(ctx)\n\tlog.Info(ctx, \"Saving artifact\")\n\tt := time.Now()\n\tkey, _ := outputArtifact.GetKey()\n\terr := d.ArtifactDriver.Save(ctx, path, outputArtifact)\n\tlog.WithField(\"artifactName\", outputArtifact.Name).\n\t\tWithField(\"key\", key).\n\t\tWithField(\"duration\", time.Since(t)).\n\t\tWithError(err).\n\t\tInfo(ctx, \"Save artifact\")\n\treturn err\n}\n\nfunc (d *driver) Delete(ctx context.Context, s *wfv1.Artifact) error {\n\tlog := logging.RequireLoggerFromContext(ctx)\n\tlog.Info(ctx, \"Deleting artifact\")\n\tt := time.Now()\n\tkey, _ := s.GetKey()\n\terr := d.ArtifactDriver.Delete(ctx, s)\n\tlog.WithField(\"artifactName\", s.Name).\n\t\tWithField(\"key\", key).\n\t\tWithField(\"duration\", time.Since(t)).\n\t\tWithError(err).\n\t\tInfo(ctx, \"Delete artifact\")\n\treturn err\n}\n\nfunc (d *driver) ListObjects(ctx context.Context, artifact *wfv1.Artifact) ([]string, error) {\n\tlog := logging.RequireLoggerFromContext(ctx)\n\tlog.Info(ctx, \"Listing objects\")\n\tt := time.Now()\n\tkey, _ := artifact.GetKey()\n\tlist, err := d.ArtifactDriver.ListObjects(ctx, artifact)\n\tlog.WithField(\"artifactName\", artifact.Name).\n\t\tWithField(\"key\", key).\n\t\tWithField(\"duration\", time.Since(t)).\n\t\tWithError(err).\n\t\tInfo(ctx, \"List objects\")\n\treturn list, err\n}\n\nfunc (d *driver) IsDirectory(ctx context.Context, artifact *wfv1.Artifact) (bool, error) {\n\tlog := logging.RequireLoggerFromContext(ctx)\n\tlog.Info(ctx, \"Checking if directory\")\n\tt := time.Now()\n\tkey, _ := artifact.GetKey()\n\tisDir, err := d.ArtifactDriver.IsDirectory(ctx, artifact)\n\tlog.WithField(\"artifactName\", artifact.Name).\n\t\tWithField(\"key\", key).\n\t\tWithField(\"duration\", time.Since(t)).\n\t\tWithError(err).\n\t\tInfo(ctx, \"Check if directory\")\n\treturn isDir, err\n}\n"
+  },
+  "head_files": {
+    "workflow/artifacts/logging/driver.go": "package logging\n\nimport (\n\t\"context\"\n\t\"io\"\n\t\"time\"\n\n\twfv1 \"github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1\"\n\t\"github.com/argoproj/argo-workflows/v4/util/logging\"\n\t\"github.com/argoproj/argo-workflows/v4/workflow/artifacts/common\"\n)\n\n// driver adds a logging interceptor to help diagnose issues with artifacts\ntype driver struct {\n\tcommon.ArtifactDriver\n}\n\nfunc New(d common.ArtifactDriver) common.ArtifactDriver {\n\treturn &driver{d}\n}\n\nfunc (d *driver) Load(ctx context.Context, inputArtifact *wfv1.Artifact, path string) error {\n\tlog := logging.RequireLoggerFromContext(ctx)\n\tlog.WithField(\"driver\", d.ArtifactDriver).Info(ctx, \"Loading artifact\")\n\tt := time.Now()\n\tkey, _ := inputArtifact.GetKey()\n\terr := d.ArtifactDriver.Load(ctx, inputArtifact, path)\n\tlog.WithField(\"artifactName\", inputArtifact.Name).\n\t\tWithField(\"key\", key).\n\t\tWithField(\"duration\", time.Since(t)).\n\t\tWithError(err).\n\t\tInfo(ctx, \"Load artifact\")\n\treturn err\n}\n\nfunc (d *driver) OpenStream(ctx context.Context, inputArtifact *wfv1.Artifact) (io.ReadCloser, error) {\n\tlog := logging.RequireLoggerFromContext(ctx)\n\tlog.WithField(\"driver\", d.ArtifactDriver).Info(ctx, \"Opening stream\")\n\tt := time.Now()\n\tkey, _ := inputArtifact.GetKey()\n\trc, err := d.ArtifactDriver.OpenStream(ctx, inputArtifact)\n\tlog.WithField(\"artifactName\", inputArtifact.Name).\n\t\tWithField(\"key\", key).\n\t\tWithField(\"duration\", time.Since(t)).\n\t\tWithError(err).\n\t\tInfo(ctx, \"Stream artifact\")\n\treturn rc, err\n}\n\nfunc (d *driver) Save(ctx context.Context, path string, outputArtifact *wfv1.Artifact) error {\n\tlog := logging.RequireLoggerFromContext(ctx)\n\tlog.WithField(\"driver\", d.ArtifactDriver).Info(ctx, \"Saving artifact\")\n\tt := time.Now()\n\tkey, _ := outputArtifact.GetKey()\n\terr := d.ArtifactDriver.Save(ctx, path, outputArtifact)\n\tlog.WithField(\"artifactName\", outputArtifact.Name).\n\t\tWithField(\"key\", key).\n\t\tWithField(\"duration\", time.Since(t)).\n\t\tWithError(err).\n\t\tInfo(ctx, \"Save artifact\")\n\treturn err\n}\n\nfunc (d *driver) Delete(ctx context.Context, s *wfv1.Artifact) error {\n\tlog := logging.RequireLoggerFromContext(ctx)\n\tlog.WithField(\"driver\", d.ArtifactDriver).Info(ctx, \"Deleting artifact\")\n\treturn d.ArtifactDriver.Delete(ctx, s)\n}\n\nfunc (d *driver) ListObjects(ctx context.Context, artifact *wfv1.Artifact) ([]string, error) {\n\tlog := logging.RequireLoggerFromContext(ctx)\n\tlog.WithField(\"driver\", d.ArtifactDriver).Info(ctx, \"Listing objects\")\n\tt := time.Now()\n\tkey, _ := artifact.GetKey()\n\tlist, err := d.ArtifactDriver.ListObjects(ctx, artifact)\n\tlog.WithField(\"artifactName\", artifact.Name).\n\t\tWithField(\"key\", key).\n\t\tWithField(\"duration\", time.Since(t)).\n\t\tWithError(err).\n\t\tInfo(ctx, \"List objects\")\n\treturn list, err\n}\n\nfunc (d *driver) IsDirectory(ctx context.Context, artifact *wfv1.Artifact) (bool, error) {\n\tlog := logging.RequireLoggerFromContext(ctx)\n\tlog.WithField(\"driver\", d.ArtifactDriver).Info(ctx, \"Checking if directory\")\n\tt := time.Now()\n\tkey, _ := artifact.GetKey()\n\tisDir, err := d.ArtifactDriver.IsDirectory(ctx, artifact)\n\tlog.WithField(\"artifactName\", artifact.Name).\n\t\tWithField(\"key\", key).\n\t\tWithField(\"duration\", time.Since(t)).\n\t\tWithError(err).\n\t\tInfo(ctx, \"Check if directory\")\n\treturn isDir, err\n}\n"
+  },
+  "files": [
+    {
+      "filename": "workflow/artifacts/logging/driver.go",
+      "status": "modified",
+      "additions": 7,
+      "deletions": 15,
+      "patch": "@@ -21,7 +21,7 @@\n \n func (d *driver) Load(ctx context.Context, inputArtifact *wfv1.Artifact, path string) error {\n \tlog := logging.RequireLoggerFromContext(ctx)\n-\tlog.Info(ctx, \"Loading artifact\")\n+\tlog.WithField(\"driver\", d.ArtifactDriver).Info(ctx, \"Loading artifact\")\n \tt := time.Now()\n \tkey, _ := inputArtifact.GetKey()\n \terr := d.ArtifactDriver.Load(ctx, inputArtifact, path)\n@@ -35,7 +35,7 @@\n \n func (d *driver) OpenStream(ctx context.Context, inputArtifact *wfv1.Artifact) (io.ReadCloser, error) {\n \tlog := logging.RequireLoggerFromContext(ctx)\n-\tlog.Info(ctx, \"Opening stream\")\n+\tlog.WithField(\"driver\", d.ArtifactDriver).Info(ctx, \"Opening stream\")\n \tt := time.Now()\n \tkey, _ := inputArtifact.GetKey()\n \trc, err := d.ArtifactDriver.OpenStream(ctx, inputArtifact)\n@@ -49,7 +49,7 @@\n \n func (d *driver) Save(ctx context.Context, path string, outputArtifact *wfv1.Artifact) error {\n \tlog := logging.RequireLoggerFromContext(ctx)\n-\tlog.Info(ctx, \"Saving artifact\")\n+\tlog.WithField(\"driver\", d.ArtifactDriver).Info(ctx, \"Saving artifact\")\n \tt := time.Now()\n \tkey, _ := outputArtifact.GetKey()\n \terr := d.ArtifactDriver.Save(ctx, path, outputArtifact)\n@@ -63,21 +63,13 @@\n \n func (d *driver) Delete(ctx context.Context, s *wfv1.Artifact) error {\n \tlog := logging.RequireLoggerFromContext(ctx)\n-\tlog.Info(ctx, \"Deleting artifact\")\n-\tt := time.Now()\n-\tkey, _ := s.GetKey()\n-\terr := d.ArtifactDriver.Delete(ctx, s)\n-\tlog.WithField(\"artifactName\", s.Name).\n-\t\tWithField(\"key\", key).\n-\t\tWithField(\"duration\", time.Since(t)).\n-\t\tWithError(err).\n-\t\tInfo(ctx, \"Delete artifact\")\n-\treturn err\n+\tlog.WithField(\"driver\", d.ArtifactDriver).Info(ctx, \"Deleting artifact\")\n+\treturn d.ArtifactDriver.Delete(ctx, s)\n }\n \n func (d *driver) ListObjects(ctx context.Context, artifact *wfv1.Artifact) ([]string, error) {\n \tlog := logging.RequireLoggerFromContext(ctx)\n-\tlog.Info(ctx, \"Listing objects\")\n+\tlog.WithField(\"driver\", d.ArtifactDriver).Info(ctx, \"Listing objects\")\n \tt := time.Now()\n \tkey, _ := artifact.GetKey()\n \tlist, err := d.ArtifactDriver.ListObjects(ctx, artifact)\n@@ -91,7 +83,7 @@\n \n func (d *driver) IsDirectory(ctx context.Context, artifact *wfv1.Artifact) (bool, error) {\n \tlog := logging.RequireLoggerFromContext(ctx)\n-\tlog.Info(ctx, \"Checking if directory\")\n+\tlog.WithField(\"driver\", d.ArtifactDriver).Info(ctx, \"Checking if directory\")\n \tt := time.Now()\n \tkey, _ := artifact.GetKey()\n \tisDir, err := d.ArtifactDriver.IsDirectory(ctx, artifact)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "workflow/artifacts/logging/driver.go",
+      "line_start": 24,
+      "line_end": 24,
+      "locations": [
+        {
+          "file_path": "workflow/artifacts/logging/driver.go",
+          "line_start": 24,
+          "line_end": 24
+        },
+        {
+          "file_path": "workflow/artifacts/logging/driver.go",
+          "line_start": 38,
+          "line_end": 38
+        },
+        {
+          "file_path": "workflow/artifacts/logging/driver.go",
+          "line_start": 52,
+          "line_end": 52
+        },
+        {
+          "file_path": "workflow/artifacts/logging/driver.go",
+          "line_start": 66,
+          "line_end": 66
+        },
+        {
+          "file_path": "workflow/artifacts/logging/driver.go",
+          "line_start": 72,
+          "line_end": 72
+        },
+        {
+          "file_path": "workflow/artifacts/logging/driver.go",
+          "line_start": 86,
+          "line_end": 86
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Argo vulnerable to exposure of artifact repository credentials",
+      "cwe": "CWE-522",
+      "why": "logs the whole artifact driver struct, which contains repository credentials"
+    }
+  ]
+}

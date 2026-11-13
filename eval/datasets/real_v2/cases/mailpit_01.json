@@ -1,0 +1,52 @@
+{
+  "case_id": "mailpit_01",
+  "group": "resource",
+  "split": "heldout",
+  "bug_type": "Mailpit: Thumbnail generation decodes unbounded image dimensions before scaling",
+  "language": "go",
+  "provenance": "real-world: https://github.com/axllent/mailpit/commit/6bcb6337838b542d53c348e38c7977f569b6db35 (GHSA-75mr-qw9x-3r39, CVE-2026-67446); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "axllent/mailpit",
+    "commit_url": "https://github.com/axllent/mailpit/commit/6bcb6337838b542d53c348e38c7977f569b6db35",
+    "advisory": "GHSA-75mr-qw9x-3r39",
+    "cve": "CVE-2026-67446",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update thumbnails.go",
+  "pr_description": "",
+  "base_files": {
+    "server/apiv1/thumbnails.go": "package apiv1\n\nimport (\n\t\"bufio\"\n\t\"bytes\"\n\t\"image\"\n\t\"image/color\"\n\t\"image/draw\"\n\t\"image/jpeg\"\n\t\"net/http\"\n\t\"strings\"\n\n\t\"github.com/axllent/mailpit/internal/logger\"\n\t\"github.com/axllent/mailpit/internal/storage\"\n\t\"github.com/jhillyerd/enmime/v2\"\n\t\"github.com/kovidgoyal/imaging\"\n)\n\nvar (\n\tthumbWidth  = 180\n\tthumbHeight = 120\n)\n\n// maxDecodedPixels is the maximum number of decoded pixels (width * height)\n// allowed before thumbnail generation. This guards against compressed images\n// that declare large dimensions, which would allocate large rasters in memory\n// before scaling. At 4 bytes per RGBA pixel, 20 MP ≈ 80 MB per decode.\nconst maxDecodedPixels int64 = 20_000_000\n\n// Thumbnail returns a thumbnail image for an attachment (images only)\nfunc Thumbnail(w http.ResponseWriter, r *http.Request) {\n\t// swagger:route GET /api/v1/message/{ID}/part/{PartID}/thumb message ThumbnailParams\n\t//\n\t// # Get an attachment image thumbnail\n\t//\n\t// This will return a cropped 180x120 JPEG thumbnail of an image attachment.\n\t// If the image is smaller than 180x120 then the image is padded. If the attachment is not an image then a blank image is returned.\n\t//\n\t// The ID can be set to `latest` to return the latest message.\n\t//\n\t//\tProduces:\n\t//\t  - image/jpeg\n\t//\n\t//\tSchemes: http, https\n\t//\n\t//\tResponses:\n\t//\t  200: BinaryResponse\n\t//    400: ErrorResponse\n\n\tid := r.PathValue(\"id\")\n\tpartID := r.PathValue(\"partID\")\n\n\ta, err := storage.GetAttachmentPart(id, partID)\n\tif err != nil {\n\t\thttpError(w, err.Error())\n\t\treturn\n\t}\n\n\tfileName := a.FileName\n\tif fileName == \"\" {\n\t\tfileName = a.ContentID\n\t}\n\n\tif !strings.HasPrefix(a.ContentType, \"image/\") {\n\t\tblankImage(a, w)\n\t\treturn\n\t}\n\n\t// Peek at the image dimensions before full decode to guard against\n\t// compressed images with large declared dimensions (pixel-budget exhaustion).\n\t// image.DecodeConfig reads only the image header without allocating the raster.\n\tif cfg, _, cfgErr := image.DecodeConfig(bytes.NewReader(a.Content)); cfgErr == nil {\n\t\tif int64(cfg.Width)*int64(cfg.Height) > maxDecodedPixels {\n\t\t\tlogger.Log().Warnf(\"[image] rejected oversized image dimensions %dx%d (exceeds %d pixel limit)\", cfg.Width, cfg.Height, maxDecodedPixels)\n\t\t\tblankImage(a, w)\n\t\t\treturn\n\t\t}\n\t}\n\n\tbuf := bytes.NewReader(a.Content)\n\n\timg, err := imaging.Decode(buf, imaging.AutoOrientation(true))\n\tif err != nil {\n\t\t// it's not an image, return default\n\t\tlogger.Log().Warnf(\"[image] %s\", err.Error())\n\t\tblankImage(a, w)\n\t\treturn\n\t}\n\n\tvar b bytes.Buffer\n\tfoo := bufio.NewWriter(&b)\n\n\tvar temp image.Image\n\tif img.Bounds().Dx() < thumbWidth || img.Bounds().Dy() < thumbHeight {\n\t\ttemp = imaging.Fit(img, thumbWidth, thumbHeight, imaging.Lanczos)\n\t} else {\n\t\ttemp = imaging.Fill(img, thumbWidth, thumbHeight, imaging.Center, imaging.Lanczos)\n\t}\n\tdstImageFill := imaging.Clone(temp)\n\n\t// create white image and paste image over the top\n\t// preventing black backgrounds for transparent GIF/PNG images\n\tdst := imaging.New(thumbWidth, thumbHeight, color.White)\n\t// paste the original over the top\n\tdst = imaging.OverlayCenter(dst, dstImageFill, 1.0)\n\n\tif err := jpeg.Encode(foo, dst, &jpeg.Options{Quality: 70}); err != nil {\n\t\tlogger.Log().Warnf(\"[image] %s\", err.Error())\n\t\tblankImage(a, w)\n\t\treturn\n\t}\n\n\tw.Header().Add(\"Content-Type\", \"image/jpeg\")\n\tw.Header().Set(\"Content-Disposition\", \"filename=\\\"\"+fileName+\"\\\"\")\n\t_, _ = w.Write(b.Bytes())\n}\n\n// Return a blank image instead of an error when file or image not supported\nfunc blankImage(a *enmime.Part, w http.ResponseWriter) {\n\trect := image.Rect(0, 0, thumbWidth, thumbHeight)\n"
+  },
+  "head_files": {
+    "server/apiv1/thumbnails.go": "package apiv1\n\nimport (\n\t\"bufio\"\n\t\"bytes\"\n\t\"image\"\n\t\"image/color\"\n\t\"image/draw\"\n\t\"image/jpeg\"\n\t\"net/http\"\n\t\"strings\"\n\n\t\"github.com/axllent/mailpit/internal/logger\"\n\t\"github.com/axllent/mailpit/internal/storage\"\n\t\"github.com/jhillyerd/enmime/v2\"\n\t\"github.com/kovidgoyal/imaging\"\n)\n\nvar (\n\tthumbWidth  = 180\n\tthumbHeight = 120\n)\n\n// Thumbnail returns a thumbnail image for an attachment (images only)\nfunc Thumbnail(w http.ResponseWriter, r *http.Request) {\n\t// swagger:route GET /api/v1/message/{ID}/part/{PartID}/thumb message ThumbnailParams\n\t//\n\t// # Get an attachment image thumbnail\n\t//\n\t// This will return a cropped 180x120 JPEG thumbnail of an image attachment.\n\t// If the image is smaller than 180x120 then the image is padded. If the attachment is not an image then a blank image is returned.\n\t//\n\t// The ID can be set to `latest` to return the latest message.\n\t//\n\t//\tProduces:\n\t//\t  - image/jpeg\n\t//\n\t//\tSchemes: http, https\n\t//\n\t//\tResponses:\n\t//\t  200: BinaryResponse\n\t//    400: ErrorResponse\n\n\tid := r.PathValue(\"id\")\n\tpartID := r.PathValue(\"partID\")\n\n\ta, err := storage.GetAttachmentPart(id, partID)\n\tif err != nil {\n\t\thttpError(w, err.Error())\n\t\treturn\n\t}\n\n\tfileName := a.FileName\n\tif fileName == \"\" {\n\t\tfileName = a.ContentID\n\t}\n\n\tif !strings.HasPrefix(a.ContentType, \"image/\") {\n\t\tblankImage(a, w)\n\t\treturn\n\t}\n\n\tbuf := bytes.NewBuffer(a.Content)\n\n\timg, err := imaging.Decode(buf, imaging.AutoOrientation(true))\n\tif err != nil {\n\t\t// it's not an image, return default\n\t\tlogger.Log().Warnf(\"[image] %s\", err.Error())\n\t\tblankImage(a, w)\n\t\treturn\n\t}\n\n\tvar b bytes.Buffer\n\tfoo := bufio.NewWriter(&b)\n\n\tvar temp image.Image\n\tif img.Bounds().Dx() < thumbWidth || img.Bounds().Dy() < thumbHeight {\n\t\ttemp = imaging.Fit(img, thumbWidth, thumbHeight, imaging.Lanczos)\n\t} else {\n\t\ttemp = imaging.Fill(img, thumbWidth, thumbHeight, imaging.Center, imaging.Lanczos)\n\t}\n\tdstImageFill := imaging.Clone(temp)\n\n\t// create white image and paste image over the top\n\t// preventing black backgrounds for transparent GIF/PNG images\n\tdst := imaging.New(thumbWidth, thumbHeight, color.White)\n\t// paste the original over the top\n\tdst = imaging.OverlayCenter(dst, dstImageFill, 1.0)\n\n\tif err := jpeg.Encode(foo, dst, &jpeg.Options{Quality: 70}); err != nil {\n\t\tlogger.Log().Warnf(\"[image] %s\", err.Error())\n\t\tblankImage(a, w)\n\t\treturn\n\t}\n\n\tw.Header().Add(\"Content-Type\", \"image/jpeg\")\n\tw.Header().Set(\"Content-Disposition\", \"filename=\\\"\"+fileName+\"\\\"\")\n\t_, _ = w.Write(b.Bytes())\n}\n\n// Return a blank image instead of an error when file or image not supported\nfunc blankImage(a *enmime.Part, w http.ResponseWriter) {\n\trect := image.Rect(0, 0, thumbWidth, thumbHeight)\n"
+  },
+  "files": [
+    {
+      "filename": "server/apiv1/thumbnails.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 18,
+      "patch": "@@ -20,12 +20,6 @@\n \tthumbWidth  = 180\n \tthumbHeight = 120\n )\n-\n-// maxDecodedPixels is the maximum number of decoded pixels (width * height)\n-// allowed before thumbnail generation. This guards against compressed images\n-// that declare large dimensions, which would allocate large rasters in memory\n-// before scaling. At 4 bytes per RGBA pixel, 20 MP ≈ 80 MB per decode.\n-const maxDecodedPixels int64 = 20_000_000\n \n // Thumbnail returns a thumbnail image for an attachment (images only)\n func Thumbnail(w http.ResponseWriter, r *http.Request) {\n@@ -66,18 +60,7 @@\n \t\treturn\n \t}\n \n-\t// Peek at the image dimensions before full decode to guard against\n-\t// compressed images with large declared dimensions (pixel-budget exhaustion).\n-\t// image.DecodeConfig reads only the image header without allocating the raster.\n-\tif cfg, _, cfgErr := image.DecodeConfig(bytes.NewReader(a.Content)); cfgErr == nil {\n-\t\tif int64(cfg.Width)*int64(cfg.Height) > maxDecodedPixels {\n-\t\t\tlogger.Log().Warnf(\"[image] rejected oversized image dimensions %dx%d (exceeds %d pixel limit)\", cfg.Width, cfg.Height, maxDecodedPixels)\n-\t\t\tblankImage(a, w)\n-\t\t\treturn\n-\t\t}\n-\t}\n-\n-\tbuf := bytes.NewReader(a.Content)\n+\tbuf := bytes.NewBuffer(a.Content)\n \n \timg, err := imaging.Decode(buf, imaging.AutoOrientation(true))\n \tif err != nil {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "server/apiv1/thumbnails.go",
+      "line_start": 62,
+      "line_end": 63,
+      "locations": [
+        {
+          "file_path": "server/apiv1/thumbnails.go",
+          "line_start": 62,
+          "line_end": 63
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Mailpit: Thumbnail generation decodes unbounded image dimensions before scaling",
+      "cwe": "CWE-400,CWE-770",
+      "why": "decodes attachment images without checking declared dimensions, so a small compressed image allocates a huge raster"
+    }
+  ]
+}

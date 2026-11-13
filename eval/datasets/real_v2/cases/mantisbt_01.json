@@ -1,0 +1,57 @@
+{
+  "case_id": "mantisbt_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "MantisBT: Stored XSS in print_all_bug_page_word.php",
+  "language": "php",
+  "provenance": "real-world: https://github.com/mantisbt/mantisbt/commit/bdd0e364f62759de272dfd4c89b4f51d27be9daa (GHSA-h2wf-967x-gxvw, CVE-2026-62944); reversed fix (head = the code before the fix); license unknown; excerpt",
+  "source": {
+    "repo": "mantisbt/mantisbt",
+    "commit_url": "https://github.com/mantisbt/mantisbt/commit/bdd0e364f62759de272dfd4c89b4f51d27be9daa",
+    "advisory": "GHSA-h2wf-967x-gxvw",
+    "cve": "CVE-2026-62944",
+    "license": "unknown",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update print_all_bug_page_word.php",
+  "pr_description": "",
+  "base_files": {
+    "print_all_bug_page_word.php": "\t\t<?php echo sprintf( lang_get( 'label' ), $t_lang_steps_to_reproduce ) ?>\n\t</td>\n\t<td colspan=\"5\">\n\t\t<?php echo string_display_links( $t_bug->steps_to_reproduce ) ?>\n\t</td>\n</tr>\n<tr>\n\t<td class=\"bold\">\n\t\t<?php echo sprintf( lang_get( 'label' ), $t_lang_additional_information ) ?>\n\t</td>\n\t<td colspan=\"5\">\n\t\t<?php echo string_display_links( $t_bug->additional_information ) ?>\n\t</td>\n</tr>\n<?php\n\t# account profile description\n\tif( $t_bug->profile_id > 0 ) {\n\t\t$t_profile = new ProfileData( $t_bug->profile_id );\n\t\t$t_profile_description = string_display( $t_profile->description );\n\n?>\n<tr>\n\t<td class=\"bold\">\n\t\t<?php echo $t_lang_system_profile ?>\n\t</td>\n\t<td colspan=\"5\">\n\t\t<?php echo $t_profile_description ?>\n\t</td>\n</tr>\n<?php\n} # profile description\n?>\n<tr>\n\t<td class=\"bold\">\n\t\t<?php echo sprintf( lang_get( 'label' ), $t_lang_attached_files ) ?>\n\t</td>\n\t<td colspan=\"5\">\n\t\t<?php\n\t\t\t$t_attachments = file_get_visible_attachments( $t_id );\n\t\t\t$t_first_attachment = true;\n\t\t\t$t_path = string_html_specialchars( config_get_global( 'path' ) );\n\n\t\t\tforeach ( $t_attachments as $t_attachment  ) {\n\t\t\t\tif( $t_first_attachment ) {\n\t\t\t\t\t$t_first_attachment = false;\n\t\t\t\t} else {\n\t\t\t\t\techo '<br>';\n\t\t\t\t}\n\n\t\t\t\t$c_download_url = string_html_specialchars( $t_attachment['download_url'] );\n\n\t\t\t\tprintf( '%s (%s) <span class=\"italic-small\">%s</span><br>%s',\n\t\t\t\t\tstring_html_specialchars( $t_attachment['display_name'] ),\n\t\t\t\t\tnumber_format( $t_attachment['size'] ) . ' ' . lang_get( 'bytes' ),\n\t\t\t\t\tdate( $t_date_format, $t_attachment['date_added'] ),\n\t\t\t\t\t$t_path . $c_download_url\n\t\t\t\t);\n\n\t\t\t\tif( $t_attachment['preview'] && $t_attachment['type'] == 'image' && $f_type_page == 'html' ) {\n\t\t\t\t\t/** @noinspection HtmlUnknownTarget */\n\t\t\t\t\tprintf( '<br><img src=\"%s\" alt=\"%s\" /><br>',\n\t\t\t\t\t\t$c_download_url,\n\t\t\t\t\t\tstring_html_specialchars( $t_attachment['alt'] )\n\t\t\t\t\t);\n\t\t\t\t}\n\t\t\t}\n\t\t?>\n\t</td>\n</tr>\n<?php print_table_spacer( 6 ) ?>\n</table>\n\n<?php\n$t_user_bugnote_limit = 0;\n\n$t_bugnotes = bugnote_get_all_visible_bugnotes( $t_id, $t_user_bugnote_order, $t_user_bugnote_limit );\n?>\n\n<table class=\"table table-striped table-bordered table-condensed no-margin small\">\n<?php\n\t# no bugnotes\n\tif( 0 == count( $t_bugnotes ) ) {\n\t?>\n<tr>\n\t<td class=\"bold\">\n\t\t<?php echo $t_lang_no_bugnotes_msg ?>\n\t</td>\n</tr>\n<?php\n\t} else { # print bugnotes ?>\n<tr>\n\t<td class=\"bold\" colspan=\"2\">\n\t\t\t<?php echo $t_lang_bug_notes_title ?>\n\t</td>\n</tr>\n\t<?php\n\t\tforeach ( $t_bugnotes as $t_bugnote ) {\n\t\t\t# prefix all bugnote data with v3_\n\t\t\t$t_date_submitted = date( $t_date_format, $t_bugnote->date_submitted );\n\t\t\t$t_last_modified = date( $t_date_format, $t_bugnote->last_modified );\n\n\t\t\t# grab the bugnote text and id and prefix with v3_\n\t\t\t$t_note = string_display_links( $t_bugnote->note );\n\t?>\n"
+  },
+  "head_files": {
+    "print_all_bug_page_word.php": "\t\t<?php echo sprintf( lang_get( 'label' ), $t_lang_steps_to_reproduce ) ?>\n\t</td>\n\t<td colspan=\"5\">\n\t\t<?php echo string_display_links( $t_bug->steps_to_reproduce ) ?>\n\t</td>\n</tr>\n<tr>\n\t<td class=\"bold\">\n\t\t<?php echo sprintf( lang_get( 'label' ), $t_lang_additional_information ) ?>\n\t</td>\n\t<td colspan=\"5\">\n\t\t<?php echo string_display_links( $t_bug->additional_information ) ?>\n\t</td>\n</tr>\n<?php\n\t# account profile description\n\tif( $t_bug->profile_id > 0 ) {\n\t\t$t_profile = new ProfileData( $t_bug->profile_id );\n\t\t$t_profile_description = string_display( $t_profile->description );\n\n?>\n<tr>\n\t<td class=\"bold\">\n\t\t<?php echo $t_lang_system_profile ?>\n\t</td>\n\t<td colspan=\"5\">\n\t\t<?php echo $t_profile_description ?>\n\t</td>\n</tr>\n<?php\n} # profile description\n?>\n<tr>\n\t<td class=\"bold\">\n\t\t<?php echo sprintf( lang_get( 'label' ), $t_lang_attached_files ) ?>\n\t</td>\n\t<td colspan=\"5\">\n\t\t<?php\n\t\t\t$t_attachments = file_get_visible_attachments( $t_id );\n\t\t\t$t_first_attachment = true;\n\t\t\t$t_path = config_get_global( 'path' );\n\n\t\t\tforeach ( $t_attachments as $t_attachment  ) {\n\t\t\t\tif( $t_first_attachment ) {\n\t\t\t\t\t$t_first_attachment = false;\n\t\t\t\t} else {\n\t\t\t\t\techo '<br />';\n\t\t\t\t}\n\n\t\t\t\t$c_filename = string_display_line( $t_attachment['display_name'] );\n\t\t\t\t$c_download_url = htmlspecialchars( $t_attachment['download_url'] );\n\t\t\t\t$c_filesize = number_format( $t_attachment['size'] );\n\t\t\t\t$c_date_added = date( $t_date_format, $t_attachment['date_added'] );\n\t\t\t\techo $c_filename . ' (' . $c_filesize . ' ' . lang_get( 'bytes' )\n\t\t\t\t\t. ') <span class=\"italic-small\">' . $c_date_added . '</span><br />'\n\t\t\t\t\t. string_display_line_links( $t_path . $c_download_url );\n\n\t\t\t\tif( $t_attachment['preview'] && $t_attachment['type'] == 'image' && $f_type_page == 'html' ) {\n\t\t\t\t\techo '<br /><img src=\"', $c_download_url, '\" alt=\"', $t_attachment['alt'], '\" /><br />';\n\t\t\t\t}\n\t\t\t}\n\t\t?>\n\t</td>\n</tr>\n<?php print_table_spacer( 6 ) ?>\n</table>\n\n<?php\n$t_user_bugnote_limit = 0;\n\n$t_bugnotes = bugnote_get_all_visible_bugnotes( $t_id, $t_user_bugnote_order, $t_user_bugnote_limit );\n?>\n\n<table class=\"table table-striped table-bordered table-condensed no-margin small\">\n<?php\n\t# no bugnotes\n\tif( 0 == count( $t_bugnotes ) ) {\n\t?>\n<tr>\n\t<td class=\"bold\">\n\t\t<?php echo $t_lang_no_bugnotes_msg ?>\n\t</td>\n</tr>\n<?php\n\t} else { # print bugnotes ?>\n<tr>\n\t<td class=\"bold\" colspan=\"2\">\n\t\t\t<?php echo $t_lang_bug_notes_title ?>\n\t</td>\n</tr>\n\t<?php\n\t\tforeach ( $t_bugnotes as $t_bugnote ) {\n\t\t\t# prefix all bugnote data with v3_\n\t\t\t$t_date_submitted = date( $t_date_format, $t_bugnote->date_submitted );\n\t\t\t$t_last_modified = date( $t_date_format, $t_bugnote->last_modified );\n\n\t\t\t# grab the bugnote text and id and prefix with v3_\n\t\t\t$t_note = string_display_links( $t_bugnote->note );\n\t?>\n"
+  },
+  "files": [
+    {
+      "filename": "print_all_bug_page_word.php",
+      "status": "modified",
+      "additions": 10,
+      "deletions": 15,
+      "patch": "@@ -38,30 +38,25 @@\n \t\t<?php\n \t\t\t$t_attachments = file_get_visible_attachments( $t_id );\n \t\t\t$t_first_attachment = true;\n-\t\t\t$t_path = string_html_specialchars( config_get_global( 'path' ) );\n+\t\t\t$t_path = config_get_global( 'path' );\n \n \t\t\tforeach ( $t_attachments as $t_attachment  ) {\n \t\t\t\tif( $t_first_attachment ) {\n \t\t\t\t\t$t_first_attachment = false;\n \t\t\t\t} else {\n-\t\t\t\t\techo '<br>';\n+\t\t\t\t\techo '<br />';\n \t\t\t\t}\n \n-\t\t\t\t$c_download_url = string_html_specialchars( $t_attachment['download_url'] );\n-\n-\t\t\t\tprintf( '%s (%s) <span class=\"italic-small\">%s</span><br>%s',\n-\t\t\t\t\tstring_html_specialchars( $t_attachment['display_name'] ),\n-\t\t\t\t\tnumber_format( $t_attachment['size'] ) . ' ' . lang_get( 'bytes' ),\n-\t\t\t\t\tdate( $t_date_format, $t_attachment['date_added'] ),\n-\t\t\t\t\t$t_path . $c_download_url\n-\t\t\t\t);\n+\t\t\t\t$c_filename = string_display_line( $t_attachment['display_name'] );\n+\t\t\t\t$c_download_url = htmlspecialchars( $t_attachment['download_url'] );\n+\t\t\t\t$c_filesize = number_format( $t_attachment['size'] );\n+\t\t\t\t$c_date_added = date( $t_date_format, $t_attachment['date_added'] );\n+\t\t\t\techo $c_filename . ' (' . $c_filesize . ' ' . lang_get( 'bytes' )\n+\t\t\t\t\t. ') <span class=\"italic-small\">' . $c_date_added . '</span><br />'\n+\t\t\t\t\t. string_display_line_links( $t_path . $c_download_url );\n \n \t\t\t\tif( $t_attachment['preview'] && $t_attachment['type'] == 'image' && $f_type_page == 'html' ) {\n-\t\t\t\t\t/** @noinspection HtmlUnknownTarget */\n-\t\t\t\t\tprintf( '<br><img src=\"%s\" alt=\"%s\" /><br>',\n-\t\t\t\t\t\t$c_download_url,\n-\t\t\t\t\t\tstring_html_specialchars( $t_attachment['alt'] )\n-\t\t\t\t\t);\n+\t\t\t\t\techo '<br /><img src=\"', $c_download_url, '\" alt=\"', $t_attachment['alt'], '\" /><br />';\n \t\t\t\t}\n \t\t\t}\n \t\t?>\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "print_all_bug_page_word.php",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "print_all_bug_page_word.php",
+          "line_start": 41,
+          "line_end": 41
+        },
+        {
+          "file_path": "print_all_bug_page_word.php",
+          "line_start": 50,
+          "line_end": 59
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "MantisBT: Stored XSS in print_all_bug_page_word.php",
+      "cwe": "CWE-79",
+      "why": "outputs the path and attachment alt text without HTML escaping, enabling stored XSS"
+    }
+  ]
+}

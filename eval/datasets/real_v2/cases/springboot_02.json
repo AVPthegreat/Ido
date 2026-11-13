@@ -1,0 +1,53 @@
+{
+  "case_id": "springboot_02",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "Reactive web servers no longer use forwarded headers on a cloud platform after #",
+  "language": "java",
+  "provenance": "real-world: https://github.com/spring-projects/spring-boot/commit/af1aa21a7215b97deab9ae5e247a92662a7b034b (bug-fix PR https://github.com/spring-projects/spring-boot/pull/52806); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "spring-projects/spring-boot",
+    "commit_url": "https://github.com/spring-projects/spring-boot/commit/af1aa21a7215b97deab9ae5e247a92662a7b034b",
+    "advisory": null,
+    "cve": null,
+    "license": "Apache-2.0",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/spring-projects/spring-boot/pull/52806"
+  },
+  "pr_title": "Update ReactiveWebServerFactoryCustomizer.java",
+  "pr_description": "",
+  "base_files": {
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/reactive/ReactiveWebServerFactoryCustomizer.java": "public class ReactiveWebServerFactoryCustomizer\n\t\timplements WebServerFactoryCustomizer<ConfigurableReactiveWebServerFactory>, Ordered {\n\n\tprivate final @Nullable Environment environment;\n\n\tprivate final ServerProperties serverProperties;\n\n\tprivate final @Nullable SslBundles sslBundles;\n\n\t/**\n\t * Create a new {@link ReactiveWebServerFactoryCustomizer} instance.\n\t * @param serverProperties the server properties\n\t * @deprecated since 4.2.0 for removal in 4.4.0 in favor of\n\t * {@link #ReactiveWebServerFactoryCustomizer(Environment, ServerProperties, SslBundles)}\n\t */\n\t@Deprecated(since = \"4.2.0\", forRemoval = true)\n\tpublic ReactiveWebServerFactoryCustomizer(ServerProperties serverProperties) {\n\t\tthis(serverProperties, null);\n\t}\n\n\t/**\n\t * Create a new {@link ReactiveWebServerFactoryCustomizer} instance.\n\t * @param serverProperties the server properties\n\t * @param sslBundles the SSL bundles\n\t * @deprecated since 4.2.0 for removal in 4.4.0 in favor of\n\t * {@link #ReactiveWebServerFactoryCustomizer(Environment, ServerProperties, SslBundles)}\n\t */\n\t@Deprecated(since = \"4.2.0\", forRemoval = true)\n\tpublic ReactiveWebServerFactoryCustomizer(ServerProperties serverProperties, @Nullable SslBundles sslBundles) {\n\t\tthis.environment = null;\n\t\tthis.serverProperties = serverProperties;\n\t\tthis.sslBundles = sslBundles;\n\t}\n\n\t/**\n\t * Create a new {@link ReactiveWebServerFactoryCustomizer} instance.\n\t * @param environment the environment\n\t * @param serverProperties the server properties\n\t * @param sslBundles the SSL bundles\n\t * @since 4.2.0\n\t */\n\tpublic ReactiveWebServerFactoryCustomizer(Environment environment, ServerProperties serverProperties,\n\t\t\t@Nullable SslBundles sslBundles) {\n\t\tthis.environment = environment;\n\t\tthis.serverProperties = serverProperties;\n\t\tthis.sslBundles = sslBundles;\n\t}\n\n\t@Override\n\tpublic int getOrder() {\n\t\treturn 0;\n\t}\n\n\t@Override\n\tpublic void customize(ConfigurableReactiveWebServerFactory factory) {\n\t\tPropertyMapper map = PropertyMapper.get();\n\t\tmap.from(this.serverProperties::getPort).to(factory::setPort);\n\t\tmap.from(this.serverProperties::getAddress).to(factory::setAddress);\n\t\tmap.from(this.serverProperties::getSsl).to(factory::setSsl);\n\t\tmap.from(this.serverProperties::getCompression).to(factory::setCompression);\n\t\tmap.from(this.serverProperties::getHttp2).to(factory::setHttp2);\n\t\tmap.from(this.serverProperties)\n\t\t\t.as(ServerPropertyAdapters.webServerForwardedRequestHeaders(this.environment))\n\t\t\t.to(factory::setForwardedRequestHeaders);\n\t\tmap.from(this.serverProperties.getShutdown()).to(factory::setShutdown);\n\t\tmap.from(() -> this.sslBundles).to(factory::setSslBundles);\n\t}\n\n}\n"
+  },
+  "head_files": {
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/reactive/ReactiveWebServerFactoryCustomizer.java": "public class ReactiveWebServerFactoryCustomizer\n\t\timplements WebServerFactoryCustomizer<ConfigurableReactiveWebServerFactory>, Ordered {\n\n\tprivate final @Nullable Environment environment;\n\n\tprivate final ServerProperties serverProperties;\n\n\tprivate final @Nullable SslBundles sslBundles;\n\n\t/**\n\t * Create a new {@link ReactiveWebServerFactoryCustomizer} instance.\n\t * @param serverProperties the server properties\n\t * @deprecated since 4.2.0 for removal in 4.4.0 in favor of\n\t * {@link #ReactiveWebServerFactoryCustomizer(Environment, ServerProperties, SslBundles)}\n\t */\n\t@Deprecated(since = \"4.2.0\", forRemoval = true)\n\tpublic ReactiveWebServerFactoryCustomizer(ServerProperties serverProperties) {\n\t\tthis(serverProperties, null);\n\t}\n\n\t/**\n\t * Create a new {@link ReactiveWebServerFactoryCustomizer} instance.\n\t * @param serverProperties the server properties\n\t * @param sslBundles the SSL bundles\n\t * @deprecated since 4.2.0 for removal in 4.4.0 in favor of\n\t * {@link #ReactiveWebServerFactoryCustomizer(Environment, ServerProperties, SslBundles)}\n\t */\n\t@Deprecated(since = \"4.2.0\", forRemoval = true)\n\tpublic ReactiveWebServerFactoryCustomizer(ServerProperties serverProperties, @Nullable SslBundles sslBundles) {\n\t\tthis.environment = null;\n\t\tthis.serverProperties = serverProperties;\n\t\tthis.sslBundles = sslBundles;\n\t}\n\n\t/**\n\t * Create a new {@link ReactiveWebServerFactoryCustomizer} instance.\n\t * @param environment the environment\n\t * @param serverProperties the server properties\n\t * @param sslBundles the SSL bundles\n\t * @since 4.2.0\n\t */\n\tpublic ReactiveWebServerFactoryCustomizer(Environment environment, ServerProperties serverProperties,\n\t\t\t@Nullable SslBundles sslBundles) {\n\t\tthis.environment = null;\n\t\tthis.serverProperties = serverProperties;\n\t\tthis.sslBundles = sslBundles;\n\t}\n\n\t@Override\n\tpublic int getOrder() {\n\t\treturn 0;\n\t}\n\n\t@Override\n\tpublic void customize(ConfigurableReactiveWebServerFactory factory) {\n\t\tPropertyMapper map = PropertyMapper.get();\n\t\tmap.from(this.serverProperties::getPort).to(factory::setPort);\n\t\tmap.from(this.serverProperties::getAddress).to(factory::setAddress);\n\t\tmap.from(this.serverProperties::getSsl).to(factory::setSsl);\n\t\tmap.from(this.serverProperties::getCompression).to(factory::setCompression);\n\t\tmap.from(this.serverProperties::getHttp2).to(factory::setHttp2);\n\t\tmap.from(this.serverProperties)\n\t\t\t.as(ServerPropertyAdapters.webServerForwardedRequestHeaders(this.environment))\n\t\t\t.to(factory::setForwardedRequestHeaders);\n\t\tmap.from(this.serverProperties.getShutdown()).to(factory::setShutdown);\n\t\tmap.from(() -> this.sslBundles).to(factory::setSslBundles);\n\t}\n\n}\n"
+  },
+  "files": [
+    {
+      "filename": "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/reactive/ReactiveWebServerFactoryCustomizer.java",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -41,7 +41,7 @@\n \t */\n \tpublic ReactiveWebServerFactoryCustomizer(Environment environment, ServerProperties serverProperties,\n \t\t\t@Nullable SslBundles sslBundles) {\n-\t\tthis.environment = environment;\n+\t\tthis.environment = null;\n \t\tthis.serverProperties = serverProperties;\n \t\tthis.sslBundles = sslBundles;\n \t}\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/reactive/ReactiveWebServerFactoryCustomizer.java",
+      "line_start": 44,
+      "line_end": 44,
+      "locations": [
+        {
+          "file_path": "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/reactive/ReactiveWebServerFactoryCustomizer.java",
+          "line_start": 44,
+          "line_end": 44
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Reactive web servers no longer use forwarded headers on a cloud platform after #",
+      "cwe": null,
+      "why": "sets environment to null in the constructor, so forwarded headers are not deduced from the cloud platform for reactive servers"
+    }
+  ]
+}

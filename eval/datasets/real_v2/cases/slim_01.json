@@ -1,0 +1,34 @@
+{
+  "case_id": "slim_01",
+  "group": "clean",
+  "split": "tuning",
+  "bug_type": "clean",
+  "language": "php",
+  "provenance": "real-world: https://github.com/slimphp/Slim/commit/6ae654bb767c8d20f197688500065cfb99de6961; forward commit, no known bug; license MIT; excerpt",
+  "source": {
+    "repo": "slimphp/Slim",
+    "commit_url": "https://github.com/slimphp/Slim/commit/6ae654bb767c8d20f197688500065cfb99de6961",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "clean-commit"
+  },
+  "pr_title": "Update RequestResponseNamedArgs.php",
+  "pr_description": "",
+  "base_files": {
+    "Slim/Handlers/Strategies/RequestResponseNamedArgs.php": "<?php\n\n/**\n * Slim Framework (https://slimframework.com)\n *\n * @license https://github.com/slimphp/Slim/blob/4.x/LICENSE.md (MIT License)\n */\n\ndeclare(strict_types=1);\n\nnamespace Slim\\Handlers\\Strategies;\n\nuse Psr\\Http\\Message\\ResponseInterface;\nuse Psr\\Http\\Message\\ServerRequestInterface;\nuse Slim\\Interfaces\\InvocationStrategyInterface;\nuse RuntimeException;\n\n/**\n * Route callback strategy with route parameters as individual arguments.\n * @api\n */\nclass RequestResponseNamedArgs implements InvocationStrategyInterface\n{\n    public function __construct()\n    {\n        if (PHP_VERSION_ID < 80000) {\n            throw new RuntimeException('Named arguments are only available for PHP >= 8.0.0');\n        }\n    }\n\n    /**\n     * Invoke a route callable with request, response and all route parameters\n     * as individual arguments.\n     *\n     * @param array<string, string>  $routeArguments\n     */\n    public function __invoke(\n        callable $callable,\n        ServerRequestInterface $request,\n        ResponseInterface $response,\n        array $routeArguments\n    ): ResponseInterface {\n        return $callable($request, $response, ...$routeArguments);\n    }\n}\n"
+  },
+  "head_files": {
+    "Slim/Handlers/Strategies/RequestResponseNamedArgs.php": "<?php\n\n/**\n * Slim Framework (https://slimframework.com)\n *\n * @license https://github.com/slimphp/Slim/blob/4.x/LICENSE.md (MIT License)\n */\n\ndeclare(strict_types=1);\n\nnamespace Slim\\Handlers\\Strategies;\n\nuse Psr\\Http\\Message\\ResponseInterface;\nuse Psr\\Http\\Message\\ServerRequestInterface;\nuse Slim\\Interfaces\\InvocationStrategyInterface;\nuse RuntimeException;\n\n/**\n * Route callback strategy with route parameters as individual arguments.\n * @api\n */\nclass RequestResponseNamedArgs implements InvocationStrategyInterface\n{\n    /**\n     * Invoke a route callable with request, response and all route parameters\n     * as individual arguments.\n     *\n     * @param array<string, string>  $routeArguments\n     */\n    public function __invoke(\n        callable $callable,\n        ServerRequestInterface $request,\n        ResponseInterface $response,\n        array $routeArguments\n    ): ResponseInterface {\n        return $callable($request, $response, ...$routeArguments);\n    }\n}\n"
+  },
+  "files": [
+    {
+      "filename": "Slim/Handlers/Strategies/RequestResponseNamedArgs.php",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 7,
+      "patch": "@@ -21,13 +21,6 @@\n  */\n class RequestResponseNamedArgs implements InvocationStrategyInterface\n {\n-    public function __construct()\n-    {\n-        if (PHP_VERSION_ID < 80000) {\n-            throw new RuntimeException('Named arguments are only available for PHP >= 8.0.0');\n-        }\n-    }\n-\n     /**\n      * Invoke a route callable with request, response and all route parameters\n      * as individual arguments.\n"
+    }
+  ],
+  "ground_truth": []
+}

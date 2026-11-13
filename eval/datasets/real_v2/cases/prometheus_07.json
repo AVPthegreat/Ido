@@ -1,0 +1,53 @@
+{
+  "case_id": "prometheus_07",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "tsdb: respect isolation when seeking in head chunks",
+  "language": "go",
+  "provenance": "real-world: https://github.com/prometheus/prometheus/commit/c45b13bbdd96b47a5441000fb454dce42894349d (bug-fix PR https://github.com/prometheus/prometheus/pull/19854); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "prometheus/prometheus",
+    "commit_url": "https://github.com/prometheus/prometheus/commit/c45b13bbdd96b47a5441000fb454dce42894349d",
+    "advisory": null,
+    "cve": null,
+    "license": "Apache-2.0",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/prometheus/prometheus/pull/19854"
+  },
+  "pr_title": "Update head_read.go",
+  "pr_description": "",
+  "base_files": {
+    "tsdb/head_read.go": "\t\t\t\tj--\n\t\t\t}\n\t\t}\n\n\t\t// Removing the extra transactionIDs that are relevant for samples that\n\t\t// come after this chunk, from the total transactionIDs.\n\t\tappendIDsToConsider := int(s.txs.txIDCount) - (totalSamples - (previousSamples + numSamples))\n\n\t\t// Iterate over the appendIDs, find the first one that the isolation state says not\n\t\t// to return.\n\t\tit := s.txs.iterator()\n\t\tfor index := range appendIDsToConsider {\n\t\t\tappendID := it.At()\n\t\t\tif appendID <= isoState.maxAppendID { // Easy check first.\n\t\t\t\tif _, ok := isoState.incompleteAppends[appendID]; !ok {\n\t\t\t\t\tit.Next()\n\t\t\t\t\tcontinue\n\t\t\t\t}\n\t\t\t}\n\t\t\t// Stopped in a previous chunk.\n\t\t\tstopAfter = max(numSamples-(appendIDsToConsider-index), 0)\n\t\t\tbreak\n\t\t}\n\t}\n\n\tif stopAfter == 0 {\n\t\treturn chunkenc.NewNopIterator()\n\t}\n\tif stopAfter == numSamples {\n\t\treturn c.Iterator(it)\n\t}\n\treturn makeStopIterator(c, it, stopAfter)\n}\n\n// stopIterator wraps an Iterator, but only returns the first\n// stopAfter values, if initialized with i=-1.\ntype stopIterator struct {\n\tchunkenc.Iterator\n\n\ti, stopAfter int\n\t// valueType is the type of the current value, or ValNone before the\n\t// first and after the last one.\n\tvalueType chunkenc.ValueType\n}\n\nfunc (it *stopIterator) Next() chunkenc.ValueType {\n\tif it.i+1 >= it.stopAfter {\n\t\tit.valueType = chunkenc.ValNone\n\t\treturn chunkenc.ValNone\n\t}\n\tit.i++\n\tit.valueType = it.Iterator.Next()\n\treturn it.valueType\n}\n\n// Seek advances with Next, since the wrapped iterator's Seek would not stop\n// after stopAfter values.\nfunc (it *stopIterator) Seek(t int64) chunkenc.ValueType {\n\tfor it.valueType == chunkenc.ValNone || it.AtT() < t {\n\t\tif it.Next() == chunkenc.ValNone {\n\t\t\treturn chunkenc.ValNone\n\t\t}\n\t}\n\treturn it.valueType\n}\n\nfunc makeStopIterator(c chunkenc.Chunk, it chunkenc.Iterator, stopAfter int) chunkenc.Iterator {\n\t// Re-use the Iterator object if it is a stopIterator.\n\tif stopIter, ok := it.(*stopIterator); ok {\n\t\tstopIter.Iterator = c.Iterator(stopIter.Iterator)\n\t\tstopIter.i = -1\n\t\tstopIter.stopAfter = stopAfter\n\t\tstopIter.valueType = chunkenc.ValNone\n\t\treturn stopIter\n\t}\n\n\treturn &stopIterator{\n\t\tIterator:  c.Iterator(it),\n\t\ti:         -1,\n\t\tstopAfter: stopAfter,\n\t\tvalueType: chunkenc.ValNone,\n\t}\n}\n"
+  },
+  "head_files": {
+    "tsdb/head_read.go": "\t\t\t\tj--\n\t\t\t}\n\t\t}\n\n\t\t// Removing the extra transactionIDs that are relevant for samples that\n\t\t// come after this chunk, from the total transactionIDs.\n\t\tappendIDsToConsider := int(s.txs.txIDCount) - (totalSamples - (previousSamples + numSamples))\n\n\t\t// Iterate over the appendIDs, find the first one that the isolation state says not\n\t\t// to return.\n\t\tit := s.txs.iterator()\n\t\tfor index := range appendIDsToConsider {\n\t\t\tappendID := it.At()\n\t\t\tif appendID <= isoState.maxAppendID { // Easy check first.\n\t\t\t\tif _, ok := isoState.incompleteAppends[appendID]; !ok {\n\t\t\t\t\tit.Next()\n\t\t\t\t\tcontinue\n\t\t\t\t}\n\t\t\t}\n\t\t\t// Stopped in a previous chunk.\n\t\t\tstopAfter = max(numSamples-(appendIDsToConsider-index), 0)\n\t\t\tbreak\n\t\t}\n\t}\n\n\tif stopAfter == 0 {\n\t\treturn chunkenc.NewNopIterator()\n\t}\n\tif stopAfter == numSamples {\n\t\treturn c.Iterator(it)\n\t}\n\treturn makeStopIterator(c, it, stopAfter)\n}\n\n// stopIterator wraps an Iterator, but only returns the first\n// stopAfter values, if initialized with i=-1.\ntype stopIterator struct {\n\tchunkenc.Iterator\n\n\ti, stopAfter int\n}\n\nfunc (it *stopIterator) Next() chunkenc.ValueType {\n\tif it.i+1 >= it.stopAfter {\n\t\treturn chunkenc.ValNone\n\t}\n\tit.i++\n\treturn it.Iterator.Next()\n}\n\nfunc makeStopIterator(c chunkenc.Chunk, it chunkenc.Iterator, stopAfter int) chunkenc.Iterator {\n\t// Re-use the Iterator object if it is a stopIterator.\n\tif stopIter, ok := it.(*stopIterator); ok {\n\t\tstopIter.Iterator = c.Iterator(stopIter.Iterator)\n\t\tstopIter.i = -1\n\t\tstopIter.stopAfter = stopAfter\n\t\treturn stopIter\n\t}\n\n\treturn &stopIterator{\n\t\tIterator:  c.Iterator(it),\n\t\ti:         -1,\n\t\tstopAfter: stopAfter,\n\t}\n}\n"
+  },
+  "files": [
+    {
+      "filename": "tsdb/head_read.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 19,
+      "patch": "@@ -38,30 +38,14 @@\n \tchunkenc.Iterator\n \n \ti, stopAfter int\n-\t// valueType is the type of the current value, or ValNone before the\n-\t// first and after the last one.\n-\tvalueType chunkenc.ValueType\n }\n \n func (it *stopIterator) Next() chunkenc.ValueType {\n \tif it.i+1 >= it.stopAfter {\n-\t\tit.valueType = chunkenc.ValNone\n \t\treturn chunkenc.ValNone\n \t}\n \tit.i++\n-\tit.valueType = it.Iterator.Next()\n-\treturn it.valueType\n-}\n-\n-// Seek advances with Next, since the wrapped iterator's Seek would not stop\n-// after stopAfter values.\n-func (it *stopIterator) Seek(t int64) chunkenc.ValueType {\n-\tfor it.valueType == chunkenc.ValNone || it.AtT() < t {\n-\t\tif it.Next() == chunkenc.ValNone {\n-\t\t\treturn chunkenc.ValNone\n-\t\t}\n-\t}\n-\treturn it.valueType\n+\treturn it.Iterator.Next()\n }\n \n func makeStopIterator(c chunkenc.Chunk, it chunkenc.Iterator, stopAfter int) chunkenc.Iterator {\n@@ -70,7 +54,6 @@\n \t\tstopIter.Iterator = c.Iterator(stopIter.Iterator)\n \t\tstopIter.i = -1\n \t\tstopIter.stopAfter = stopAfter\n-\t\tstopIter.valueType = chunkenc.ValNone\n \t\treturn stopIter\n \t}\n \n@@ -78,6 +61,5 @@\n \t\tIterator:  c.Iterator(it),\n \t\ti:         -1,\n \t\tstopAfter: stopAfter,\n-\t\tvalueType: chunkenc.ValNone,\n \t}\n }\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "tsdb/head_read.go",
+      "line_start": 43,
+      "line_end": 48,
+      "locations": [
+        {
+          "file_path": "tsdb/head_read.go",
+          "line_start": 43,
+          "line_end": 48
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "tsdb: respect isolation when seeking in head chunks",
+      "cwe": null,
+      "why": "stopIterator only overrides Next, so the inherited Seek of the wrapped chunk iterator can move past stopAfter and expose samples the querier must not see (isolation broken)"
+    }
+  ]
+}

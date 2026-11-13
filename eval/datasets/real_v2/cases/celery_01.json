@@ -1,0 +1,53 @@
+{
+  "case_id": "celery_01",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "Fix current_app fallback in GroupResult.restore()",
+  "language": "python",
+  "provenance": "real-world: https://github.com/celery/celery/commit/973bb1875f24e33d08ecbc0abd07b477ab7e7693 (bug-fix PR https://github.com/celery/celery/pull/4431); reversed fix (head = the code before the fix); license NOASSERTION; excerpt",
+  "source": {
+    "repo": "celery/celery",
+    "commit_url": "https://github.com/celery/celery/commit/973bb1875f24e33d08ecbc0abd07b477ab7e7693",
+    "advisory": null,
+    "cve": null,
+    "license": "NOASSERTION",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/celery/celery/pull/4431"
+  },
+  "pr_title": "Update result.py",
+  "pr_description": "",
+  "base_files": {
+    "celery/result.py": "class GroupResult(ResultSet):\n    \"\"\"Like :class:`ResultSet`, but with an associated id.\n\n    This type is returned by :class:`~celery.group`.\n\n    It enables inspection of the tasks state and return values as\n    a single entity.\n\n    Arguments:\n        id (str): The id of the group.\n        results (Sequence[AsyncResult]): List of result instances.\n        parent (ResultBase): Parent result of this group.\n    \"\"\"\n\n    #: The UUID of the group.\n    id = None\n\n    #: List/iterator of results in the group\n    results = None\n\n    def __init__(self, id=None, results=None, parent=None, **kwargs):\n        self.id = id\n        self.parent = parent\n        ResultSet.__init__(self, results, **kwargs)\n\n    def save(self, backend=None):\n        \"\"\"Save group-result for later retrieval using :meth:`restore`.\n\n        Example:\n            >>> def save_and_restore(result):\n            ...     result.save()\n            ...     result = GroupResult.restore(result.id)\n        \"\"\"\n        return (backend or self.app.backend).save_group(self.id, self)\n\n    def delete(self, backend=None):\n        \"\"\"Remove this result if it was previously saved.\"\"\"\n        (backend or self.app.backend).delete_group(self.id)\n\n    def __reduce__(self):\n        return self.__class__, self.__reduce_args__()\n\n    def __reduce_args__(self):\n        return self.id, self.results\n\n    def __bool__(self):\n        return bool(self.id or self.results)\n    __nonzero__ = __bool__  # Included for Py2 backwards compatibility\n\n    def __eq__(self, other):\n        if isinstance(other, GroupResult):\n            return (\n                other.id == self.id and\n                other.results == self.results and\n                other.parent == self.parent\n            )\n        return NotImplemented\n\n    def __ne__(self, other):\n        res = self.__eq__(other)\n        return True if res is NotImplemented else not res\n\n    def __repr__(self):\n        return '<{0}: {1} [{2}]>'.format(type(self).__name__, self.id,\n                                         ', '.join(r.id for r in self.results))\n\n    def as_tuple(self):\n        return (self.id, self.parent), [r.as_tuple() for r in self.results]\n\n    @property\n    def children(self):\n        return self.results\n\n    @classmethod\n    def restore(cls, id, backend=None, app=None):\n        \"\"\"Restore previously saved group result.\"\"\"\n        app = app or (\n            cls.app if not isinstance(cls.app, property) else current_app\n        )\n        backend = backend or app.backend\n        return backend.restore_group(id)\n\n\n@Thenable.register\n@python_2_unicode_compatible\nclass EagerResult(AsyncResult):\n    \"\"\"Result that we know has already been executed.\"\"\"\n\n    def __init__(self, id, ret_value, state, traceback=None):\n        # pylint: disable=super-init-not-called\n        # XXX should really not be inheriting from AsyncResult\n        self.id = id\n        self._result = ret_value\n        self._state = state\n        self._traceback = traceback\n        self.on_ready = promise()\n        self.on_ready(self)\n\n    def then(self, callback, on_error=None, weak=False):\n        return self.on_ready.then(callback, on_error)\n\n    def _get_task_meta(self):\n        return self._cache\n\n    def __reduce__(self):\n        return self.__class__, self.__reduce_args__()\n\n    def __reduce_args__(self):\n        return (self.id, self._result, self._state, self._traceback)\n\n    def __copy__(self):\n        cls, args = self.__reduce__()\n        return cls(*args)\n\n    def ready(self):\n        return True\n\n    def get(self, timeout=None, propagate=True,\n            disable_sync_subtasks=True, **kwargs):\n        if disable_sync_subtasks:\n"
+  },
+  "head_files": {
+    "celery/result.py": "class GroupResult(ResultSet):\n    \"\"\"Like :class:`ResultSet`, but with an associated id.\n\n    This type is returned by :class:`~celery.group`.\n\n    It enables inspection of the tasks state and return values as\n    a single entity.\n\n    Arguments:\n        id (str): The id of the group.\n        results (Sequence[AsyncResult]): List of result instances.\n        parent (ResultBase): Parent result of this group.\n    \"\"\"\n\n    #: The UUID of the group.\n    id = None\n\n    #: List/iterator of results in the group\n    results = None\n\n    def __init__(self, id=None, results=None, parent=None, **kwargs):\n        self.id = id\n        self.parent = parent\n        ResultSet.__init__(self, results, **kwargs)\n\n    def save(self, backend=None):\n        \"\"\"Save group-result for later retrieval using :meth:`restore`.\n\n        Example:\n            >>> def save_and_restore(result):\n            ...     result.save()\n            ...     result = GroupResult.restore(result.id)\n        \"\"\"\n        return (backend or self.app.backend).save_group(self.id, self)\n\n    def delete(self, backend=None):\n        \"\"\"Remove this result if it was previously saved.\"\"\"\n        (backend or self.app.backend).delete_group(self.id)\n\n    def __reduce__(self):\n        return self.__class__, self.__reduce_args__()\n\n    def __reduce_args__(self):\n        return self.id, self.results\n\n    def __bool__(self):\n        return bool(self.id or self.results)\n    __nonzero__ = __bool__  # Included for Py2 backwards compatibility\n\n    def __eq__(self, other):\n        if isinstance(other, GroupResult):\n            return (\n                other.id == self.id and\n                other.results == self.results and\n                other.parent == self.parent\n            )\n        return NotImplemented\n\n    def __ne__(self, other):\n        res = self.__eq__(other)\n        return True if res is NotImplemented else not res\n\n    def __repr__(self):\n        return '<{0}: {1} [{2}]>'.format(type(self).__name__, self.id,\n                                         ', '.join(r.id for r in self.results))\n\n    def as_tuple(self):\n        return (self.id, self.parent), [r.as_tuple() for r in self.results]\n\n    @property\n    def children(self):\n        return self.results\n\n    @classmethod\n    def restore(cls, id, backend=None, app=None):\n        \"\"\"Restore previously saved group result.\"\"\"\n        app = app or cls.app\n        backend = backend or (app.backend if app else current_app.backend)\n        return backend.restore_group(id)\n\n\n@Thenable.register\n@python_2_unicode_compatible\nclass EagerResult(AsyncResult):\n    \"\"\"Result that we know has already been executed.\"\"\"\n\n    def __init__(self, id, ret_value, state, traceback=None):\n        # pylint: disable=super-init-not-called\n        # XXX should really not be inheriting from AsyncResult\n        self.id = id\n        self._result = ret_value\n        self._state = state\n        self._traceback = traceback\n        self.on_ready = promise()\n        self.on_ready(self)\n\n    def then(self, callback, on_error=None, weak=False):\n        return self.on_ready.then(callback, on_error)\n\n    def _get_task_meta(self):\n        return self._cache\n\n    def __reduce__(self):\n        return self.__class__, self.__reduce_args__()\n\n    def __reduce_args__(self):\n        return (self.id, self._result, self._state, self._traceback)\n\n    def __copy__(self):\n        cls, args = self.__reduce__()\n        return cls(*args)\n\n    def ready(self):\n        return True\n\n    def get(self, timeout=None, propagate=True,\n            disable_sync_subtasks=True, **kwargs):\n        if disable_sync_subtasks:\n"
+  },
+  "files": [
+    {
+      "filename": "celery/result.py",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 4,
+      "patch": "@@ -74,10 +74,8 @@\n     @classmethod\n     def restore(cls, id, backend=None, app=None):\n         \"\"\"Restore previously saved group result.\"\"\"\n-        app = app or (\n-            cls.app if not isinstance(cls.app, property) else current_app\n-        )\n-        backend = backend or app.backend\n+        app = app or cls.app\n+        backend = backend or (app.backend if app else current_app.backend)\n         return backend.restore_group(id)\n \n \n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "celery/result.py",
+      "line_start": 77,
+      "line_end": 78,
+      "locations": [
+        {
+          "file_path": "celery/result.py",
+          "line_start": 77,
+          "line_end": 78
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Fix current_app fallback in GroupResult.restore()",
+      "cwe": null,
+      "why": "when cls.app is a property, app becomes the property object (truthy), so the current_app fallback never runs and app.backend fails"
+    }
+  ]
+}

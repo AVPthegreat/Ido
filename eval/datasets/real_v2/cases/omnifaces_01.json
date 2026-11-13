@@ -1,0 +1,52 @@
+{
+  "case_id": "omnifaces_01",
+  "group": "resource",
+  "split": "heldout",
+  "bug_type": "OmniFaces: Forged combined-resource IDs and related output/push boundaries",
+  "language": "java",
+  "provenance": "real-world: https://github.com/omnifaces/omnifaces/commit/a52b92461cf39d983f51ce8724fe7e6b944073e4 (GHSA-fp43-vj7g-pg92, CVE-2026-102695); reversed fix (head = the code before the fix); license NOASSERTION; excerpt",
+  "source": {
+    "repo": "omnifaces/omnifaces",
+    "commit_url": "https://github.com/omnifaces/omnifaces/commit/a52b92461cf39d983f51ce8724fe7e6b944073e4",
+    "advisory": "GHSA-fp43-vj7g-pg92",
+    "cve": "CVE-2026-102695",
+    "license": "NOASSERTION",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update SourceMapResourceHandler.java",
+  "pr_description": "",
+  "base_files": {
+    "src/main/java/org/omnifaces/resourcehandler/SourceMapResourceHandler.java": " * extension. In case you need a different pattern, e.g. <code>sourcemaps/*.map</code>, then you can set that via the\n * {@value org.omnifaces.resourcehandler.SourceMapResourceHandler#PARAM_NAME_SOURCE_MAP_PATTERN} context parameter.\n * <pre>\n * &lt;context-param&gt;\n *     &lt;param-name&gt;org.omnifaces.SOURCE_MAP_RESOURCE_HANDLER_PATTERN&lt;/param-name&gt;\n *     &lt;param-value&gt;sourcemaps/*.map&lt;/param-value&gt;\n * &lt;/context-param&gt;\n * </pre>\n * <p>\n * Note that the <code>SourceMap</code> response header will only be set when the target source map file actually exists.\n *\n * @author Bauke Scholtz\n * @since 3.1\n */\npublic class SourceMapResourceHandler extends DefaultResourceHandler {\n\n\t/** The context parameter name to configure the source map pattern. */\n\tpublic static final String PARAM_NAME_SOURCE_MAP_PATTERN =\n\t\t\"org.omnifaces.SOURCE_MAP_RESOURCE_HANDLER_PATTERN\";\n\n\tprivate static final Map<ResourceIdentifier, String> SOURCE_MAPS = new ConcurrentHashMap<>();\n\n\tprivate static final String DEFAULT_SOURCE_MAP_PATTERN = \"*.map\";\n\tprivate static final String EXTENSION_JS = \".js\";\n\tprivate static final String EXTENSION_CSS = \".css\";\n\tprivate static final String HEADER_SOURCE_MAP = \"SourceMap\";\n\n\tprivate String sourceMapPattern;\n\n\tpublic SourceMapResourceHandler(ResourceHandler wrapped) {\n\t\tsuper(wrapped);\n\t\tsourceMapPattern = getInitParameterOrDefault(PARAM_NAME_SOURCE_MAP_PATTERN, DEFAULT_SOURCE_MAP_PATTERN);\n\t}\n\n\t@Override\n\tpublic Resource decorateResource(Resource resource, String resourceName, String libraryName) {\n\t\tif (resource == null) {\n\t\t\treturn null;\n\t\t}\n\n\t\tResourceIdentifier resourceIdentifier = new ResourceIdentifier(libraryName, resourceName);\n\t\tString cachedSourceMap = SOURCE_MAPS.get(resourceIdentifier);\n\t\tString sourceMap = cachedSourceMap != null ? cachedSourceMap : computeSourceMap(resourceIdentifier);\n\n\t\tif (cachedSourceMap == null && !sourceMap.isEmpty()) {\n\t\t\tSOURCE_MAPS.put(resourceIdentifier, sourceMap); // Only resources which actually have a source map are cached, so that arbitrary resource names cannot grow the cache unbounded.\n\t\t}\n\n\t\treturn super.decorateResource(sourceMap.isEmpty() ? resource : new ResourceWrapper(resource) {\n\t\t\t@Override\n\t\t\tpublic Map<String, String> getResponseHeaders() {\n\t\t\t\tMap<String, String> responseHeaders = super.getResponseHeaders();\n\t\t\t\tresponseHeaders.put(HEADER_SOURCE_MAP, sourceMap);\n\t\t\t\treturn responseHeaders;\n\t\t\t}\n\t\t}, resourceName, libraryName);\n\t}\n\n\tprivate String computeSourceMap(ResourceIdentifier resourceIdentifier) {\n\t\tif (endsWithOneOf(resourceIdentifier.getName(), EXTENSION_JS, EXTENSION_CSS)) {\n\t\t\tResource sourceMapResource = createResource(sourceMapPattern.replace(\"*\", resourceIdentifier.getName()), resourceIdentifier.getLibrary());\n\n\t\t\tif (sourceMapResource != null) {\n\t\t\t\treturn sourceMapResource.getRequestPath();\n\t\t\t}\n\t\t}\n\n\t\treturn \"\";\n\t}\n\n}"
+  },
+  "head_files": {
+    "src/main/java/org/omnifaces/resourcehandler/SourceMapResourceHandler.java": " * extension. In case you need a different pattern, e.g. <code>sourcemaps/*.map</code>, then you can set that via the\n * {@value org.omnifaces.resourcehandler.SourceMapResourceHandler#PARAM_NAME_SOURCE_MAP_PATTERN} context parameter.\n * <pre>\n * &lt;context-param&gt;\n *     &lt;param-name&gt;org.omnifaces.SOURCE_MAP_RESOURCE_HANDLER_PATTERN&lt;/param-name&gt;\n *     &lt;param-value&gt;sourcemaps/*.map&lt;/param-value&gt;\n * &lt;/context-param&gt;\n * </pre>\n * <p>\n * Note that the <code>SourceMap</code> response header will only be set when the target source map file actually exists.\n *\n * @author Bauke Scholtz\n * @since 3.1\n */\npublic class SourceMapResourceHandler extends DefaultResourceHandler {\n\n\t/** The context parameter name to configure the source map pattern. */\n\tpublic static final String PARAM_NAME_SOURCE_MAP_PATTERN =\n\t\t\"org.omnifaces.SOURCE_MAP_RESOURCE_HANDLER_PATTERN\";\n\n\tprivate static final Map<ResourceIdentifier, String> SOURCE_MAPS = new ConcurrentHashMap<>();\n\n\tprivate static final String DEFAULT_SOURCE_MAP_PATTERN = \"*.map\";\n\tprivate static final String EXTENSION_JS = \".js\";\n\tprivate static final String EXTENSION_CSS = \".css\";\n\tprivate static final String HEADER_SOURCE_MAP = \"SourceMap\";\n\n\tprivate String sourceMapPattern;\n\n\tpublic SourceMapResourceHandler(ResourceHandler wrapped) {\n\t\tsuper(wrapped);\n\t\tsourceMapPattern = getInitParameterOrDefault(PARAM_NAME_SOURCE_MAP_PATTERN, DEFAULT_SOURCE_MAP_PATTERN);\n\t}\n\n\t@Override\n\tpublic Resource decorateResource(Resource resource, String resourceName, String libraryName) {\n\t\tif (resource == null) {\n\t\t\treturn null;\n\t\t}\n\n\t\tString sourceMap = SOURCE_MAPS.computeIfAbsent(new ResourceIdentifier(libraryName, resourceName), this::computeSourceMap);\n\n\t\treturn super.decorateResource(sourceMap.isEmpty() ? resource : new ResourceWrapper(resource) {\n\t\t\t@Override\n\t\t\tpublic Map<String, String> getResponseHeaders() {\n\t\t\t\tMap<String, String> responseHeaders = super.getResponseHeaders();\n\t\t\t\tresponseHeaders.put(HEADER_SOURCE_MAP, sourceMap);\n\t\t\t\treturn responseHeaders;\n\t\t\t}\n\t\t}, resourceName, libraryName);\n\t}\n\n\tprivate String computeSourceMap(ResourceIdentifier resourceIdentifier) {\n\t\tif (endsWithOneOf(resourceIdentifier.getName(), EXTENSION_JS, EXTENSION_CSS)) {\n\t\t\tResource sourceMapResource = createResource(sourceMapPattern.replace(\"*\", resourceIdentifier.getName()), resourceIdentifier.getLibrary());\n\n\t\t\tif (sourceMapResource != null) {\n\t\t\t\treturn sourceMapResource.getRequestPath();\n\t\t\t}\n\t\t}\n\n\t\treturn \"\";\n\t}\n\n}"
+  },
+  "files": [
+    {
+      "filename": "src/main/java/org/omnifaces/resourcehandler/SourceMapResourceHandler.java",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 7,
+      "patch": "@@ -38,13 +38,7 @@\n \t\t\treturn null;\n \t\t}\n \n-\t\tResourceIdentifier resourceIdentifier = new ResourceIdentifier(libraryName, resourceName);\n-\t\tString cachedSourceMap = SOURCE_MAPS.get(resourceIdentifier);\n-\t\tString sourceMap = cachedSourceMap != null ? cachedSourceMap : computeSourceMap(resourceIdentifier);\n-\n-\t\tif (cachedSourceMap == null && !sourceMap.isEmpty()) {\n-\t\t\tSOURCE_MAPS.put(resourceIdentifier, sourceMap); // Only resources which actually have a source map are cached, so that arbitrary resource names cannot grow the cache unbounded.\n-\t\t}\n+\t\tString sourceMap = SOURCE_MAPS.computeIfAbsent(new ResourceIdentifier(libraryName, resourceName), this::computeSourceMap);\n \n \t\treturn super.decorateResource(sourceMap.isEmpty() ? resource : new ResourceWrapper(resource) {\n \t\t\t@Override\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/main/java/org/omnifaces/resourcehandler/SourceMapResourceHandler.java",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "src/main/java/org/omnifaces/resourcehandler/SourceMapResourceHandler.java",
+          "line_start": 41,
+          "line_end": 41
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "OmniFaces: Forged combined-resource IDs and related output/push boundaries",
+      "cwe": "CWE-79,CWE-345,CWE-770,CWE-862",
+      "why": "caches every requested resource name in SOURCE_MAPS via computeIfAbsent, so arbitrary names grow the cache without bound"
+    }
+  ]
+}

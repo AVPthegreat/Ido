@@ -1,0 +1,52 @@
+{
+  "case_id": "markdown_01",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "gomarkdown/markdown IsSafeURL panics on short URLs",
+  "language": "go",
+  "provenance": "real-world: https://github.com/gomarkdown/markdown/commit/61af6e1e69710c5ca13cfbaaaa1bc11bc763a8a9 (GHSA-cv23-7vc5-jfh7, CVE-2026-102941); reversed fix (head = the code before the fix); license NOASSERTION; excerpt",
+  "source": {
+    "repo": "gomarkdown/markdown",
+    "commit_url": "https://github.com/gomarkdown/markdown/commit/61af6e1e69710c5ca13cfbaaaa1bc11bc763a8a9",
+    "advisory": "GHSA-cv23-7vc5-jfh7",
+    "cve": "CVE-2026-102941",
+    "license": "NOASSERTION",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update parser.go",
+  "pr_description": "",
+  "base_files": {
+    "parser/parser.go": "\tif r == utf8.RuneError {\n\t\treturn false\n\t}\n\treturn unicode.IsPunct(r)\n}\n\n// IsSpace returns true if c is a white-space character\nfunc IsSpace(c byte) bool {\n\treturn c == ' ' || c == '\\t' || c == '\\n' || c == '\\r' || c == '\\f' || c == '\\v'\n}\n\n// IsLetter returns true if c is ascii letter\nfunc IsLetter(c byte) bool {\n\treturn (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')\n}\n\n// IsAlnum returns true if c is a digit or letter\n// TODO: check when this is looking for ASCII alnum and when it should use unicode\nfunc IsAlnum(c byte) bool {\n\treturn (c >= '0' && c <= '9') || IsLetter(c)\n}\n\nvar URIs = [][]byte{\n\t[]byte(\"http://\"),\n\t[]byte(\"https://\"),\n\t[]byte(\"ftp://\"),\n\t[]byte(\"mailto:\"),\n}\n\nvar Paths = [][]byte{\n\t[]byte(\"/\"),\n\t[]byte(\"./\"),\n\t[]byte(\"../\"),\n}\n\n// IsSafeURL returns true if url starts with one of the valid schemes or is a relative path.\nfunc IsSafeURL(url []byte) bool {\n\tnLink := len(url)\n\tfor _, path := range Paths {\n\t\tnPath := len(path)\n\t\t// Length must be checked before slicing; short urls (empty, \".\", \"..\")\n\t\t// are shorter than some path prefixes and would panic on url[:nPath].\n\t\t// See GHSA-cv23-7vc5-jfh7.\n\t\tif nLink < nPath {\n\t\t\tcontinue\n\t\t}\n\t\tif bytes.Equal(url[:nPath], path) {\n\t\t\tif nLink == nPath {\n\t\t\t\treturn true\n\t\t\t} else if IsAlnum(url[nPath]) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t}\n\t}\n\n\tfor _, prefix := range URIs {\n\t\t// TODO: handle unicode here\n\t\t// case-insensitive prefix test\n\t\tnPrefix := len(prefix)\n\t\tif nLink > nPrefix {\n\t\t\tlinkPrefix := bytes.ToLower(url[:nPrefix])\n\t\t\tif bytes.Equal(linkPrefix, prefix) && IsAlnum(url[nPrefix]) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t}\n\t}\n\n\treturn false\n}\n\n// TODO: this is not used\n// Replace tab characters with spaces, aligning to the next TAB_SIZE column.\n// always ends output with a newline\n/*\nfunc expandTabs(out *bytes.Buffer, line []byte, tabSize int) {\n\t// first, check for common cases: no tabs, or only tabs at beginning of line\n\ti, prefix := 0, 0\n\tslowcase := false\n\tfor i = 0; i < len(line); i++ {\n\t\tif line[i] == '\\t' {\n\t\t\tif prefix == i {\n\t\t\t\tprefix++\n\t\t\t} else {\n\t\t\t\tslowcase = true\n\t\t\t\tbreak\n\t\t\t}\n\t\t}\n"
+  },
+  "head_files": {
+    "parser/parser.go": "\tif r == utf8.RuneError {\n\t\treturn false\n\t}\n\treturn unicode.IsPunct(r)\n}\n\n// IsSpace returns true if c is a white-space character\nfunc IsSpace(c byte) bool {\n\treturn c == ' ' || c == '\\t' || c == '\\n' || c == '\\r' || c == '\\f' || c == '\\v'\n}\n\n// IsLetter returns true if c is ascii letter\nfunc IsLetter(c byte) bool {\n\treturn (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')\n}\n\n// IsAlnum returns true if c is a digit or letter\n// TODO: check when this is looking for ASCII alnum and when it should use unicode\nfunc IsAlnum(c byte) bool {\n\treturn (c >= '0' && c <= '9') || IsLetter(c)\n}\n\nvar URIs = [][]byte{\n\t[]byte(\"http://\"),\n\t[]byte(\"https://\"),\n\t[]byte(\"ftp://\"),\n\t[]byte(\"mailto:\"),\n}\n\nvar Paths = [][]byte{\n\t[]byte(\"/\"),\n\t[]byte(\"./\"),\n\t[]byte(\"../\"),\n}\n\n// IsSafeURL returns true if url starts with one of the valid schemes or is a relative path.\nfunc IsSafeURL(url []byte) bool {\n\tnLink := len(url)\n\tfor _, path := range Paths {\n\t\tnPath := len(path)\n\t\tlinkPrefix := url[:nPath]\n\t\tif nLink >= nPath && bytes.Equal(linkPrefix, path) {\n\t\t\tif nLink == nPath {\n\t\t\t\treturn true\n\t\t\t} else if IsAlnum(url[nPath]) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t}\n\t}\n\n\tfor _, prefix := range URIs {\n\t\t// TODO: handle unicode here\n\t\t// case-insensitive prefix test\n\t\tnPrefix := len(prefix)\n\t\tif nLink > nPrefix {\n\t\t\tlinkPrefix := bytes.ToLower(url[:nPrefix])\n\t\t\tif bytes.Equal(linkPrefix, prefix) && IsAlnum(url[nPrefix]) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t}\n\t}\n\n\treturn false\n}\n\n// TODO: this is not used\n// Replace tab characters with spaces, aligning to the next TAB_SIZE column.\n// always ends output with a newline\n/*\nfunc expandTabs(out *bytes.Buffer, line []byte, tabSize int) {\n\t// first, check for common cases: no tabs, or only tabs at beginning of line\n\ti, prefix := 0, 0\n\tslowcase := false\n\tfor i = 0; i < len(line); i++ {\n\t\tif line[i] == '\\t' {\n\t\t\tif prefix == i {\n\t\t\t\tprefix++\n\t\t\t} else {\n\t\t\t\tslowcase = true\n\t\t\t\tbreak\n\t\t\t}\n\t\t}\n"
+  },
+  "files": [
+    {
+      "filename": "parser/parser.go",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 7,
+      "patch": "@@ -38,13 +38,8 @@\n \tnLink := len(url)\n \tfor _, path := range Paths {\n \t\tnPath := len(path)\n-\t\t// Length must be checked before slicing; short urls (empty, \".\", \"..\")\n-\t\t// are shorter than some path prefixes and would panic on url[:nPath].\n-\t\t// See GHSA-cv23-7vc5-jfh7.\n-\t\tif nLink < nPath {\n-\t\t\tcontinue\n-\t\t}\n-\t\tif bytes.Equal(url[:nPath], path) {\n+\t\tlinkPrefix := url[:nPath]\n+\t\tif nLink >= nPath && bytes.Equal(linkPrefix, path) {\n \t\t\tif nLink == nPath {\n \t\t\t\treturn true\n \t\t\t} else if IsAlnum(url[nPath]) {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "parser/parser.go",
+      "line_start": 41,
+      "line_end": 42,
+      "locations": [
+        {
+          "file_path": "parser/parser.go",
+          "line_start": 41,
+          "line_end": 42
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "gomarkdown/markdown IsSafeURL panics on short URLs",
+      "cwe": "CWE-125",
+      "why": "slices url[:nPath] before checking the length, panicking on URLs shorter than a path prefix"
+    }
+  ]
+}

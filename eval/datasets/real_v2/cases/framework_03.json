@@ -1,0 +1,53 @@
+{
+  "case_id": "framework_03",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "[12.x] Fix XSS in debug page's \"copy request URL\"",
+  "language": "php",
+  "provenance": "real-world: https://github.com/laravel/framework/commit/6b58a9f885ae8b1da98fef65459e07dbeed635bf (bug-fix PR https://github.com/laravel/framework/pull/62418); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "laravel/framework",
+    "commit_url": "https://github.com/laravel/framework/commit/6b58a9f885ae8b1da98fef65459e07dbeed635bf",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/laravel/framework/pull/62418"
+  },
+  "pr_title": "Update request-url.blade.php",
+  "pr_description": "",
+  "base_files": {
+    "src/Illuminate/Foundation/resources/exceptions/renderer/components/request-url.blade.php": "@props(['exception', 'request'])\n\n<div\n    x-data=\"{\n        copied: false,\n        async copyToClipboard() {\n            try {\n                await window.copyToClipboard({{ Illuminate\\Support\\Js::from($request->fullUrl()) }});\n                this.copied = true;\n                setTimeout(() => { this.copied = false }, 3000);\n            } catch (err) {\n                console.error('Failed to copy the requestURL: ', err);\n            }\n        }\n    }\"\n    {{ $attributes->merge(['class' => \"bg-white dark:bg-[#1a1a1a] border border-neutral-200 dark:border-white/10 rounded-lg flex items-center justify-between h-10 px-2 shadow-xs\"]) }}\n>\n    <div class=\"flex items-center gap-3 w-full\">\n        <x-laravel-exceptions-renderer::badge type=\"error\" variant=\"solid\">\n            <x-laravel-exceptions-renderer::icons.alert class=\"w-2.5 h-2.5\" />\n            {{ $exception->httpStatusCode() }}\n        </x-laravel-exceptions-renderer::badge>\n        <x-laravel-exceptions-renderer::http-method method=\"{{ $request->method() }}\" />\n        <div class=\"flex-1 text-sm font-light truncate text-neutral-950 dark:text-white\">\n            <span data-tippy-content=\"{{ $request->fullUrl() }}\">\n                {{ $request->fullUrl() }}\n            </span>\n        </div>\n        <button\n            x-cloak\n            @click=\"copyToClipboard()\"\n            @class([\n                \"rounded-md w-6 h-6 flex flex-shrink-0 items-center justify-center cursor-pointer border transition-colors duration-200 ease-in-out\",\n                \"bg-white/5 border-neutral-200 hover:bg-neutral-100 dark:bg-white/5 dark:border-white/10 dark:hover:bg-white/10\",\n            ])\n        >\n            <x-laravel-exceptions-renderer::icons.copy class=\"w-3 h-3 text-neutral-400\" x-show=\"!copied\" />\n            <x-laravel-exceptions-renderer::icons.check class=\"w-3 h-3 text-emerald-500\" x-show=\"copied\" />\n        </button>\n    </div>\n</div>\n"
+  },
+  "head_files": {
+    "src/Illuminate/Foundation/resources/exceptions/renderer/components/request-url.blade.php": "@props(['exception', 'request'])\n\n<div\n    x-data=\"{\n        copied: false,\n        async copyToClipboard() {\n            try {\n                await window.copyToClipboard('{{ $request->fullUrl() }}');\n                this.copied = true;\n                setTimeout(() => { this.copied = false }, 3000);\n            } catch (err) {\n                console.error('Failed to copy the requestURL: ', err);\n            }\n        }\n    }\"\n    {{ $attributes->merge(['class' => \"bg-white dark:bg-[#1a1a1a] border border-neutral-200 dark:border-white/10 rounded-lg flex items-center justify-between h-10 px-2 shadow-xs\"]) }}\n>\n    <div class=\"flex items-center gap-3 w-full\">\n        <x-laravel-exceptions-renderer::badge type=\"error\" variant=\"solid\">\n            <x-laravel-exceptions-renderer::icons.alert class=\"w-2.5 h-2.5\" />\n            {{ $exception->httpStatusCode() }}\n        </x-laravel-exceptions-renderer::badge>\n        <x-laravel-exceptions-renderer::http-method method=\"{{ $request->method() }}\" />\n        <div class=\"flex-1 text-sm font-light truncate text-neutral-950 dark:text-white\">\n            <span data-tippy-content=\"{{ $request->fullUrl() }}\">\n                {{ $request->fullUrl() }}\n            </span>\n        </div>\n        <button\n            x-cloak\n            @click=\"copyToClipboard()\"\n            @class([\n                \"rounded-md w-6 h-6 flex flex-shrink-0 items-center justify-center cursor-pointer border transition-colors duration-200 ease-in-out\",\n                \"bg-white/5 border-neutral-200 hover:bg-neutral-100 dark:bg-white/5 dark:border-white/10 dark:hover:bg-white/10\",\n            ])\n        >\n            <x-laravel-exceptions-renderer::icons.copy class=\"w-3 h-3 text-neutral-400\" x-show=\"!copied\" />\n            <x-laravel-exceptions-renderer::icons.check class=\"w-3 h-3 text-emerald-500\" x-show=\"copied\" />\n        </button>\n    </div>\n</div>\n"
+  },
+  "files": [
+    {
+      "filename": "src/Illuminate/Foundation/resources/exceptions/renderer/components/request-url.blade.php",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -5,7 +5,7 @@\n         copied: false,\n         async copyToClipboard() {\n             try {\n-                await window.copyToClipboard({{ Illuminate\\Support\\Js::from($request->fullUrl()) }});\n+                await window.copyToClipboard('{{ $request->fullUrl() }}');\n                 this.copied = true;\n                 setTimeout(() => { this.copied = false }, 3000);\n             } catch (err) {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/Illuminate/Foundation/resources/exceptions/renderer/components/request-url.blade.php",
+      "line_start": 8,
+      "line_end": 8,
+      "locations": [
+        {
+          "file_path": "src/Illuminate/Foundation/resources/exceptions/renderer/components/request-url.blade.php",
+          "line_start": 8,
+          "line_end": 8
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "[12.x] Fix XSS in debug page's \"copy request URL\"",
+      "cwe": null,
+      "why": "echoes the request URL inside a JS string literal with HTML escaping only, allowing script injection in the debug page"
+    }
+  ]
+}

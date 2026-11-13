@@ -1,0 +1,52 @@
+{
+  "case_id": "jupyterserver_02",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Insertion of Sensitive Information into Log File in Jupyter notebook",
+  "language": "python",
+  "provenance": "real-world: https://github.com/jupyter-server/jupyter_server/commit/a5683aca0b0e412672ac6218d09f74d44ca0de5a (GHSA-p737-p57g-4cpr, CVE-2022-24757); reversed fix (head = vulnerable parent); license BSD-3-Clause; excerpt",
+  "source": {
+    "repo": "jupyter-server/jupyter_server",
+    "commit_url": "https://github.com/jupyter-server/jupyter_server/commit/a5683aca0b0e412672ac6218d09f74d44ca0de5a",
+    "advisory": "GHSA-p737-p57g-4cpr",
+    "cve": "CVE-2022-24757",
+    "license": "BSD-3-Clause",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update log.py",
+  "pr_description": "",
+  "base_files": {
+    "jupyter_server/log.py": "\ndef log_request(handler):\n    \"\"\"log a bit more information about each request than tornado's default\n\n    - move static file get success to debug-level (reduces noise)\n    - get proxied IP instead of proxy IP\n    - log referer for redirect and failed requests\n    - log user-agent for failed requests\n    \"\"\"\n    status = handler.get_status()\n    request = handler.request\n    try:\n        logger = handler.log\n    except AttributeError:\n        logger = access_log\n\n    if status < 300 or status == 304:\n        # Successes (or 304 FOUND) are debug-level\n        log_method = logger.debug\n    elif status < 400:\n        log_method = logger.info\n    elif status < 500:\n        log_method = logger.warning\n    else:\n        log_method = logger.error\n\n    request_time = 1000.0 * handler.request.request_time()\n    ns = dict(\n        status=status,\n        method=request.method,\n        ip=request.remote_ip,\n        uri=request.uri,\n        request_time=request_time,\n    )\n    msg = \"{status} {method} {uri} ({ip}) {request_time:.2f}ms\"\n    if status >= 400:\n        # log bad referers\n        ns[\"referer\"] = request.headers.get(\"Referer\", \"None\")\n        msg = msg + \" referer={referer}\"\n    if status >= 500 and status != 502:\n        # Log a subset of the headers if it caused an error.\n        headers = {}\n        for header in ['Host', 'Accept', 'Referer', 'User-Agent']:\n            if header in request.headers:\n                headers[header] = request.headers[header]\n        log_method(json.dumps(headers, indent=2))\n    log_method(msg.format(**ns))\n    prometheus_log_method(handler)\n"
+  },
+  "head_files": {
+    "jupyter_server/log.py": "\ndef log_request(handler):\n    \"\"\"log a bit more information about each request than tornado's default\n\n    - move static file get success to debug-level (reduces noise)\n    - get proxied IP instead of proxy IP\n    - log referer for redirect and failed requests\n    - log user-agent for failed requests\n    \"\"\"\n    status = handler.get_status()\n    request = handler.request\n    try:\n        logger = handler.log\n    except AttributeError:\n        logger = access_log\n\n    if status < 300 or status == 304:\n        # Successes (or 304 FOUND) are debug-level\n        log_method = logger.debug\n    elif status < 400:\n        log_method = logger.info\n    elif status < 500:\n        log_method = logger.warning\n    else:\n        log_method = logger.error\n\n    request_time = 1000.0 * handler.request.request_time()\n    ns = dict(\n        status=status,\n        method=request.method,\n        ip=request.remote_ip,\n        uri=request.uri,\n        request_time=request_time,\n    )\n    msg = \"{status} {method} {uri} ({ip}) {request_time:.2f}ms\"\n    if status >= 400:\n        # log bad referers\n        ns[\"referer\"] = request.headers.get(\"Referer\", \"None\")\n        msg = msg + \" referer={referer}\"\n    if status >= 500 and status != 502:\n        # log all headers if it caused an error\n        log_method(json.dumps(dict(request.headers), indent=2))\n    log_method(msg.format(**ns))\n    prometheus_log_method(handler)\n"
+  },
+  "files": [
+    {
+      "filename": "jupyter_server/log.py",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 6,
+      "patch": "@@ -38,11 +38,7 @@\n         ns[\"referer\"] = request.headers.get(\"Referer\", \"None\")\n         msg = msg + \" referer={referer}\"\n     if status >= 500 and status != 502:\n-        # Log a subset of the headers if it caused an error.\n-        headers = {}\n-        for header in ['Host', 'Accept', 'Referer', 'User-Agent']:\n-            if header in request.headers:\n-                headers[header] = request.headers[header]\n-        log_method(json.dumps(headers, indent=2))\n+        # log all headers if it caused an error\n+        log_method(json.dumps(dict(request.headers), indent=2))\n     log_method(msg.format(**ns))\n     prometheus_log_method(handler)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "jupyter_server/log.py",
+      "line_start": 41,
+      "line_end": 42,
+      "locations": [
+        {
+          "file_path": "jupyter_server/log.py",
+          "line_start": 41,
+          "line_end": 42
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Insertion of Sensitive Information into Log File in Jupyter notebook",
+      "cwe": "CWE-532",
+      "why": "Insertion of Sensitive Information into Log File in Jupyter notebook"
+    }
+  ]
+}

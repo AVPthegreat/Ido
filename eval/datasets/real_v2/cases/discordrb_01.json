@@ -1,0 +1,57 @@
+{
+  "case_id": "discordrb_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "discordrb OS Command Injection vulnerability",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/shardlab/discordrb/commit/91e13043ffa89227c3fcdc3408f06da237d28c95 (GHSA-8832-4mm5-x2r6, CVE-2023-28102); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "shardlab/discordrb",
+    "commit_url": "https://github.com/shardlab/discordrb/commit/91e13043ffa89227c3fcdc3408f06da237d28c95",
+    "advisory": "GHSA-8832-4mm5-x2r6",
+    "cve": "CVE-2023-28102",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update encoder.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/discordrb/voice/encoder.rb": "module Discordrb::Voice\n  # This class conveniently abstracts opus and ffmpeg/avconv, for easy implementation of voice sending. It's not very\n  # useful for most users, but I guess it can be useful sometimes.\n  class Encoder\n    # Whether or not avconv should be used instead of ffmpeg. If possible, it is recommended to use ffmpeg instead,\n    # as it is better supported.\n    # @return [true, false] whether avconv should be used instead of ffmpeg.\n    attr_accessor :use_avconv\n\n    # @see VoiceBot#filter_volume=\n    # @return [Integer] the volume used as a filter to ffmpeg/avconv.\n    attr_accessor :filter_volume\n\n    # Create a new encoder\n    def initialize\n      sample_rate = 48_000\n      frame_size = 960\n      channels = 2\n      @filter_volume = 1\n\n      raise LoadError, 'Opus unavailable - voice not supported! Please install opus for voice support to work.' unless OPUS_AVAILABLE\n\n      @opus = Opus::Encoder.new(sample_rate, frame_size, channels)\n    end\n\n    # Set the opus encoding bitrate\n    # @param value [Integer] The new bitrate to use, in bits per second (so 64000 if you want 64 kbps)\n    def bitrate=(value)\n      @opus.bitrate = value\n    end\n\n    # Encodes the given buffer using opus.\n    # @param buffer [String] An unencoded PCM (s16le) buffer.\n    # @return [String] A buffer encoded using opus.\n    def encode(buffer)\n      @opus.encode(buffer, 1920)\n    end\n\n    # One frame of complete silence Opus encoded\n    OPUS_SILENCE = [0xF8, 0xFF, 0xFE].pack('C*').freeze\n\n    # Adjusts the volume of a given buffer of s16le PCM data.\n    # @param buf [String] An unencoded PCM (s16le) buffer.\n    # @param mult [Float] The volume multiplier, 1 for same volume.\n    # @return [String] The buffer with adjusted volume, s16le again\n    def adjust_volume(buf, mult)\n      # We don't need to adjust anything if the buf is nil so just return in that case\n      return unless buf\n\n      # buf is s16le so use 's<' for signed, 16 bit, LE\n      result = buf.unpack('s<*').map do |sample|\n        sample *= mult\n\n        # clamp to s16 range\n        [32_767, [-32_768, sample].max].min\n      end\n\n      # After modification, make it s16le again\n      result.pack('s<*')\n    end\n\n    # Encodes a given file (or rather, decodes it) using ffmpeg. This accepts pretty much any format, even videos with\n    # an audio track. For a list of supported formats, see https://ffmpeg.org/general.html#Audio-Codecs. It even accepts\n    # URLs, though encoding them is pretty slow - I recommend to make a stream of it and then use {#encode_io} instead.\n    # @param file [String] The path or URL to encode.\n    # @param options [String] ffmpeg options to pass after the -i flag\n    # @return [IO] the audio, encoded as s16le PCM\n    def encode_file(file, options = '')\n      command = ffmpeg_command(input: file, options: options)\n      IO.popen(command)\n    end\n\n    # Encodes an arbitrary IO audio stream using ffmpeg. Accepts pretty much any media format, even videos with audio\n    # tracks. For a list of supported audio formats, see https://ffmpeg.org/general.html#Audio-Codecs.\n    # @param io [IO] The stream to encode.\n    # @param options [String] ffmpeg options to pass after the -i flag\n    # @return [IO] the audio, encoded as s16le PCM\n    def encode_io(io, options = '')\n      command = ffmpeg_command(options: options)\n      IO.popen(command, in: io)\n    end\n\n    private\n\n    def ffmpeg_command(input: '-', options: null)\n      [\n        @use_avconv ? 'avconv' : 'ffmpeg',\n        '-loglevel', '0',\n        '-i', input,\n        '-f', 's16le',\n        '-ar', '48000',\n        '-ac', '2',\n        'pipe:1',\n        filter_volume_argument,\n      ].concat(options.split).reject {|segment| segment.nil? || segment == '' }\n    end\n\n    def filter_volume_argument\n      return '' if @filter_volume == 1\n\n      @use_avconv ? \"-vol #{(@filter_volume * 256).ceil}\" : \"-af volume=#{@filter_volume}\"\n    end\n  end\nend\n"
+  },
+  "head_files": {
+    "lib/discordrb/voice/encoder.rb": "module Discordrb::Voice\n  # This class conveniently abstracts opus and ffmpeg/avconv, for easy implementation of voice sending. It's not very\n  # useful for most users, but I guess it can be useful sometimes.\n  class Encoder\n    # Whether or not avconv should be used instead of ffmpeg. If possible, it is recommended to use ffmpeg instead,\n    # as it is better supported.\n    # @return [true, false] whether avconv should be used instead of ffmpeg.\n    attr_accessor :use_avconv\n\n    # @see VoiceBot#filter_volume=\n    # @return [Integer] the volume used as a filter to ffmpeg/avconv.\n    attr_accessor :filter_volume\n\n    # Create a new encoder\n    def initialize\n      sample_rate = 48_000\n      frame_size = 960\n      channels = 2\n      @filter_volume = 1\n\n      raise LoadError, 'Opus unavailable - voice not supported! Please install opus for voice support to work.' unless OPUS_AVAILABLE\n\n      @opus = Opus::Encoder.new(sample_rate, frame_size, channels)\n    end\n\n    # Set the opus encoding bitrate\n    # @param value [Integer] The new bitrate to use, in bits per second (so 64000 if you want 64 kbps)\n    def bitrate=(value)\n      @opus.bitrate = value\n    end\n\n    # Encodes the given buffer using opus.\n    # @param buffer [String] An unencoded PCM (s16le) buffer.\n    # @return [String] A buffer encoded using opus.\n    def encode(buffer)\n      @opus.encode(buffer, 1920)\n    end\n\n    # One frame of complete silence Opus encoded\n    OPUS_SILENCE = [0xF8, 0xFF, 0xFE].pack('C*').freeze\n\n    # Adjusts the volume of a given buffer of s16le PCM data.\n    # @param buf [String] An unencoded PCM (s16le) buffer.\n    # @param mult [Float] The volume multiplier, 1 for same volume.\n    # @return [String] The buffer with adjusted volume, s16le again\n    def adjust_volume(buf, mult)\n      # We don't need to adjust anything if the buf is nil so just return in that case\n      return unless buf\n\n      # buf is s16le so use 's<' for signed, 16 bit, LE\n      result = buf.unpack('s<*').map do |sample|\n        sample *= mult\n\n        # clamp to s16 range\n        [32_767, [-32_768, sample].max].min\n      end\n\n      # After modification, make it s16le again\n      result.pack('s<*')\n    end\n\n    # Encodes a given file (or rather, decodes it) using ffmpeg. This accepts pretty much any format, even videos with\n    # an audio track. For a list of supported formats, see https://ffmpeg.org/general.html#Audio-Codecs. It even accepts\n    # URLs, though encoding them is pretty slow - I recommend to make a stream of it and then use {#encode_io} instead.\n    # @param file [String] The path or URL to encode.\n    # @param options [String] ffmpeg options to pass after the -i flag\n    # @return [IO] the audio, encoded as s16le PCM\n    def encode_file(file, options = '')\n      command = \"#{ffmpeg_command} -loglevel 0 -i \\\"#{file}\\\" #{options} -f s16le -ar 48000 -ac 2 #{filter_volume_argument} pipe:1\"\n      IO.popen(command)\n    end\n\n    # Encodes an arbitrary IO audio stream using ffmpeg. Accepts pretty much any media format, even videos with audio\n    # tracks. For a list of supported audio formats, see https://ffmpeg.org/general.html#Audio-Codecs.\n    # @param io [IO] The stream to encode.\n    # @param options [String] ffmpeg options to pass after the -i flag\n    # @return [IO] the audio, encoded as s16le PCM\n    def encode_io(io, options = '')\n      command = \"#{ffmpeg_command} -loglevel 0 -i - #{options} -f s16le -ar 48000 -ac 2 #{filter_volume_argument} pipe:1\"\n      IO.popen(command, in: io)\n    end\n\n    private\n\n    def ffmpeg_command\n      @use_avconv ? 'avconv' : 'ffmpeg'\n    end\n\n    def filter_volume_argument\n      return '' if @filter_volume == 1\n\n      @use_avconv ? \"-vol #{(@filter_volume * 256).ceil}\" : \"-af volume=#{@filter_volume}\"\n    end\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "lib/discordrb/voice/encoder.rb",
+      "status": "modified",
+      "additions": 4,
+      "deletions": 13,
+      "patch": "@@ -66,7 +66,7 @@\n     # @param options [String] ffmpeg options to pass after the -i flag\n     # @return [IO] the audio, encoded as s16le PCM\n     def encode_file(file, options = '')\n-      command = ffmpeg_command(input: file, options: options)\n+      command = \"#{ffmpeg_command} -loglevel 0 -i \\\"#{file}\\\" #{options} -f s16le -ar 48000 -ac 2 #{filter_volume_argument} pipe:1\"\n       IO.popen(command)\n     end\n \n@@ -76,23 +76,14 @@\n     # @param options [String] ffmpeg options to pass after the -i flag\n     # @return [IO] the audio, encoded as s16le PCM\n     def encode_io(io, options = '')\n-      command = ffmpeg_command(options: options)\n+      command = \"#{ffmpeg_command} -loglevel 0 -i - #{options} -f s16le -ar 48000 -ac 2 #{filter_volume_argument} pipe:1\"\n       IO.popen(command, in: io)\n     end\n \n     private\n \n-    def ffmpeg_command(input: '-', options: null)\n-      [\n-        @use_avconv ? 'avconv' : 'ffmpeg',\n-        '-loglevel', '0',\n-        '-i', input,\n-        '-f', 's16le',\n-        '-ar', '48000',\n-        '-ac', '2',\n-        'pipe:1',\n-        filter_volume_argument,\n-      ].concat(options.split).reject {|segment| segment.nil? || segment == '' }\n+    def ffmpeg_command\n+      @use_avconv ? 'avconv' : 'ffmpeg'\n     end\n \n     def filter_volume_argument\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/discordrb/voice/encoder.rb",
+      "line_start": 69,
+      "line_end": 69,
+      "locations": [
+        {
+          "file_path": "lib/discordrb/voice/encoder.rb",
+          "line_start": 69,
+          "line_end": 69
+        },
+        {
+          "file_path": "lib/discordrb/voice/encoder.rb",
+          "line_start": 79,
+          "line_end": 79
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "discordrb OS Command Injection vulnerability",
+      "cwe": "CWE-78",
+      "why": "builds an ffmpeg shell string with the file name and options interpolated and passes it to IO.popen, allowing command injection"
+    }
+  ]
+}

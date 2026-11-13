@@ -1,0 +1,52 @@
+{
+  "case_id": "mysqlbinuuidrails_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "mysql-bunuuid-rails vulnerable to SQL injection",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/nedap/mysql-binuuid-rails/commit/9ae920951b46ff0163b16c55d744e89acb1036d4 (GHSA-6j63-35hj-vmcg, CVE-2018-18476); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "nedap/mysql-binuuid-rails",
+    "commit_url": "https://github.com/nedap/mysql-binuuid-rails/commit/9ae920951b46ff0163b16c55d744e89acb1036d4",
+    "advisory": "GHSA-6j63-35hj-vmcg",
+    "cve": "CVE-2018-18476",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update type.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/mysql-binuuid/type.rb": "module MySQLBinUUID\n  class InvalidUUID < StandardError; end\n\n  class Type < ActiveModel::Type::Binary\n    def type\n      :uuid\n    end\n\n    # Invoked when a value that is returned from the database needs to be\n    # displayed into something readable again.\n    def cast(value)\n      if value.is_a?(MySQLBinUUID::Type::Data)\n        # It could be a Data object, in which case we should add dashes to the\n        # string value from there.\n        add_dashes(value.to_s)\n      elsif value.is_a?(String) && value.encoding == Encoding::ASCII_8BIT\n        # We cannot unpack something that looks like a UUID, with or without\n        # dashes. Not entirely sure why ActiveRecord does a weird combination of\n        # cast and serialize before anything needs to be saved..\n        undashed_uuid = value.unpack(\"H*\")[0]\n        add_dashes(undashed_uuid.to_s)\n      else\n        super\n      end\n    end\n\n    # Invoked when the provided value needs to be serialized before storing\n    # it to the database.\n    def serialize(value)\n      return if value.nil?\n      undashed_uuid = strip_dashes(value)\n\n      # To avoid SQL injection, verify that it looks like a UUID. ActiveRecord\n      # does not explicity escape the Binary data type. escaping is implicit as\n      # the Binary data type always converts its value to a hex string.\n      unless valid_undashed_uuid?(undashed_uuid)\n        raise MySQLBinUUID::InvalidUUID, \"#{value} is not a valid UUID\"\n      end\n\n      Data.new(undashed_uuid)\n    end\n\n    # We're inheriting from the Binary type since ActiveRecord in that case\n    # will get the hex value. All we need to do to provide the hex value of the\n    # UUID, is to return the UUID without dashes. And because this inherits\n    # from Binary::Data, ActiveRecord will quote the hex value as required by\n    # the database to store it.\n    class Data < ActiveModel::Type::Binary::Data\n      def initialize(value)\n        @value = value\n      end\n\n      def hex\n        @value\n      end\n    end\n\n  private\n\n    # A UUID consists of 5 groups of characters.\n    #   8 chars - 4 chars - 4 chars - 4 chars - 12 characters\n    #\n    # This function re-introduces the dashes since we removed them during\n    # serialization, so:\n    #\n    #   add_dashes(\"2b4a233152694c6e9d1e098804ab812b\")\n    #     => \"2b4a2331-5269-4c6e-9d1e-098804ab812b\"\n    #\n    def add_dashes(uuid)\n      return uuid if uuid =~ /\\-/\n      [uuid[0..7], uuid[8..11], uuid[12..15], uuid[16..19], uuid[20..-1]].join(\"-\")\n    end\n\n    # A UUID has 4 dashes is displayed with 4 dashes at the same place all\n    # the time. So they don't add anything semantically. We can safely remove\n    # them before storing to the database, and re-add them whenever we\n    # retrieved a value from the database.\n    #\n    #   strip_dashes(\"2b4a2331-5269-4c6e-9d1e-098804ab812b\")\n    #     => \"2b4a233152694c6e9d1e098804ab812b\"\n    #\n    def strip_dashes(uuid)\n      uuid.delete(\"-\")\n    end\n\n    # Verify that the undashed version of a UUID only contains characters that\n    # represent a hexadecimal value.\n    def valid_undashed_uuid?(value)\n      value =~ /\\A[[:xdigit:]]{32}\\z/\n    end\n  end\nend\n"
+  },
+  "head_files": {
+    "lib/mysql-binuuid/type.rb": "module MySQLBinUUID\n  class Type < ActiveModel::Type::Binary\n\n    def type\n      :uuid\n    end\n\n    # Invoked when a value that is returned from the database needs to be\n    # displayed into something readable again.\n    def cast(value)\n      if value.is_a?(MySQLBinUUID::Type::Data)\n        # It could be a Data object, in which case we should add dashes to the\n        # string value from there.\n        add_dashes(value.to_s)\n      elsif value.is_a?(String) && value.encoding == Encoding::ASCII_8BIT\n        # We cannot unpack something that looks like a UUID, with or without\n        # dashes. Not entirely sure why ActiveRecord does a weird combination of\n        # cast and serialize before anything needs to be saved..\n        undashed_uuid = value.unpack(\"H*\")[0]\n        add_dashes(undashed_uuid.to_s)\n      else\n        super\n      end\n    end\n\n    # Invoked when the provided value needs to be serialized before storing\n    # it to the database.\n    def serialize(value)\n      return if value.nil?\n      Data.new(strip_dashes(value))\n    end\n\n    # We're inheriting from the Binary type since ActiveRecord in that case\n    # will get the hex value. All we need to do to provide the hex value of the\n    # UUID, is to return the UUID without dashes. And because this inherits\n    # from Binary::Data, ActiveRecord will quote the hex value as required by\n    # the database to store it.\n    class Data < ActiveModel::Type::Binary::Data\n      def initialize(value)\n        @value = value\n      end\n\n      def hex\n        @value\n      end\n    end\n\n  private\n\n    # A UUID consists of 5 groups of characters.\n    #   8 chars - 4 chars - 4 chars - 4 chars - 12 characters\n    #\n    # This function re-introduces the dashes since we removed them during\n    # serialization, so:\n    #\n    #   add_dashes(\"2b4a233152694c6e9d1e098804ab812b\")\n    #     => \"2b4a2331-5269-4c6e-9d1e-098804ab812b\"\n    #\n    def add_dashes(uuid)\n      return uuid if uuid =~ /\\-/\n      [uuid[0..7], uuid[8..11], uuid[12..15], uuid[16..19], uuid[20..-1]].join(\"-\")\n    end\n\n    # A UUID has 4 dashes is displayed with 4 dashes at the same place all\n    # the time. So they don't add anything semantically. We can safely remove\n    # them before storing to the database, and re-add them whenever we\n    # retrieved a value from the database.\n    #\n    #   strip_dashes(\"2b4a2331-5269-4c6e-9d1e-098804ab812b\")\n    #     => \"2b4a233152694c6e9d1e098804ab812b\"\n    #\n    def strip_dashes(uuid)\n      uuid.delete(\"-\")\n    end\n\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "lib/mysql-binuuid/type.rb",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 17,
+      "patch": "@@ -1,7 +1,6 @@\n module MySQLBinUUID\n-  class InvalidUUID < StandardError; end\n+  class Type < ActiveModel::Type::Binary\n \n-  class Type < ActiveModel::Type::Binary\n     def type\n       :uuid\n     end\n@@ -28,16 +27,7 @@\n     # it to the database.\n     def serialize(value)\n       return if value.nil?\n-      undashed_uuid = strip_dashes(value)\n-\n-      # To avoid SQL injection, verify that it looks like a UUID. ActiveRecord\n-      # does not explicity escape the Binary data type. escaping is implicit as\n-      # the Binary data type always converts its value to a hex string.\n-      unless valid_undashed_uuid?(undashed_uuid)\n-        raise MySQLBinUUID::InvalidUUID, \"#{value} is not a valid UUID\"\n-      end\n-\n-      Data.new(undashed_uuid)\n+      Data.new(strip_dashes(value))\n     end\n \n     # We're inheriting from the Binary type since ActiveRecord in that case\n@@ -83,10 +73,5 @@\n       uuid.delete(\"-\")\n     end\n \n-    # Verify that the undashed version of a UUID only contains characters that\n-    # represent a hexadecimal value.\n-    def valid_undashed_uuid?(value)\n-      value =~ /\\A[[:xdigit:]]{32}\\z/\n-    end\n   end\n end\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/mysql-binuuid/type.rb",
+      "line_start": 29,
+      "line_end": 30,
+      "locations": [
+        {
+          "file_path": "lib/mysql-binuuid/type.rb",
+          "line_start": 29,
+          "line_end": 30
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "mysql-bunuuid-rails vulnerable to SQL injection",
+      "cwe": "CWE-89",
+      "why": "serializes any value as a UUID without validating it is hex, so crafted strings reach SQL unescaped"
+    }
+  ]
+}

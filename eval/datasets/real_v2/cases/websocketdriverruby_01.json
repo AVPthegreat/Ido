@@ -1,0 +1,52 @@
+{
+  "case_id": "websocketdriverruby_01",
+  "group": "error-handling",
+  "split": "tuning",
+  "bug_type": "websocket-driver-ruby: Denial of service via malformed Host header",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/faye/websocket-driver-ruby/commit/7d6fd87759a2fdc83590d3b49ffa661dc53fa128 (GHSA-2x63-gw47-w4mm, CVE-2026-61666); reversed fix (head = the code before the fix); license NOASSERTION; excerpt",
+  "source": {
+    "repo": "faye/websocket-driver-ruby",
+    "commit_url": "https://github.com/faye/websocket-driver-ruby/commit/7d6fd87759a2fdc83590d3b49ffa661dc53fa128",
+    "advisory": "GHSA-2x63-gw47-w4mm",
+    "cve": "CVE-2026-61666",
+    "license": "NOASSERTION",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update request.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/websocket/http/request.rb": "module WebSocket\n  module HTTP\n\n    class Request\n      include Headers\n\n      REQUEST_LINE     = /^(OPTIONS|GET|HEAD|POST|PUT|DELETE|TRACE|CONNECT) ([\\x21-\\x7e]+) (HTTP\\/[0-9]+\\.[0-9]+)$/\n      REQUEST_TARGET   = /^(.*?)(\\?(.*))?$/\n      RESERVED_HEADERS = %w[content-length content-type]\n\n      attr_reader :env\n\n    private\n\n      def start_line(line)\n        return false unless parsed = line.scan(REQUEST_LINE).first\n\n        target = parsed[1].scan(REQUEST_TARGET).first\n\n        @env = {\n          'REQUEST_METHOD' => parsed[0],\n          'SCRIPT_NAME'    => '',\n          'PATH_INFO'      => target[0],\n          'QUERY_STRING'   => target[2] || ''\n        }\n        true\n      end\n\n      def complete\n        super\n        @headers.each do |name, value|\n          rack_name = name.upcase.gsub(/-/, '_')\n          rack_name = \"HTTP_#{ rack_name }\" unless RESERVED_HEADERS.include?(name)\n          @env[rack_name] = value\n        end\n\n        set_server_vars\n      end\n\n      def set_server_vars\n        return unless host = @env['HTTP_HOST']\n\n        uri = URI.parse(\"http://#{ host }\")\n        @env['SERVER_NAME'] = uri.host\n        @env['SERVER_PORT'] = uri.port.to_s\n      rescue URI::InvalidURIError\n        error\n      end\n    end\n\n  end\nend\n"
+  },
+  "head_files": {
+    "lib/websocket/http/request.rb": "module WebSocket\n  module HTTP\n\n    class Request\n      include Headers\n\n      REQUEST_LINE     = /^(OPTIONS|GET|HEAD|POST|PUT|DELETE|TRACE|CONNECT) ([\\x21-\\x7e]+) (HTTP\\/[0-9]+\\.[0-9]+)$/\n      REQUEST_TARGET   = /^(.*?)(\\?(.*))?$/\n      RESERVED_HEADERS = %w[content-length content-type]\n\n      attr_reader :env\n\n    private\n\n      def start_line(line)\n        return false unless parsed = line.scan(REQUEST_LINE).first\n\n        target = parsed[1].scan(REQUEST_TARGET).first\n\n        @env = {\n          'REQUEST_METHOD' => parsed[0],\n          'SCRIPT_NAME'    => '',\n          'PATH_INFO'      => target[0],\n          'QUERY_STRING'   => target[2] || ''\n        }\n        true\n      end\n\n      def complete\n        super\n        @headers.each do |name, value|\n          rack_name = name.upcase.gsub(/-/, '_')\n          rack_name = \"HTTP_#{ rack_name }\" unless RESERVED_HEADERS.include?(name)\n          @env[rack_name] = value\n        end\n        if host = @env['HTTP_HOST']\n          uri = URI.parse(\"http://#{ host }\")\n          @env['SERVER_NAME'] = uri.host\n          @env['SERVER_PORT'] = uri.port.to_s\n        end\n      end\n    end\n\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "lib/websocket/http/request.rb",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 12,
+      "patch": "@@ -33,18 +33,11 @@\n           rack_name = \"HTTP_#{ rack_name }\" unless RESERVED_HEADERS.include?(name)\n           @env[rack_name] = value\n         end\n-\n-        set_server_vars\n-      end\n-\n-      def set_server_vars\n-        return unless host = @env['HTTP_HOST']\n-\n-        uri = URI.parse(\"http://#{ host }\")\n-        @env['SERVER_NAME'] = uri.host\n-        @env['SERVER_PORT'] = uri.port.to_s\n-      rescue URI::InvalidURIError\n-        error\n+        if host = @env['HTTP_HOST']\n+          uri = URI.parse(\"http://#{ host }\")\n+          @env['SERVER_NAME'] = uri.host\n+          @env['SERVER_PORT'] = uri.port.to_s\n+        end\n       end\n     end\n \n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/websocket/http/request.rb",
+      "line_start": 36,
+      "line_end": 40,
+      "locations": [
+        {
+          "file_path": "lib/websocket/http/request.rb",
+          "line_start": 36,
+          "line_end": 40
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "websocket-driver-ruby: Denial of service via malformed Host header",
+      "cwe": "CWE-248",
+      "why": "parses the Host header with URI.parse without rescuing InvalidURIError, so a malformed Host crashes the driver"
+    }
+  ]
+}

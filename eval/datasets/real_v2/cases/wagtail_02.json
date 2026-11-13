@@ -1,0 +1,52 @@
+{
+  "case_id": "wagtail_02",
+  "group": "quality",
+  "split": "heldout",
+  "bug_type": "Wagtail regular expression denial-of-service via search query parsing",
+  "language": "python",
+  "provenance": "real-world: https://github.com/wagtail/wagtail/commit/3c941136f79c48446e3858df46e5b668d7f83797 (GHSA-jmp3-39vp-fwg8, CVE-2024-39317); reversed fix (head = the code before the fix); license BSD-3-Clause; excerpt",
+  "source": {
+    "repo": "wagtail/wagtail",
+    "commit_url": "https://github.com/wagtail/wagtail/commit/3c941136f79c48446e3858df46e5b668d7f83797",
+    "advisory": "GHSA-jmp3-39vp-fwg8",
+    "cve": "CVE-2024-39317",
+    "license": "BSD-3-Clause",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update utils.py",
+  "pr_description": "",
+  "base_files": {
+    "wagtail/search/utils.py": "    Whereas balanced_reduce will execute this like so:\n\n    balanced_reduce(add, [1, 2, 3, 4, 5, 6, 7, 8])\n    ((1 + 2) + (3 + 4)) + ((5 + 6) + (7 + 8))\n\n    Which only has a depth of 2\n    \"\"\"\n    # Casting all iterables to list makes the implementation simpler\n    if not isinstance(seq, list):\n        seq = list(seq)\n\n    # Note, it needs to be possible to use None as an initial value\n    if initializer is not NOT_SET:\n        if len(seq) == 0:\n            return initializer\n        else:\n            return operator(initializer, balanced_reduce(operator, seq))\n\n    if len(seq) == 0:\n        raise TypeError(\"reduce() of empty sequence with no initial value\")\n    elif len(seq) == 1:\n        return seq[0]\n    else:\n        break_point = len(seq) // 2\n        first_set = balanced_reduce(operator, seq[:break_point])\n        second_set = balanced_reduce(operator, seq[break_point:])\n        return operator(first_set, second_set)\n\n\n# Reduce any iterable to a single value using a logical OR e.g. (a | b | ...)\nOR = partial(balanced_reduce, operator.or_)\n# Reduce any iterable to a single value using a logical AND e.g. (a & b & ...)\nAND = partial(balanced_reduce, operator.and_)\n# Reduce any iterable to a single value using an addition\nADD = partial(balanced_reduce, operator.add)\n# Reduce any iterable to a single value using a multiplication\nMUL = partial(balanced_reduce, operator.mul)\n\nMAX_QUERY_STRING_LENGTH = 255\n\nfilters_regexp = re.compile(r'\\b(\\w+):(\\w+|\"[^\"]+\"|\\'[^\\']+\\')')\n\n\ndef normalise_query_string(query_string):\n    # Truncate query string\n    query_string = query_string[:MAX_QUERY_STRING_LENGTH]\n    # Convert query_string to lowercase\n    query_string = query_string.lower()\n\n    # Remove leading, trailing and multiple spaces\n    query_string = re.sub(\" +\", \" \", query_string).strip()\n\n    return query_string\n\n\ndef separate_filters_from_query(query_string):\n    filters = QueryDict(mutable=True)\n    for match_object in filters_regexp.finditer(query_string):\n        key, value = match_object.groups()\n        filters.update({key: value.strip(\"\\\"'\")})\n\n    query_string = filters_regexp.sub(\"\", query_string).strip()\n\n    return filters, query_string\n\n\ndef parse_query_string(query_string, operator=None, zero_terms=MATCH_NONE):\n    \"\"\"\n    This takes a query string typed in by a user and extracts the following:\n\n     - Quoted terms (for phrase search)\n     - Filters\n\n    For example, the following query:\n\n      `hello \"this is a phrase\" live:true` would be parsed into:\n\n    filters: {'live': 'true'}\n    tokens: And([PlainText('hello'), Phrase('this is a phrase')])\n    \"\"\"\n    filters, query_string = separate_filters_from_query(query_string)\n\n    is_phrase = False\n    tokens = []\n    if '\"' in query_string:\n        parts = query_string.split('\"')\n    else:\n        parts = query_string.split(\"'\")\n\n    for part in parts:\n        part = part.strip()\n\n        if part:\n            if is_phrase:\n                tokens.append(Phrase(part))\n            else:\n                tokens.append(\n                    PlainText(part, operator=operator or PlainText.DEFAULT_OPERATOR)\n                )\n\n        is_phrase = not is_phrase\n\n"
+  },
+  "head_files": {
+    "wagtail/search/utils.py": "    Whereas balanced_reduce will execute this like so:\n\n    balanced_reduce(add, [1, 2, 3, 4, 5, 6, 7, 8])\n    ((1 + 2) + (3 + 4)) + ((5 + 6) + (7 + 8))\n\n    Which only has a depth of 2\n    \"\"\"\n    # Casting all iterables to list makes the implementation simpler\n    if not isinstance(seq, list):\n        seq = list(seq)\n\n    # Note, it needs to be possible to use None as an initial value\n    if initializer is not NOT_SET:\n        if len(seq) == 0:\n            return initializer\n        else:\n            return operator(initializer, balanced_reduce(operator, seq))\n\n    if len(seq) == 0:\n        raise TypeError(\"reduce() of empty sequence with no initial value\")\n    elif len(seq) == 1:\n        return seq[0]\n    else:\n        break_point = len(seq) // 2\n        first_set = balanced_reduce(operator, seq[:break_point])\n        second_set = balanced_reduce(operator, seq[break_point:])\n        return operator(first_set, second_set)\n\n\n# Reduce any iterable to a single value using a logical OR e.g. (a | b | ...)\nOR = partial(balanced_reduce, operator.or_)\n# Reduce any iterable to a single value using a logical AND e.g. (a & b & ...)\nAND = partial(balanced_reduce, operator.and_)\n# Reduce any iterable to a single value using an addition\nADD = partial(balanced_reduce, operator.add)\n# Reduce any iterable to a single value using a multiplication\nMUL = partial(balanced_reduce, operator.mul)\n\nMAX_QUERY_STRING_LENGTH = 255\n\n\ndef normalise_query_string(query_string):\n    # Truncate query string\n    query_string = query_string[:MAX_QUERY_STRING_LENGTH]\n    # Convert query_string to lowercase\n    query_string = query_string.lower()\n\n    # Remove leading, trailing and multiple spaces\n    query_string = re.sub(\" +\", \" \", query_string).strip()\n\n    return query_string\n\n\ndef separate_filters_from_query(query_string):\n    filters_regexp = r'(\\w+):(\\w+|\"[^\"]+\"|\\'[^\\']+\\')'\n\n    filters = QueryDict(mutable=True)\n    for match_object in re.finditer(filters_regexp, query_string):\n        key, value = match_object.groups()\n        filters.update(\n            {\n                key: value.strip('\"')\n                if value.strip('\"') is not value\n                else value.strip(\"'\")\n            }\n        )\n\n    query_string = re.sub(filters_regexp, \"\", query_string).strip()\n\n    return filters, query_string\n\n\ndef parse_query_string(query_string, operator=None, zero_terms=MATCH_NONE):\n    \"\"\"\n    This takes a query string typed in by a user and extracts the following:\n\n     - Quoted terms (for phrase search)\n     - Filters\n\n    For example, the following query:\n\n      `hello \"this is a phrase\" live:true` would be parsed into:\n\n    filters: {'live': 'true'}\n    tokens: And([PlainText('hello'), Phrase('this is a phrase')])\n    \"\"\"\n    filters, query_string = separate_filters_from_query(query_string)\n\n    is_phrase = False\n    tokens = []\n    if '\"' in query_string:\n        parts = query_string.split('\"')\n    else:\n        parts = query_string.split(\"'\")\n\n    for part in parts:\n        part = part.strip()\n\n        if part:\n            if is_phrase:\n                tokens.append(Phrase(part))\n            else:\n                tokens.append(\n                    PlainText(part, operator=operator or PlainText.DEFAULT_OPERATOR)\n                )\n\n        is_phrase = not is_phrase\n\n"
+  },
+  "files": [
+    {
+      "filename": "wagtail/search/utils.py",
+      "status": "modified",
+      "additions": 11,
+      "deletions": 5,
+      "patch": "@@ -38,8 +38,6 @@\n \n MAX_QUERY_STRING_LENGTH = 255\n \n-filters_regexp = re.compile(r'\\b(\\w+):(\\w+|\"[^\"]+\"|\\'[^\\']+\\')')\n-\n \n def normalise_query_string(query_string):\n     # Truncate query string\n@@ -54,12 +52,20 @@\n \n \n def separate_filters_from_query(query_string):\n+    filters_regexp = r'(\\w+):(\\w+|\"[^\"]+\"|\\'[^\\']+\\')'\n+\n     filters = QueryDict(mutable=True)\n-    for match_object in filters_regexp.finditer(query_string):\n+    for match_object in re.finditer(filters_regexp, query_string):\n         key, value = match_object.groups()\n-        filters.update({key: value.strip(\"\\\"'\")})\n+        filters.update(\n+            {\n+                key: value.strip('\"')\n+                if value.strip('\"') is not value\n+                else value.strip(\"'\")\n+            }\n+        )\n \n-    query_string = filters_regexp.sub(\"\", query_string).strip()\n+    query_string = re.sub(filters_regexp, \"\", query_string).strip()\n \n     return filters, query_string\n \n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "wagtail/search/utils.py",
+      "line_start": 55,
+      "line_end": 55,
+      "locations": [
+        {
+          "file_path": "wagtail/search/utils.py",
+          "line_start": 55,
+          "line_end": 55
+        }
+      ],
+      "category": "performance",
+      "severity": "medium",
+      "bug_type": "Wagtail regular expression denial-of-service via search query parsing",
+      "cwe": "CWE-1333",
+      "why": "filter regex lacks a \\b anchor, causing quadratic backtracking on long word inputs (ReDoS)"
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "case_id": "framework_02",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "Laravel TokenGuard authentication bypass through non-string API credentials",
+  "language": "php",
+  "provenance": "real-world: https://github.com/laravel/framework/commit/47781ee0cc09940c2d706623160e14d7c6eb6b36 (GHSA-f9x3-7vq9-cph6, CVE-2026-114509); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "laravel/framework",
+    "commit_url": "https://github.com/laravel/framework/commit/47781ee0cc09940c2d706623160e14d7c6eb6b36",
+    "advisory": "GHSA-f9x3-7vq9-cph6",
+    "cve": "CVE-2026-114509",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update TokenGuard.php",
+  "pr_description": "",
+  "base_files": {
+    "src/Illuminate/Auth/TokenGuard.php": "{\n    use GuardHelpers;\n\n    /**\n     * The request instance.\n     *\n     * @var \\Illuminate\\Http\\Request\n     */\n    protected $request;\n\n    /**\n     * The name of the query string item from the request containing the API token.\n     *\n     * @var string\n     */\n    protected $inputKey;\n\n    /**\n     * The name of the token \"column\" in persistent storage.\n     *\n     * @var string\n     */\n    protected $storageKey;\n\n    /**\n     * Indicates if the API token is hashed in storage.\n     *\n     * @var bool\n     */\n    protected $hash = false;\n\n    /**\n     * Create a new authentication guard.\n     *\n     * @param  \\Illuminate\\Contracts\\Auth\\UserProvider  $provider\n     * @param  \\Illuminate\\Http\\Request  $request\n     * @param  string  $inputKey\n     * @param  string  $storageKey\n     * @param  bool  $hash\n     * @return void\n     */\n    public function __construct(\n        UserProvider $provider,\n        Request $request,\n        $inputKey = 'api_token',\n        $storageKey = 'api_token',\n        $hash = false)\n    {\n        $this->hash = $hash;\n        $this->request = $request;\n        $this->provider = $provider;\n        $this->inputKey = $inputKey;\n        $this->storageKey = $storageKey;\n    }\n\n    /**\n     * Get the currently authenticated user.\n     *\n     * @return \\Illuminate\\Contracts\\Auth\\Authenticatable|null\n     */\n    public function user()\n    {\n        // If we've already retrieved the user for the current request we can just\n        // return it back immediately. We do not want to fetch the user data on\n        // every call to this method because that would be tremendously slow.\n        if (! is_null($this->user)) {\n            return $this->user;\n        }\n\n        $user = null;\n\n        $token = $this->getTokenForRequest();\n\n        if (is_string($token) && ! empty($token)) {\n            $user = $this->provider->retrieveByCredentials([\n                $this->storageKey => $this->hash ? hash('sha256', $token) : $token,\n            ]);\n        }\n\n        return $this->user = $user;\n    }\n\n    /**\n     * Get the token for the current request.\n     *\n     * @return string|null\n     */\n    public function getTokenForRequest()\n    {\n        $token = $this->request->query($this->inputKey);\n\n        if (empty($token)) {\n            $token = $this->request->input($this->inputKey);\n        }\n\n        if (empty($token)) {\n            $token = $this->request->bearerToken();\n        }\n\n        if (empty($token)) {\n            $token = $this->request->getPassword();\n        }\n\n        return $token;\n    }\n\n    /**\n     * Validate a user's credentials.\n     *\n     * @param  array  $credentials\n     * @return bool\n     */\n    public function validate(array $credentials = [])\n    {\n        if (! is_string($credentials[$this->inputKey] ?? null) || empty($credentials[$this->inputKey])) {\n            return false;\n        }\n\n        $credentials = [$this->storageKey => $credentials[$this->inputKey]];\n\n        if ($this->provider->retrieveByCredentials($credentials)) {\n            return true;\n        }\n\n        return false;\n    }\n\n    /**\n     * Set the current request instance.\n     *\n     * @param  \\Illuminate\\Http\\Request  $request\n     * @return $this\n     */\n    public function setRequest(Request $request)\n    {\n        $this->request = $request;\n\n        return $this;\n    }\n}\n"
+  },
+  "head_files": {
+    "src/Illuminate/Auth/TokenGuard.php": "{\n    use GuardHelpers;\n\n    /**\n     * The request instance.\n     *\n     * @var \\Illuminate\\Http\\Request\n     */\n    protected $request;\n\n    /**\n     * The name of the query string item from the request containing the API token.\n     *\n     * @var string\n     */\n    protected $inputKey;\n\n    /**\n     * The name of the token \"column\" in persistent storage.\n     *\n     * @var string\n     */\n    protected $storageKey;\n\n    /**\n     * Indicates if the API token is hashed in storage.\n     *\n     * @var bool\n     */\n    protected $hash = false;\n\n    /**\n     * Create a new authentication guard.\n     *\n     * @param  \\Illuminate\\Contracts\\Auth\\UserProvider  $provider\n     * @param  \\Illuminate\\Http\\Request  $request\n     * @param  string  $inputKey\n     * @param  string  $storageKey\n     * @param  bool  $hash\n     * @return void\n     */\n    public function __construct(\n        UserProvider $provider,\n        Request $request,\n        $inputKey = 'api_token',\n        $storageKey = 'api_token',\n        $hash = false)\n    {\n        $this->hash = $hash;\n        $this->request = $request;\n        $this->provider = $provider;\n        $this->inputKey = $inputKey;\n        $this->storageKey = $storageKey;\n    }\n\n    /**\n     * Get the currently authenticated user.\n     *\n     * @return \\Illuminate\\Contracts\\Auth\\Authenticatable|null\n     */\n    public function user()\n    {\n        // If we've already retrieved the user for the current request we can just\n        // return it back immediately. We do not want to fetch the user data on\n        // every call to this method because that would be tremendously slow.\n        if (! is_null($this->user)) {\n            return $this->user;\n        }\n\n        $user = null;\n\n        $token = $this->getTokenForRequest();\n\n        if (! empty($token)) {\n            $user = $this->provider->retrieveByCredentials([\n                $this->storageKey => $this->hash ? hash('sha256', $token) : $token,\n            ]);\n        }\n\n        return $this->user = $user;\n    }\n\n    /**\n     * Get the token for the current request.\n     *\n     * @return string|null\n     */\n    public function getTokenForRequest()\n    {\n        $token = $this->request->query($this->inputKey);\n\n        if (empty($token)) {\n            $token = $this->request->input($this->inputKey);\n        }\n\n        if (empty($token)) {\n            $token = $this->request->bearerToken();\n        }\n\n        if (empty($token)) {\n            $token = $this->request->getPassword();\n        }\n\n        return $token;\n    }\n\n    /**\n     * Validate a user's credentials.\n     *\n     * @param  array  $credentials\n     * @return bool\n     */\n    public function validate(array $credentials = [])\n    {\n        if (empty($credentials[$this->inputKey])) {\n            return false;\n        }\n\n        $credentials = [$this->storageKey => $credentials[$this->inputKey]];\n\n        if ($this->provider->retrieveByCredentials($credentials)) {\n            return true;\n        }\n\n        return false;\n    }\n\n    /**\n     * Set the current request instance.\n     *\n     * @param  \\Illuminate\\Http\\Request  $request\n     * @return $this\n     */\n    public function setRequest(Request $request)\n    {\n        $this->request = $request;\n\n        return $this;\n    }\n}\n"
+  },
+  "files": [
+    {
+      "filename": "src/Illuminate/Auth/TokenGuard.php",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "patch": "@@ -71,7 +71,7 @@\n \n         $token = $this->getTokenForRequest();\n \n-        if (is_string($token) && ! empty($token)) {\n+        if (! empty($token)) {\n             $user = $this->provider->retrieveByCredentials([\n                 $this->storageKey => $this->hash ? hash('sha256', $token) : $token,\n             ]);\n@@ -112,7 +112,7 @@\n      */\n     public function validate(array $credentials = [])\n     {\n-        if (! is_string($credentials[$this->inputKey] ?? null) || empty($credentials[$this->inputKey])) {\n+        if (empty($credentials[$this->inputKey])) {\n             return false;\n         }\n \n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/Illuminate/Auth/TokenGuard.php",
+      "line_start": 74,
+      "line_end": 74,
+      "locations": [
+        {
+          "file_path": "src/Illuminate/Auth/TokenGuard.php",
+          "line_start": 74,
+          "line_end": 74
+        },
+        {
+          "file_path": "src/Illuminate/Auth/TokenGuard.php",
+          "line_start": 115,
+          "line_end": 115
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Laravel TokenGuard authentication bypass through non-string API credentials",
+      "cwe": "CWE-287,CWE-1287",
+      "why": "accepts non-string tokens/credentials (e.g. arrays), letting crafted input bypass token authentication"
+    }
+  ]
+}

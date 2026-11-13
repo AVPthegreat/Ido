@@ -1,0 +1,53 @@
+{
+  "case_id": "playwright_01",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "fix(mcp): do not generate setFiles(undefined) when file chooser is cancelled",
+  "language": "typescript",
+  "provenance": "real-world: https://github.com/microsoft/playwright/commit/0ad21f1d34e40a51649a97e14da787172d68d073 (bug-fix PR https://github.com/microsoft/playwright/pull/44104); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "microsoft/playwright",
+    "commit_url": "https://github.com/microsoft/playwright/commit/0ad21f1d34e40a51649a97e14da787172d68d073",
+    "advisory": null,
+    "cve": null,
+    "license": "Apache-2.0",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/microsoft/playwright/pull/44104"
+  },
+  "pr_title": "Update files.ts",
+  "pr_description": "",
+  "base_files": {
+    "packages/playwright-core/src/tools/backend/files.ts": " * Licensed under the Apache License, Version 2.0 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n * http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\n\nimport * as z from 'zod';\nimport { formatObject } from '@isomorphic/stringUtils';\nimport { defineTabTool } from './tool';\nimport { elementSchema } from './snapshot';\n\nexport const uploadFile = defineTabTool({\n  capability: 'core',\n\n  schema: {\n    name: 'browser_file_upload',\n    title: 'Upload files',\n    description: 'Upload one or multiple files',\n    inputSchema: z.object({\n      paths: z.array(z.string()).optional().describe('The absolute paths to the files to upload. Can be single file or multiple files. If omitted, file chooser is cancelled.'),\n    }),\n    type: 'action',\n  },\n\n  handle: async (tab, params, response) => {\n    response.setIncludeSnapshot();\n\n    const modalState = tab.modalStates().find(state => state.type === 'fileChooser');\n    if (!modalState)\n      throw new Error('No file chooser visible');\n\n    const paths = params.paths ? await Promise.all(params.paths.map(filePath => response.resolveClientFilename(filePath))) : undefined;\n\n    if (paths)\n      response.addCode(`await fileChooser.setFiles(${JSON.stringify(paths)})`);\n\n    tab.clearModalState(modalState);\n    try {\n      await tab.waitForCompletion(async () => {\n        if (paths)\n          await modalState.fileChooser.setFiles(paths);\n      });\n    } catch (e) {\n      tab.setModalState(modalState);\n      response.addError(e instanceof Error ? e.message : String(e));\n      return;\n    }\n  },\n\n  clearsModalState: 'fileChooser',\n});\n\nexport const drop = defineTabTool({\n  capability: 'core',\n\n  schema: {\n    name: 'browser_drop',\n    title: 'Drop files or data onto an element',\n    description: 'Drop files or MIME-typed data onto an element, as if dragged from outside the page. At least one of \"paths\" or \"data\" must be provided.',\n    inputSchema: elementSchema.extend({\n      paths: z.array(z.string()).optional().describe('Absolute paths to files to drop onto the element.'),\n      data: z.record(z.string(), z.string()).optional().describe('Data to drop, as a map of MIME type to string value (e.g. {\"text/plain\": \"hello\", \"text/uri-list\": \"https://example.com\"}).'),\n    }),\n    type: 'action',\n  },\n\n  handle: async (tab, params, response) => {\n    if (!params.paths?.length && !params.data)\n      throw new Error('At least one of \"paths\" or \"data\" must be provided.');\n\n    response.setIncludeSnapshot();\n    const { locator, resolved } = await tab.targetLocator(params);\n\n    const paths = params.paths ? await Promise.all(params.paths.map(p => response.resolveClientFilename(p))) : undefined;\n\n"
+  },
+  "head_files": {
+    "packages/playwright-core/src/tools/backend/files.ts": " * Licensed under the Apache License, Version 2.0 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n * http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\n\nimport * as z from 'zod';\nimport { formatObject } from '@isomorphic/stringUtils';\nimport { defineTabTool } from './tool';\nimport { elementSchema } from './snapshot';\n\nexport const uploadFile = defineTabTool({\n  capability: 'core',\n\n  schema: {\n    name: 'browser_file_upload',\n    title: 'Upload files',\n    description: 'Upload one or multiple files',\n    inputSchema: z.object({\n      paths: z.array(z.string()).optional().describe('The absolute paths to the files to upload. Can be single file or multiple files. If omitted, file chooser is cancelled.'),\n    }),\n    type: 'action',\n  },\n\n  handle: async (tab, params, response) => {\n    response.setIncludeSnapshot();\n\n    const modalState = tab.modalStates().find(state => state.type === 'fileChooser');\n    if (!modalState)\n      throw new Error('No file chooser visible');\n\n    const paths = params.paths ? await Promise.all(params.paths.map(filePath => response.resolveClientFilename(filePath))) : undefined;\n\n    response.addCode(`await fileChooser.setFiles(${JSON.stringify(paths)})`);\n\n    tab.clearModalState(modalState);\n    try {\n      await tab.waitForCompletion(async () => {\n        if (paths)\n          await modalState.fileChooser.setFiles(paths);\n      });\n    } catch (e) {\n      tab.setModalState(modalState);\n      response.addError(e instanceof Error ? e.message : String(e));\n      return;\n    }\n  },\n\n  clearsModalState: 'fileChooser',\n});\n\nexport const drop = defineTabTool({\n  capability: 'core',\n\n  schema: {\n    name: 'browser_drop',\n    title: 'Drop files or data onto an element',\n    description: 'Drop files or MIME-typed data onto an element, as if dragged from outside the page. At least one of \"paths\" or \"data\" must be provided.',\n    inputSchema: elementSchema.extend({\n      paths: z.array(z.string()).optional().describe('Absolute paths to files to drop onto the element.'),\n      data: z.record(z.string(), z.string()).optional().describe('Data to drop, as a map of MIME type to string value (e.g. {\"text/plain\": \"hello\", \"text/uri-list\": \"https://example.com\"}).'),\n    }),\n    type: 'action',\n  },\n\n  handle: async (tab, params, response) => {\n    if (!params.paths?.length && !params.data)\n      throw new Error('At least one of \"paths\" or \"data\" must be provided.');\n\n    response.setIncludeSnapshot();\n    const { locator, resolved } = await tab.targetLocator(params);\n\n    const paths = params.paths ? await Promise.all(params.paths.map(p => response.resolveClientFilename(p))) : undefined;\n\n"
+  },
+  "files": [
+    {
+      "filename": "packages/playwright-core/src/tools/backend/files.ts",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 2,
+      "patch": "@@ -38,8 +38,7 @@\n \n     const paths = params.paths ? await Promise.all(params.paths.map(filePath => response.resolveClientFilename(filePath))) : undefined;\n \n-    if (paths)\n-      response.addCode(`await fileChooser.setFiles(${JSON.stringify(paths)})`);\n+    response.addCode(`await fileChooser.setFiles(${JSON.stringify(paths)})`);\n \n     tab.clearModalState(modalState);\n     try {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "packages/playwright-core/src/tools/backend/files.ts",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "packages/playwright-core/src/tools/backend/files.ts",
+          "line_start": 41,
+          "line_end": 41
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "fix(mcp): do not generate setFiles(undefined) when file chooser is cancelled",
+      "cwe": null,
+      "why": "emits setFiles(undefined) when the file chooser is cancelled without paths"
+    }
+  ]
+}

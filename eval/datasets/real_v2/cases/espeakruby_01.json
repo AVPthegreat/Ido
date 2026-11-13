@@ -1,0 +1,82 @@
+{
+  "case_id": "espeakruby_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "espeak-ruby allows arbitrary command execution",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/dejan/espeak-ruby/commit/5251744b13bdd9fb0c72c612226e72d330bac143 (GHSA-4jm3-pfpf-h54p, CVE-2016-10193); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "dejan/espeak-ruby",
+    "commit_url": "https://github.com/dejan/espeak-ruby/commit/5251744b13bdd9fb0c72c612226e72d330bac143",
+    "advisory": "GHSA-4jm3-pfpf-h54p",
+    "cve": "CVE-2016-10193",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update speech.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/espeak/speech.rb": "module ESpeak\n  class Speech\n    attr_reader :options, :text\n\n    # filename - The file that will be generated\n    # options  - Posible key, values\n    #    :voice     - use voice file of this name from espeak-data/voices. ie 'en', 'de', ...\n    #    :pitch     - pitch adjustment, 0 to 99\n    #    :speed     - speed in words per minute, 80 to 370\n    #    :capital   - increase emphasis of capitalized letters by raising pitch by this amount\n    #                 no range given in man but good range is 10-40 to start\n    #    :quiet     - remove printing to stdout. Affects only lame (default false)\n    #\n    def initialize(text, options={})\n      @text = text\n      @options = options\n    end\n\n    # Speaks text\n    #\n    def speak\n      IO.popen(espeak_command(command_options), 'r').read\n    end\n\n    # Generates mp3 file as a result of\n    # Text-To-Speech conversion.\n    #\n    def save(filename)\n      speech = bytes_wav\n      res = IO.popen(lame_command(filename, command_options), 'r+') do |process|\n        process.write(speech)\n        process.close_write\n        process.read\n      end\n      res.to_s\n    end\n\n    # Returns mp3 file bytes as a result of\n    # Text-To-Speech conversion.\n    #\n    def bytes()\n      speech = bytes_wav\n      res = IO.popen(std_lame_command(command_options), 'r+') do |process|\n        process.write(speech)\n        process.close_write\n        process.read\n      end\n      res.to_s\n    end\n\n    # Returns wav file bytes as a result of\n    # Text-To-Speech conversion.\n    #\n    def bytes_wav()\n      IO.popen(espeak_command(command_options, \"--stdout\"), 'r').read\n    end\n\n    private\n\n    def command_options\n      default_options.merge(symbolize_keys(options))\n    end\n\n    # Although espeak itself has default options\n    # I'm defining them here for easier generating\n    # command (with simple hash.merge)\n    #\n    def default_options\n      { :voice => 'en',\n        :pitch => 50,\n        :speed => 170,\n        :capital => 1,\n        :quiet => true }\n    end\n\n    def espeak_command(options, flags=\"\")\n      ['espeak', \"#{@text}\", \"#{flags}\", \"-v#{options[:voice]}\", \"-p#{options[:pitch]}\", \"-k#{options[:capital]}\", \"-s#{options[:speed]}\"]\n    end\n\n    def std_lame_command(options)\n      lame_command(\"-\", options)\n    end\n\n    def lame_command(filename, options)\n      ['lame', '-V2', '-', \"#{filename}\", \"#{'--quiet' if options[:quiet] == true}\"]\n    end\n\n    def symbolize_keys(hash)\n      hash.inject({}) do |options, (key, value)|\n        options[(key.to_sym rescue key) || key] = value\n        options\n      end\n    end\n  end\nend\n"
+  },
+  "head_files": {
+    "lib/espeak/speech.rb": "require 'open3.rb'\n\nmodule ESpeak\n  class Speech\n    attr_reader :options, :text\n\n    # filename - The file that will be generated\n    # options  - Posible key, values\n    #    :voice     - use voice file of this name from espeak-data/voices. ie 'en', 'de', ...\n    #    :pitch     - pitch adjustment, 0 to 99\n    #    :speed     - speed in words per minute, 80 to 370\n    #    :capital   - increase emphasis of capitalized letters by raising pitch by this amount\n    #                 no range given in man but good range is 10-40 to start\n    #    :quiet     - remove printing to stdout. Affects only lame (default false)\n    #\n    def initialize(text, options={})\n      @text = text\n      @options = options\n    end\n\n    # Speaks text\n    #\n    def speak\n      system(espeak_command(command_options))\n    end\n\n    # Generates mp3 file as a result of\n    # Text-To-Speech conversion.\n    #\n    def save(filename)\n      system(espeak_command(command_options, \"--stdout\") + \" | \" + lame_command(filename, command_options))\n    end\n\n    # Returns mp3 file bytes as a result of\n    # Text-To-Speech conversion.\n    #\n    def bytes()\n      stdout_str, stderr_str, process = Open3.capture3(espeak_command(command_options, \"--stdout\") + \" | \" + std_lame_command(command_options))\n      stdout_str\n    end\n\n    # Returns wav file bytes as a result of\n    # Text-To-Speech conversion.\n    #\n    def bytes_wav()\n      stdout_str, stderr_str, process = Open3.capture3(espeak_command(command_options, \"--stdout\"))\n      stdout_str\n    end\n\n    # espeak dies handling some chars\n    # this function sanitizes text\n    #\n    def sanitized_text\n      @text.gsub(/(!|\\?|\"|`|\\\\)/, ' ').strip\n    end\n\n    private\n\n    def command_options\n      default_options.merge(symbolize_keys(options))\n    end\n\n    # Although espeak itself has default options\n    # I'm defining them here for easier generating\n    # command (with simple hash.merge)\n    #\n    def default_options\n      { :voice => 'en',\n        :pitch => 50,\n        :speed => 170,\n        :capital => 1,\n        :quiet => true }\n    end\n\n    def espeak_command(options, flags=\"\")\n      %|espeak \"#{sanitized_text}\" #{flags} -v#{options[:voice]} -p#{options[:pitch]} -k#{options[:capital]} -s#{options[:speed]}|\n    end\n\n    def std_lame_command(options)\n      lame_command(\"-\", options)\n    end\n\n    def lame_command(filename, options)\n      \"lame -V2 - #{filename} #{'--quiet' if options[:quiet] == true}\"\n    end\n\n    def symbolize_keys(hash)\n      hash.inject({}) do |options, (key, value)|\n        options[(key.to_sym rescue key) || key] = value\n        options\n      end\n    end\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "lib/espeak/speech.rb",
+      "status": "modified",
+      "additions": 17,
+      "deletions": 18,
+      "patch": "@@ -1,3 +1,5 @@\n+require 'open3.rb'\n+\n module ESpeak\n   class Speech\n     attr_reader :options, :text\n@@ -19,40 +21,37 @@\n     # Speaks text\n     #\n     def speak\n-      IO.popen(espeak_command(command_options), 'r').read\n+      system(espeak_command(command_options))\n     end\n \n     # Generates mp3 file as a result of\n     # Text-To-Speech conversion.\n     #\n     def save(filename)\n-      speech = bytes_wav\n-      res = IO.popen(lame_command(filename, command_options), 'r+') do |process|\n-        process.write(speech)\n-        process.close_write\n-        process.read\n-      end\n-      res.to_s\n+      system(espeak_command(command_options, \"--stdout\") + \" | \" + lame_command(filename, command_options))\n     end\n \n     # Returns mp3 file bytes as a result of\n     # Text-To-Speech conversion.\n     #\n     def bytes()\n-      speech = bytes_wav\n-      res = IO.popen(std_lame_command(command_options), 'r+') do |process|\n-        process.write(speech)\n-        process.close_write\n-        process.read\n-      end\n-      res.to_s\n+      stdout_str, stderr_str, process = Open3.capture3(espeak_command(command_options, \"--stdout\") + \" | \" + std_lame_command(command_options))\n+      stdout_str\n     end\n \n     # Returns wav file bytes as a result of\n     # Text-To-Speech conversion.\n     #\n     def bytes_wav()\n-      IO.popen(espeak_command(command_options, \"--stdout\"), 'r').read\n+      stdout_str, stderr_str, process = Open3.capture3(espeak_command(command_options, \"--stdout\"))\n+      stdout_str\n+    end\n+\n+    # espeak dies handling some chars\n+    # this function sanitizes text\n+    #\n+    def sanitized_text\n+      @text.gsub(/(!|\\?|\"|`|\\\\)/, ' ').strip\n     end\n \n     private\n@@ -74,7 +73,7 @@\n     end\n \n     def espeak_command(options, flags=\"\")\n-      ['espeak', \"#{@text}\", \"#{flags}\", \"-v#{options[:voice]}\", \"-p#{options[:pitch]}\", \"-k#{options[:capital]}\", \"-s#{options[:speed]}\"]\n+      %|espeak \"#{sanitized_text}\" #{flags} -v#{options[:voice]} -p#{options[:pitch]} -k#{options[:capital]} -s#{options[:speed]}|\n     end\n \n     def std_lame_command(options)\n@@ -82,7 +81,7 @@\n     end\n \n     def lame_command(filename, options)\n-      ['lame', '-V2', '-', \"#{filename}\", \"#{'--quiet' if options[:quiet] == true}\"]\n+      \"lame -V2 - #{filename} #{'--quiet' if options[:quiet] == true}\"\n     end\n \n     def symbolize_keys(hash)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/espeak/speech.rb",
+      "line_start": 24,
+      "line_end": 24,
+      "locations": [
+        {
+          "file_path": "lib/espeak/speech.rb",
+          "line_start": 24,
+          "line_end": 24
+        },
+        {
+          "file_path": "lib/espeak/speech.rb",
+          "line_start": 31,
+          "line_end": 31
+        },
+        {
+          "file_path": "lib/espeak/speech.rb",
+          "line_start": 38,
+          "line_end": 38
+        },
+        {
+          "file_path": "lib/espeak/speech.rb",
+          "line_start": 46,
+          "line_end": 46
+        },
+        {
+          "file_path": "lib/espeak/speech.rb",
+          "line_start": 54,
+          "line_end": 54
+        },
+        {
+          "file_path": "lib/espeak/speech.rb",
+          "line_start": 76,
+          "line_end": 76
+        },
+        {
+          "file_path": "lib/espeak/speech.rb",
+          "line_start": 84,
+          "line_end": 84
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "espeak-ruby allows arbitrary command execution",
+      "cwe": "CWE-284",
+      "why": "builds shell command strings from user text and filename with a weak sanitizer, so $() or ; run commands"
+    }
+  ]
+}

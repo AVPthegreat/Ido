@@ -1,0 +1,53 @@
+{
+  "case_id": "etcd_02",
+  "group": "concurrency",
+  "split": "heldout",
+  "bug_type": "fix watchablestore runlock bug",
+  "language": "go",
+  "provenance": "real-world: https://github.com/etcd-io/etcd/commit/29292aa7bdafaf65cb5e054591fe0ff07b36f5ee (bug-fix PR https://github.com/etcd-io/etcd/pull/13505); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "etcd-io/etcd",
+    "commit_url": "https://github.com/etcd-io/etcd/commit/29292aa7bdafaf65cb5e054591fe0ff07b36f5ee",
+    "advisory": null,
+    "cve": null,
+    "license": "Apache-2.0",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/etcd-io/etcd/pull/13505"
+  },
+  "pr_title": "Update watchable_store.go",
+  "pr_description": "",
+  "base_files": {
+    "server/storage/mvcc/watchable_store.go": "\t\ts.mu.Lock()\n\t\ts.victims = append(s.victims, newVictim)\n\t\ts.mu.Unlock()\n\t}\n\n\treturn moved\n}\n\n// syncWatchers syncs unsynced watchers by:\n//\t1. choose a set of watchers from the unsynced watcher group\n//\t2. iterate over the set to get the minimum revision and remove compacted watchers\n//\t3. use minimum revision to get all key-value pairs and send those events to watchers\n//\t4. remove synced watchers in set from unsynced group and move to synced group\nfunc (s *watchableStore) syncWatchers() int {\n\ts.mu.Lock()\n\tdefer s.mu.Unlock()\n\n\tif s.unsynced.size() == 0 {\n\t\treturn 0\n\t}\n\n\ts.store.revMu.RLock()\n\tdefer s.store.revMu.RUnlock()\n\n\t// in order to find key-value pairs from unsynced watchers, we need to\n\t// find min revision index, and these revisions can be used to\n\t// query the backend store of key-value pairs\n\tcurRev := s.store.currentRev\n\tcompactionRev := s.store.compactMainRev\n\n\twg, minRev := s.unsynced.choose(maxWatchersPerSync, curRev, compactionRev)\n\tminBytes, maxBytes := newRevBytes(), newRevBytes()\n\trevToBytes(revision{main: minRev}, minBytes)\n\trevToBytes(revision{main: curRev + 1}, maxBytes)\n\n\t// UnsafeRange returns keys and values. And in boltdb, keys are revisions.\n\t// values are actual key-value pairs in backend.\n\ttx := s.store.b.ReadTx()\n\ttx.RLock()\n\trevs, vs := tx.UnsafeRange(schema.Key, minBytes, maxBytes, 0)\n\tevs := kvsToEvents(s.store.lg, wg, revs, vs)\n\t// Must unlock after kvsToEvents, because vs (come from boltdb memory) is not deep copy.\n\t// We can only unlock after Unmarshal, which will do deep copy.\n\t// Otherwise we will trigger SIGSEGV during boltdb re-mmap.\n\ttx.RUnlock()\n\n\tvictims := make(watcherBatch)\n\twb := newWatcherBatch(wg, evs)\n\tfor w := range wg.watchers {\n\t\tw.minRev = curRev + 1\n\n\t\teb, ok := wb[w]\n\t\tif !ok {\n\t\t\t// bring un-notified watcher to synced\n\t\t\ts.synced.add(w)\n\t\t\ts.unsynced.delete(w)\n\t\t\tcontinue\n\t\t}\n\n\t\tif eb.moreRev != 0 {\n\t\t\tw.minRev = eb.moreRev\n\t\t}\n\n\t\tif w.send(WatchResponse{WatchID: w.id, Events: eb.evs, Revision: curRev}) {\n\t\t\tpendingEventsGauge.Add(float64(len(eb.evs)))\n\t\t} else {\n\t\t\tw.victim = true\n\t\t}\n\n\t\tif w.victim {\n\t\t\tvictims[w] = eb\n\t\t} else {\n\t\t\tif eb.moreRev != 0 {\n\t\t\t\t// stay unsynced; more to read\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\ts.synced.add(w)\n\t\t}\n\t\ts.unsynced.delete(w)\n\t}\n\ts.addVictim(victims)\n\n\tvsz := 0\n\tfor _, v := range s.victims {\n\t\tvsz += len(v)\n\t}\n\tslowWatcherGauge.Set(float64(s.unsynced.size() + vsz))\n\n\treturn s.unsynced.size()\n"
+  },
+  "head_files": {
+    "server/storage/mvcc/watchable_store.go": "\t\ts.mu.Lock()\n\t\ts.victims = append(s.victims, newVictim)\n\t\ts.mu.Unlock()\n\t}\n\n\treturn moved\n}\n\n// syncWatchers syncs unsynced watchers by:\n//\t1. choose a set of watchers from the unsynced watcher group\n//\t2. iterate over the set to get the minimum revision and remove compacted watchers\n//\t3. use minimum revision to get all key-value pairs and send those events to watchers\n//\t4. remove synced watchers in set from unsynced group and move to synced group\nfunc (s *watchableStore) syncWatchers() int {\n\ts.mu.Lock()\n\tdefer s.mu.Unlock()\n\n\tif s.unsynced.size() == 0 {\n\t\treturn 0\n\t}\n\n\ts.store.revMu.RLock()\n\tdefer s.store.revMu.RUnlock()\n\n\t// in order to find key-value pairs from unsynced watchers, we need to\n\t// find min revision index, and these revisions can be used to\n\t// query the backend store of key-value pairs\n\tcurRev := s.store.currentRev\n\tcompactionRev := s.store.compactMainRev\n\n\twg, minRev := s.unsynced.choose(maxWatchersPerSync, curRev, compactionRev)\n\tminBytes, maxBytes := newRevBytes(), newRevBytes()\n\trevToBytes(revision{main: minRev}, minBytes)\n\trevToBytes(revision{main: curRev + 1}, maxBytes)\n\n\t// UnsafeRange returns keys and values. And in boltdb, keys are revisions.\n\t// values are actual key-value pairs in backend.\n\ttx := s.store.b.ReadTx()\n\ttx.RLock()\n\trevs, vs := tx.UnsafeRange(schema.Key, minBytes, maxBytes, 0)\n\ttx.RUnlock()\n\tevs := kvsToEvents(s.store.lg, wg, revs, vs)\n\n\tvictims := make(watcherBatch)\n\twb := newWatcherBatch(wg, evs)\n\tfor w := range wg.watchers {\n\t\tw.minRev = curRev + 1\n\n\t\teb, ok := wb[w]\n\t\tif !ok {\n\t\t\t// bring un-notified watcher to synced\n\t\t\ts.synced.add(w)\n\t\t\ts.unsynced.delete(w)\n\t\t\tcontinue\n\t\t}\n\n\t\tif eb.moreRev != 0 {\n\t\t\tw.minRev = eb.moreRev\n\t\t}\n\n\t\tif w.send(WatchResponse{WatchID: w.id, Events: eb.evs, Revision: curRev}) {\n\t\t\tpendingEventsGauge.Add(float64(len(eb.evs)))\n\t\t} else {\n\t\t\tw.victim = true\n\t\t}\n\n\t\tif w.victim {\n\t\t\tvictims[w] = eb\n\t\t} else {\n\t\t\tif eb.moreRev != 0 {\n\t\t\t\t// stay unsynced; more to read\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\ts.synced.add(w)\n\t\t}\n\t\ts.unsynced.delete(w)\n\t}\n\ts.addVictim(victims)\n\n\tvsz := 0\n\tfor _, v := range s.victims {\n\t\tvsz += len(v)\n\t}\n\tslowWatcherGauge.Set(float64(s.unsynced.size() + vsz))\n\n\treturn s.unsynced.size()\n"
+  },
+  "files": [
+    {
+      "filename": "server/storage/mvcc/watchable_store.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 4,
+      "patch": "@@ -38,11 +38,8 @@\n \ttx := s.store.b.ReadTx()\n \ttx.RLock()\n \trevs, vs := tx.UnsafeRange(schema.Key, minBytes, maxBytes, 0)\n+\ttx.RUnlock()\n \tevs := kvsToEvents(s.store.lg, wg, revs, vs)\n-\t// Must unlock after kvsToEvents, because vs (come from boltdb memory) is not deep copy.\n-\t// We can only unlock after Unmarshal, which will do deep copy.\n-\t// Otherwise we will trigger SIGSEGV during boltdb re-mmap.\n-\ttx.RUnlock()\n \n \tvictims := make(watcherBatch)\n \twb := newWatcherBatch(wg, evs)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "server/storage/mvcc/watchable_store.go",
+      "line_start": 41,
+      "line_end": 43,
+      "locations": [
+        {
+          "file_path": "server/storage/mvcc/watchable_store.go",
+          "line_start": 41,
+          "line_end": 43
+        }
+      ],
+      "category": "concurrency",
+      "severity": "medium",
+      "bug_type": "fix watchablestore runlock bug",
+      "cwe": null,
+      "why": "releases the bolt read lock before kvsToEvents copies the values, so a re-mmap can free the memory and crash with SIGSEGV"
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "case_id": "esmsh_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "esm.sh: web.NewHandler allows arbitrary file read via encoded dot-segment path t",
+  "language": "go",
+  "provenance": "real-world: https://github.com/esm-dev/esm.sh/commit/468b6b2a4b4dfec334cf6b33b01fcd4e5cd93bed (GHSA-g3c2-rjq2-c763, CVE-2026-102657); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "esm-dev/esm.sh",
+    "commit_url": "https://github.com/esm-dev/esm.sh/commit/468b6b2a4b4dfec334cf6b33b01fcd4e5cd93bed",
+    "advisory": "GHSA-g3c2-rjq2-c763",
+    "cve": "CVE-2026-102657",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update handler.go",
+  "pr_description": "",
+  "base_files": {
+    "web/handler.go": "\t\"github.com/ije/gox/term\"\n\t\"github.com/ije/gox/utils\"\n\t\"golang.org/x/net/html\"\n)\n\ntype Config struct {\n\tAppDir   string\n\tFallback string\n\tDev      bool\n}\n\ntype Handler struct {\n\tconfig           *Config\n\tetagSuffix       string\n\tloaderWorker     *JSWorker\n\tloaderCache      sync.Map\n\twatchDataMapLock sync.RWMutex\n\twatchData        map[*websocket.Conn]map[string]int64\n}\n\nfunc NewHandler(config Config) *Handler {\n\tif config.AppDir == \"\" {\n\t\tconfig.AppDir, _ = os.Getwd()\n\t}\n\ts := &Handler{config: &config}\n\ts.etagSuffix = \"\"\n\tif s.config.Dev {\n\t\ts.etagSuffix += \"-dev\"\n\t}\n\tgo func() {\n\t\terr := s.startLoaderWorker()\n\t\tif err != nil {\n\t\t\tfmt.Println(term.Red(\"Failed to start loader worker: \" + err.Error()))\n\t\t}\n\t}()\n\treturn s\n}\n\nfunc (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {\n\tpathname := r.URL.Path\n\tlocalPath := filepath.FromSlash(strings.TrimPrefix(pathname, \"/\"))\n\tif strings.IndexByte(localPath, 0) >= 0 || (localPath != \"\" && !filepath.IsLocal(localPath)) {\n\t\thttp.Error(w, \"Bad Request\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tswitch pathname {\n\tcase \"/@hmr\", \"/@refresh\", \"/@prefresh\", \"/@vdr\":\n\t\ts.ServeInternalJS(w, r, pathname[2:])\n\tcase \"/@hmr-ws\":\n\t\tif s.watchData == nil {\n\t\t\ts.watchData = make(map[*websocket.Conn]map[string]int64)\n\t\t\tgo s.watchFS()\n\t\t}\n\t\ts.ServeHmrWS(w, r)\n\tdefault:\n\t\tfilename := filepath.Join(s.config.AppDir, localPath)\n\t\tfi, err := os.Lstat(filename)\n\t\tif err == nil && fi.IsDir() {\n\t\t\tif pathname != \"/\" && !strings.HasSuffix(pathname, \"/\") {\n\t\t\t\thttp.Redirect(w, r, pathname+\"/\", http.StatusMovedPermanently)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tpathname = strings.TrimSuffix(pathname, \"/\") + \"/index.html\"\n\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\tfi, err = os.Lstat(filename)\n\t\t}\n\t\tif err != nil && os.IsNotExist(err) {\n\t\t\tif s.config.Fallback != \"\" {\n\t\t\t\tpathname = \"/\" + strings.TrimPrefix(s.config.Fallback, \"/\")\n\t\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\t\tfi, err = os.Lstat(filename)\n\t\t\t} else {\n\t\t\t\tpathname = \"/404.html\"\n\t\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\t\tfi, err = os.Lstat(filename)\n\t\t\t\tif err != nil && os.IsNotExist(err) {\n\t\t\t\t\tpathname = \"/index.html\"\n\t\t\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\t\t\tfi, err = os.Lstat(filename)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\tif err != nil {\n\t\t\tif os.IsNotExist(err) {\n\t\t\t\thttp.Error(w, \"Not Found\", 404)\n\t\t\t} else {\n\t\t\t\thttp.Error(w, \"Internal Server Error\", 500)\n\t\t\t}\n\t\t\treturn\n\t\t}\n\t\tif fi.IsDir() {\n\t\t\thttp.Error(w, \"Forbidden\", http.StatusForbidden)\n\t\t\treturn\n\t\t}\n\t\tquery := r.URL.Query()\n\t\tif query.Has(\"url\") {\n\t\t\theader := w.Header()\n\t\t\theader.Set(\"Content-Type\", \"application/javascript; charset=utf-8\")\n\t\t\theader.Set(\"Cache-Control\", \"public, max-age=31536000, immutable\")\n\t\t\tw.Write([]byte(`const url = new URL(import.meta.url);url.searchParams.delete(\"url\");export default url.href;`))\n\t\t\treturn\n\t\t}\n\t\tswitch filepath.Ext(filename) {\n\t\tcase \".html\":\n\t\t\ts.ServeHtml(w, r, pathname)\n\t\t\treturn\n\n\t\tcase \".js\", \".mjs\", \".jsx\", \".ts\", \".mts\", \".tsx\", \".vue\", \".svelte\":\n\t\t\tif !query.Has(\"raw\") {\n\t\t\t\ts.ServeModule(w, r, pathname, query, nil)\n\t\t\t\treturn\n\t\t\t}\n\n\t\tcase \".css\":\n\t\t\tif !query.Has(\"raw\") {\n\t\t\t\tif query.Has(\"module\") {\n\t\t\t\t\ts.ServeCSSModule(w, r, query)\n\t\t\t\t\treturn\n\t\t\t\t}\n\t\t\t\tif strings.HasSuffix(pathname, \"/tailwind.css\") {\n\t\t\t\t\ts.ServeFrameworkCSS(w, r, query, \"tailwind\")\n\t\t\t\t\treturn\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\n\t\tetag := fmt.Sprintf(\"w/\\\"%x-%x\\\"\", fi.ModTime().UnixMilli(), fi.Size())\n\t\tif r.Header.Get(\"If-None-Match\") == etag && !query.Has(\"t\") {\n\t\t\tw.WriteHeader(http.StatusNotModified)\n\t\t\treturn\n\t\t}\n\t\tfile, err := os.Open(filename)\n\t\tif err != nil {\n\t\t\thttp.Error(w, \"Internal Server Error\", 500)\n\t\t\treturn\n\t\t}\n\t\tdefer file.Close()\n\t\tcontentType := mime.GetContentType(filename)\n\t\tif contentType == \"\" {\n\t\t\tcontentType = \"application/octet-stream\"\n\t\t}\n\t\theader := w.Header()\n\t\theader.Set(\"Content-Type\", contentType)\n\t\tif !query.Has(\"t\") {\n\t\t\theader.Set(\"Cache-Control\", \"public, max-age=0, must-revalidate\")\n\t\t\theader.Set(\"Etag\", etag)\n\t\t}\n\t\tio.Copy(w, file)\n\t}\n"
+  },
+  "head_files": {
+    "web/handler.go": "\t\"github.com/ije/gox/term\"\n\t\"github.com/ije/gox/utils\"\n\t\"golang.org/x/net/html\"\n)\n\ntype Config struct {\n\tAppDir   string\n\tFallback string\n\tDev      bool\n}\n\ntype Handler struct {\n\tconfig           *Config\n\tetagSuffix       string\n\tloaderWorker     *JSWorker\n\tloaderCache      sync.Map\n\twatchDataMapLock sync.RWMutex\n\twatchData        map[*websocket.Conn]map[string]int64\n}\n\nfunc NewHandler(config Config) *Handler {\n\tif config.AppDir == \"\" {\n\t\tconfig.AppDir, _ = os.Getwd()\n\t}\n\ts := &Handler{config: &config}\n\ts.etagSuffix = \"\"\n\tif s.config.Dev {\n\t\ts.etagSuffix += \"-dev\"\n\t}\n\tgo func() {\n\t\terr := s.startLoaderWorker()\n\t\tif err != nil {\n\t\t\tfmt.Println(term.Red(\"Failed to start loader worker: \" + err.Error()))\n\t\t}\n\t}()\n\treturn s\n}\n\nfunc (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {\n\tpathname := r.URL.Path\n\tswitch pathname {\n\tcase \"/@hmr\", \"/@refresh\", \"/@prefresh\", \"/@vdr\":\n\t\ts.ServeInternalJS(w, r, pathname[2:])\n\tcase \"/@hmr-ws\":\n\t\tif s.watchData == nil {\n\t\t\ts.watchData = make(map[*websocket.Conn]map[string]int64)\n\t\t\tgo s.watchFS()\n\t\t}\n\t\ts.ServeHmrWS(w, r)\n\tdefault:\n\t\tfilename := filepath.Join(s.config.AppDir, pathname)\n\t\tfi, err := os.Lstat(filename)\n\t\tif err == nil && fi.IsDir() {\n\t\t\tif pathname != \"/\" && !strings.HasSuffix(pathname, \"/\") {\n\t\t\t\thttp.Redirect(w, r, pathname+\"/\", http.StatusMovedPermanently)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tpathname = strings.TrimSuffix(pathname, \"/\") + \"/index.html\"\n\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\tfi, err = os.Lstat(filename)\n\t\t}\n\t\tif err != nil && os.IsNotExist(err) {\n\t\t\tif s.config.Fallback != \"\" {\n\t\t\t\tpathname = \"/\" + strings.TrimPrefix(s.config.Fallback, \"/\")\n\t\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\t\tfi, err = os.Lstat(filename)\n\t\t\t} else {\n\t\t\t\tpathname = \"/404.html\"\n\t\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\t\tfi, err = os.Lstat(filename)\n\t\t\t\tif err != nil && os.IsNotExist(err) {\n\t\t\t\t\tpathname = \"/index.html\"\n\t\t\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\t\t\tfi, err = os.Lstat(filename)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\tif err != nil {\n\t\t\tif os.IsNotExist(err) {\n\t\t\t\thttp.Error(w, \"Not Found\", 404)\n\t\t\t} else {\n\t\t\t\thttp.Error(w, \"Internal Server Error\", 500)\n\t\t\t}\n\t\t\treturn\n\t\t}\n\t\tif fi.IsDir() {\n\t\t\thttp.Error(w, \"Forbidden\", http.StatusForbidden)\n\t\t\treturn\n\t\t}\n\t\tquery := r.URL.Query()\n\t\tif query.Has(\"url\") {\n\t\t\theader := w.Header()\n\t\t\theader.Set(\"Content-Type\", \"application/javascript; charset=utf-8\")\n\t\t\theader.Set(\"Cache-Control\", \"public, max-age=31536000, immutable\")\n\t\t\tw.Write([]byte(`const url = new URL(import.meta.url);url.searchParams.delete(\"url\");export default url.href;`))\n\t\t\treturn\n\t\t}\n\t\tswitch filepath.Ext(filename) {\n\t\tcase \".html\":\n\t\t\ts.ServeHtml(w, r, pathname)\n\t\t\treturn\n\n\t\tcase \".js\", \".mjs\", \".jsx\", \".ts\", \".mts\", \".tsx\", \".vue\", \".svelte\":\n\t\t\tif !query.Has(\"raw\") {\n\t\t\t\ts.ServeModule(w, r, pathname, query, nil)\n\t\t\t\treturn\n\t\t\t}\n\n\t\tcase \".css\":\n\t\t\tif !query.Has(\"raw\") {\n\t\t\t\tif query.Has(\"module\") {\n\t\t\t\t\ts.ServeCSSModule(w, r, query)\n\t\t\t\t\treturn\n\t\t\t\t}\n\t\t\t\tif strings.HasSuffix(pathname, \"/tailwind.css\") {\n\t\t\t\t\ts.ServeFrameworkCSS(w, r, query, \"tailwind\")\n\t\t\t\t\treturn\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\n\t\tetag := fmt.Sprintf(\"w/\\\"%x-%x\\\"\", fi.ModTime().UnixMilli(), fi.Size())\n\t\tif r.Header.Get(\"If-None-Match\") == etag && !query.Has(\"t\") {\n\t\t\tw.WriteHeader(http.StatusNotModified)\n\t\t\treturn\n\t\t}\n\t\tfile, err := os.Open(filename)\n\t\tif err != nil {\n\t\t\thttp.Error(w, \"Internal Server Error\", 500)\n\t\t\treturn\n\t\t}\n\t\tdefer file.Close()\n\t\tcontentType := mime.GetContentType(filename)\n\t\tif contentType == \"\" {\n\t\t\tcontentType = \"application/octet-stream\"\n\t\t}\n\t\theader := w.Header()\n\t\theader.Set(\"Content-Type\", contentType)\n\t\tif !query.Has(\"t\") {\n\t\t\theader.Set(\"Cache-Control\", \"public, max-age=0, must-revalidate\")\n\t\t\theader.Set(\"Etag\", etag)\n\t\t}\n\t\tio.Copy(w, file)\n\t}\n"
+  },
+  "files": [
+    {
+      "filename": "web/handler.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 6,
+      "patch": "@@ -38,11 +38,6 @@\n \n func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {\n \tpathname := r.URL.Path\n-\tlocalPath := filepath.FromSlash(strings.TrimPrefix(pathname, \"/\"))\n-\tif strings.IndexByte(localPath, 0) >= 0 || (localPath != \"\" && !filepath.IsLocal(localPath)) {\n-\t\thttp.Error(w, \"Bad Request\", http.StatusBadRequest)\n-\t\treturn\n-\t}\n \tswitch pathname {\n \tcase \"/@hmr\", \"/@refresh\", \"/@prefresh\", \"/@vdr\":\n \t\ts.ServeInternalJS(w, r, pathname[2:])\n@@ -53,7 +48,7 @@\n \t\t}\n \t\ts.ServeHmrWS(w, r)\n \tdefault:\n-\t\tfilename := filepath.Join(s.config.AppDir, localPath)\n+\t\tfilename := filepath.Join(s.config.AppDir, pathname)\n \t\tfi, err := os.Lstat(filename)\n \t\tif err == nil && fi.IsDir() {\n \t\t\tif pathname != \"/\" && !strings.HasSuffix(pathname, \"/\") {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "web/handler.go",
+      "line_start": 40,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "web/handler.go",
+          "line_start": 40,
+          "line_end": 41
+        },
+        {
+          "file_path": "web/handler.go",
+          "line_start": 51,
+          "line_end": 51
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "esm.sh: web.NewHandler allows arbitrary file read via encoded dot-segment path t",
+      "cwe": "CWE-22",
+      "why": "joins the raw URL path to the app dir without rejecting non-local paths, allowing ../ file reads"
+    }
+  ]
+}

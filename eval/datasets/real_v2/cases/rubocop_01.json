@@ -1,0 +1,67 @@
+{
+  "case_id": "rubocop_01",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "Fix auto-correction of `Style/NumericLiterals` on numeric literal with exponent",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/rubocop/rubocop/commit/344861d94eff6521e4713cf2a08eb9215a07b8a5 (bug-fix PR https://github.com/rubocop/rubocop/pull/6804); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "rubocop/rubocop",
+    "commit_url": "https://github.com/rubocop/rubocop/commit/344861d94eff6521e4713cf2a08eb9215a07b8a5",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/rubocop/rubocop/pull/6804"
+  },
+  "pr_title": "Update integer_node.rb, numeric_literals.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/rubocop/cop/mixin/integer_node.rb": "# frozen_string_literal: true\n\nmodule RuboCop\n  module Cop\n    # Common functionality for checking integer nodes.\n    module IntegerNode\n      private\n\n      def integer_part(node)\n        node.source.sub(/^[+-]/, '').split(/[eE.]/, 2).first\n      end\n    end\n  end\nend\n",
+    "lib/rubocop/cop/style/numeric_literals.rb": "# frozen_string_literal: true\n\nmodule RuboCop\n  module Cop\n    module Style\n      # This cop checks for big numeric literals without _ between groups\n      # of digits in them.\n      #\n      # @example\n      #\n      #   # bad\n      #\n      #   1000000\n      #   1_00_000\n      #   1_0000\n      #\n      #   # good\n      #\n      #   1_000_000\n      #   1000\n      #\n      #   # good unless Strict is set\n      #\n      #   10_000_00 # typical representation of $10,000 in cents\n      #\n      class NumericLiterals < Cop\n        # The parameter is called MinDigits (meaning the minimum number of\n        # digits for which an offense can be registered), but essentially it's\n        # a Max parameter (the maximum number of something that's allowed).\n        include ConfigurableMax\n        include IntegerNode\n\n        MSG = 'Use underscores(_) as thousands separator and ' \\\n              'separate every 3 digits with them.'.freeze\n        DELIMITER_REGEXP = /[eE.]/.freeze\n\n        def on_int(node)\n          check(node)\n        end\n\n        def on_float(node)\n          check(node)\n        end\n\n        def autocorrect(node)\n          lambda do |corrector|\n            corrector.replace(node.source_range, format_number(node))\n          end\n        end\n\n        private\n\n        def max_parameter_name\n          'MinDigits'\n        end\n\n        def check(node)\n          int = integer_part(node)\n\n          # TODO: handle non-decimal literals as well\n          return if int.start_with?('0')\n          return unless int.size >= min_digits\n\n          case int\n          when /^\\d+$/\n            add_offense(node) { self.max = int.size + 1 }\n          when /\\d{4}/, short_group_regex\n            add_offense(node) do\n              self.config_to_allow_offenses = { 'Enabled' => false }\n            end\n          end\n        end\n\n        def short_group_regex\n          cop_config['Strict'] ? /_\\d{1,2}(_|$)/ : /_\\d{1,2}_/\n        end\n\n        def format_number(node)\n          source = node.source.gsub(/\\s+/, '')\n          int_part, additional_part = source.split(DELIMITER_REGEXP, 2)\n          formatted_int = format_int_part(int_part)\n          delimiter = source[DELIMITER_REGEXP]\n\n          if additional_part\n            formatted_int + delimiter + additional_part\n          else\n            formatted_int\n          end\n        end\n\n        # @param int_part [String]\n        def format_int_part(int_part)\n          int_part = Integer(int_part)\n          formatted_int = int_part\n                          .abs\n                          .to_s\n                          .reverse\n                          .gsub(/...(?=.)/, '\\&_')\n                          .reverse\n          formatted_int.insert(0, '-') if int_part < 0\n          formatted_int\n        end\n\n        def min_digits\n          cop_config['MinDigits']\n        end\n      end\n    end\n  end\nend\n"
+  },
+  "head_files": {
+    "lib/rubocop/cop/mixin/integer_node.rb": "# frozen_string_literal: true\n\nmodule RuboCop\n  module Cop\n    # Common functionality for checking integer nodes.\n    module IntegerNode\n      private\n\n      def integer_part(node)\n        node.source.sub(/^[+-]/, '').split('.').first\n      end\n    end\n  end\nend\n",
+    "lib/rubocop/cop/style/numeric_literals.rb": "# frozen_string_literal: true\n\nmodule RuboCop\n  module Cop\n    module Style\n      # This cop checks for big numeric literals without _ between groups\n      # of digits in them.\n      #\n      # @example\n      #\n      #   # bad\n      #\n      #   1000000\n      #   1_00_000\n      #   1_0000\n      #\n      #   # good\n      #\n      #   1_000_000\n      #   1000\n      #\n      #   # good unless Strict is set\n      #\n      #   10_000_00 # typical representation of $10,000 in cents\n      #\n      class NumericLiterals < Cop\n        # The parameter is called MinDigits (meaning the minimum number of\n        # digits for which an offense can be registered), but essentially it's\n        # a Max parameter (the maximum number of something that's allowed).\n        include ConfigurableMax\n        include IntegerNode\n\n        MSG = 'Use underscores(_) as thousands separator and ' \\\n              'separate every 3 digits with them.'.freeze\n\n        def on_int(node)\n          check(node)\n        end\n\n        def on_float(node)\n          check(node)\n        end\n\n        def autocorrect(node)\n          lambda do |corrector|\n            corrector.replace(node.source_range, format_number(node))\n          end\n        end\n\n        private\n\n        def max_parameter_name\n          'MinDigits'\n        end\n\n        def check(node)\n          int = integer_part(node)\n\n          # TODO: handle non-decimal literals as well\n          return if int.start_with?('0')\n          return unless int.size >= min_digits\n\n          case int\n          when /^\\d+$/\n            add_offense(node) { self.max = int.size + 1 }\n          when /\\d{4}/, short_group_regex\n            add_offense(node) do\n              self.config_to_allow_offenses = { 'Enabled' => false }\n            end\n          end\n        end\n\n        def short_group_regex\n          cop_config['Strict'] ? /_\\d{1,2}(_|$)/ : /_\\d{1,2}_/\n        end\n\n        def format_number(node)\n          int_part, float_part = node.source.gsub(/\\s+/, '').split('.')\n          int_part = Integer(int_part)\n          formatted_int = int_part\n                          .abs\n                          .to_s\n                          .reverse\n                          .gsub(/...(?=.)/, '\\&_')\n                          .reverse\n          formatted_int.insert(0, '-') if int_part < 0\n\n          if float_part\n            format('%<int>s.%<float>s', int: formatted_int, float: float_part)\n          else\n            formatted_int\n          end\n        end\n\n        def min_digits\n          cop_config['MinDigits']\n        end\n      end\n    end\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "lib/rubocop/cop/mixin/integer_node.rb",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -7,7 +7,7 @@\n       private\n \n       def integer_part(node)\n-        node.source.sub(/^[+-]/, '').split(/[eE.]/, 2).first\n+        node.source.sub(/^[+-]/, '').split('.').first\n       end\n     end\n   end\n"
+    },
+    {
+      "filename": "lib/rubocop/cop/style/numeric_literals.rb",
+      "status": "modified",
+      "additions": 7,
+      "deletions": 16,
+      "patch": "@@ -32,7 +32,6 @@\n \n         MSG = 'Use underscores(_) as thousands separator and ' \\\n               'separate every 3 digits with them.'.freeze\n-        DELIMITER_REGEXP = /[eE.]/.freeze\n \n         def on_int(node)\n           check(node)\n@@ -76,20 +75,7 @@\n         end\n \n         def format_number(node)\n-          source = node.source.gsub(/\\s+/, '')\n-          int_part, additional_part = source.split(DELIMITER_REGEXP, 2)\n-          formatted_int = format_int_part(int_part)\n-          delimiter = source[DELIMITER_REGEXP]\n-\n-          if additional_part\n-            formatted_int + delimiter + additional_part\n-          else\n-            formatted_int\n-          end\n-        end\n-\n-        # @param int_part [String]\n-        def format_int_part(int_part)\n+          int_part, float_part = node.source.gsub(/\\s+/, '').split('.')\n           int_part = Integer(int_part)\n           formatted_int = int_part\n                           .abs\n@@ -98,7 +84,12 @@\n                           .gsub(/...(?=.)/, '\\&_')\n                           .reverse\n           formatted_int.insert(0, '-') if int_part < 0\n-          formatted_int\n+\n+          if float_part\n+            format('%<int>s.%<float>s', int: formatted_int, float: float_part)\n+          else\n+            formatted_int\n+          end\n         end\n \n         def min_digits\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/rubocop/cop/mixin/integer_node.rb",
+      "line_start": 10,
+      "line_end": 10,
+      "locations": [
+        {
+          "file_path": "lib/rubocop/cop/mixin/integer_node.rb",
+          "line_start": 10,
+          "line_end": 10
+        },
+        {
+          "file_path": "lib/rubocop/cop/style/numeric_literals.rb",
+          "line_start": 78,
+          "line_end": 79
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Fix auto-correction of `Style/NumericLiterals` on numeric literal with exponent",
+      "cwe": null,
+      "why": "splits only on '.', so a literal with an exponent passes '12345e6' to Integer() and auto-correct crashes"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "case_id": "angularcli_02",
+  "group": "clean",
+  "split": "tuning",
+  "bug_type": "clean",
+  "language": "typescript",
+  "provenance": "real-world: https://github.com/angular/angular-cli/commit/8b28a552b27742ed2935e8de8d44c378ddfa3b1e; forward commit, no known bug; license MIT; excerpt",
+  "source": {
+    "repo": "angular/angular-cli",
+    "commit_url": "https://github.com/angular/angular-cli/commit/8b28a552b27742ed2935e8de8d44c378ddfa3b1e",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "clean-commit"
+  },
+  "pr_title": "Update url.ts",
+  "pr_description": "",
+  "base_files": {
+    "packages/angular/ssr/src/utils/url.ts": "\n    for (const param of parsed.queryParams) {\n      resolvedQueryParams[param.name] =\n        param.type === 'param' ? actualParams[param.param] : param.value;\n    }\n\n    serializationTree.queryParams = resolvedQueryParams;\n    serializationTree.fragment = parsed.fragment;\n    // `serialize(serializationTree)` returns `/?...#...` because `serializationTree.root` is empty.\n    suffix = urlSerializer.serialize(serializationTree).slice(1);\n    serializationTree.queryParams = {};\n    serializationTree.fragment = null;\n  }\n\n  return resolvedPath + suffix;\n}\n\nconst MATRIX_PARAMS_REGEX = /;[^/]+/g;\n\n/**\n * Removes Angular matrix parameters from a given URL path.\n *\n * This function takes a URL path string and removes any matrix parameters.\n * Matrix parameters are parts of a URL segment that start with a semicolon `;`.\n *\n * @param pathname - The URL path to remove matrix parameters from.\n * @returns The URL path with matrix parameters removed.\n *\n * @example\n * ```ts\n * stripMatrixParams('/path;param=value'); // returns '/path'\n * stripMatrixParams('/path;param=value/to;p=1/resource'); // returns '/path/to/resource'\n * stripMatrixParams('/path/to/resource'); // returns '/path/to/resource'\n * ```\n */\nexport function stripMatrixParams(pathname: string): string {\n  // Use a regular expression to remove matrix parameters.\n  // This regex finds all occurrences of a semicolon followed by any characters\n  return pathname.includes(';') ? pathname.replace(MATRIX_PARAMS_REGEX, '') : pathname;\n}\n\n/**\n * Constructs a decoded URL string from its components.\n *\n * This function joins the pathname (with trailing slash removed), search, and hash,\n * and then decodes the result.\n *\n * @param pathname - The path of the URL.\n * @param search - The query string of the URL (including '?').\n * @param hash - The hash fragment of the URL (including '#').\n * @returns The constructed and decoded URL string.\n */\nexport function constructUrl(pathname: string, search: string, hash: string): string {\n  return decodeURIComponent([stripTrailingSlash(pathname), search, hash].join(''));\n}\n"
+  },
+  "head_files": {
+    "packages/angular/ssr/src/utils/url.ts": "\n    for (const param of parsed.queryParams) {\n      resolvedQueryParams[param.name] =\n        param.type === 'param' ? actualParams[param.param] : param.value;\n    }\n\n    serializationTree.queryParams = resolvedQueryParams;\n    serializationTree.fragment = parsed.fragment;\n    // `serialize(serializationTree)` returns `/?...#...` because `serializationTree.root` is empty.\n    suffix = urlSerializer.serialize(serializationTree).slice(1);\n    serializationTree.queryParams = {};\n    serializationTree.fragment = null;\n  }\n\n  return resolvedPath + suffix;\n}\n\nconst MATRIX_PARAMS_REGEX = /;[^/]+/g;\n\n/**\n * Removes Angular matrix parameters from a given URL path.\n *\n * This function takes a URL path string and removes any matrix parameters.\n * Matrix parameters are parts of a URL segment that start with a semicolon `;`.\n *\n * @param pathname - The URL path to remove matrix parameters from.\n * @returns The URL path with matrix parameters removed.\n *\n * @example\n * ```ts\n * stripMatrixParams('/path;param=value'); // returns '/path'\n * stripMatrixParams('/path;param=value/to;p=1/resource'); // returns '/path/to/resource'\n * stripMatrixParams('/path/to/resource'); // returns '/path/to/resource'\n * ```\n */\nexport function stripMatrixParams(pathname: string): string {\n  // Use a regular expression to remove matrix parameters.\n  // This regex finds all occurrences of a semicolon followed by any characters\n  return pathname.includes(';') ? pathname.replace(MATRIX_PARAMS_REGEX, '') : pathname;\n}\n"
+  },
+  "files": [
+    {
+      "filename": "packages/angular/ssr/src/utils/url.ts",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 15,
+      "patch": "@@ -38,18 +38,3 @@\n   // This regex finds all occurrences of a semicolon followed by any characters\n   return pathname.includes(';') ? pathname.replace(MATRIX_PARAMS_REGEX, '') : pathname;\n }\n-\n-/**\n- * Constructs a decoded URL string from its components.\n- *\n- * This function joins the pathname (with trailing slash removed), search, and hash,\n- * and then decodes the result.\n- *\n- * @param pathname - The path of the URL.\n- * @param search - The query string of the URL (including '?').\n- * @param hash - The hash fragment of the URL (including '#').\n- * @returns The constructed and decoded URL string.\n- */\n-export function constructUrl(pathname: string, search: string, hash: string): string {\n-  return decodeURIComponent([stripTrailingSlash(pathname), search, hash].join(''));\n-}\n"
+    }
+  ],
+  "ground_truth": []
+}

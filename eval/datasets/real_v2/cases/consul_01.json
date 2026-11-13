@@ -1,0 +1,34 @@
+{
+  "case_id": "consul_01",
+  "group": "clean",
+  "split": "tuning",
+  "bug_type": "clean",
+  "language": "go",
+  "provenance": "real-world: https://github.com/hashicorp/consul/commit/85cae40655a5ac7c4c0bbdcd4433535efc4654de; forward commit, no known bug; license NOASSERTION; excerpt",
+  "source": {
+    "repo": "hashicorp/consul",
+    "commit_url": "https://github.com/hashicorp/consul/commit/85cae40655a5ac7c4c0bbdcd4433535efc4654de",
+    "advisory": null,
+    "cve": null,
+    "license": "NOASSERTION",
+    "kind": "clean-commit"
+  },
+  "pr_title": "Update manager.go",
+  "pr_description": "",
+  "base_files": {
+    "agent/proxycfg/manager.go": "\n\t// Start a goroutine that will wait for changes and broadcast them to watchers.\n\tgo m.notifyBroadcast(id, state)\n\treturn nil\n}\n\nfunc (m *Manager) watchFeatureGates() {\n\tgo m.featureGateRefresher()\n\tfor {\n\t\twatch := m.FeatureGate.Watch()\n\t\tselect {\n\t\tcase <-m.doneCh:\n\t\t\treturn\n\t\tcase <-watch:\n\t\t\tif m.Logger != nil {\n\t\t\t\tm.Logger.Debug(\"feature-gate store updated, refreshing catalog API Gateway snapshots\")\n\t\t\t}\n\t\t\tm.featureGateDedup.signal()\n\t\t}\n\t}\n}\n\n// featureGateRefresher waits for feature-gate update signals and batches them\n// to prevent redundant state channel deliveries when updates arrive faster than\n// they can be consumed.\nfunc (m *Manager) featureGateRefresher() {\n\tfor m.featureGateDedup.wait(m.doneCh) {\n\t\tm.refreshFeatureGates()\n\t}\n}\n\n// refreshFeatureGates invalidates server-catalog API Gateway snapshots as\n// well as Connect proxy (sidecar) snapshots, which need feature-gate updates\n// regardless of source (e.g. LocalizedDNS applies to all sidecars). Local\n// agent registrations for API Gateway are Phase 1's explicit fail-closed\n// boundary and are excluded.\nfunc (m *Manager) refreshFeatureGates() {\n\tm.mu.Lock()\n\tstates := make([]*state, 0)\n\tfor _, proxyState := range m.proxies {\n\t\tswitch proxyState.serviceInstance.kind {\n\t\tcase structs.ServiceKindAPIGateway:\n\t\t\tif proxyState.source == ProxySourceCatalog {\n\t\t\t\tstates = append(states, proxyState)\n\t\t\t}\n\t\tcase structs.ServiceKindConnectProxy:\n\t\t\tstates = append(states, proxyState)\n\t\t}\n\t}\n\tm.mu.Unlock()\n\n\tif m.Logger != nil {\n\t\tm.Logger.Debug(\"feature-gate refresh: dispatching to feature-gate-aware states\", \"count\", len(states))\n\t}\n\tevent := UpdateEvent{CorrelationID: featureGateWatchID}\n\tfor _, proxyState := range states {\n\t\tm.enqueueFeatureGateUpdate(proxyState, event)\n\t}\n}\n\nfunc (m *Manager) enqueueFeatureGateUpdate(state *state, event UpdateEvent) {\n\tselect {\n\tcase <-m.doneCh:\n\t\treturn\n\tcase <-state.doneCh:\n\t\treturn\n\tcase state.ch <- event:\n\t\tif m.Logger != nil {\n\t\t\tm.Logger.Debug(\"feature-gate refresh: sent update event\", \"proxy_id\", state.serviceInstance.proxyID)\n\t\t}\n\t\treturn\n\tdefault:\n\t}\n\n\tgo func() {\n\t\tselect {\n\t\tcase <-m.doneCh:\n\t\t\treturn\n\t\tcase <-state.doneCh:\n\t\t\treturn\n\t\tcase state.ch <- event:\n\t\t\tif m.Logger != nil {\n\t\t\t\tm.Logger.Debug(\"feature-gate refresh: sent update event\", \"proxy_id\", state.serviceInstance.proxyID)\n\t\t\t}\n\t\t}\n\t}()\n"
+  },
+  "head_files": {
+    "agent/proxycfg/manager.go": "\n\t// Start a goroutine that will wait for changes and broadcast them to watchers.\n\tgo m.notifyBroadcast(id, state)\n\treturn nil\n}\n\nfunc (m *Manager) watchFeatureGates() {\n\tgo m.featureGateRefresher()\n\tfor {\n\t\twatch := m.FeatureGate.Watch()\n\t\tselect {\n\t\tcase <-m.doneCh:\n\t\t\treturn\n\t\tcase <-watch:\n\t\t\tif m.Logger != nil {\n\t\t\t\tm.Logger.Debug(\"feature-gate store updated, refreshing catalog API Gateway snapshots\")\n\t\t\t}\n\t\t\tm.featureGateDedup.signal()\n\t\t}\n\t}\n}\n\n// featureGateRefresher waits for feature-gate update signals and batches them\n// to prevent redundant state channel deliveries when updates arrive faster than\n// they can be consumed.\nfunc (m *Manager) featureGateRefresher() {\n\tfor m.featureGateDedup.wait(m.doneCh) {\n\t\tm.refreshFeatureGates()\n\t}\n}\n\n// refreshFeatureGates invalidates server-catalog API Gateway snapshots as\n// well as Connect proxy (sidecar) snapshots, which need feature-gate updates\n// regardless of source (e.g. LocalizedDNS applies to all sidecars). Local\n// agent registrations for API Gateway are Phase 1's explicit fail-closed\n// boundary and are excluded.\nfunc (m *Manager) refreshFeatureGates() {\n\tm.mu.Lock()\n\tstates := make([]*state, 0)\n\tfor _, proxyState := range m.proxies {\n\t\tif proxyState.source == ProxySourceCatalog &&\n\t\t\t(proxyState.serviceInstance.kind == structs.ServiceKindAPIGateway ||\n\t\t\t\tproxyState.serviceInstance.kind == structs.ServiceKindConnectProxy) {\n\t\t\tstates = append(states, proxyState)\n\t\t}\n\t}\n\tm.mu.Unlock()\n\n\tif m.Logger != nil {\n\t\tm.Logger.Debug(\"feature-gate refresh: dispatching to feature-gate-aware states\", \"count\", len(states))\n\t}\n\tevent := UpdateEvent{CorrelationID: featureGateWatchID}\n\tfor _, proxyState := range states {\n\t\tm.enqueueFeatureGateUpdate(proxyState, event)\n\t}\n}\n\nfunc (m *Manager) enqueueFeatureGateUpdate(state *state, event UpdateEvent) {\n\tselect {\n\tcase <-m.doneCh:\n\t\treturn\n\tcase <-state.doneCh:\n\t\treturn\n\tcase state.ch <- event:\n\t\tif m.Logger != nil {\n\t\t\tm.Logger.Debug(\"feature-gate refresh: sent update event\", \"proxy_id\", state.serviceInstance.proxyID)\n\t\t}\n\t\treturn\n\tdefault:\n\t}\n\n\tgo func() {\n\t\tselect {\n\t\tcase <-m.doneCh:\n\t\t\treturn\n\t\tcase <-state.doneCh:\n\t\t\treturn\n\t\tcase state.ch <- event:\n\t\t\tif m.Logger != nil {\n\t\t\t\tm.Logger.Debug(\"feature-gate refresh: sent update event\", \"proxy_id\", state.serviceInstance.proxyID)\n\t\t\t}\n\t\t}\n\t}()\n"
+  },
+  "files": [
+    {
+      "filename": "agent/proxycfg/manager.go",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 6,
+      "patch": "@@ -38,12 +38,9 @@\n \tm.mu.Lock()\n \tstates := make([]*state, 0)\n \tfor _, proxyState := range m.proxies {\n-\t\tswitch proxyState.serviceInstance.kind {\n-\t\tcase structs.ServiceKindAPIGateway:\n-\t\t\tif proxyState.source == ProxySourceCatalog {\n-\t\t\t\tstates = append(states, proxyState)\n-\t\t\t}\n-\t\tcase structs.ServiceKindConnectProxy:\n+\t\tif proxyState.source == ProxySourceCatalog &&\n+\t\t\t(proxyState.serviceInstance.kind == structs.ServiceKindAPIGateway ||\n+\t\t\t\tproxyState.serviceInstance.kind == structs.ServiceKindConnectProxy) {\n \t\t\tstates = append(states, proxyState)\n \t\t}\n \t}\n"
+    }
+  ],
+  "ground_truth": []
+}

@@ -1,0 +1,52 @@
+{
+  "case_id": "smarty_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "Smarty Security stream restriction bypass through stream: resource",
+  "language": "php",
+  "provenance": "real-world: https://github.com/smarty-php/smarty/commit/3c9f77a2e06ce319ae0092496af32cc8f3adc52e (GHSA-rjhh-76wf-8xmw, CVE-2026-62996); reversed fix (head = the code before the fix); license NOASSERTION; excerpt",
+  "source": {
+    "repo": "smarty-php/smarty",
+    "commit_url": "https://github.com/smarty-php/smarty/commit/3c9f77a2e06ce319ae0092496af32cc8f3adc52e",
+    "advisory": "GHSA-rjhh-76wf-8xmw",
+    "cve": "CVE-2026-62996",
+    "license": "NOASSERTION",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update StreamPlugin.php",
+  "pr_description": "",
+  "base_files": {
+    "src/Resource/StreamPlugin.php": "\n/**\n * Smarty Internal Plugin Resource Stream\n * Implements the streams as resource for Smarty template\n *\n * @link       https://php.net/streams\n\n\n */\nclass StreamPlugin extends RecompiledPlugin {\n\n\t/**\n\t * populate Source Object with meta data from Resource\n\t *\n\t * @param Source $source source object\n\t * @param Template $_template template object\n\t *\n\t * @return void\n\t */\n\tpublic function populate(Source $source, ?Template $_template = null) {\n\t\t$source->uid = false;\n\t\t$source->content = $this->getContent($source);\n\t\t$source->timestamp = $source->exists = !!$source->content;\n\t}\n\n\t/**\n\t * Load template's source from stream into current template object\n\t *\n\t * @param Source $source source object\n\t *\n\t * @return string template source\n\t */\n\tpublic function getContent(Source $source) {\n\n\t\tif (strpos($source->getResourceName(), '://') !== false) {\n\t\t\t$filepath = $source->getResourceName();\n\t\t} else {\n\t\t\t$filepath = str_replace(':', '://', $source->getFullResourceName());\n\t\t}\n\n\t\t// Validate the underlying stream wrapper against the security policy.\n\t\t// When the built-in \"stream\" resource type is used (e.g.\n\t\t// stream:php://filter/...), BasePlugin::load() matches the \"stream\"\n\t\t// sysplugin before the stream_get_wrappers()/isTrustedStream() check,\n\t\t// so the nested wrapper (\"php\" here) is never validated. Parse the\n\t\t// wrapper scheme from the resolved path and check it explicitly so that\n\t\t// e.g. Security::$streams = null blocks it before fopen() (CWE-22/-441).\n\t\t$smarty = $source->getSmarty();\n\t\tif (is_object($smarty->security_policy) && ($_pos = strpos($filepath, '://')) !== false) {\n\t\t\t$smarty->security_policy->isTrustedStream(strtolower(substr($filepath, 0, $_pos)));\n\t\t}\n\n\t\t$t = '';\n\t\t$fp = fopen($filepath, 'r+');\n\t\tif ($fp) {\n\t\t\twhile (!feof($fp) && ($current_line = fgets($fp)) !== false) {\n\t\t\t\t$t .= $current_line;\n\t\t\t}\n\t\t\tfclose($fp);\n\t\t\treturn $t;\n\t\t} else {\n\t\t\treturn false;\n\t\t}\n\t}\n\n}\n"
+  },
+  "head_files": {
+    "src/Resource/StreamPlugin.php": "\n/**\n * Smarty Internal Plugin Resource Stream\n * Implements the streams as resource for Smarty template\n *\n * @link       https://php.net/streams\n\n\n */\nclass StreamPlugin extends RecompiledPlugin {\n\n\t/**\n\t * populate Source Object with meta data from Resource\n\t *\n\t * @param Source $source source object\n\t * @param Template $_template template object\n\t *\n\t * @return void\n\t */\n\tpublic function populate(Source $source, ?Template $_template = null) {\n\t\t$source->uid = false;\n\t\t$source->content = $this->getContent($source);\n\t\t$source->timestamp = $source->exists = !!$source->content;\n\t}\n\n\t/**\n\t * Load template's source from stream into current template object\n\t *\n\t * @param Source $source source object\n\t *\n\t * @return string template source\n\t */\n\tpublic function getContent(Source $source) {\n\n\t\tif (strpos($source->getResourceName(), '://') !== false) {\n\t\t\t$filepath = $source->getResourceName();\n\t\t} else {\n\t\t\t$filepath = str_replace(':', '://', $source->getFullResourceName());\n\t\t}\n\n\t\t$t = '';\n\t\t// the availability of the stream has already been checked in Smarty\\Resource\\Base::fetch()\n\t\t$fp = fopen($filepath, 'r+');\n\t\tif ($fp) {\n\t\t\twhile (!feof($fp) && ($current_line = fgets($fp)) !== false) {\n\t\t\t\t$t .= $current_line;\n\t\t\t}\n\t\t\tfclose($fp);\n\t\t\treturn $t;\n\t\t} else {\n\t\t\treturn false;\n\t\t}\n\t}\n\n}\n"
+  },
+  "files": [
+    {
+      "filename": "src/Resource/StreamPlugin.php",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 12,
+      "patch": "@@ -38,19 +38,8 @@\n \t\t\t$filepath = str_replace(':', '://', $source->getFullResourceName());\n \t\t}\n \n-\t\t// Validate the underlying stream wrapper against the security policy.\n-\t\t// When the built-in \"stream\" resource type is used (e.g.\n-\t\t// stream:php://filter/...), BasePlugin::load() matches the \"stream\"\n-\t\t// sysplugin before the stream_get_wrappers()/isTrustedStream() check,\n-\t\t// so the nested wrapper (\"php\" here) is never validated. Parse the\n-\t\t// wrapper scheme from the resolved path and check it explicitly so that\n-\t\t// e.g. Security::$streams = null blocks it before fopen() (CWE-22/-441).\n-\t\t$smarty = $source->getSmarty();\n-\t\tif (is_object($smarty->security_policy) && ($_pos = strpos($filepath, '://')) !== false) {\n-\t\t\t$smarty->security_policy->isTrustedStream(strtolower(substr($filepath, 0, $_pos)));\n-\t\t}\n-\n \t\t$t = '';\n+\t\t// the availability of the stream has already been checked in Smarty\\Resource\\Base::fetch()\n \t\t$fp = fopen($filepath, 'r+');\n \t\tif ($fp) {\n \t\t\twhile (!feof($fp) && ($current_line = fgets($fp)) !== false) {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/Resource/StreamPlugin.php",
+      "line_start": 40,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "src/Resource/StreamPlugin.php",
+          "line_start": 40,
+          "line_end": 41
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Smarty Security stream restriction bypass through stream: resource",
+      "cwe": "CWE-22",
+      "why": "opens the stream: resource path without checking the nested wrapper against the security policy, so php://filter etc. are allowed"
+    }
+  ]
+}

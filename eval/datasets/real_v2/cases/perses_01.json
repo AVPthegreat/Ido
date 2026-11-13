@@ -1,0 +1,52 @@
+{
+  "case_id": "perses_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Perses's unvalidated project parameter enables filesystem path traversal",
+  "language": "go",
+  "provenance": "real-world: https://github.com/perses/perses/commit/75e5471040ccb5674ea8d25c2aa16c80ccb70b2a (GHSA-vr5f-w35q-98jp, CVE-2026-63445); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "perses/perses",
+    "commit_url": "https://github.com/perses/perses/commit/75e5471040ccb5674ea8d25c2aa16c80ccb70b2a",
+    "advisory": "GHSA-vr5f-w35q-98jp",
+    "cve": "CVE-2026-63445",
+    "license": "Apache-2.0",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update list.go",
+  "pr_description": "",
+  "base_files": {
+    "internal/api/toolbox/list.go": "// Copyright The Perses Authors\n// Licensed under the Apache License, Version 2.0 (the \"License\");\n// you may not use this file except in compliance with the License.\n// You may obtain a copy of the License at\n//\n// http://www.apache.org/licenses/LICENSE-2.0\n//\n// Unless required by applicable law or agreed to in writing, software\n// distributed under the License is distributed on an \"AS IS\" BASIS,\n// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n// See the License for the specific language governing permissions and\n// limitations under the License.\n\npackage toolbox\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n\n\t\"github.com/labstack/echo/v4\"\n\t\"github.com/perses/common/async\"\n\tapiInterface \"github.com/perses/perses/internal/api/interface\"\n\t\"github.com/perses/perses/pkg/model/api\"\n\tmodelV1 \"github.com/perses/perses/pkg/model/api/v1\"\n\t\"github.com/perses/perses/pkg/model/api/v1/role\"\n\t\"github.com/perses/spec/go/common\"\n\t\"github.com/tidwall/gjson\"\n)\n\nfunc buildMapFromList[T api.Entity](list []T) map[string]T {\n\tresult := make(map[string]T)\n\tfor _, item := range list {\n\t\tresult[item.GetMetadata().GetName()] = item\n\t}\n\treturn result\n}\n\nfunc buildRawMapFromList(rows []json.RawMessage) map[string]json.RawMessage {\n\tresult := make(map[string]json.RawMessage)\n\tfor _, item := range rows {\n\t\tresult[gjson.GetBytes(item, \"metadata.name\").String()] = item\n\t}\n\treturn result\n}\n\nfunc (t *toolbox[T, K, V]) list(ctx echo.Context, parameters apiInterface.Parameters, query V) (any, error) {\n\tprojectQueryParameter := query.GetProjectQueryParam()\n\tif len(projectQueryParameter) > 0 {\n\t\tif err := common.ValidateID(projectQueryParameter); err != nil {\n\t\t\treturn nil, apiInterface.HandleBadRequestError(fmt.Sprintf(\"the project name in the query parameter is invalid: %s\", err.Error()))\n\t\t}\n\t\tif len(parameters.Project) > 0 && parameters.Project != projectQueryParameter {\n\t\t\treturn nil, apiInterface.HandleBadRequestError(fmt.Sprintf(\"the project name in the path (%s) and the project name in the query parameter (%s) are different\", parameters.Project, projectQueryParameter))\n\t\t}\n\t\t// In case the project name is provided in the query parameter, we should use it.\n\t\t// We set it in the parameter as it is used for check permission and to get the list of the resource the user has access to.\n\t\tparameters.Project = projectQueryParameter\n\t}\n\tif t.authz.IsEnabled() {\n\t\t// When permission is activated, the list is filtered based on what the user has access to.\n\t\t// It considered multiple different cases, so that's why it's treated in a separated function.\n\t\treturn t.listWhenPermissionIsActivated(ctx, parameters, query)\n\t}\n\treturn t.metadataOrFullList(query)\n}\n\nfunc (t *toolbox[T, K, V]) listWhenPermissionIsActivated(ctx echo.Context, parameters apiInterface.Parameters, q V) (any, error) {\n\tscope, err := role.GetScope(string(t.kind))\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\tif permErr := t.checkPermissionList(ctx, parameters, scope); permErr != nil {\n\t\treturn nil, permErr\n\t}\n\t// Get the list of the project the user has access to, depending on the current scope.\n\tprojects, err := t.authz.GetUserProjects(ctx, role.ReadAction, *scope)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\t// If there is no project associated with the user, then we should just return an empty list.\n\tif len(projects) == 0 {\n\t\treturn []api.Entity{}, nil\n\t}\n\n\t// Special case if the user is getting the list of the project, as \"project\" is not considered has a global scope.\n\t// More explanation about why it's not a global scope available here: https://github.com/perses/perses/blob/611b7993257dcadb18d48de945ad4def18889bec/pkg/model/api/v1/role/scope.go#L137-L138\n\tif *scope == role.ProjectScope {\n\t\treturn t.listProjectWhenPermissionIsActivated(projects, q)\n\t}\n"
+  },
+  "head_files": {
+    "internal/api/toolbox/list.go": "// Copyright The Perses Authors\n// Licensed under the Apache License, Version 2.0 (the \"License\");\n// you may not use this file except in compliance with the License.\n// You may obtain a copy of the License at\n//\n// http://www.apache.org/licenses/LICENSE-2.0\n//\n// Unless required by applicable law or agreed to in writing, software\n// distributed under the License is distributed on an \"AS IS\" BASIS,\n// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n// See the License for the specific language governing permissions and\n// limitations under the License.\n\npackage toolbox\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n\n\t\"github.com/labstack/echo/v4\"\n\t\"github.com/perses/common/async\"\n\tapiInterface \"github.com/perses/perses/internal/api/interface\"\n\t\"github.com/perses/perses/pkg/model/api\"\n\tmodelV1 \"github.com/perses/perses/pkg/model/api/v1\"\n\t\"github.com/perses/perses/pkg/model/api/v1/role\"\n\t\"github.com/tidwall/gjson\"\n)\n\nfunc buildMapFromList[T api.Entity](list []T) map[string]T {\n\tresult := make(map[string]T)\n\tfor _, item := range list {\n\t\tresult[item.GetMetadata().GetName()] = item\n\t}\n\treturn result\n}\n\nfunc buildRawMapFromList(rows []json.RawMessage) map[string]json.RawMessage {\n\tresult := make(map[string]json.RawMessage)\n\tfor _, item := range rows {\n\t\tresult[gjson.GetBytes(item, \"metadata.name\").String()] = item\n\t}\n\treturn result\n}\n\nfunc (t *toolbox[T, K, V]) list(ctx echo.Context, parameters apiInterface.Parameters, query V) (any, error) {\n\tprojectQueryParameter := query.GetProjectQueryParam()\n\tif len(projectQueryParameter) > 0 {\n\t\tif len(parameters.Project) > 0 && parameters.Project != projectQueryParameter {\n\t\t\treturn nil, apiInterface.HandleBadRequestError(fmt.Sprintf(\"the project name in the path (%s) and the project name in the query parameter (%s) are different\", parameters.Project, projectQueryParameter))\n\t\t}\n\t\t// In case the project name is provided in the query parameter, we should use it.\n\t\t// We set it in the parameter as it is used for check permission and to get the list of the resource the user has access to.\n\t\tparameters.Project = projectQueryParameter\n\t}\n\tif t.authz.IsEnabled() {\n\t\t// When permission is activated, the list is filtered based on what the user has access to.\n\t\t// It considered multiple different cases, so that's why it's treated in a separated function.\n\t\treturn t.listWhenPermissionIsActivated(ctx, parameters, query)\n\t}\n\treturn t.metadataOrFullList(query)\n}\n\nfunc (t *toolbox[T, K, V]) listWhenPermissionIsActivated(ctx echo.Context, parameters apiInterface.Parameters, q V) (any, error) {\n\tscope, err := role.GetScope(string(t.kind))\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\tif permErr := t.checkPermissionList(ctx, parameters, scope); permErr != nil {\n\t\treturn nil, permErr\n\t}\n\t// Get the list of the project the user has access to, depending on the current scope.\n\tprojects, err := t.authz.GetUserProjects(ctx, role.ReadAction, *scope)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\t// If there is no project associated with the user, then we should just return an empty list.\n\tif len(projects) == 0 {\n\t\treturn []api.Entity{}, nil\n\t}\n\n\t// Special case if the user is getting the list of the project, as \"project\" is not considered has a global scope.\n\t// More explanation about why it's not a global scope available here: https://github.com/perses/perses/blob/611b7993257dcadb18d48de945ad4def18889bec/pkg/model/api/v1/role/scope.go#L137-L138\n\tif *scope == role.ProjectScope {\n\t\treturn t.listProjectWhenPermissionIsActivated(projects, q)\n\t}\n"
+  },
+  "files": [
+    {
+      "filename": "internal/api/toolbox/list.go",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 4,
+      "patch": "@@ -23,7 +23,6 @@\n \t\"github.com/perses/perses/pkg/model/api\"\n \tmodelV1 \"github.com/perses/perses/pkg/model/api/v1\"\n \t\"github.com/perses/perses/pkg/model/api/v1/role\"\n-\t\"github.com/perses/spec/go/common\"\n \t\"github.com/tidwall/gjson\"\n )\n \n@@ -46,9 +45,6 @@\n func (t *toolbox[T, K, V]) list(ctx echo.Context, parameters apiInterface.Parameters, query V) (any, error) {\n \tprojectQueryParameter := query.GetProjectQueryParam()\n \tif len(projectQueryParameter) > 0 {\n-\t\tif err := common.ValidateID(projectQueryParameter); err != nil {\n-\t\t\treturn nil, apiInterface.HandleBadRequestError(fmt.Sprintf(\"the project name in the query parameter is invalid: %s\", err.Error()))\n-\t\t}\n \t\tif len(parameters.Project) > 0 && parameters.Project != projectQueryParameter {\n \t\t\treturn nil, apiInterface.HandleBadRequestError(fmt.Sprintf(\"the project name in the path (%s) and the project name in the query parameter (%s) are different\", parameters.Project, projectQueryParameter))\n \t\t}\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "internal/api/toolbox/list.go",
+      "line_start": 47,
+      "line_end": 48,
+      "locations": [
+        {
+          "file_path": "internal/api/toolbox/list.go",
+          "line_start": 47,
+          "line_end": 48
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Perses's unvalidated project parameter enables filesystem path traversal",
+      "cwe": "CWE-22",
+      "why": "uses the project query parameter without validating it as an ID, allowing path traversal into the file store"
+    }
+  ]
+}

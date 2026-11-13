@@ -1,0 +1,52 @@
+{
+  "case_id": "crabbox_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Crabbox: environment variable exposure vulnerability",
+  "language": "go",
+  "provenance": "real-world: https://github.com/openclaw/crabbox/commit/eaae40ae4ce009e60633f16f7f19600c74557f6f (GHSA-fm77-94qm-4894, CVE-2026-8634); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "openclaw/crabbox",
+    "commit_url": "https://github.com/openclaw/crabbox/commit/eaae40ae4ce009e60633f16f7f19600c74557f6f",
+    "advisory": "GHSA-fm77-94qm-4894",
+    "cve": "CVE-2026-8634",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update repo.go",
+  "pr_description": "",
+  "base_files": {
+    "internal/cli/repo.go": "\t\t}\n\t\treturn nil, exit(2, \"read .crabboxignore: %v\", err)\n\t}\n\tlines := strings.Split(string(data), \"\\n\")\n\tpatterns := make([]string, 0, len(lines))\n\tfor _, line := range lines {\n\t\tline = strings.TrimSpace(line)\n\t\tif line == \"\" || strings.HasPrefix(line, \"#\") {\n\t\t\tcontinue\n\t\t}\n\t\tpatterns = append(patterns, line)\n\t}\n\treturn patterns, nil\n}\n\nfunc allowedEnv(allow []string) map[string]string {\n\tout := map[string]string{}\n\tfor _, env := range os.Environ() {\n\t\tk, v, ok := strings.Cut(env, \"=\")\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tif envAllowed(k, allow) {\n\t\t\tout[k] = v\n\t\t}\n\t}\n\treturn out\n}\n\nfunc AllowedEnv(allow []string) map[string]string {\n\treturn allowedEnv(allow)\n}\n\nfunc envAllowed(name string, allow []string) bool {\n\tfor _, pattern := range allow {\n\t\tpattern = strings.TrimSpace(pattern)\n\t\tif pattern == \"\" {\n\t\t\tcontinue\n\t\t}\n\t\tif strings.HasSuffix(pattern, \"*\") {\n\t\t\tprefix := strings.TrimSuffix(pattern, \"*\")\n\t\t\tif prefix == \"\" {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif strings.HasPrefix(name, prefix) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n\t\tif name == pattern {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n\nfunc gitOutput(root string, args ...string) string {\n\tcmd := exec.Command(\"git\", args...)\n\tcmd.Dir = root\n\tout, err := cmd.Output()\n\tif err != nil {\n\t\treturn \"\"\n\t}\n\treturn strings.TrimSpace(string(out))\n}\n\nfunc remoteGitSeedCandidate(repo Repo) bool {\n\tif repo.Root == \"\" || repo.RemoteURL == \"\" || repo.Head == \"\" {\n\t\treturn false\n\t}\n\treturn gitOutput(repo.Root, \"for-each-ref\", \"--contains\", repo.Head, \"--format=%(refname)\", \"refs/remotes\") != \"\"\n}\n\nfunc defaultBaseRef(root string) string {\n\toriginHead := gitOutput(root, \"symbolic-ref\", \"--quiet\", \"--short\", \"refs/remotes/origin/HEAD\")\n\tif originHead != \"\" {\n\t\treturn strings.TrimPrefix(originHead, \"origin/\")\n\t}\n\tbranch := gitOutput(root, \"branch\", \"--show-current\")\n\tif branch != \"\" {\n\t\treturn branch\n\t}\n\treturn \"\"\n}\n\n"
+  },
+  "head_files": {
+    "internal/cli/repo.go": "\t\t}\n\t\treturn nil, exit(2, \"read .crabboxignore: %v\", err)\n\t}\n\tlines := strings.Split(string(data), \"\\n\")\n\tpatterns := make([]string, 0, len(lines))\n\tfor _, line := range lines {\n\t\tline = strings.TrimSpace(line)\n\t\tif line == \"\" || strings.HasPrefix(line, \"#\") {\n\t\t\tcontinue\n\t\t}\n\t\tpatterns = append(patterns, line)\n\t}\n\treturn patterns, nil\n}\n\nfunc allowedEnv(allow []string) map[string]string {\n\tout := map[string]string{}\n\tfor _, env := range os.Environ() {\n\t\tk, v, ok := strings.Cut(env, \"=\")\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tif envAllowed(k, allow) {\n\t\t\tout[k] = v\n\t\t}\n\t}\n\treturn out\n}\n\nfunc AllowedEnv(allow []string) map[string]string {\n\treturn allowedEnv(allow)\n}\n\nfunc envAllowed(name string, allow []string) bool {\n\tfor _, pattern := range allow {\n\t\tpattern = strings.TrimSpace(pattern)\n\t\tif pattern == \"\" {\n\t\t\tcontinue\n\t\t}\n\t\tif strings.HasSuffix(pattern, \"*\") {\n\t\t\tif strings.HasPrefix(name, strings.TrimSuffix(pattern, \"*\")) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n\t\tif name == pattern {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n\nfunc gitOutput(root string, args ...string) string {\n\tcmd := exec.Command(\"git\", args...)\n\tcmd.Dir = root\n\tout, err := cmd.Output()\n\tif err != nil {\n\t\treturn \"\"\n\t}\n\treturn strings.TrimSpace(string(out))\n}\n\nfunc remoteGitSeedCandidate(repo Repo) bool {\n\tif repo.Root == \"\" || repo.RemoteURL == \"\" || repo.Head == \"\" {\n\t\treturn false\n\t}\n\treturn gitOutput(repo.Root, \"for-each-ref\", \"--contains\", repo.Head, \"--format=%(refname)\", \"refs/remotes\") != \"\"\n}\n\nfunc defaultBaseRef(root string) string {\n\toriginHead := gitOutput(root, \"symbolic-ref\", \"--quiet\", \"--short\", \"refs/remotes/origin/HEAD\")\n\tif originHead != \"\" {\n\t\treturn strings.TrimPrefix(originHead, \"origin/\")\n\t}\n\tbranch := gitOutput(root, \"branch\", \"--show-current\")\n\tif branch != \"\" {\n\t\treturn branch\n\t}\n\treturn \"\"\n}\n\n"
+  },
+  "files": [
+    {
+      "filename": "internal/cli/repo.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 5,
+      "patch": "@@ -38,11 +38,7 @@\n \t\t\tcontinue\n \t\t}\n \t\tif strings.HasSuffix(pattern, \"*\") {\n-\t\t\tprefix := strings.TrimSuffix(pattern, \"*\")\n-\t\t\tif prefix == \"\" {\n-\t\t\t\tcontinue\n-\t\t\t}\n-\t\t\tif strings.HasPrefix(name, prefix) {\n+\t\t\tif strings.HasPrefix(name, strings.TrimSuffix(pattern, \"*\")) {\n \t\t\t\treturn true\n \t\t\t}\n \t\t\tcontinue\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "internal/cli/repo.go",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "internal/cli/repo.go",
+          "line_start": 41,
+          "line_end": 41
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Crabbox: environment variable exposure vulnerability",
+      "cwe": "CWE-94",
+      "why": "a bare '*' pattern gives an empty prefix that matches every env var name, exposing all variables"
+    }
+  ]
+}

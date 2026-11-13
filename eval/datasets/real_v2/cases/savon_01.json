@@ -1,0 +1,57 @@
+{
+  "case_id": "savon_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Savon::Model evaluates WSDL operation names as Ruby source",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/savonrb/savon/commit/8f22eb543e7436f6247172c9be47e22792d375e9 (GHSA-mx5j-mp4f-g8jg, CVE-2026-53510); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "savonrb/savon",
+    "commit_url": "https://github.com/savonrb/savon/commit/8f22eb543e7436f6247172c9be47e22792d375e9",
+    "advisory": "GHSA-mx5j-mp4f-g8jg",
+    "cve": "CVE-2026-53510",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update model.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/savon/model.rb": "# frozen_string_literal: true\n\nmodule Savon\n  module Model\n    def self.extended(base)\n      base.setup\n    end\n\n    def setup\n      class_operation_module\n      instance_operation_module\n    end\n\n    # Accepts one or more SOAP operations and generates both class and instance methods named\n    # after the given operations. Each generated method accepts an optional SOAP message Hash.\n    def operations(*operations)\n      operations.each do |operation|\n        define_class_operation(operation)\n        define_instance_operation(operation)\n      end\n    end\n\n    def all_operations\n      operations(*client.operations)\n    end\n\n    private\n\n    # Defines a class-level SOAP operation.\n    def define_class_operation(operation)\n      method_name = operation_method_name(operation)\n\n      class_operation_module.define_method(method_name) do |locals = {}|\n        client.call operation, locals\n      end\n    end\n\n    # Defines an instance-level SOAP operation.\n    def define_instance_operation(operation)\n      method_name = operation_method_name(operation)\n\n      instance_operation_module.define_method(method_name) do |locals = {}|\n        self.class.public_send(method_name, locals)\n      end\n    end\n\n    # Returns the generated Ruby method name for a SOAP operation.\n    def operation_method_name(operation)\n      StringUtils.snakecase(operation.to_s).to_sym\n    end\n\n    # Class methods.\n    def class_operation_module\n      @class_operation_module ||= Module.new do\n        def client(globals = {})\n          @client ||= Savon::Client.new(globals)\n        rescue InitializationError\n          raise_initialization_error!\n        end\n\n        def global(option, *value)\n          client.globals[option] = value\n        end\n\n        def raise_initialization_error!\n          raise InitializationError,\n                \"Expected the model to be initialized with either a WSDL document or the SOAP endpoint and target namespace options.\\n\" \\\n                \"Make sure to setup the model by calling the .client class method before calling the .global method.\\n\\n\" \\\n                \"client(wsdl: '/Users/me/project/service.wsdl')                              # to use a local WSDL document\\n\" \\\n                \"client(wsdl: 'http://example.com?wsdl')                                     # to use a remote WSDL document\\n\" \\\n                \"client(endpoint: 'http://example.com', namespace: 'http://v1.example.com')  # if you don't have a WSDL document\"\n        end\n      end.tap { |mod| extend(mod) }\n    end\n\n    # Instance methods.\n    def instance_operation_module\n      @instance_operation_module ||= Module.new do\n        def client\n          self.class.client\n        end\n      end.tap { |mod| include(mod) }\n    end\n  end\nend\n"
+  },
+  "head_files": {
+    "lib/savon/model.rb": "# frozen_string_literal: true\n\nmodule Savon\n  module Model\n    def self.extended(base)\n      base.setup\n    end\n\n    def setup\n      class_operation_module\n      instance_operation_module\n    end\n\n    # Accepts one or more SOAP operations and generates both class and instance methods named\n    # after the given operations. Each generated method accepts an optional SOAP message Hash.\n    def operations(*operations)\n      operations.each do |operation|\n        define_class_operation(operation)\n        define_instance_operation(operation)\n      end\n    end\n\n    def all_operations\n      operations(*client.operations)\n    end\n\n    private\n\n    # Defines a class-level SOAP operation.\n    def define_class_operation(operation)\n      class_operation_module.module_eval %{\n        def #{StringUtils.snakecase(operation.to_s)}(locals = {})\n          client.call #{operation.inspect}, locals\n        end\n      }, __FILE__, __LINE__ - 4 # -4 points to the line where the eval string starts\n    end\n\n    # Defines an instance-level SOAP operation.\n    def define_instance_operation(operation)\n      instance_operation_module.module_eval %{\n        def #{StringUtils.snakecase(operation.to_s)}(locals = {})\n          self.class.#{StringUtils.snakecase(operation.to_s)} locals\n        end\n      }, __FILE__, __LINE__ - 4 # -4 points to the line where the eval string starts\n    end\n\n    # Class methods.\n    def class_operation_module\n      @class_operation_module ||= Module.new do\n        def client(globals = {})\n          @client ||= Savon::Client.new(globals)\n        rescue InitializationError\n          raise_initialization_error!\n        end\n\n        def global(option, *value)\n          client.globals[option] = value\n        end\n\n        def raise_initialization_error!\n          raise InitializationError,\n                \"Expected the model to be initialized with either a WSDL document or the SOAP endpoint and target namespace options.\\n\" \\\n                \"Make sure to setup the model by calling the .client class method before calling the .global method.\\n\\n\" \\\n                \"client(wsdl: '/Users/me/project/service.wsdl')                              # to use a local WSDL document\\n\" \\\n                \"client(wsdl: 'http://example.com?wsdl')                                     # to use a remote WSDL document\\n\" \\\n                \"client(endpoint: 'http://example.com', namespace: 'http://v1.example.com')  # if you don't have a WSDL document\"\n        end\n      end.tap { |mod| extend(mod) }\n    end\n\n    # Instance methods.\n    def instance_operation_module\n      @instance_operation_module ||= Module.new do\n        def client\n          self.class.client\n        end\n      end.tap { |mod| include(mod) }\n    end\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "lib/savon/model.rb",
+      "status": "modified",
+      "additions": 10,
+      "deletions": 15,
+      "patch": "@@ -28,25 +28,20 @@\n \n     # Defines a class-level SOAP operation.\n     def define_class_operation(operation)\n-      method_name = operation_method_name(operation)\n-\n-      class_operation_module.define_method(method_name) do |locals = {}|\n-        client.call operation, locals\n-      end\n+      class_operation_module.module_eval %{\n+        def #{StringUtils.snakecase(operation.to_s)}(locals = {})\n+          client.call #{operation.inspect}, locals\n+        end\n+      }, __FILE__, __LINE__ - 4 # -4 points to the line where the eval string starts\n     end\n \n     # Defines an instance-level SOAP operation.\n     def define_instance_operation(operation)\n-      method_name = operation_method_name(operation)\n-\n-      instance_operation_module.define_method(method_name) do |locals = {}|\n-        self.class.public_send(method_name, locals)\n-      end\n-    end\n-\n-    # Returns the generated Ruby method name for a SOAP operation.\n-    def operation_method_name(operation)\n-      StringUtils.snakecase(operation.to_s).to_sym\n+      instance_operation_module.module_eval %{\n+        def #{StringUtils.snakecase(operation.to_s)}(locals = {})\n+          self.class.#{StringUtils.snakecase(operation.to_s)} locals\n+        end\n+      }, __FILE__, __LINE__ - 4 # -4 points to the line where the eval string starts\n     end\n \n     # Class methods.\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/savon/model.rb",
+      "line_start": 31,
+      "line_end": 35,
+      "locations": [
+        {
+          "file_path": "lib/savon/model.rb",
+          "line_start": 31,
+          "line_end": 35
+        },
+        {
+          "file_path": "lib/savon/model.rb",
+          "line_start": 40,
+          "line_end": 44
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Savon::Model evaluates WSDL operation names as Ruby source",
+      "cwe": "CWE-94",
+      "why": "builds Ruby source with the WSDL operation name and module_evals it, so a crafted operation name runs code"
+    }
+  ]
+}

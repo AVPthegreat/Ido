@@ -1,0 +1,62 @@
+{
+  "case_id": "trpc_05",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "fix(www): a ?q= that isn't text, and demos whose chunk a deploy replaced",
+  "language": "typescript",
+  "provenance": "real-world: https://github.com/trpc/trpc/commit/73ca0ca569f186c02e1a465a1f64c416b40eccb4 (bug-fix PR https://github.com/trpc/trpc/pull/8040); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "trpc/trpc",
+    "commit_url": "https://github.com/trpc/trpc/commit/73ca0ca569f186c02e1a465a1f64c416b40eccb4",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/trpc/trpc/pull/8040"
+  },
+  "pr_title": "Update pages.ts, reload-once.ts",
+  "pr_description": "",
+  "base_files": {
+    "www/src/pages.ts": "/** The pages trpc.io has besides the docs, the blog and the sponsors'. */\n\n/** tRPC's logos and colour, for press and the sites that write about it. */\nexport const mediaPage = {\n  description:\n    \"tRPC's logo and wordmark, light and dark, with its colour: for press, talks and the sites that write about it.\",\n  path: '/media',\n  title: 'Media assets',\n} as const;\n\n/**\n * Search results at their own URL, `/search?q=`, which browsers' search\n * bars use (`/opensearch.xml`).\n */\nexport const searchPage = {\n  description: \"Search tRPC's docs.\",\n  path: '/search',\n  title: 'Search',\n} as const;\n\n/**\n * The query parameter `/search` reads, as trpc.io's did. On any other page\n * it opens the search dialog on it, so a search is a link anywhere.\n */\nexport const searchParam = 'q';\n\nexport interface QuerySearch {\n  readonly q?: string | undefined;\n}\n\n/**\n * `?q=`, if it's there and not empty. The router parses `?q=404` as a\n * number; it's still what was searched for. Anything else (`?q=null`,\n * `?q=[1]`) is `undefined`, said out loud: the router lays what this returns\n * over what the URL said, so a key left out keeps the URL's value.\n */\nexport function validateQuerySearch(\n  search: Record<string, unknown>,\n): QuerySearch {\n  const query = search[searchParam];\n  const text =\n    typeof query === 'number' || typeof query === 'boolean'\n      ? String(query)\n      : query;\n  return { q: typeof text === 'string' && text !== '' ? text : undefined };\n}\n",
+    "www/src/reload-once.ts": "/**\n * Reloads the page once for what a deploy broke, never twice in a row for\n * the same thing, so a page that's really broken doesn't loop. Used where\n * a page asks for a chunk a newer deploy replaced: as it hydrates\n * (`content/page-html.ts`) and when a route throws\n * (`components/error-page.tsx`).\n */\n\n/** Reloads the page: what the site passes to {@link reloadOnce}. */\nexport function reloadPage() {\n  window.location.reload();\n}\n\nconst reloadedKey = (key: string) => `trpc-docs:reloaded-for:${key}`;\n\n/**\n * Whether the browser loaded this page by reloading it: unknown where it\n * doesn't say (navigation timing off).\n */\nfunction isReload() {\n  const entry = performance.getEntriesByType('navigation')[0];\n  return entry && 'type' in entry ? entry.type === 'reload' : undefined;\n}\n\n/**\n * How soon after its mark the reloaded page starts loading: `reload()`\n * starts the navigation at once, and this leaves room to spare.\n */\nconst reloadStartsWithinMs = 10_000;\n\n/**\n * Whether `key` has already reloaded: this page load asked for it (an\n * effect that runs twice), or is the reload it asked for, however late\n * what fails fails (a blog post's comments, as they scroll into view). A\n * reload from an earlier load, a minute ago, doesn't count, so a later\n * deploy's stale chunk reloads again. A reader who left before the reload\n * leaves the mark in the tab, and a later visit, which isn't a reload,\n * ignores it.\n */\nfunction reloadedFor(key: string) {\n  try {\n    const mark = sessionStorage.getItem(reloadedKey(key));\n    if (mark === null) {\n      return false;\n    }\n    const reloaded = isReload();\n    const markedAt = Number(mark);\n    if (mark === '' || !Number.isFinite(markedAt)) {\n      // An older deploy's mark, without a time. Not knowing, a mark means\n      // this is the reload, so it never loops.\n      return reloaded ?? true;\n    }\n"
+  },
+  "head_files": {
+    "www/src/pages.ts": "/** The pages trpc.io has besides the docs, the blog and the sponsors'. */\n\n/** tRPC's logos and colour, for press and the sites that write about it. */\nexport const mediaPage = {\n  description:\n    \"tRPC's logo and wordmark, light and dark, with its colour: for press, talks and the sites that write about it.\",\n  path: '/media',\n  title: 'Media assets',\n} as const;\n\n/**\n * Search results at their own URL, `/search?q=`, which browsers' search\n * bars use (`/opensearch.xml`).\n */\nexport const searchPage = {\n  description: \"Search tRPC's docs.\",\n  path: '/search',\n  title: 'Search',\n} as const;\n\n/**\n * The query parameter `/search` reads, as trpc.io's did. On any other page\n * it opens the search dialog on it, so a search is a link anywhere.\n */\nexport const searchParam = 'q';\n\nexport interface QuerySearch {\n  readonly q?: string | undefined;\n}\n\n/**\n * `?q=`, if it's there and not empty. The router parses `?q=404` as a\n * number; it's still what was searched for.\n */\nexport function validateQuerySearch(\n  search: Record<string, unknown>,\n): QuerySearch {\n  const query = search[searchParam];\n  const text =\n    typeof query === 'number' || typeof query === 'boolean'\n      ? String(query)\n      : query;\n  return typeof text === 'string' && text !== '' ? { q: text } : {};\n}\n",
+    "www/src/reload-once.ts": "/**\n * Reloads the page once for what a deploy broke, never twice in a row for\n * the same thing, so a page that's really broken doesn't loop. Used where\n * a page asks for a chunk a newer deploy replaced: as it hydrates\n * (`content/page-html.ts`) and when a route throws\n * (`components/error-page.tsx`).\n */\n\nconst reloadedKey = (key: string) => `trpc-docs:reloaded-for:${key}`;\n\n/**\n * Whether the browser loaded this page by reloading it: unknown where it\n * doesn't say (navigation timing off).\n */\nfunction isReload() {\n  const entry = performance.getEntriesByType('navigation')[0];\n  return entry && 'type' in entry ? entry.type === 'reload' : undefined;\n}\n\n/**\n * How soon after its mark the reloaded page starts loading: `reload()`\n * starts the navigation at once, and this leaves room to spare.\n */\nconst reloadStartsWithinMs = 10_000;\n\n/**\n * Whether `key` has already reloaded: this page load asked for it (an\n * effect that runs twice), or is the reload it asked for, however late\n * what fails fails (a blog post's comments, as they scroll into view). A\n * reload from an earlier load, a minute ago, doesn't count, so a later\n * deploy's stale chunk reloads again. A reader who left before the reload\n * leaves the mark in the tab, and a later visit, which isn't a reload,\n * ignores it.\n */\nfunction reloadedFor(key: string) {\n  try {\n    const mark = sessionStorage.getItem(reloadedKey(key));\n    if (mark === null) {\n      return false;\n    }\n    const reloaded = isReload();\n    const markedAt = Number(mark);\n    if (mark === '' || !Number.isFinite(markedAt)) {\n      // An older deploy's mark, without a time. Not knowing, a mark means\n      // this is the reload, so it never loops.\n      return reloaded ?? true;\n    }\n"
+  },
+  "files": [
+    {
+      "filename": "www/src/pages.ts",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 4,
+      "patch": "@@ -30,9 +30,7 @@\n \n /**\n  * `?q=`, if it's there and not empty. The router parses `?q=404` as a\n- * number; it's still what was searched for. Anything else (`?q=null`,\n- * `?q=[1]`) is `undefined`, said out loud: the router lays what this returns\n- * over what the URL said, so a key left out keeps the URL's value.\n+ * number; it's still what was searched for.\n  */\n export function validateQuerySearch(\n   search: Record<string, unknown>,\n@@ -42,5 +40,5 @@\n     typeof query === 'number' || typeof query === 'boolean'\n       ? String(query)\n       : query;\n-  return { q: typeof text === 'string' && text !== '' ? text : undefined };\n+  return typeof text === 'string' && text !== '' ? { q: text } : {};\n }\n"
+    },
+    {
+      "filename": "www/src/reload-once.ts",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 5,
+      "patch": "@@ -5,11 +5,6 @@\n  * (`content/page-html.ts`) and when a route throws\n  * (`components/error-page.tsx`).\n  */\n-\n-/** Reloads the page: what the site passes to {@link reloadOnce}. */\n-export function reloadPage() {\n-  window.location.reload();\n-}\n \n const reloadedKey = (key: string) => `trpc-docs:reloaded-for:${key}`;\n \n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "www/src/pages.ts",
+      "line_start": 43,
+      "line_end": 43,
+      "locations": [
+        {
+          "file_path": "www/src/pages.ts",
+          "line_start": 43,
+          "line_end": 43
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "fix(www): a ?q= that isn't text, and demos whose chunk a deploy replaced",
+      "cwe": null,
+      "why": "returns {} for a non-text ?q=, so the router keeps the URL's raw value and query.trim crashes"
+    }
+  ]
+}

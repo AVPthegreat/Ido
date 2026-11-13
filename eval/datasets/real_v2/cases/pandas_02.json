@@ -1,0 +1,58 @@
+{
+  "case_id": "pandas_02",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "BUG: read_html reads to_html's index-names row as a column level (GH#8897)",
+  "language": "python",
+  "provenance": "real-world: https://github.com/pandas-dev/pandas/commit/9cbc26357f2908746190a8fad40123fb205b90ca (bug-fix PR https://github.com/pandas-dev/pandas/pull/72036); reversed fix (head = the code before the fix); license BSD-3-Clause; excerpt",
+  "source": {
+    "repo": "pandas-dev/pandas",
+    "commit_url": "https://github.com/pandas-dev/pandas/commit/9cbc26357f2908746190a8fad40123fb205b90ca",
+    "advisory": null,
+    "cve": null,
+    "license": "BSD-3-Clause",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/pandas-dev/pandas/pull/72036"
+  },
+  "pr_title": "Update html.py",
+  "pr_description": "",
+  "base_files": {
+    "pandas/io/html.py": "\n    def _parse_thead_tr(self, table):\n        rows = []\n\n        for thead in table.xpath(\".//thead\"):\n            rows.extend(thead.xpath(\"./tr\"))\n\n            # HACK: lxml does not clean up the clearly-erroneous\n            # <thead><th>foo</th><th>bar</th></thead>. (Missing <tr>). Add\n            # the <thead> and _pretend_ it's a <tr>; _parse_td() will find its\n            # children as though it's a <tr>.\n            #\n            # Better solution would be to use html5lib.\n            elements_at_root = thead.xpath(\"./td|./th\")\n            if elements_at_root:\n                rows.append(thead)\n\n        return rows\n\n    def _parse_tbody_tr(self, table):\n        from_tbody = table.xpath(\".//tbody//tr\")\n        from_root = table.xpath(\"./tr\")\n        # HTML spec: at most one of these lists has content\n        return from_tbody + from_root\n\n    def _parse_tfoot_tr(self, table):\n        return table.xpath(\".//tfoot//tr\")\n\n\ndef _expand_elements(body) -> None:\n    data = [len(elem) for elem in body]\n    lens = Series(data)\n    lens_max = lens.max()\n    not_max = lens[lens != lens_max]\n\n    empty = [\"\"]\n    for ind, length in not_max.items():\n        body[ind] += empty * (lens_max - length)\n\n\ndef _is_index_names_row(row, index_col) -> bool:\n    \"\"\"\n    Whether ``row`` has text only in the ``index_col`` positions.\n    \"\"\"\n    if lib.is_integer(index_col):\n        positions = {index_col}\n    elif is_list_like(index_col):\n        positions = set(index_col)\n    else:\n        return False\n    filled = {i for i, text in enumerate(row) if text}\n    return bool(filled) and filled <= positions\n\n\ndef _data_to_frame(**kwargs):\n    head, body, foot = kwargs.pop(\"data\")\n    header = kwargs.pop(\"header\")\n    kwargs[\"skiprows\"] = _get_skiprows(kwargs[\"skiprows\"])\n    if head:\n        # Infer header when there is a <thead> or top <th>-only rows\n        if header is None:\n            if len(head) == 1:\n                header = 0\n            else:\n                # ignore all-empty-text rows\n                header = [i for i, row in enumerate(head) if any(text for text in row)]\n                last = len(head) - 1\n                if header[-2:] == [last - 1, last] and _is_index_names_row(\n                    head[-1], kwargs[\"index_col\"]\n                ):\n                    # The last row holds the index names written by to_html\n                    # (GH#8897). TextParser reads it as index names below several\n                    # column levels; with one level, fold the columns row into it,\n                    # which keeps the row count so skiprows still lines up.\n                    if len(header) == 2:\n                        merged = list(head[-2])\n                        for i, name in enumerate(head[-1][: len(merged)]):\n                            if name:\n                                merged[i] = name\n                        head[-1] = merged\n                        header = last\n                    else:\n                        header.pop()\n\n        body = head + body\n\n    if foot:\n        body += foot\n\n    # fill out elements of body that are \"ragged\"\n    _expand_elements(body)\n    with TextParser(body, header=header, **kwargs) as tp:\n        return tp.read()\n\n\n_valid_parsers = {\n    \"lxml\": _LxmlFrameParser,\n    None: _LxmlFrameParser,\n    \"html5lib\": _BeautifulSoupHtml5LibFrameParser,\n    \"bs4\": _BeautifulSoupHtml5LibFrameParser,\n}\n\n\ndef _parser_dispatch(flavor: HTMLFlavors | None) -> type[_HtmlFrameParser]:\n    \"\"\"\n    Choose the parser based on the input flavor.\n\n    Parameters\n    ----------\n    flavor : {\"lxml\", \"html5lib\", \"bs4\"} or None\n        The type of parser to use. This must be a valid backend.\n\n    Returns\n    -------\n    cls : _HtmlFrameParser subclass\n        The parser class based on the requested input flavor.\n\n    Raises\n    ------\n    ValueError\n        * If `flavor` is not a valid backend.\n    ImportError\n        * If you do not have the requested `flavor`\n    \"\"\"\n    valid_parsers = list(_valid_parsers.keys())\n"
+  },
+  "head_files": {
+    "pandas/io/html.py": "\n    def _parse_thead_tr(self, table):\n        rows = []\n\n        for thead in table.xpath(\".//thead\"):\n            rows.extend(thead.xpath(\"./tr\"))\n\n            # HACK: lxml does not clean up the clearly-erroneous\n            # <thead><th>foo</th><th>bar</th></thead>. (Missing <tr>). Add\n            # the <thead> and _pretend_ it's a <tr>; _parse_td() will find its\n            # children as though it's a <tr>.\n            #\n            # Better solution would be to use html5lib.\n            elements_at_root = thead.xpath(\"./td|./th\")\n            if elements_at_root:\n                rows.append(thead)\n\n        return rows\n\n    def _parse_tbody_tr(self, table):\n        from_tbody = table.xpath(\".//tbody//tr\")\n        from_root = table.xpath(\"./tr\")\n        # HTML spec: at most one of these lists has content\n        return from_tbody + from_root\n\n    def _parse_tfoot_tr(self, table):\n        return table.xpath(\".//tfoot//tr\")\n\n\ndef _expand_elements(body) -> None:\n    data = [len(elem) for elem in body]\n    lens = Series(data)\n    lens_max = lens.max()\n    not_max = lens[lens != lens_max]\n\n    empty = [\"\"]\n    for ind, length in not_max.items():\n        body[ind] += empty * (lens_max - length)\n\n\ndef _data_to_frame(**kwargs):\n    head, body, foot = kwargs.pop(\"data\")\n    header = kwargs.pop(\"header\")\n    kwargs[\"skiprows\"] = _get_skiprows(kwargs[\"skiprows\"])\n    if head:\n        body = head + body\n\n        # Infer header when there is a <thead> or top <th>-only rows\n        if header is None:\n            if len(head) == 1:\n                header = 0\n            else:\n                # ignore all-empty-text rows\n                header = [i for i, row in enumerate(head) if any(text for text in row)]\n\n    if foot:\n        body += foot\n\n    # fill out elements of body that are \"ragged\"\n    _expand_elements(body)\n    with TextParser(body, header=header, **kwargs) as tp:\n        return tp.read()\n\n\n_valid_parsers = {\n    \"lxml\": _LxmlFrameParser,\n    None: _LxmlFrameParser,\n    \"html5lib\": _BeautifulSoupHtml5LibFrameParser,\n    \"bs4\": _BeautifulSoupHtml5LibFrameParser,\n}\n\n\ndef _parser_dispatch(flavor: HTMLFlavors | None) -> type[_HtmlFrameParser]:\n    \"\"\"\n    Choose the parser based on the input flavor.\n\n    Parameters\n    ----------\n    flavor : {\"lxml\", \"html5lib\", \"bs4\"} or None\n        The type of parser to use. This must be a valid backend.\n\n    Returns\n    -------\n    cls : _HtmlFrameParser subclass\n        The parser class based on the requested input flavor.\n\n    Raises\n    ------\n    ValueError\n        * If `flavor` is not a valid backend.\n    ImportError\n        * If you do not have the requested `flavor`\n    \"\"\"\n    valid_parsers = list(_valid_parsers.keys())\n"
+  },
+  "files": [
+    {
+      "filename": "pandas/io/html.py",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 33,
+      "patch": "@@ -38,25 +38,13 @@\n         body[ind] += empty * (lens_max - length)\n \n \n-def _is_index_names_row(row, index_col) -> bool:\n-    \"\"\"\n-    Whether ``row`` has text only in the ``index_col`` positions.\n-    \"\"\"\n-    if lib.is_integer(index_col):\n-        positions = {index_col}\n-    elif is_list_like(index_col):\n-        positions = set(index_col)\n-    else:\n-        return False\n-    filled = {i for i, text in enumerate(row) if text}\n-    return bool(filled) and filled <= positions\n-\n-\n def _data_to_frame(**kwargs):\n     head, body, foot = kwargs.pop(\"data\")\n     header = kwargs.pop(\"header\")\n     kwargs[\"skiprows\"] = _get_skiprows(kwargs[\"skiprows\"])\n     if head:\n+        body = head + body\n+\n         # Infer header when there is a <thead> or top <th>-only rows\n         if header is None:\n             if len(head) == 1:\n@@ -64,25 +52,6 @@\n             else:\n                 # ignore all-empty-text rows\n                 header = [i for i, row in enumerate(head) if any(text for text in row)]\n-                last = len(head) - 1\n-                if header[-2:] == [last - 1, last] and _is_index_names_row(\n-                    head[-1], kwargs[\"index_col\"]\n-                ):\n-                    # The last row holds the index names written by to_html\n-                    # (GH#8897). TextParser reads it as index names below several\n-                    # column levels; with one level, fold the columns row into it,\n-                    # which keeps the row count so skiprows still lines up.\n-                    if len(header) == 2:\n-                        merged = list(head[-2])\n-                        for i, name in enumerate(head[-1][: len(merged)]):\n-                            if name:\n-                                merged[i] = name\n-                        head[-1] = merged\n-                        header = last\n-                    else:\n-                        header.pop()\n-\n-        body = head + body\n \n     if foot:\n         body += foot\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "pandas/io/html.py",
+      "line_start": 46,
+      "line_end": 47,
+      "locations": [
+        {
+          "file_path": "pandas/io/html.py",
+          "line_start": 46,
+          "line_end": 47
+        },
+        {
+          "file_path": "pandas/io/html.py",
+          "line_start": 54,
+          "line_end": 55
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "BUG: read_html reads to_html's index-names row as a column level (GH#8897)",
+      "cwe": null,
+      "why": "treats the to_html index-names header row as another column level when index_col is given, giving wrong columns and an unnamed index"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "case_id": "click_02",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "Fix `copy`, `deepcopy` and `pickle` of `Sentinel` members",
+  "language": "python",
+  "provenance": "real-world: https://github.com/pallets/click/commit/4295457ddc7b5ca9a733d59ca40d9651b02b9b1d (bug-fix PR https://github.com/pallets/click/pull/3805); reversed fix (head = the code before the fix); license BSD-3-Clause; excerpt",
+  "source": {
+    "repo": "pallets/click",
+    "commit_url": "https://github.com/pallets/click/commit/4295457ddc7b5ca9a733d59ca40d9651b02b9b1d",
+    "advisory": null,
+    "cve": null,
+    "license": "BSD-3-Clause",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/pallets/click/pull/3805"
+  },
+  "pr_title": "Update _utils.py",
+  "pr_description": "",
+  "base_files": {
+    "src/click/_utils.py": "from __future__ import annotations\n\nimport enum\nimport typing as t\n\n\nclass Sentinel(enum.Enum):\n    \"\"\"Enum used to define sentinel values.\n\n    .. seealso::\n\n        `PEP 661 - Sentinel Values <https://peps.python.org/pep-0661/>`_.\n    \"\"\"\n\n    UNSET = object()\n    FLAG_NEEDS_VALUE = object()\n\n    def __repr__(self) -> str:\n        return f\"{self.__class__.__name__}.{self.name}\"\n\n    def __copy__(self) -> Sentinel:\n        return self\n\n    def __deepcopy__(self, memo: dict[int, t.Any]) -> Sentinel:\n        return self\n\n    def __reduce_ex__(self, protocol: object) -> tuple[t.Any, ...]:\n        return getattr, (self.__class__, self.name)\n\n\nUNSET: t.Literal[Sentinel.UNSET] = Sentinel.UNSET\n\"\"\"Sentinel used to indicate that a value is not set.\"\"\"\n\nFLAG_NEEDS_VALUE: t.Literal[Sentinel.FLAG_NEEDS_VALUE] = Sentinel.FLAG_NEEDS_VALUE\n\"\"\"Sentinel used to indicate an option was passed as a flag without a\nvalue but is not a flag option.\n\n``Option.consume_value`` uses this to prompt or use the ``flag_value``.\n\"\"\"\n\nT_UNSET: t.TypeAlias = t.Literal[Sentinel.UNSET]\n\"\"\"Type hint for the :data:`UNSET` sentinel value.\"\"\"\n\nT_FLAG_NEEDS_VALUE: t.TypeAlias = t.Literal[Sentinel.FLAG_NEEDS_VALUE]\n\"\"\"Type hint for the :data:`FLAG_NEEDS_VALUE` sentinel value.\"\"\"\n"
+  },
+  "head_files": {
+    "src/click/_utils.py": "from __future__ import annotations\n\nimport enum\nimport typing as t\n\n\nclass Sentinel(enum.Enum):\n    \"\"\"Enum used to define sentinel values.\n\n    .. seealso::\n\n        `PEP 661 - Sentinel Values <https://peps.python.org/pep-0661/>`_.\n    \"\"\"\n\n    UNSET = object()\n    FLAG_NEEDS_VALUE = object()\n\n    def __repr__(self) -> str:\n        return f\"{self.__class__.__name__}.{self.name}\"\n\n\nUNSET: t.Literal[Sentinel.UNSET] = Sentinel.UNSET\n\"\"\"Sentinel used to indicate that a value is not set.\"\"\"\n\nFLAG_NEEDS_VALUE: t.Literal[Sentinel.FLAG_NEEDS_VALUE] = Sentinel.FLAG_NEEDS_VALUE\n\"\"\"Sentinel used to indicate an option was passed as a flag without a\nvalue but is not a flag option.\n\n``Option.consume_value`` uses this to prompt or use the ``flag_value``.\n\"\"\"\n\nT_UNSET: t.TypeAlias = t.Literal[Sentinel.UNSET]\n\"\"\"Type hint for the :data:`UNSET` sentinel value.\"\"\"\n\nT_FLAG_NEEDS_VALUE: t.TypeAlias = t.Literal[Sentinel.FLAG_NEEDS_VALUE]\n\"\"\"Type hint for the :data:`FLAG_NEEDS_VALUE` sentinel value.\"\"\"\n"
+  },
+  "files": [
+    {
+      "filename": "src/click/_utils.py",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 9,
+      "patch": "@@ -18,15 +18,6 @@\n     def __repr__(self) -> str:\n         return f\"{self.__class__.__name__}.{self.name}\"\n \n-    def __copy__(self) -> Sentinel:\n-        return self\n-\n-    def __deepcopy__(self, memo: dict[int, t.Any]) -> Sentinel:\n-        return self\n-\n-    def __reduce_ex__(self, protocol: object) -> tuple[t.Any, ...]:\n-        return getattr, (self.__class__, self.name)\n-\n \n UNSET: t.Literal[Sentinel.UNSET] = Sentinel.UNSET\n \"\"\"Sentinel used to indicate that a value is not set.\"\"\"\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/click/_utils.py",
+      "line_start": 20,
+      "line_end": 21,
+      "locations": [
+        {
+          "file_path": "src/click/_utils.py",
+          "line_start": 20,
+          "line_end": 21
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Fix `copy`, `deepcopy` and `pickle` of `Sentinel` members",
+      "cwe": null,
+      "why": "Sentinel enum lacks __copy__/__deepcopy__/__reduce_ex__, so deepcopy and pickle of parameters fail"
+    }
+  ]
+}

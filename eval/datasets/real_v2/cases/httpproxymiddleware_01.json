@@ -1,0 +1,52 @@
+{
+  "case_id": "httpproxymiddleware_01",
+  "group": "error-handling",
+  "split": "tuning",
+  "bug_type": "http-proxy-middleware allows fixRequestBody to proceed even if bodyParser has fa",
+  "language": "typescript",
+  "provenance": "real-world: https://github.com/chimurai/http-proxy-middleware/commit/1bdccbeec243850f1d2bb50ea0ff2151e725d67e (GHSA-9gqv-wp59-fq42, CVE-2025-32997); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "chimurai/http-proxy-middleware",
+    "commit_url": "https://github.com/chimurai/http-proxy-middleware/commit/1bdccbeec243850f1d2bb50ea0ff2151e725d67e",
+    "advisory": "GHSA-9gqv-wp59-fq42",
+    "cve": "CVE-2025-32997",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update fix-request-body.ts",
+  "pr_description": "",
+  "base_files": {
+    "src/handlers/fix-request-body.ts": "import type * as http from 'http';\nimport * as querystring from 'querystring';\n\nexport type BodyParserLikeRequest = http.IncomingMessage & { body?: any };\n\n/**\n * Fix proxied body if bodyParser is involved.\n */\nexport function fixRequestBody<TReq extends BodyParserLikeRequest = BodyParserLikeRequest>(\n  proxyReq: http.ClientRequest,\n  req: TReq,\n): void {\n  // skip fixRequestBody() when req.readableLength not 0 (bodyParser failure)\n  if (req.readableLength !== 0) {\n    return;\n  }\n\n  const requestBody = req.body;\n\n  if (!requestBody) {\n    return;\n  }\n\n  const contentType = proxyReq.getHeader('Content-Type') as string;\n\n  if (!contentType) {\n    return;\n  }\n\n  const writeBody = (bodyData: string) => {\n    proxyReq.setHeader('Content-Length', Buffer.byteLength(bodyData));\n    proxyReq.write(bodyData);\n  };\n\n  // Use if-elseif to prevent multiple writeBody/setHeader calls:\n  // Error: \"Cannot set headers after they are sent to the client\"\n  if (contentType.includes('application/json') || contentType.includes('+json')) {\n    writeBody(JSON.stringify(requestBody));\n  } else if (contentType.includes('application/x-www-form-urlencoded')) {\n    writeBody(querystring.stringify(requestBody));\n  } else if (contentType.includes('multipart/form-data')) {\n    writeBody(handlerFormDataBodyData(contentType, requestBody));\n  }\n}\n\n/**\n * format FormData data\n * @param contentType\n * @param data\n * @returns\n */\nfunction handlerFormDataBodyData(contentType: string, data: any) {\n  const boundary = contentType.replace(/^.*boundary=(.*)$/, '$1');\n  let str = '';\n  for (const [key, value] of Object.entries(data)) {\n    str += `--${boundary}\\r\\nContent-Disposition: form-data; name=\"${key}\"\\r\\n\\r\\n${value}\\r\\n`;\n  }\n  return str;\n}\n"
+  },
+  "head_files": {
+    "src/handlers/fix-request-body.ts": "import type * as http from 'http';\nimport * as querystring from 'querystring';\n\nimport type { Options } from '../types';\nimport { getLogger } from '../logger';\n\nexport type BodyParserLikeRequest = http.IncomingMessage & { body?: any };\n\ntype HandleBadRequestArgs = {\n  proxyReq: http.ClientRequest;\n  req: BodyParserLikeRequest;\n  res: http.ServerResponse<http.IncomingMessage>;\n};\n\n/**\n * Fix proxied body if bodyParser is involved.\n */\nexport function fixRequestBody<TReq extends BodyParserLikeRequest = BodyParserLikeRequest>(\n  proxyReq: http.ClientRequest,\n  req: TReq,\n  res: http.ServerResponse<http.IncomingMessage>,\n  options: Options,\n): void {\n  const requestBody = req.body;\n\n  if (!requestBody) {\n    return;\n  }\n\n  const contentType = proxyReq.getHeader('Content-Type') as string;\n\n  if (!contentType) {\n    return;\n  }\n\n  const logger = getLogger(options);\n\n  // Handle bad request when unexpected \"Connect: Upgrade\" header is provided\n  if (/upgrade/gi.test(proxyReq.getHeader('Connection') as string)) {\n    handleBadRequest({ proxyReq, req, res });\n    logger.error(`[HPM] HPM_UNEXPECTED_CONNECTION_UPGRADE_HEADER. Aborted request: ${req.url}`);\n    return;\n  }\n\n  // Handle bad request when invalid request body is provided\n  if (hasInvalidKeys(requestBody)) {\n    handleBadRequest({ proxyReq, req, res });\n    logger.error(`[HPM] HPM_INVALID_REQUEST_DATA. Aborted request: ${req.url}`);\n    return;\n  }\n\n  const writeBody = (bodyData: string) => {\n    proxyReq.setHeader('Content-Length', Buffer.byteLength(bodyData));\n    proxyReq.write(bodyData);\n  };\n\n  // Use if-elseif to prevent multiple writeBody/setHeader calls:\n  // Error: \"Cannot set headers after they are sent to the client\"\n  if (contentType.includes('application/json') || contentType.includes('+json')) {\n    writeBody(JSON.stringify(requestBody));\n  } else if (contentType.includes('application/x-www-form-urlencoded')) {\n    writeBody(querystring.stringify(requestBody));\n  } else if (contentType.includes('multipart/form-data')) {\n    writeBody(handlerFormDataBodyData(contentType, requestBody));\n  }\n}\n\n/**\n * format FormData data\n * @param contentType\n * @param data\n * @returns\n */\nfunction handlerFormDataBodyData(contentType: string, data: any) {\n  const boundary = contentType.replace(/^.*boundary=(.*)$/, '$1');\n  let str = '';\n  for (const [key, value] of Object.entries(data)) {\n    str += `--${boundary}\\r\\nContent-Disposition: form-data; name=\"${key}\"\\r\\n\\r\\n${value}\\r\\n`;\n  }\n  return str;\n}\n\nfunction hasInvalidKeys(obj) {\n  return Object.keys(obj).some((key) => /[\\n\\r]/.test(key));\n}\n\nfunction handleBadRequest({ proxyReq, req, res }: HandleBadRequestArgs) {\n  res.writeHead(400);\n  res.end('Bad Request');\n  proxyReq.destroy();\n  req.destroy();\n}\n"
+  },
+  "files": [
+    {
+      "filename": "src/handlers/fix-request-body.ts",
+      "status": "modified",
+      "additions": 38,
+      "deletions": 5,
+      "patch": "@@ -1,7 +1,16 @@\n import type * as http from 'http';\n import * as querystring from 'querystring';\n \n+import type { Options } from '../types';\n+import { getLogger } from '../logger';\n+\n export type BodyParserLikeRequest = http.IncomingMessage & { body?: any };\n+\n+type HandleBadRequestArgs = {\n+  proxyReq: http.ClientRequest;\n+  req: BodyParserLikeRequest;\n+  res: http.ServerResponse<http.IncomingMessage>;\n+};\n \n /**\n  * Fix proxied body if bodyParser is involved.\n@@ -9,12 +18,9 @@\n export function fixRequestBody<TReq extends BodyParserLikeRequest = BodyParserLikeRequest>(\n   proxyReq: http.ClientRequest,\n   req: TReq,\n+  res: http.ServerResponse<http.IncomingMessage>,\n+  options: Options,\n ): void {\n-  // skip fixRequestBody() when req.readableLength not 0 (bodyParser failure)\n-  if (req.readableLength !== 0) {\n-    return;\n-  }\n-\n   const requestBody = req.body;\n \n   if (!requestBody) {\n@@ -24,6 +30,22 @@\n   const contentType = proxyReq.getHeader('Content-Type') as string;\n \n   if (!contentType) {\n+    return;\n+  }\n+\n+  const logger = getLogger(options);\n+\n+  // Handle bad request when unexpected \"Connect: Upgrade\" header is provided\n+  if (/upgrade/gi.test(proxyReq.getHeader('Connection') as string)) {\n+    handleBadRequest({ proxyReq, req, res });\n+    logger.error(`[HPM] HPM_UNEXPECTED_CONNECTION_UPGRADE_HEADER. Aborted request: ${req.url}`);\n+    return;\n+  }\n+\n+  // Handle bad request when invalid request body is provided\n+  if (hasInvalidKeys(requestBody)) {\n+    handleBadRequest({ proxyReq, req, res });\n+    logger.error(`[HPM] HPM_INVALID_REQUEST_DATA. Aborted request: ${req.url}`);\n     return;\n   }\n \n@@ -57,3 +79,14 @@\n   }\n   return str;\n }\n+\n+function hasInvalidKeys(obj) {\n+  return Object.keys(obj).some((key) => /[\\n\\r]/.test(key));\n+}\n+\n+function handleBadRequest({ proxyReq, req, res }: HandleBadRequestArgs) {\n+  res.writeHead(400);\n+  res.end('Bad Request');\n+  proxyReq.destroy();\n+  req.destroy();\n+}\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/handlers/fix-request-body.ts",
+      "line_start": 23,
+      "line_end": 24,
+      "locations": [
+        {
+          "file_path": "src/handlers/fix-request-body.ts",
+          "line_start": 23,
+          "line_end": 24
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "http-proxy-middleware allows fixRequestBody to proceed even if bodyParser has fa",
+      "cwe": "CWE-754",
+      "why": "does not skip when bodyParser failed (readableLength non-zero), so the body is rewritten anyway"
+    }
+  ]
+}

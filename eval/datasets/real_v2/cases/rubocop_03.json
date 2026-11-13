@@ -1,0 +1,53 @@
+{
+  "case_id": "rubocop_03",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "Fix auto-correction for `Style/Lambda` with no-space argument",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/rubocop/rubocop/commit/dc69686abf10d9f38ed3a39037fab76ae8874138 (bug-fix PR https://github.com/rubocop/rubocop/pull/6801); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "rubocop/rubocop",
+    "commit_url": "https://github.com/rubocop/rubocop/commit/dc69686abf10d9f38ed3a39037fab76ae8874138",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/rubocop/rubocop/pull/6801"
+  },
+  "pr_title": "Update lambda_literal_to_method_corrector.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/rubocop/cop/correctors/lambda_literal_to_method_corrector.rb": "# frozen_string_literal: true\n\nmodule RuboCop\n  module Cop\n    # This class auto-corrects lambda literal to method notation.\n    class LambdaLiteralToMethodCorrector\n      def initialize(block_node)\n        @block_node = block_node\n        @method     = block_node.send_node\n        @arguments  = block_node.arguments\n      end\n\n      def call(corrector)\n        # Check for unparenthesized args' preceding and trailing whitespaces.\n        remove_unparenthesized_whitespace(corrector)\n\n        # Avoid correcting to `lambdado` by inserting whitespace\n        # if none exists before or after the lambda arguments.\n        insert_separating_space(corrector)\n\n        replace_selector(corrector)\n        remove_arguments(corrector)\n\n        replace_delimiters(corrector)\n\n        insert_arguments(corrector)\n      end\n\n      private\n\n      attr_reader :block_node, :method, :arguments\n\n      def remove_unparenthesized_whitespace(corrector)\n        return if arguments.empty? || arguments.parenthesized_call?\n\n        remove_leading_whitespace(corrector)\n        remove_trailing_whitespace(corrector)\n      end\n\n      def insert_separating_space(corrector)\n        return unless needs_separating_space?\n\n        corrector.insert_before(block_begin, ' ')\n      end\n\n      def replace_selector(corrector)\n        corrector.replace(method.source_range, 'lambda')\n      end\n\n      def remove_arguments(corrector)\n        return if arguments.empty_and_without_delimiters?\n\n        corrector.remove(arguments.source_range)\n      end\n\n      def insert_arguments(corrector)\n        return if arguments.empty?\n\n        arg_str = \" |#{lambda_arg_string}|\"\n        corrector.insert_after(block_node.loc.begin, arg_str)\n      end\n\n      def remove_leading_whitespace(corrector)\n        corrector.remove_preceding(\n          arguments.source_range,\n          arguments.source_range.begin_pos -\n            block_node.send_node.source_range.end_pos\n        )\n      end\n\n      def remove_trailing_whitespace(corrector)\n        size = block_begin.begin_pos - arguments.source_range.end_pos - 1\n        corrector.remove_preceding(block_begin, size) if size > 0\n      end\n\n      def replace_delimiters(corrector)\n        return if block_node.braces? || !arg_to_unparenthesized_call?\n\n        corrector.insert_after(block_begin, ' ') unless separating_space?\n\n        corrector.replace(block_begin, '{')\n        corrector.replace(block_end, '}')\n      end\n\n      def lambda_arg_string\n        arguments.children.map(&:source).join(', ')\n      end\n\n      def needs_separating_space?\n        block_begin.begin_pos == arguments_end_pos &&\n          selector_end.end_pos == arguments_begin_pos ||\n          block_begin.begin_pos == selector_end.end_pos\n      end\n\n      def arguments_end_pos\n        arguments.loc.end && arguments.loc.end.end_pos\n      end\n\n      def arguments_begin_pos\n        arguments.loc.begin && arguments.loc.begin.begin_pos\n      end\n\n      def block_end\n        block_node.loc.end\n      end\n\n      def block_begin\n        block_node.loc.begin\n      end\n\n      def selector_end\n        method.loc.selector.end\n      end\n\n      def arg_to_unparenthesized_call?\n        current_node = block_node\n\n        parent = current_node.parent\n\n        if parent && parent.pair_type?\n          current_node = parent.parent\n          parent = current_node.parent\n        end\n\n        return false unless parent && parent.send_type?\n        return false if parent.parenthesized_call?\n\n        current_node.sibling_index > 1\n      end\n\n      def separating_space?\n        block_begin.source_buffer.source[block_begin.begin_pos + 2].match(/\\s/)\n      end\n    end\n  end\n"
+  },
+  "head_files": {
+    "lib/rubocop/cop/correctors/lambda_literal_to_method_corrector.rb": "# frozen_string_literal: true\n\nmodule RuboCop\n  module Cop\n    # This class auto-corrects lambda literal to method notation.\n    class LambdaLiteralToMethodCorrector\n      def initialize(block_node)\n        @block_node = block_node\n        @method     = block_node.send_node\n        @arguments  = block_node.arguments\n      end\n\n      def call(corrector)\n        # Check for unparenthesized args' preceding and trailing whitespaces.\n        remove_unparenthesized_whitespace(corrector)\n\n        # Avoid correcting to `lambdado` by inserting whitespace\n        # if none exists before or after the lambda arguments.\n        insert_separating_space(corrector)\n\n        replace_selector(corrector)\n        remove_arguments(corrector)\n\n        replace_delimiters(corrector)\n\n        insert_arguments(corrector)\n      end\n\n      private\n\n      attr_reader :block_node, :method, :arguments\n\n      def remove_unparenthesized_whitespace(corrector)\n        return unless !arguments.empty? && !arguments.parenthesized_call?\n\n        remove_leading_whitespace(corrector)\n        remove_trailing_whitespace(corrector)\n      end\n\n      def insert_separating_space(corrector)\n        return unless needs_separating_space?\n\n        corrector.insert_before(block_begin, ' ')\n      end\n\n      def replace_selector(corrector)\n        corrector.replace(method.source_range, 'lambda')\n      end\n\n      def remove_arguments(corrector)\n        return if arguments.empty_and_without_delimiters?\n\n        corrector.remove(arguments.source_range)\n      end\n\n      def insert_arguments(corrector)\n        return if arguments.empty?\n\n        arg_str = \" |#{lambda_arg_string}|\"\n        corrector.insert_after(block_node.loc.begin, arg_str)\n      end\n\n      def remove_leading_whitespace(corrector)\n        corrector.remove_preceding(\n          arguments.source_range,\n          arguments.source_range.begin_pos -\n            block_node.send_node.source_range.end_pos\n        )\n      end\n\n      def remove_trailing_whitespace(corrector)\n        corrector.remove_preceding(\n          block_begin,\n          block_begin.begin_pos - arguments.source_range.end_pos - 1\n        )\n      end\n\n      def replace_delimiters(corrector)\n        return if block_node.braces? || !arg_to_unparenthesized_call?\n\n        corrector.insert_after(block_begin, ' ') unless separating_space?\n\n        corrector.replace(block_begin, '{')\n        corrector.replace(block_end, '}')\n      end\n\n      def lambda_arg_string\n        arguments.children.map(&:source).join(', ')\n      end\n\n      def needs_separating_space?\n        block_begin.begin_pos == arguments_end_pos &&\n          selector_end.end_pos == arguments_begin_pos ||\n          block_begin.begin_pos == selector_end.end_pos\n      end\n\n      def arguments_end_pos\n        arguments.loc.end && arguments.loc.end.end_pos\n      end\n\n      def arguments_begin_pos\n        arguments.loc.begin && arguments.loc.begin.begin_pos\n      end\n\n      def block_end\n        block_node.loc.end\n      end\n\n      def block_begin\n        block_node.loc.begin\n      end\n\n      def selector_end\n        method.loc.selector.end\n      end\n\n      def arg_to_unparenthesized_call?\n        current_node = block_node\n\n        parent = current_node.parent\n\n        if parent && parent.pair_type?\n          current_node = parent.parent\n          parent = current_node.parent\n        end\n\n        return false unless parent && parent.send_type?\n        return false if parent.parenthesized_call?\n\n        current_node.sibling_index > 1\n      end\n\n      def separating_space?\n        block_begin.source_buffer.source[block_begin.begin_pos + 2].match(/\\s/)\n      end\n    end\n  end\n"
+  },
+  "files": [
+    {
+      "filename": "lib/rubocop/cop/correctors/lambda_literal_to_method_corrector.rb",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 3,
+      "patch": "@@ -31,7 +31,7 @@\n       attr_reader :block_node, :method, :arguments\n \n       def remove_unparenthesized_whitespace(corrector)\n-        return if arguments.empty? || arguments.parenthesized_call?\n+        return unless !arguments.empty? && !arguments.parenthesized_call?\n \n         remove_leading_whitespace(corrector)\n         remove_trailing_whitespace(corrector)\n@@ -69,8 +69,10 @@\n       end\n \n       def remove_trailing_whitespace(corrector)\n-        size = block_begin.begin_pos - arguments.source_range.end_pos - 1\n-        corrector.remove_preceding(block_begin, size) if size > 0\n+        corrector.remove_preceding(\n+          block_begin,\n+          block_begin.begin_pos - arguments.source_range.end_pos - 1\n+        )\n       end\n \n       def replace_delimiters(corrector)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/rubocop/cop/correctors/lambda_literal_to_method_corrector.rb",
+      "line_start": 72,
+      "line_end": 75,
+      "locations": [
+        {
+          "file_path": "lib/rubocop/cop/correctors/lambda_literal_to_method_corrector.rb",
+          "line_start": 72,
+          "line_end": 75
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Fix auto-correction for `Style/Lambda` with no-space argument",
+      "cwe": null,
+      "why": "passes a negative size to remove_preceding when there is no space before the block brace (->a{), raising a range error during auto-correction"
+    }
+  ]
+}

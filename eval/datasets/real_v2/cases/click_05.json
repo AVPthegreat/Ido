@@ -1,0 +1,53 @@
+{
+  "case_id": "click_05",
+  "group": "error-handling",
+  "split": "heldout",
+  "bug_type": "Fix error reporting on Windows when an error is raised in the pager ",
+  "language": "python",
+  "provenance": "real-world: https://github.com/pallets/click/commit/fc5c7f45da0a4443f60ba2d322fe4bf829977739 (bug-fix PR https://github.com/pallets/click/pull/3764); reversed fix (head = the code before the fix); license BSD-3-Clause; excerpt",
+  "source": {
+    "repo": "pallets/click",
+    "commit_url": "https://github.com/pallets/click/commit/fc5c7f45da0a4443f60ba2d322fe4bf829977739",
+    "advisory": null,
+    "cve": null,
+    "license": "BSD-3-Clause",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/pallets/click/pull/3764"
+  },
+  "pr_title": "Update _termui_impl.py",
+  "pr_description": "",
+  "base_files": {
+    "src/click/_termui_impl.py": ") -> t.Iterator[tuple[t.BinaryIO | t.TextIO, str, bool]]:\n    \"\"\"Page through text by invoking a program on a temporary file.\n\n    Used as the primary pager strategy on Windows (where piping to\n    ``more`` adds spurious ``\\\\r\\\\n``), and as a fallback on other\n    platforms. The command is resolved to an absolute path with\n    :func:`shutil.which`.\n    \"\"\"\n    # Split the command into the invoked CLI and its parameters.\n    if not cmd_parts:\n        # No usable pager: fall back to stdout through _nullpager so it gets the\n        # same borrowed-stream handling and the caller's stream is not closed.\n        stdout = _default_text_stdout() or StringIO()\n        with _nullpager(stdout, color) as rv:\n            yield rv\n        return\n\n    import shutil\n    import subprocess\n\n    cmd = cmd_parts[0]\n\n    cmd_filepath = shutil.which(cmd)\n    if not cmd_filepath:\n        # No usable pager: fall back to stdout through _nullpager so it gets the\n        # same borrowed-stream handling and the caller's stream is not closed.\n        stdout = _default_text_stdout() or StringIO()\n        with _nullpager(stdout, color) as rv:\n            yield rv\n        return\n\n    # Produces a normalized absolute path string.\n    # multi-call binaries such as busybox derive their identity from the symlink\n    # less -> busybox. resolve() causes them to misbehave. (eg. less becomes busybox)\n    cmd_path = Path(cmd_filepath).absolute()\n\n    import tempfile\n\n    encoding = get_best_encoding(sys.stdout)\n    if color is None:\n        color = False\n    # On Windows, NamedTemporaryFile cannot be opened by another process\n    # while Python still has it open, so we use delete=False and clean up manually\n    # rather than using a contextmanager here.\n    f = tempfile.NamedTemporaryFile(mode=\"w\", delete=False)\n    try:\n        yield t.cast(t.BinaryIO, f), encoding, color\n        f.flush()\n        f.close()\n        subprocess.call([str(cmd_path), f.name])\n    finally:\n        # An error raised while paging skips the close() above, and Windows\n        # refuses to unlink a file the process still holds open. Closing here\n        # keeps that PermissionError from replacing the original exception.\n        # close() is idempotent, so this is a no-op on the success path.\n        f.close()\n        os.unlink(f.name)\n\n\n@contextlib.contextmanager\ndef _nullpager(\n    stream: t.TextIO, color: bool | None = None\n) -> t.Iterator[tuple[t.TextIO, str, bool]]:\n    \"\"\"Simply print unformatted text. This is the ultimate fallback. Don't close the\n    output stream in this case, since it's coming from elsewhere rather than our\n    internal helpers.\n\n    The stream is wrapped in :class:`~click.utils._KeepOpenFile` so that, as a\n    borrowed stream, it is not closed by a ``with`` block. The wrapper that\n    :func:`get_pager_file` builds around it is detached rather than closed.\n    \"\"\"\n    encoding = get_best_encoding(stream)\n\n    if color is None:\n        color = False\n\n    yield _KeepOpenFile(stream), encoding, color  # type: ignore[misc]\n\n\nclass Editor:\n    def __init__(\n        self,\n        editor: str | None = None,\n        env: cabc.Mapping[str, str] | None = None,\n        require_save: bool = True,\n        extension: str = \".txt\",\n    ) -> None:\n        self.editor = editor\n        self.env = env\n        self.require_save = require_save\n        self.extension = extension\n\n    def get_editor(self) -> str:\n        if self.editor is not None:\n            return self.editor\n        for key in \"VISUAL\", \"EDITOR\":\n"
+  },
+  "head_files": {
+    "src/click/_termui_impl.py": ") -> t.Iterator[tuple[t.BinaryIO | t.TextIO, str, bool]]:\n    \"\"\"Page through text by invoking a program on a temporary file.\n\n    Used as the primary pager strategy on Windows (where piping to\n    ``more`` adds spurious ``\\\\r\\\\n``), and as a fallback on other\n    platforms. The command is resolved to an absolute path with\n    :func:`shutil.which`.\n    \"\"\"\n    # Split the command into the invoked CLI and its parameters.\n    if not cmd_parts:\n        # No usable pager: fall back to stdout through _nullpager so it gets the\n        # same borrowed-stream handling and the caller's stream is not closed.\n        stdout = _default_text_stdout() or StringIO()\n        with _nullpager(stdout, color) as rv:\n            yield rv\n        return\n\n    import shutil\n    import subprocess\n\n    cmd = cmd_parts[0]\n\n    cmd_filepath = shutil.which(cmd)\n    if not cmd_filepath:\n        # No usable pager: fall back to stdout through _nullpager so it gets the\n        # same borrowed-stream handling and the caller's stream is not closed.\n        stdout = _default_text_stdout() or StringIO()\n        with _nullpager(stdout, color) as rv:\n            yield rv\n        return\n\n    # Produces a normalized absolute path string.\n    # multi-call binaries such as busybox derive their identity from the symlink\n    # less -> busybox. resolve() causes them to misbehave. (eg. less becomes busybox)\n    cmd_path = Path(cmd_filepath).absolute()\n\n    import tempfile\n\n    encoding = get_best_encoding(sys.stdout)\n    if color is None:\n        color = False\n    # On Windows, NamedTemporaryFile cannot be opened by another process\n    # while Python still has it open, so we use delete=False and clean up manually\n    # rather than using a contextmanager here.\n    f = tempfile.NamedTemporaryFile(mode=\"w\", delete=False)\n    try:\n        yield t.cast(t.BinaryIO, f), encoding, color\n        f.flush()\n        f.close()\n        subprocess.call([str(cmd_path), f.name])\n    finally:\n        os.unlink(f.name)\n\n\n@contextlib.contextmanager\ndef _nullpager(\n    stream: t.TextIO, color: bool | None = None\n) -> t.Iterator[tuple[t.TextIO, str, bool]]:\n    \"\"\"Simply print unformatted text. This is the ultimate fallback. Don't close the\n    output stream in this case, since it's coming from elsewhere rather than our\n    internal helpers.\n\n    The stream is wrapped in :class:`~click.utils._KeepOpenFile` so that, as a\n    borrowed stream, it is not closed by a ``with`` block. The wrapper that\n    :func:`get_pager_file` builds around it is detached rather than closed.\n    \"\"\"\n    encoding = get_best_encoding(stream)\n\n    if color is None:\n        color = False\n\n    yield _KeepOpenFile(stream), encoding, color  # type: ignore[misc]\n\n\nclass Editor:\n    def __init__(\n        self,\n        editor: str | None = None,\n        env: cabc.Mapping[str, str] | None = None,\n        require_save: bool = True,\n        extension: str = \".txt\",\n    ) -> None:\n        self.editor = editor\n        self.env = env\n        self.require_save = require_save\n        self.extension = extension\n\n    def get_editor(self) -> str:\n        if self.editor is not None:\n            return self.editor\n        for key in \"VISUAL\", \"EDITOR\":\n"
+  },
+  "files": [
+    {
+      "filename": "src/click/_termui_impl.py",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 5,
+      "patch": "@@ -49,11 +49,6 @@\n         f.close()\n         subprocess.call([str(cmd_path), f.name])\n     finally:\n-        # An error raised while paging skips the close() above, and Windows\n-        # refuses to unlink a file the process still holds open. Closing here\n-        # keeps that PermissionError from replacing the original exception.\n-        # close() is idempotent, so this is a no-op on the success path.\n-        f.close()\n         os.unlink(f.name)\n \n \n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/click/_termui_impl.py",
+      "line_start": 51,
+      "line_end": 52,
+      "locations": [
+        {
+          "file_path": "src/click/_termui_impl.py",
+          "line_start": 51,
+          "line_end": 52
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Fix error reporting on Windows when an error is raised in the pager ",
+      "cwe": null,
+      "why": "on an exception while paging the temp file is not closed before unlink, so on Windows a PermissionError replaces the original exception"
+    }
+  ]
+}

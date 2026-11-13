@@ -1,0 +1,57 @@
+{
+  "case_id": "nodejsonwebtoken_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Verification Bypass in jsonwebtoken",
+  "language": "javascript",
+  "provenance": "real-world: https://github.com/auth0/node-jsonwebtoken/commit/1bb584bc382295eeb7ee8c4452a673a77a68b687 (GHSA-c7hr-j4mj-j2w6, CVE-2015-9235); reversed fix (head = vulnerable parent); license MIT; excerpt",
+  "source": {
+    "repo": "auth0/node-jsonwebtoken",
+    "commit_url": "https://github.com/auth0/node-jsonwebtoken/commit/1bb584bc382295eeb7ee8c4452a673a77a68b687",
+    "advisory": "GHSA-c7hr-j4mj-j2w6",
+    "cve": "CVE-2015-9235",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update index.js",
+  "pr_description": "",
+  "base_files": {
+    "index.js": "};\n\nmodule.exports.verify = function(jwtString, secretOrPublicKey, options, callback) {\n  if ((typeof options === 'function') && !callback) {\n    callback = options;\n    options = {};\n  }\n\n  if (!options) options = {};\n\n  var done;\n\n  if (callback) {\n    done = function() {\n      var args = Array.prototype.slice.call(arguments, 0);\n      return process.nextTick(function() {\n        callback.apply(null, args);\n      });\n    };\n  } else {\n    done = function(err, data) {\n      if (err) throw err;\n      return data;\n    };\n  }\n\n  if (!jwtString){\n    return done(new JsonWebTokenError('jwt must be provided'));\n  }\n\n  var parts = jwtString.split('.');\n\n  if (parts.length !== 3){\n    return done(new JsonWebTokenError('jwt malformed'));\n  }\n\n  if (parts[2].trim() === '' && secretOrPublicKey){\n    return done(new JsonWebTokenError('jwt signature is required'));\n  }\n\n  if (!options.algorithms) {\n    options.algorithms = ~secretOrPublicKey.toString().indexOf('BEGIN CERTIFICATE') ?\n                        [ 'RS256','RS384','RS512','ES256','ES384','ES512' ] :\n                        [ 'HS256','HS384','HS512' ];\n  }\n\n  var valid;\n\n  try {\n    valid = jws.verify(jwtString, secretOrPublicKey);\n  } catch (e) {\n    return done(e);\n  }\n\n  if (!valid)\n    return done(new JsonWebTokenError('invalid signature'));\n\n  var payload;\n\n  try {\n    payload = this.decode(jwtString);\n  } catch(err) {\n    return done(err);\n  }\n\n  var header = jws.decode(jwtString).header;\n  if (!~options.algorithms.indexOf(header.alg)) {\n    return done(new JsonWebTokenError('invalid signature'));\n  }\n\n  if (typeof payload.exp !== 'undefined' && !options.ignoreExpiration) {\n    if (typeof payload.exp !== 'number') {\n      return done(new JsonWebTokenError('invalid exp value'));\n    }\n    if (Math.floor(Date.now() / 1000) >= payload.exp)\n      return done(new TokenExpiredError('jwt expired', new Date(payload.exp * 1000)));\n  }\n\n  if (options.audience) {\n    var audiences = Array.isArray(options.audience)? options.audience : [options.audience];\n    var target = Array.isArray(payload.aud) ? payload.aud : [payload.aud];\n\n    var match = target.some(function(aud) { return audiences.indexOf(aud) != -1; });\n\n    if (!match)\n      return done(new JsonWebTokenError('jwt audience invalid. expected: ' + audiences.join(' or ')));\n  }\n\n  if (options.issuer) {\n    if (payload.iss !== options.issuer)\n      return done(new JsonWebTokenError('jwt issuer invalid. expected: ' + options.issuer));\n  }\n\n  return done(null, payload);\n};\n"
+  },
+  "head_files": {
+    "index.js": "};\n\nmodule.exports.verify = function(jwtString, secretOrPublicKey, options, callback) {\n  if ((typeof options === 'function') && !callback) {\n    callback = options;\n    options = {};\n  }\n\n  if (!options) options = {};\n\n  var done;\n\n  if (callback) {\n    done = function() {\n      var args = Array.prototype.slice.call(arguments, 0);\n      return process.nextTick(function() {\n        callback.apply(null, args);\n      });\n    };\n  } else {\n    done = function(err, data) {\n      if (err) throw err;\n      return data;\n    };\n  }\n\n  if (!jwtString){\n    return done(new JsonWebTokenError('jwt must be provided'));\n  }\n\n  var parts = jwtString.split('.');\n\n  if (parts.length !== 3){\n    return done(new JsonWebTokenError('jwt malformed'));\n  }\n\n  if (parts[2].trim() === '' && secretOrPublicKey){\n    return done(new JsonWebTokenError('jwt signature is required'));\n  }\n\n  var valid;\n\n  try {\n    valid = jws.verify(jwtString, secretOrPublicKey);\n  } catch (e) {\n    return done(e);\n  }\n\n  if (!valid)\n    return done(new JsonWebTokenError('invalid signature'));\n\n  var payload;\n\n  try {\n    payload = this.decode(jwtString);\n  } catch(err) {\n    return done(err);\n  }\n\n  if (typeof payload.exp !== 'undefined' && !options.ignoreExpiration) {\n    if (typeof payload.exp !== 'number') {\n      return done(new JsonWebTokenError('invalid exp value'));\n    }\n    if (Math.floor(Date.now() / 1000) >= payload.exp)\n      return done(new TokenExpiredError('jwt expired', new Date(payload.exp * 1000)));\n  }\n\n  if (options.audience) {\n    var audiences = Array.isArray(options.audience)? options.audience : [options.audience];\n    var target = Array.isArray(payload.aud) ? payload.aud : [payload.aud];\n\n    var match = target.some(function(aud) { return audiences.indexOf(aud) != -1; });\n\n    if (!match)\n      return done(new JsonWebTokenError('jwt audience invalid. expected: ' + audiences.join(' or ')));\n  }\n\n  if (options.issuer) {\n    if (payload.iss !== options.issuer)\n      return done(new JsonWebTokenError('jwt issuer invalid. expected: ' + options.issuer));\n  }\n\n  return done(null, payload);\n};\n"
+  },
+  "files": [
+    {
+      "filename": "index.js",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 11,
+      "patch": "@@ -38,12 +38,6 @@\n     return done(new JsonWebTokenError('jwt signature is required'));\n   }\n \n-  if (!options.algorithms) {\n-    options.algorithms = ~secretOrPublicKey.toString().indexOf('BEGIN CERTIFICATE') ?\n-                        [ 'RS256','RS384','RS512','ES256','ES384','ES512' ] :\n-                        [ 'HS256','HS384','HS512' ];\n-  }\n-\n   var valid;\n \n   try {\n@@ -61,11 +55,6 @@\n     payload = this.decode(jwtString);\n   } catch(err) {\n     return done(err);\n-  }\n-\n-  var header = jws.decode(jwtString).header;\n-  if (!~options.algorithms.indexOf(header.alg)) {\n-    return done(new JsonWebTokenError('invalid signature'));\n   }\n \n   if (typeof payload.exp !== 'undefined' && !options.ignoreExpiration) {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "index.js",
+      "line_start": 40,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "index.js",
+          "line_start": 40,
+          "line_end": 41
+        },
+        {
+          "file_path": "index.js",
+          "line_start": 57,
+          "line_end": 58
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Verification Bypass in jsonwebtoken",
+      "cwe": "CWE-20",
+      "why": "Verification Bypass in jsonwebtoken"
+    }
+  ]
+}

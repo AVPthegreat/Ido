@@ -1,0 +1,52 @@
+{
+  "case_id": "pipelines_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Kubeflow Pipelines: RBAC bypass on shared pipelines allows any authenticated use",
+  "language": "go",
+  "provenance": "real-world: https://github.com/kubeflow/pipelines/commit/186dd1f3b0403af841c9b4ea7ab94f405339ef6c (GHSA-ghgh-57qv-h687, CVE-2026-88984); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "kubeflow/pipelines",
+    "commit_url": "https://github.com/kubeflow/pipelines/commit/186dd1f3b0403af841c9b4ea7ab94f405339ef6c",
+    "advisory": "GHSA-ghgh-57qv-h687",
+    "cve": "CVE-2026-88984",
+    "license": "Apache-2.0",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update pipeline_server.go",
+  "pr_description": "",
+  "base_files": {
+    "backend/src/apiserver/server/pipeline_server.go": "\treturn &apiv1beta1.GetTemplateResponse{Template: string(template)}, nil\n}\n\n// Checks if a user can access a pipeline version.\n// Adds namespace of the parent pipeline if version id is not empty,\n// API group, version, and resource type.\nfunc (s *BasePipelineServer) canAccessPipelineVersion(ctx context.Context, versionId string, resourceAttributes *authorizationv1.ResourceAttributes) error {\n\tif !common.IsMultiUserMode() {\n\t\t// Skip authorization if not multi-user mode.\n\t\treturn nil\n\t}\n\tpipelineId := \"\"\n\tif versionId != \"\" {\n\t\tpipelineVersion, err := s.resourceManager.GetPipelineVersion(versionId)\n\t\tif err != nil {\n\t\t\treturn util.Wrapf(err, \"Failed to access pipeline version %s. Check if it exists\", versionId)\n\t\t}\n\t\tpipelineId = pipelineVersion.PipelineId\n\t}\n\treturn s.canAccessPipeline(ctx, pipelineId, resourceAttributes)\n}\n\n// Checks if a user can access a pipeline.\n// Adds parent namespace if pipeline id is not empty,\n// API group, version, and resource type.\nfunc (s *BasePipelineServer) canAccessPipeline(ctx context.Context, pipelineId string, resourceAttributes *authorizationv1.ResourceAttributes) error {\n\tif !common.IsMultiUserMode() {\n\t\t// Skip authorization if not multi-user mode.\n\t\treturn nil\n\t}\n\tif pipelineId != \"\" {\n\t\tpipeline, err := s.resourceManager.GetPipeline(pipelineId)\n\t\tif err != nil {\n\t\t\treturn util.Wrapf(err, \"Failed to access pipeline %s. Check if it exists and have a namespace assigned\", pipelineId)\n\t\t}\n\t\tresourceAttributes.Namespace = pipeline.Namespace\n\t\tif resourceAttributes.Name == \"\" {\n\t\t\tresourceAttributes.Name = pipeline.Name\n\t\t}\n\t}\n\t// Skip authorization for read-only operations on shared pipelines in multi-user mode.\n\t// Write operations (create, update, delete) on shared pipelines must still be authorized\n\t// against the KFP system namespace, since shared pipelines have no namespace of their own.\n\tif s.resourceManager.IsEmptyNamespace(resourceAttributes.Namespace) {\n\t\tif resourceAttributes.Verb == common.RbacResourceVerbGet || resourceAttributes.Verb == common.RbacResourceVerbList {\n\t\t\treturn nil\n\t\t}\n\t\tresourceAttributes.Namespace = common.GetPodNamespace()\n\t\tresourceAttributes.Group = common.RbacPipelinesGroup\n\t\tresourceAttributes.Version = common.RbacPipelinesVersion\n\t\tresourceAttributes.Resource = common.RbacResourceTypePipelines\n\t\terr := s.resourceManager.IsAuthorized(ctx, resourceAttributes)\n\t\tif err != nil {\n\t\t\treturn util.Wrapf(err, \"Failed to access shared pipeline %s. Check if you have permission to %s shared pipelines\", pipelineId, resourceAttributes.Verb)\n\t\t}\n\t\treturn nil\n\t}\n\tresourceAttributes.Group = common.RbacPipelinesGroup\n\tresourceAttributes.Version = common.RbacPipelinesVersion\n\tresourceAttributes.Resource = common.RbacResourceTypePipelines\n\terr := s.resourceManager.IsAuthorized(ctx, resourceAttributes)\n\tif err != nil {\n\t\treturn util.Wrapf(err, \"Failed to access pipeline %s. Check if you have access to namespace %s\", pipelineId, resourceAttributes.Namespace)\n\t}\n\treturn nil\n}\n\n// buildPipelineName extracts the common logic of naming the pipeline.\n// The API caller can either explicitly name the pipeline through query strings ?name=foobar and/or\n// ?display_name=foobar, or the API server can use the file name by default.\nfunc buildPipelineName(pipelineName string, pipelineDisplayName string, fileName string) string {\n\tif pipelineName != \"\" {\n\t\treturn pipelineName\n\t}\n\n\tif pipelineDisplayName != \"\" {\n\t\treturn pipelineDisplayName\n\t}\n\n\treturn fileName\n}\n"
+  },
+  "head_files": {
+    "backend/src/apiserver/server/pipeline_server.go": "\treturn &apiv1beta1.GetTemplateResponse{Template: string(template)}, nil\n}\n\n// Checks if a user can access a pipeline version.\n// Adds namespace of the parent pipeline if version id is not empty,\n// API group, version, and resource type.\nfunc (s *BasePipelineServer) canAccessPipelineVersion(ctx context.Context, versionId string, resourceAttributes *authorizationv1.ResourceAttributes) error {\n\tif !common.IsMultiUserMode() {\n\t\t// Skip authorization if not multi-user mode.\n\t\treturn nil\n\t}\n\tpipelineId := \"\"\n\tif versionId != \"\" {\n\t\tpipelineVersion, err := s.resourceManager.GetPipelineVersion(versionId)\n\t\tif err != nil {\n\t\t\treturn util.Wrapf(err, \"Failed to access pipeline version %s. Check if it exists\", versionId)\n\t\t}\n\t\tpipelineId = pipelineVersion.PipelineId\n\t}\n\treturn s.canAccessPipeline(ctx, pipelineId, resourceAttributes)\n}\n\n// Checks if a user can access a pipeline.\n// Adds parent namespace if pipeline id is not empty,\n// API group, version, and resource type.\nfunc (s *BasePipelineServer) canAccessPipeline(ctx context.Context, pipelineId string, resourceAttributes *authorizationv1.ResourceAttributes) error {\n\tif !common.IsMultiUserMode() {\n\t\t// Skip authorization if not multi-user mode.\n\t\treturn nil\n\t}\n\tif pipelineId != \"\" {\n\t\tpipeline, err := s.resourceManager.GetPipeline(pipelineId)\n\t\tif err != nil {\n\t\t\treturn util.Wrapf(err, \"Failed to access pipeline %s. Check if it exists and have a namespace assigned\", pipelineId)\n\t\t}\n\t\tresourceAttributes.Namespace = pipeline.Namespace\n\t\tif resourceAttributes.Name == \"\" {\n\t\t\tresourceAttributes.Name = pipeline.Name\n\t\t}\n\t}\n\t// Skip authentication if the namespace is empty to enable shared pipelines in multi-user mode\n\tif s.resourceManager.IsEmptyNamespace(resourceAttributes.Namespace) {\n\t\treturn nil\n\t}\n\tresourceAttributes.Group = common.RbacPipelinesGroup\n\tresourceAttributes.Version = common.RbacPipelinesVersion\n\tresourceAttributes.Resource = common.RbacResourceTypePipelines\n\terr := s.resourceManager.IsAuthorized(ctx, resourceAttributes)\n\tif err != nil {\n\t\treturn util.Wrapf(err, \"Failed to access pipeline %s. Check if you have access to namespace %s\", pipelineId, resourceAttributes.Namespace)\n\t}\n\treturn nil\n}\n\n// buildPipelineName extracts the common logic of naming the pipeline.\n// The API caller can either explicitly name the pipeline through query strings ?name=foobar and/or\n// ?display_name=foobar, or the API server can use the file name by default.\nfunc buildPipelineName(pipelineName string, pipelineDisplayName string, fileName string) string {\n\tif pipelineName != \"\" {\n\t\treturn pipelineName\n\t}\n\n\tif pipelineDisplayName != \"\" {\n\t\treturn pipelineDisplayName\n\t}\n\n\treturn fileName\n}\n"
+  },
+  "files": [
+    {
+      "filename": "backend/src/apiserver/server/pipeline_server.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 14,
+      "patch": "@@ -38,21 +38,8 @@\n \t\t\tresourceAttributes.Name = pipeline.Name\n \t\t}\n \t}\n-\t// Skip authorization for read-only operations on shared pipelines in multi-user mode.\n-\t// Write operations (create, update, delete) on shared pipelines must still be authorized\n-\t// against the KFP system namespace, since shared pipelines have no namespace of their own.\n+\t// Skip authentication if the namespace is empty to enable shared pipelines in multi-user mode\n \tif s.resourceManager.IsEmptyNamespace(resourceAttributes.Namespace) {\n-\t\tif resourceAttributes.Verb == common.RbacResourceVerbGet || resourceAttributes.Verb == common.RbacResourceVerbList {\n-\t\t\treturn nil\n-\t\t}\n-\t\tresourceAttributes.Namespace = common.GetPodNamespace()\n-\t\tresourceAttributes.Group = common.RbacPipelinesGroup\n-\t\tresourceAttributes.Version = common.RbacPipelinesVersion\n-\t\tresourceAttributes.Resource = common.RbacResourceTypePipelines\n-\t\terr := s.resourceManager.IsAuthorized(ctx, resourceAttributes)\n-\t\tif err != nil {\n-\t\t\treturn util.Wrapf(err, \"Failed to access shared pipeline %s. Check if you have permission to %s shared pipelines\", pipelineId, resourceAttributes.Verb)\n-\t\t}\n \t\treturn nil\n \t}\n \tresourceAttributes.Group = common.RbacPipelinesGroup\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "backend/src/apiserver/server/pipeline_server.go",
+      "line_start": 42,
+      "line_end": 43,
+      "locations": [
+        {
+          "file_path": "backend/src/apiserver/server/pipeline_server.go",
+          "line_start": 42,
+          "line_end": 43
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Kubeflow Pipelines: RBAC bypass on shared pipelines allows any authenticated use",
+      "cwe": "CWE-285,CWE-863",
+      "why": "skips authorization for every verb on shared (empty-namespace) pipelines, so any user can delete or update them"
+    }
+  ]
+}

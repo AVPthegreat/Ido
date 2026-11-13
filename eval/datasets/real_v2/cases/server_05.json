@@ -1,0 +1,53 @@
+{
+  "case_id": "server_05",
+  "group": "error-handling",
+  "split": "tuning",
+  "bug_type": "[stable34] fix(federation): Fix federation without trusted servers functionality",
+  "language": "php",
+  "provenance": "real-world: https://github.com/nextcloud/server/commit/d0a50d8e349f3ba5d162f7cd99e1775c2e8e7988 (bug-fix PR https://github.com/nextcloud/server/pull/66494); reversed fix (head = the code before the fix); license AGPL-3.0; excerpt",
+  "source": {
+    "repo": "nextcloud/server",
+    "commit_url": "https://github.com/nextcloud/server/commit/d0a50d8e349f3ba5d162f7cd99e1775c2e8e7988",
+    "advisory": null,
+    "cve": null,
+    "license": "AGPL-3.0",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/nextcloud/server/pull/66494"
+  },
+  "pr_title": "Update FederationRateLimit.php",
+  "pr_description": "",
+  "base_files": {
+    "lib/private/AppFramework/Http/Attributes/FederationRateLimit.php": "<?php\n\ndeclare(strict_types=1);\n\n/**\n * SPDX-FileCopyrightText: 2023 Nextcloud GmbH and Nextcloud contributors\n * SPDX-License-Identifier: AGPL-3.0-or-later\n */\n\nnamespace OC\\AppFramework\\Http\\Attributes;\n\nuse Attribute;\nuse OC\\AppFramework\\Utility\\QueryNotFoundException;\nuse OC\\OCM\\OCMDiscoveryService;\nuse OCA\\Federation\\TrustedServers;\nuse OCP\\AppFramework\\Http\\Attribute\\AnonRateLimit;\nuse OCP\\IRequest;\nuse OCP\\Server;\n\n/**\n * Attribute for controller methods that want to limit the times a not logged-in\n * guest can call the endpoint in a given time period.\n *\n * Unlike regular AnonRateLimit, signed requests from trusted servers are excluded from the rate limit.\n */\n#[Attribute(Attribute::TARGET_METHOD)]\nclass FederationRateLimit extends AnonRateLimit {\n\tprivate readonly OCMDiscoveryService $discoveryService;\n\tprivate readonly ?TrustedServers $trustedServers;\n\n\tpublic function __construct(int $limit, int $period) {\n\t\tparent::__construct($limit, $period);\n\n\t\t$this->discoveryService = Server::get(OCMDiscoveryService::class);\n\t\ttry {\n\t\t\t$this->trustedServers = Server::get(TrustedServers::class);\n\t\t} catch (QueryNotFoundException) {\n\t\t\t$this->trustedServers = null;\n\t\t}\n\t}\n\n\t#[\\Override]\n\tpublic function shouldApply(IRequest $request): bool {\n\t\tif ($this->trustedServers === null) {\n\t\t\treturn true;\n\t\t}\n\n\t\ttry {\n\t\t\t$signedRequest = $this->discoveryService->getIncomingSignedRequest();\n\t\t\tif (!$signedRequest) {\n\t\t\t\treturn true;\n\t\t\t}\n\t\t\t$signedRequest->verify();\n\t\t\treturn !$this->trustedServers->isTrustedServer($signedRequest->getOrigin());\n\t\t} catch (\\Exception) {\n\t\t\t// no or invalid signature\n\t\t\treturn true;\n\t\t}\n\t}\n}\n"
+  },
+  "head_files": {
+    "lib/private/AppFramework/Http/Attributes/FederationRateLimit.php": "<?php\n\ndeclare(strict_types=1);\n\n/**\n * SPDX-FileCopyrightText: 2023 Nextcloud GmbH and Nextcloud contributors\n * SPDX-License-Identifier: AGPL-3.0-or-later\n */\n\nnamespace OC\\AppFramework\\Http\\Attributes;\n\nuse Attribute;\nuse OC\\OCM\\OCMDiscoveryService;\nuse OCA\\Federation\\TrustedServers;\nuse OCP\\AppFramework\\Http\\Attribute\\AnonRateLimit;\nuse OCP\\IRequest;\nuse OCP\\Server;\n\n/**\n * Attribute for controller methods that want to limit the times a not logged-in\n * guest can call the endpoint in a given time period.\n *\n * Unlike regular AnonRateLimit, signed requests from trusted servers are excluded from the rate limit.\n */\n#[Attribute(Attribute::TARGET_METHOD)]\nclass FederationRateLimit extends AnonRateLimit {\n\tprivate readonly OCMDiscoveryService $discoveryService;\n\tprivate readonly ?TrustedServers $trustedServers;\n\n\tpublic function __construct(int $limit, int $period) {\n\t\tparent::__construct($limit, $period);\n\n\t\t$this->discoveryService = Server::get(OCMDiscoveryService::class);\n\t\t$this->trustedServers = Server::get(TrustedServers::class);\n\t}\n\n\t#[\\Override]\n\tpublic function shouldApply(IRequest $request): bool {\n\t\tif ($this->trustedServers === null) {\n\t\t\treturn true;\n\t\t}\n\n\t\ttry {\n\t\t\t$signedRequest = $this->discoveryService->getIncomingSignedRequest();\n\t\t\tif (!$signedRequest) {\n\t\t\t\treturn true;\n\t\t\t}\n\t\t\t$signedRequest->verify();\n\t\t\treturn !$this->trustedServers->isTrustedServer($signedRequest->getOrigin());\n\t\t} catch (\\Exception) {\n\t\t\t// no or invalid signature\n\t\t\treturn true;\n\t\t}\n\t}\n}\n"
+  },
+  "files": [
+    {
+      "filename": "lib/private/AppFramework/Http/Attributes/FederationRateLimit.php",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 6,
+      "patch": "@@ -10,7 +10,6 @@\n namespace OC\\AppFramework\\Http\\Attributes;\n \n use Attribute;\n-use OC\\AppFramework\\Utility\\QueryNotFoundException;\n use OC\\OCM\\OCMDiscoveryService;\n use OCA\\Federation\\TrustedServers;\n use OCP\\AppFramework\\Http\\Attribute\\AnonRateLimit;\n@@ -32,11 +31,7 @@\n \t\tparent::__construct($limit, $period);\n \n \t\t$this->discoveryService = Server::get(OCMDiscoveryService::class);\n-\t\ttry {\n-\t\t\t$this->trustedServers = Server::get(TrustedServers::class);\n-\t\t} catch (QueryNotFoundException) {\n-\t\t\t$this->trustedServers = null;\n-\t\t}\n+\t\t$this->trustedServers = Server::get(TrustedServers::class);\n \t}\n \n \t#[\\Override]\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/private/AppFramework/Http/Attributes/FederationRateLimit.php",
+      "line_start": 34,
+      "line_end": 34,
+      "locations": [
+        {
+          "file_path": "lib/private/AppFramework/Http/Attributes/FederationRateLimit.php",
+          "line_start": 34,
+          "line_end": 34
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "[stable34] fix(federation): Fix federation without trusted servers functionality",
+      "cwe": null,
+      "why": "fetches TrustedServers without catching QueryNotFoundException, so federation crashes when the federation app is disabled"
+    }
+  ]
+}

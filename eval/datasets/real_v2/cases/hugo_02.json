@@ -1,0 +1,34 @@
+{
+  "case_id": "hugo_02",
+  "group": "clean",
+  "split": "heldout",
+  "bug_type": "clean",
+  "language": "go",
+  "provenance": "real-world: https://github.com/gohugoio/hugo/commit/e6a470cba44532e83c5a7564e8ed47b53015b865; forward commit, no known bug; license Apache-2.0; excerpt",
+  "source": {
+    "repo": "gohugoio/hugo",
+    "commit_url": "https://github.com/gohugoio/hugo/commit/e6a470cba44532e83c5a7564e8ed47b53015b865",
+    "advisory": null,
+    "cve": null,
+    "license": "Apache-2.0",
+    "kind": "clean-commit"
+  },
+  "pr_title": "Update resources.go",
+  "pr_description": "",
+  "base_files": {
+    "tpl/resources/resources.go": "//\n// The matching is case insensitive.\n//\n// Match matches by using the files name with path relative to the file system root\n// with Unix style slashes (/) and no leading slash, e.g. \"images/logo.png\".\n//\n// See https://github.com/gobwas/glob for the full rules set.\n//\n// It looks for files in the assets file system.\n//\n// See Match for a more complete explanation about the rules used.\nfunc (ns *Namespace) Match(pattern any) resource.Resources {\n\tpatternStr, err := cast.ToStringE(pattern)\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\n\tr, err := ns.createClient.Match(patternStr)\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\n\treturn r\n}\n\n// Concat concatenates a slice of Resource objects. These resources must\n// (currently) be of the same Media Type.\nfunc (ns *Namespace) Concat(targetPathIn any, r any) (resource.Resource, error) {\n\ttargetPath, err := cast.ToStringE(targetPathIn)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\tvar rr resource.Resources\n\n\tswitch v := r.(type) {\n\tcase resource.Resources:\n\t\trr = v\n\tcase resource.ResourcesConverter:\n\t\trr = v.ToResources()\n\tdefault:\n\t\treturn nil, fmt.Errorf(\"expected slice of Resource objects, received %T instead\", r)\n\t}\n\n\tif len(rr) == 0 {\n\t\treturn nil, errors.New(\"must provide one or more Resource objects to concat\")\n\t}\n\n\treturn ns.bundlerClient.Concat(targetPath, rr)\n}\n\n// FromString creates a Resource from a string published to the relative target path.\nfunc (ns *Namespace) FromString(targetPathIn, contentIn any) (resource.Resource, error) {\n\ttargetPath, err := cast.ToStringE(targetPathIn)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tcontent, err := cast.ToStringE(contentIn)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\treturn ns.createClient.FromString(targetPath, content)\n}\n\n// ExecuteAsTemplate creates a Resource from a Go template, parsed and executed with\n// the given data, and published to the relative target path.\nfunc (ns *Namespace) ExecuteAsTemplate(ctx context.Context, args ...any) (resource.Resource, error) {\n\tif len(args) != 3 {\n\t\treturn nil, fmt.Errorf(\"must provide targetPath, the template data context and a Resource object\")\n\t}\n\ttargetPath, err := cast.ToStringE(args[0])\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tdata := args[1]\n\n\tr, ok := args[2].(resources.ResourceTransformer)\n\tif !ok {\n\t\treturn nil, fmt.Errorf(\"type %T not supported in Resource transformations\", args[2])\n"
+  },
+  "head_files": {
+    "tpl/resources/resources.go": "//\n// The matching is case insensitive.\n//\n// Match matches by using the files name with path relative to the file system root\n// with Unix style slashes (/) and no leading slash, e.g. \"images/logo.png\".\n//\n// See https://github.com/gobwas/glob for the full rules set.\n//\n// It looks for files in the assets file system.\n//\n// See Match for a more complete explanation about the rules used.\nfunc (ns *Namespace) Match(pattern any) resource.Resources {\n\tpatternStr, err := cast.ToStringE(pattern)\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\n\tr, err := ns.createClient.Match(patternStr)\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\n\treturn r\n}\n\n// Concat concatenates a slice of Resource objects. These resources must\n// (currently) be of the same Media Type.\nfunc (ns *Namespace) Concat(targetPathIn any, r any) (resource.Resource, error) {\n\ttargetPath, err := cast.ToStringE(targetPathIn)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\tvar rr resource.Resources\n\n\tswitch v := r.(type) {\n\tcase resource.Resources:\n\t\trr = v\n\tcase resource.ResourcesConverter:\n\t\trr = v.ToResources()\n\tcase []any:\n\t\trr = make(resource.Resources, len(v))\n\t\tfor i, vv := range v {\n\t\t\tres, ok := vv.(resource.Resource)\n\t\t\tif !ok {\n\t\t\t\treturn nil, fmt.Errorf(\"expected slice of Resource objects, received %T in slice at index %d\", vv, i)\n\t\t\t}\n\t\t\trr[i] = res\n\t\t}\n\tdefault:\n\t\treturn nil, fmt.Errorf(\"expected slice of Resource objects, received %T instead\", r)\n\t}\n\n\tif len(rr) == 0 {\n\t\treturn nil, errors.New(\"must provide one or more Resource objects to concat\")\n\t}\n\n\treturn ns.bundlerClient.Concat(targetPath, rr)\n}\n\n// FromString creates a Resource from a string published to the relative target path.\nfunc (ns *Namespace) FromString(targetPathIn, contentIn any) (resource.Resource, error) {\n\ttargetPath, err := cast.ToStringE(targetPathIn)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tcontent, err := cast.ToStringE(contentIn)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\treturn ns.createClient.FromString(targetPath, content)\n}\n\n// ExecuteAsTemplate creates a Resource from a Go template, parsed and executed with\n// the given data, and published to the relative target path.\nfunc (ns *Namespace) ExecuteAsTemplate(ctx context.Context, args ...any) (resource.Resource, error) {\n\tif len(args) != 3 {\n\t\treturn nil, fmt.Errorf(\"must provide targetPath, the template data context and a Resource object\")\n\t}\n\ttargetPath, err := cast.ToStringE(args[0])\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tdata := args[1]\n\n\tr, ok := args[2].(resources.ResourceTransformer)\n\tif !ok {\n\t\treturn nil, fmt.Errorf(\"type %T not supported in Resource transformations\", args[2])\n"
+  },
+  "files": [
+    {
+      "filename": "tpl/resources/resources.go",
+      "status": "modified",
+      "additions": 9,
+      "deletions": 0,
+      "patch": "@@ -38,6 +38,15 @@\n \t\trr = v\n \tcase resource.ResourcesConverter:\n \t\trr = v.ToResources()\n+\tcase []any:\n+\t\trr = make(resource.Resources, len(v))\n+\t\tfor i, vv := range v {\n+\t\t\tres, ok := vv.(resource.Resource)\n+\t\t\tif !ok {\n+\t\t\t\treturn nil, fmt.Errorf(\"expected slice of Resource objects, received %T in slice at index %d\", vv, i)\n+\t\t\t}\n+\t\t\trr[i] = res\n+\t\t}\n \tdefault:\n \t\treturn nil, fmt.Errorf(\"expected slice of Resource objects, received %T instead\", r)\n \t}\n"
+    }
+  ],
+  "ground_truth": []
+}

@@ -1,0 +1,34 @@
+{
+  "case_id": "jekyll_01",
+  "group": "clean",
+  "split": "tuning",
+  "bug_type": "clean",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/jekyll/jekyll/commit/f07d4f77bc61f2b024d101f84847f9cb050aea5f; forward commit, no known bug; license MIT; excerpt",
+  "source": {
+    "repo": "jekyll/jekyll",
+    "commit_url": "https://github.com/jekyll/jekyll/commit/f07d4f77bc61f2b024d101f84847f9cb050aea5f",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "clean-commit"
+  },
+  "pr_title": "Update publisher.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/jekyll/publisher.rb": "# frozen_string_literal: true\n\nmodule Jekyll\n  class Publisher\n    def initialize(site)\n      @site = site\n    end\n\n    def publish?(thing)\n      can_be_published?(thing) && !hidden_in_the_future?(thing)\n    end\n\n    def hidden_in_the_future?(thing)\n      thing.respond_to?(:date) && !@site.future && thing.date.to_i > @site.time.to_i\n    end\n\n    private\n\n    def can_be_published?(thing)\n      thing.data.fetch(\"published\", true) || @site.unpublished\n    end\n  end\nend\n"
+  },
+  "head_files": {
+    "lib/jekyll/publisher.rb": "# frozen_string_literal: true\n\nmodule Jekyll\n  class Publisher\n    def initialize(site)\n      @site = site\n    end\n\n    def publish?(thing)\n      can_be_published?(thing) && !hidden_in_the_future?(thing)\n    end\n\n    def hidden_in_the_future?(thing)\n      thing.respond_to?(:date) &&\n        !@site.future &&\n        !collection_allows_future?(thing) &&\n        thing.date.to_i > @site.time.to_i\n    end\n\n    private\n\n    def can_be_published?(thing)\n      thing.data.fetch(\"published\", true) || @site.unpublished\n    end\n\n    def collection_allows_future?(thing)\n      thing.respond_to?(:collection) && !!thing.collection.metadata[\"future\"]\n    end\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "lib/jekyll/publisher.rb",
+      "status": "modified",
+      "additions": 8,
+      "deletions": 1,
+      "patch": "@@ -11,7 +11,10 @@\n     end\n \n     def hidden_in_the_future?(thing)\n-      thing.respond_to?(:date) && !@site.future && thing.date.to_i > @site.time.to_i\n+      thing.respond_to?(:date) &&\n+        !@site.future &&\n+        !collection_allows_future?(thing) &&\n+        thing.date.to_i > @site.time.to_i\n     end\n \n     private\n@@ -19,5 +22,9 @@\n     def can_be_published?(thing)\n       thing.data.fetch(\"published\", true) || @site.unpublished\n     end\n+\n+    def collection_allows_future?(thing)\n+      thing.respond_to?(:collection) && !!thing.collection.metadata[\"future\"]\n+    end\n   end\n end\n"
+    }
+  ],
+  "ground_truth": []
+}

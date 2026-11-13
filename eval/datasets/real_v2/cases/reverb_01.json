@@ -1,0 +1,57 @@
+{
+  "case_id": "reverb_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Laravel Redis Horizontal Scaling Insecure Deserialization",
+  "language": "php",
+  "provenance": "real-world: https://github.com/laravel/reverb/commit/9ec26f8ffbb701f84920dd0bb9781a1797591f1a (GHSA-m27r-m6rx-mhm4, CVE-2026-23524); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "laravel/reverb",
+    "commit_url": "https://github.com/laravel/reverb/commit/9ec26f8ffbb701f84920dd0bb9781a1797591f1a",
+    "advisory": "GHSA-m27r-m6rx-mhm4",
+    "cve": "CVE-2026-23524",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update PusherPubSubIncomingMessageHandler.php",
+  "pr_description": "",
+  "base_files": {
+    "src/Protocols/Pusher/PusherPubSubIncomingMessageHandler.php": "<?php\n\nnamespace Laravel\\Reverb\\Protocols\\Pusher;\n\nuse Laravel\\Reverb\\Application;\nuse Laravel\\Reverb\\Protocols\\Pusher\\Contracts\\ChannelManager;\nuse Laravel\\Reverb\\Protocols\\Pusher\\MetricType;\nuse Laravel\\Reverb\\Protocols\\Pusher\\PendingMetric;\nuse Laravel\\Reverb\\Servers\\Reverb\\Contracts\\PubSubIncomingMessageHandler;\n\nclass PusherPubSubIncomingMessageHandler implements PubSubIncomingMessageHandler\n{\n    protected array $events = [];\n\n    /**\n     * Handle an incoming message from the PubSub provider.\n     */\n    public function handle(string $payload): void\n    {\n        $event = json_decode($payload, associative: true, flags: JSON_THROW_ON_ERROR);\n\n        $this->processEventListeners($event);\n\n        $application = unserialize($event['application'] ?? null, ['allowed_classes' => [Application::class]]);\n\n        $except = isset($event['socket_id']) ?\n            app(ChannelManager::class)->for($application)->connections()[$event['socket_id']] ?? null\n            : null;\n\n        match ($event['type'] ?? null) {\n            'message' => EventDispatcher::dispatchSynchronously(\n                $application,\n                $event['payload'],\n                $except?->connection()\n            ),\n            'metrics' => app(MetricsHandler::class)->publish(\n                unserialize($event['payload'], ['allowed_classes' => [\n                    Application::class, PendingMetric::class, MetricType::class\n                ]])\n            ),\n            'terminate' => collect(app(ChannelManager::class)->for($application)->connections())\n                ->each(function ($connection) use ($event) {\n                    if ((string) $connection->data()['user_id'] === $event['payload']['user_id']) {\n                        $connection->disconnect();\n                    }\n                }),\n            default => null,\n        };\n    }\n\n    /**\n     * Process the given event.\n     */\n    protected function processEventListeners(array $event): void\n    {\n        foreach ($this->events as $eventName => $listeners) {\n            if (($event['type'] ?? null) === $eventName) {\n                foreach ($listeners as $listener) {\n                    $listener($event);\n                }\n            }\n        }\n    }\n\n    /**\n     * Listen for the given event.\n     */\n    public function listen(string $event, callable $callback): void\n    {\n        $this->events[$event][] = $callback;\n    }\n\n    /**\n     * Stop listening for the given event.\n     */\n    public function stopListening(string $event): void\n    {\n        unset($this->events[$event]);\n    }\n"
+  },
+  "head_files": {
+    "src/Protocols/Pusher/PusherPubSubIncomingMessageHandler.php": "<?php\n\nnamespace Laravel\\Reverb\\Protocols\\Pusher;\n\nuse Laravel\\Reverb\\Protocols\\Pusher\\Contracts\\ChannelManager;\nuse Laravel\\Reverb\\Servers\\Reverb\\Contracts\\PubSubIncomingMessageHandler;\n\nclass PusherPubSubIncomingMessageHandler implements PubSubIncomingMessageHandler\n{\n    protected array $events = [];\n\n    /**\n     * Handle an incoming message from the PubSub provider.\n     */\n    public function handle(string $payload): void\n    {\n        $event = json_decode($payload, associative: true, flags: JSON_THROW_ON_ERROR);\n\n        $this->processEventListeners($event);\n\n        $application = unserialize($event['application'] ?? null);\n\n        $except = isset($event['socket_id']) ?\n            app(ChannelManager::class)->for($application)->connections()[$event['socket_id']] ?? null\n            : null;\n\n        match ($event['type'] ?? null) {\n            'message' => EventDispatcher::dispatchSynchronously(\n                $application,\n                $event['payload'],\n                $except?->connection()\n            ),\n            'metrics' => app(MetricsHandler::class)->publish(\n                unserialize($event['payload'])\n            ),\n            'terminate' => collect(app(ChannelManager::class)->for($application)->connections())\n                ->each(function ($connection) use ($event) {\n                    if ((string) $connection->data()['user_id'] === $event['payload']['user_id']) {\n                        $connection->disconnect();\n                    }\n                }),\n            default => null,\n        };\n    }\n\n    /**\n     * Process the given event.\n     */\n    protected function processEventListeners(array $event): void\n    {\n        foreach ($this->events as $eventName => $listeners) {\n            if (($event['type'] ?? null) === $eventName) {\n                foreach ($listeners as $listener) {\n                    $listener($event);\n                }\n            }\n        }\n    }\n\n    /**\n     * Listen for the given event.\n     */\n    public function listen(string $event, callable $callback): void\n    {\n        $this->events[$event][] = $callback;\n    }\n\n    /**\n     * Stop listening for the given event.\n     */\n    public function stopListening(string $event): void\n    {\n        unset($this->events[$event]);\n    }\n"
+  },
+  "files": [
+    {
+      "filename": "src/Protocols/Pusher/PusherPubSubIncomingMessageHandler.php",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 7,
+      "patch": "@@ -2,10 +2,7 @@\n \n namespace Laravel\\Reverb\\Protocols\\Pusher;\n \n-use Laravel\\Reverb\\Application;\n use Laravel\\Reverb\\Protocols\\Pusher\\Contracts\\ChannelManager;\n-use Laravel\\Reverb\\Protocols\\Pusher\\MetricType;\n-use Laravel\\Reverb\\Protocols\\Pusher\\PendingMetric;\n use Laravel\\Reverb\\Servers\\Reverb\\Contracts\\PubSubIncomingMessageHandler;\n \n class PusherPubSubIncomingMessageHandler implements PubSubIncomingMessageHandler\n@@ -21,7 +18,7 @@\n \n         $this->processEventListeners($event);\n \n-        $application = unserialize($event['application'] ?? null, ['allowed_classes' => [Application::class]]);\n+        $application = unserialize($event['application'] ?? null);\n \n         $except = isset($event['socket_id']) ?\n             app(ChannelManager::class)->for($application)->connections()[$event['socket_id']] ?? null\n@@ -34,9 +31,7 @@\n                 $except?->connection()\n             ),\n             'metrics' => app(MetricsHandler::class)->publish(\n-                unserialize($event['payload'], ['allowed_classes' => [\n-                    Application::class, PendingMetric::class, MetricType::class\n-                ]])\n+                unserialize($event['payload'])\n             ),\n             'terminate' => collect(app(ChannelManager::class)->for($application)->connections())\n                 ->each(function ($connection) use ($event) {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/Protocols/Pusher/PusherPubSubIncomingMessageHandler.php",
+      "line_start": 21,
+      "line_end": 21,
+      "locations": [
+        {
+          "file_path": "src/Protocols/Pusher/PusherPubSubIncomingMessageHandler.php",
+          "line_start": 21,
+          "line_end": 21
+        },
+        {
+          "file_path": "src/Protocols/Pusher/PusherPubSubIncomingMessageHandler.php",
+          "line_start": 34,
+          "line_end": 34
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Laravel Redis Horizontal Scaling Insecure Deserialization",
+      "cwe": "CWE-502",
+      "why": "unserializes Redis pub/sub data without allowed_classes, allowing object injection"
+    }
+  ]
+}

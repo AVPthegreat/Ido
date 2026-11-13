@@ -1,0 +1,53 @@
+{
+  "case_id": "traefik_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Support connection-bound authentication schemes in Proxy-Authorization",
+  "language": "go",
+  "provenance": "real-world: https://github.com/traefik/traefik/commit/244b3532300971752ce34a8e9df2e60ac21bf981 (bug-fix PR https://github.com/traefik/traefik/pull/14203); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "traefik/traefik",
+    "commit_url": "https://github.com/traefik/traefik/commit/244b3532300971752ce34a8e9df2e60ac21bf981",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/traefik/traefik/pull/14203"
+  },
+  "pr_title": "Update roundtripper.go",
+  "pr_description": "",
+  "base_files": {
+    "pkg/server/service/roundtripper.go": "\ts.roundTrippers = nil\n}\n\ntype transportKeyType string\n\nvar transportKey transportKeyType = \"transport\"\n\nfunc AddTransportOnContext(ctx context.Context) context.Context {\n\treturn context.WithValue(ctx, transportKey, &stickyRoundTrippers{})\n}\n\n// ReleaseTransportOnContext releases the round trippers dedicated to the client connection of the given context.\n// It must be called once that connection is closed.\nfunc ReleaseTransportOnContext(ctx context.Context) {\n\tif connRoundTrippers, ok := ctx.Value(transportKey).(*stickyRoundTrippers); ok {\n\t\tconnRoundTrippers.release()\n\t}\n}\n\nfunc (k *KerberosRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {\n\tconnRoundTrippers, ok := request.Context().Value(transportKey).(*stickyRoundTrippers)\n\tif !ok {\n\t\t// This should never happen, as the context is set in the entrypoint handler,\n\t\t// but we fall back to the original round tripper to avoid panics.\n\t\treturn k.OriginalRoundTripper.RoundTrip(request)\n\t}\n\n\t// Once a dedicated round tripper has been stuck for this owner, every subsequent request on the same\n\t// client connection reuses it, whether it is a concurrent request (HTTP/2 streams) or a later\n\t// credential-less request relying on the connection-bound NTLM/Kerberos authentication.\n\tif roundTripper := connRoundTrippers.get(k); roundTripper != nil {\n\t\treturn roundTripper.RoundTrip(request)\n\t}\n\n\t// NTLM and Kerberos (Negotiate) are connection-bound authentication schemes: the request carrying\n\t// the credential authenticates the backend connection it is dispatched on, and the backend\n\t// keeps that connection bound to the authenticated identity for reuse.\n\t// Such a request must never be dispatched through the shared OriginalRoundTripper, otherwise the\n\t// now authenticated connection would stay in the globally shared pool where an unrelated frontend\n\t// connection could later be handed the same socket and inherit the identity.\n\t// Proxy-Authorization is checked as well, as ForwardAuth forwards it to the auth server.\n\tif containsNTLMorNegotiate(request.Header.Values(\"Authorization\")) ||\n\t\tcontainsNTLMorNegotiate(request.Header.Values(\"Proxy-Authorization\")) {\n\t\troundTripper := connRoundTrippers.stick(k)\n\t\treturn roundTripper.RoundTrip(request)\n\t}\n\n\treturn k.OriginalRoundTripper.RoundTrip(request)\n}\n\nfunc containsNTLMorNegotiate(h []string) bool {\n\treturn slices.ContainsFunc(h, func(s string) bool {\n\t\t// RFC 9110 section 11.1 defines the auth-scheme as case-insensitive,\n\t\t// hence a credential or challenge is matched on its scheme token whatever its case.\n\t\tscheme, _, _ := strings.Cut(s, \" \")\n\t\treturn strings.EqualFold(scheme, \"NTLM\") || strings.EqualFold(scheme, \"Negotiate\")\n\t})\n}\n\nfunc createRootCACertPool(rootCAs []traefiktls.FileOrContent) *x509.CertPool {\n\tif len(rootCAs) == 0 {\n\t\treturn nil\n\t}\n\n\troots := x509.NewCertPool()\n\n\tfor _, cert := range rootCAs {\n\t\tcertContent, err := cert.Read()\n\t\tif err != nil {\n\t\t\tlog.WithoutContext().Error(\"Error while read RootCAs\", err)\n\t\t\tcontinue\n\t\t}\n\t\troots.AppendCertsFromPEM(certContent)\n\t}\n\n\treturn roots\n}\n"
+  },
+  "head_files": {
+    "pkg/server/service/roundtripper.go": "\ts.roundTrippers = nil\n}\n\ntype transportKeyType string\n\nvar transportKey transportKeyType = \"transport\"\n\nfunc AddTransportOnContext(ctx context.Context) context.Context {\n\treturn context.WithValue(ctx, transportKey, &stickyRoundTrippers{})\n}\n\n// ReleaseTransportOnContext releases the round trippers dedicated to the client connection of the given context.\n// It must be called once that connection is closed.\nfunc ReleaseTransportOnContext(ctx context.Context) {\n\tif connRoundTrippers, ok := ctx.Value(transportKey).(*stickyRoundTrippers); ok {\n\t\tconnRoundTrippers.release()\n\t}\n}\n\nfunc (k *KerberosRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {\n\tconnRoundTrippers, ok := request.Context().Value(transportKey).(*stickyRoundTrippers)\n\tif !ok {\n\t\t// This should never happen, as the context is set in the entrypoint handler,\n\t\t// but we fall back to the original round tripper to avoid panics.\n\t\treturn k.OriginalRoundTripper.RoundTrip(request)\n\t}\n\n\t// Once a dedicated round tripper has been stuck for this owner, every subsequent request on the same\n\t// client connection reuses it, whether it is a concurrent request (HTTP/2 streams) or a later\n\t// credential-less request relying on the connection-bound NTLM/Kerberos authentication.\n\tif roundTripper := connRoundTrippers.get(k); roundTripper != nil {\n\t\treturn roundTripper.RoundTrip(request)\n\t}\n\n\t// NTLM and Kerberos (Negotiate) are connection-bound authentication schemes: the request carrying\n\t// the credential authenticates the backend connection it is dispatched on, and the backend\n\t// keeps that connection bound to the authenticated identity for reuse.\n\t// Such a request must never be dispatched through the shared OriginalRoundTripper, otherwise the\n\t// now authenticated connection would stay in the globally shared pool where an unrelated frontend\n\t// connection could later be handed the same socket and inherit the identity.\n\tif containsNTLMorNegotiate(request.Header.Values(\"Authorization\")) {\n\t\troundTripper := connRoundTrippers.stick(k)\n\t\treturn roundTripper.RoundTrip(request)\n\t}\n\n\treturn k.OriginalRoundTripper.RoundTrip(request)\n}\n\nfunc containsNTLMorNegotiate(h []string) bool {\n\treturn slices.ContainsFunc(h, func(s string) bool {\n\t\t// RFC 9110 section 11.1 defines the auth-scheme as case-insensitive,\n\t\t// hence a credential or challenge is matched on its scheme token whatever its case.\n\t\tscheme, _, _ := strings.Cut(s, \" \")\n\t\treturn strings.EqualFold(scheme, \"NTLM\") || strings.EqualFold(scheme, \"Negotiate\")\n\t})\n}\n\nfunc createRootCACertPool(rootCAs []traefiktls.FileOrContent) *x509.CertPool {\n\tif len(rootCAs) == 0 {\n\t\treturn nil\n\t}\n\n\troots := x509.NewCertPool()\n\n\tfor _, cert := range rootCAs {\n\t\tcertContent, err := cert.Read()\n\t\tif err != nil {\n\t\t\tlog.WithoutContext().Error(\"Error while read RootCAs\", err)\n\t\t\tcontinue\n\t\t}\n\t\troots.AppendCertsFromPEM(certContent)\n\t}\n\n\treturn roots\n}\n"
+  },
+  "files": [
+    {
+      "filename": "pkg/server/service/roundtripper.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 3,
+      "patch": "@@ -38,9 +38,7 @@\n \t// Such a request must never be dispatched through the shared OriginalRoundTripper, otherwise the\n \t// now authenticated connection would stay in the globally shared pool where an unrelated frontend\n \t// connection could later be handed the same socket and inherit the identity.\n-\t// Proxy-Authorization is checked as well, as ForwardAuth forwards it to the auth server.\n-\tif containsNTLMorNegotiate(request.Header.Values(\"Authorization\")) ||\n-\t\tcontainsNTLMorNegotiate(request.Header.Values(\"Proxy-Authorization\")) {\n+\tif containsNTLMorNegotiate(request.Header.Values(\"Authorization\")) {\n \t\troundTripper := connRoundTrippers.stick(k)\n \t\treturn roundTripper.RoundTrip(request)\n \t}\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "pkg/server/service/roundtripper.go",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "pkg/server/service/roundtripper.go",
+          "line_start": 41,
+          "line_end": 41
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Support connection-bound authentication schemes in Proxy-Authorization",
+      "cwe": null,
+      "why": "sends NTLM/Negotiate Proxy-Authorization requests through the shared pool, so an authenticated connection can be reused by another client"
+    }
+  ]
+}

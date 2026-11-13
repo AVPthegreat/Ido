@@ -1,0 +1,53 @@
+{
+  "case_id": "playwright_02",
+  "group": "error-handling",
+  "split": "heldout",
+  "bug_type": "fix(mcp): validate run-code input",
+  "language": "typescript",
+  "provenance": "real-world: https://github.com/microsoft/playwright/commit/188c63e7c7141ba828d4e76140ec6cbdd1c17c37 (bug-fix PR https://github.com/microsoft/playwright/pull/44087); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "microsoft/playwright",
+    "commit_url": "https://github.com/microsoft/playwright/commit/188c63e7c7141ba828d4e76140ec6cbdd1c17c37",
+    "advisory": null,
+    "cve": null,
+    "license": "Apache-2.0",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/microsoft/playwright/pull/44087"
+  },
+  "pr_title": "Update runCode.ts",
+  "pr_description": "",
+  "base_files": {
+    "packages/playwright-core/src/tools/backend/runCode.ts": " * http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\n\nimport fs from 'fs';\nimport vm from 'vm';\n\nimport * as z from 'zod';\nimport { ManualPromise } from '@isomorphic/manualPromise';\n\nimport { defineTabTool } from './tool';\n\nconst exposedGlobals = [\n  'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'queueMicrotask',\n  'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'AbortController', 'AbortSignal',\n  'fetch', 'Headers', 'Request', 'Response', 'FormData', 'Blob',\n  'Buffer', 'crypto', 'atob', 'btoa', 'structuredClone',\n];\n\nconst codeSchema = z.object({\n  code: z.string().optional().describe(`A JavaScript function containing Playwright code to execute. It will be invoked with a single argument, page, which you can use for any page interaction. For example: \\`async (page) => { await page.getByRole('button', { name: 'Submit' }).click(); return await page.title(); }\\``),\n  filename: z.string().optional().describe('Load code from the specified file. Relative file names are resolved against the workspace root. If both code and filename are provided, code will be ignored.'),\n});\n\nconst runCode = defineTabTool({\n  capability: 'core',\n  schema: {\n    name: 'browser_run_code_unsafe',\n    title: 'Run Playwright code (unsafe)',\n    description: 'Run a Playwright code snippet. Unsafe: executes arbitrary JavaScript in the Playwright server process and is RCE-equivalent.',\n    inputSchema: codeSchema,\n    type: 'action',\n  },\n\n  handle: async (tab, params, response) => {\n    if (!params.code && !params.filename)\n      throw new Error('At least one of \"code\" or \"filename\" must be provided.');\n\n    let code = params.code;\n    if (params.filename) {\n      const resolvedPath = await response.resolveClientFilename(params.filename);\n      code = await fs.promises.readFile(resolvedPath, 'utf-8');\n    }\n    response.addCode(`await (${code})(page);`);\n    const __end__ = new ManualPromise<void>();\n    const context: any = {\n      page: tab.page,\n      __end__,\n    };\n    for (const name of exposedGlobals)\n      context[name] = globalThis[name as keyof typeof globalThis];\n    vm.createContext(context);\n    // User-installed callbacks (e.g. page.route handlers) can throw\n    // asynchronously while __fn__ awaits an operation that depends on them\n    // (e.g. a page.evaluate awaiting a fetch the route never fulfills).\n    // Settle __end__ on the first such rejection so we unblock instead of\n    // waiting for a timeout. The Context-level handler still records it for\n    // surfacing on the response.\n    const unsubscribe = tab.context.onUnhandledRejection(reason => {\n      if (!__end__.isDone())\n        __end__.reject(reason as Error);\n    });\n    try {\n      await tab.waitForCompletion(async () => {\n        // Compile the user function separately to avoid template literal escaping issues\n        // when the code contains backticks.\n        context.__fn__ = vm.runInContext('(' + code + ')', context);\n        const snippet = '(async () => {\\n' +\n            '  try {\\n' +\n            '    const result = await __fn__(page);\\n' +\n            '    __end__.resolve(JSON.stringify(result));\\n' +\n            '  } catch (e) {\\n' +\n            '    __end__.reject(e);\\n' +\n            '  }\\n' +\n            '})()';\n        const iifePromise = vm.runInContext(snippet, context) as Promise<void>;\n        await Promise.race([iifePromise, __end__]);\n        const result = await __end__;\n        if (typeof result === 'string')\n          response.addTextResult(result);\n      });\n    } finally {\n      unsubscribe();\n    }\n  },\n"
+  },
+  "head_files": {
+    "packages/playwright-core/src/tools/backend/runCode.ts": " * http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\n\nimport fs from 'fs';\nimport vm from 'vm';\n\nimport * as z from 'zod';\nimport { ManualPromise } from '@isomorphic/manualPromise';\n\nimport { defineTabTool } from './tool';\n\nconst exposedGlobals = [\n  'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'queueMicrotask',\n  'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'AbortController', 'AbortSignal',\n  'fetch', 'Headers', 'Request', 'Response', 'FormData', 'Blob',\n  'Buffer', 'crypto', 'atob', 'btoa', 'structuredClone',\n];\n\nconst codeSchema = z.object({\n  code: z.string().optional().describe(`A JavaScript function containing Playwright code to execute. It will be invoked with a single argument, page, which you can use for any page interaction. For example: \\`async (page) => { await page.getByRole('button', { name: 'Submit' }).click(); return await page.title(); }\\``),\n  filename: z.string().optional().describe('Load code from the specified file. Relative file names are resolved against the workspace root. If both code and filename are provided, code will be ignored.'),\n});\n\nconst runCode = defineTabTool({\n  capability: 'core',\n  schema: {\n    name: 'browser_run_code_unsafe',\n    title: 'Run Playwright code (unsafe)',\n    description: 'Run a Playwright code snippet. Unsafe: executes arbitrary JavaScript in the Playwright server process and is RCE-equivalent.',\n    inputSchema: codeSchema,\n    type: 'action',\n  },\n\n  handle: async (tab, params, response) => {\n    let code = params.code;\n    if (params.filename) {\n      const resolvedPath = await response.resolveClientFilename(params.filename);\n      code = await fs.promises.readFile(resolvedPath, 'utf-8');\n    }\n    response.addCode(`await (${code})(page);`);\n    const __end__ = new ManualPromise<void>();\n    const context: any = {\n      page: tab.page,\n      __end__,\n    };\n    for (const name of exposedGlobals)\n      context[name] = globalThis[name as keyof typeof globalThis];\n    vm.createContext(context);\n    // User-installed callbacks (e.g. page.route handlers) can throw\n    // asynchronously while __fn__ awaits an operation that depends on them\n    // (e.g. a page.evaluate awaiting a fetch the route never fulfills).\n    // Settle __end__ on the first such rejection so we unblock instead of\n    // waiting for a timeout. The Context-level handler still records it for\n    // surfacing on the response.\n    const unsubscribe = tab.context.onUnhandledRejection(reason => {\n      if (!__end__.isDone())\n        __end__.reject(reason as Error);\n    });\n    try {\n      await tab.waitForCompletion(async () => {\n        // Compile the user function separately to avoid template literal escaping issues\n        // when the code contains backticks.\n        context.__fn__ = vm.runInContext('(' + code + ')', context);\n        const snippet = '(async () => {\\n' +\n            '  try {\\n' +\n            '    const result = await __fn__(page);\\n' +\n            '    __end__.resolve(JSON.stringify(result));\\n' +\n            '  } catch (e) {\\n' +\n            '    __end__.reject(e);\\n' +\n            '  }\\n' +\n            '})()';\n        const iifePromise = vm.runInContext(snippet, context) as Promise<void>;\n        await Promise.race([iifePromise, __end__]);\n        const result = await __end__;\n        if (typeof result === 'string')\n          response.addTextResult(result);\n      });\n    } finally {\n      unsubscribe();\n    }\n  },\n"
+  },
+  "files": [
+    {
+      "filename": "packages/playwright-core/src/tools/backend/runCode.ts",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 3,
+      "patch": "@@ -38,9 +38,6 @@\n   },\n \n   handle: async (tab, params, response) => {\n-    if (!params.code && !params.filename)\n-      throw new Error('At least one of \"code\" or \"filename\" must be provided.');\n-\n     let code = params.code;\n     if (params.filename) {\n       const resolvedPath = await response.resolveClientFilename(params.filename);\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "packages/playwright-core/src/tools/backend/runCode.ts",
+      "line_start": 40,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "packages/playwright-core/src/tools/backend/runCode.ts",
+          "line_start": 40,
+          "line_end": 41
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "fix(mcp): validate run-code input",
+      "cwe": null,
+      "why": "does not validate that code or filename is given, so empty arguments evaluate undefined and throw an internal TypeError instead of an input error"
+    }
+  ]
+}
