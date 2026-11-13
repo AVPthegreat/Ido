@@ -458,8 +458,6 @@ class TestInjectionNote:
         assert bodies and all("Instruction-like content" not in b for b in bodies)
         # the model's flag is still recorded for the audit trail
         events = [
-            a
-            for a in db_session.scalars(select(AuditEvent))
-            if a.action == "specialists_completed"
+            a for a in db_session.scalars(select(AuditEvent)) if a.action == "specialists_completed"
         ]
         assert events and events[-1].payload["model_injection_flag"] is True
