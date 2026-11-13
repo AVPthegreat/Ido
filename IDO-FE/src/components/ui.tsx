@@ -89,7 +89,7 @@ export function ReviewStateBadge({ state }: { state: string }) {
   const tone = STATE_TONE[state] ?? "bg-warn/12 text-warn ring-warn/35";
   return (
     <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${tone}`}
+      className={`badge inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${tone}`}
     >
       {RUNNING.has(state) && <Loader2 aria-hidden size={12} className="animate-spin" />}
       {state === "ANALYSIS_FAILED" && <XCircle aria-hidden size={12} />}
@@ -184,7 +184,7 @@ export function Pager({ p, onPage }: { p: Pagination; onPage: (page: number) => 
       <button type="button" className="btn-secondary" disabled={p.page <= 1} onClick={() => onPage(p.page - 1)}>
         <ChevronLeft aria-hidden size={16} /> Previous
       </button>
-      <span className="text-center text-fg/65">
+      <span className="text-center text-fg/75">
         Page {p.page} of {p.totalPages} · {p.total} total
       </span>
       <button
@@ -228,7 +228,7 @@ export function Stat({ label, value, hint }: { label: ReactNode; value: ReactNod
     <div className="card p-4 sm:p-5">
       <dt className="eyebrow">{label}</dt>
       <dd className="font-display mt-2 text-3xl font-semibold tracking-tight text-fg">{value}</dd>
-      {hint && <p className="mt-1 text-xs text-fg/60">{hint}</p>}
+      {hint && <p className="mt-1 text-xs text-fg/70">{hint}</p>}
     </div>
   );
 }

@@ -28,9 +28,9 @@ function SourceTag({ f }: { f: Finding }) {
           {s.kind === "tool" ? "Static tool" : "Agent"}: {s.name}
         </span>
       </p>
-      {detail.length > 0 && <p className="mt-0.5 break-words text-xs text-fg/65">{detail.join(" · ")}</p>}
-      {fused && <p className="mt-0.5 text-xs text-fg/65">Found by {s.contributors!.join(" + ")}</p>}
-      {s.mergedInto && <p className="mt-0.5 text-xs text-fg/65">Merged into static finding {s.mergedInto}</p>}
+      {detail.length > 0 && <p className="mt-0.5 break-words text-xs text-fg/75">{detail.join(" · ")}</p>}
+      {fused && <p className="mt-0.5 text-xs text-fg/75">Found by {s.contributors!.join(" + ")}</p>}
+      {s.mergedInto && <p className="mt-0.5 text-xs text-fg/75">Merged into static finding {s.mergedInto}</p>}
     </div>
   );
 }
@@ -55,8 +55,8 @@ function History({ findingId }: { findingId: number }) {
           {err}
         </p>
       )}
-      {rows === null && !err && <p className="mt-1 text-fg/60">Loading…</p>}
-      {rows && rows.length === 0 && <p className="mt-1 text-fg/60">No human decisions yet.</p>}
+      {rows === null && !err && <p className="mt-1 text-fg/70">Loading…</p>}
+      {rows && rows.length === 0 && <p className="mt-1 text-fg/70">No human decisions yet.</p>}
       {rows && rows.length > 0 && (
         <ol className="mt-2 space-y-2 border-l border-fg/15 pl-3">
           {rows.map((r) => (
@@ -92,7 +92,7 @@ export function FindingCard({
       <header className="flex flex-wrap items-center gap-2">
         <SeverityBadge severity={f.severity} />
         <span className="tag capitalize">{f.category}</span>
-        <code className="text-xs text-fg/60">{f.key}</code>
+        <code className="text-xs text-fg/70">{f.key}</code>
         <span className="ml-auto">
           {rejected ? (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-fg/70">
@@ -134,13 +134,13 @@ export function FindingCard({
           <dd>
             {verdict ? (
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium capitalize ring-1 ring-inset ${VERDICT_TONE[verdict] ?? VERDICT_TONE.UNCERTAIN}`}
+                className={`badge inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium capitalize ring-1 ring-inset ${VERDICT_TONE[verdict] ?? VERDICT_TONE.UNCERTAIN}`}
               >
                 {verdict === "CONFIRMED" && <CheckCircle2 aria-hidden size={12} />}
                 {verdict.toLowerCase()}
               </span>
             ) : (
-              <span className="text-xs text-fg/60">not run</span>
+              <span className="text-xs text-fg/70">not run</span>
             )}
           </dd>
         </div>
@@ -152,7 +152,7 @@ export function FindingCard({
         <div className="mt-4">
           <p className="eyebrow">
             Evidence from the diff{" "}
-            {f.evidence.hunkHeader && <code className="normal-case tracking-normal text-fg/60">{f.evidence.hunkHeader}</code>}
+            {f.evidence.hunkHeader && <code className="normal-case tracking-normal text-fg/70">{f.evidence.hunkHeader}</code>}
           </p>
           <pre className="code mt-1.5">{f.evidence.quotes.join("\n")}</pre>
         </div>

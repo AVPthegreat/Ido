@@ -72,7 +72,7 @@ export function SignIn() {
               {busy ? "Checking…" : "Sign in"}
             </button>
           </form>
-          <div id="signin-help" className="mt-6 space-y-3 border-t border-fg/10 pt-5 text-xs leading-relaxed text-fg/65">
+          <div id="signin-help" className="mt-6 space-y-3 border-t border-fg/10 pt-5 text-xs leading-relaxed text-fg/75">
             <p className="flex gap-2">
               <KeyRound aria-hidden size={14} className="mt-0.5 shrink-0" />
               <span>

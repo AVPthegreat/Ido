@@ -60,7 +60,7 @@ export function Layout({ children }: { children: ReactNode }) {
                     {me.login.slice(0, 1)}
                   </span>
                   {me.login}
-                  <span className="text-[10px] uppercase tracking-[0.18em] text-fg/60">
+                  <span className="text-[10px] uppercase tracking-[0.18em] text-fg/70">
                     {ROLE_LABEL[me.role] ?? me.role}
                   </span>
                 </span>
@@ -87,7 +87,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 outline-none sm:px-6 sm:py-10">
         {children}
       </main>
-      <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-fg/10 px-4 py-6 text-xs text-fg/60 sm:px-6">
+      <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-fg/10 px-4 py-6 text-xs text-fg/70 sm:px-6">
         <p>
           <span className="uppercase tracking-[0.2em]">Beyond linting. Into reasoning.</span>
         </p>

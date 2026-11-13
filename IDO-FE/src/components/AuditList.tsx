@@ -44,7 +44,7 @@ export function AuditList({
               <span
                 aria-hidden
                 className={`mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border ${
-                  human ? "border-fg/30 bg-fg/15 text-fg" : "border-fg/10 bg-fg/[0.04] text-fg/60"
+                  human ? "border-fg/30 bg-fg/15 text-fg" : "border-fg/10 bg-fg/[0.04] text-fg/70"
                 }`}
               >
                 {human ? <User size={14} /> : <Cpu size={14} />}
@@ -56,14 +56,14 @@ export function AuditList({
                     <span className="sr-only">{human ? " (person)" : " (system)"}</span>
                   </span>
                   <span className="text-fg">{actionLabel(e.action)}</span>
-                  <span className="text-xs text-fg/60">
+                  <span className="text-xs text-fg/70">
                     {e.entityType} {e.entityId.length > 12 ? e.entityId.slice(0, 8) : e.entityId}
                   </span>
-                  <time className="ml-auto whitespace-nowrap text-xs text-fg/60" dateTime={e.occurredAt ?? undefined}>
+                  <time className="ml-auto whitespace-nowrap text-xs text-fg/70" dateTime={e.occurredAt ?? undefined}>
                     {formatDate(e.occurredAt)}
                   </time>
                 </div>
-                {summary && <p className="mt-0.5 break-words text-xs text-fg/65">{summary}</p>}
+                {summary && <p className="mt-0.5 break-words text-xs text-fg/75">{summary}</p>}
               </div>
             </li>
           );

@@ -53,7 +53,7 @@ export function HowItWorks() {
           The review, step by step
         </h2>
         <FlowSteps />
-        <p className="mt-4 text-sm leading-relaxed text-fg/65">
+        <p className="mt-4 text-sm leading-relaxed text-fg/75">
           Ido usually answers within about a minute. Large changes (over 1,000 changed lines or 20 files) get static
           analysis only, and the summary on the pull request says why. If the daily or monthly spending cap is reached,
           reviews fall back to static analysis the same way.
@@ -111,7 +111,7 @@ export function HowItWorks() {
             </div>
           ))}
         </dl>
-        <p className="mt-4 flex items-center gap-2 text-sm text-fg/65">
+        <p className="mt-4 flex items-center gap-2 text-sm text-fg/75">
           <History aria-hidden size={15} /> Ido never merges or approves code: a person always makes that call.
         </p>
       </section>

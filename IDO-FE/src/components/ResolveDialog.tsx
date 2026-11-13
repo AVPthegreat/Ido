@@ -109,7 +109,7 @@ export function ResolveDialog({
 
         <div>
           <label htmlFor={`${id}-reason`} className="block text-sm font-medium text-fg">
-            Reason <span aria-hidden className="text-fg/60">(required)</span>
+            Reason <span aria-hidden className="text-fg/70">(required)</span>
           </label>
           <textarea
             id={`${id}-reason`}
@@ -125,7 +125,7 @@ export function ResolveDialog({
             onChange={(e) => setReason(e.target.value)}
             autoFocus
           />
-          <p id={`${id}-count`} className="mt-1 text-xs text-fg/60">
+          <p id={`${id}-count`} className="mt-1 text-xs text-fg/70">
             {reason.length}/{MAX_REASON} · saved in the audit trail with your name and the time, and cannot be edited
             later
           </p>
@@ -142,7 +142,7 @@ export function ResolveDialog({
             {others.map((d) => (
               <div key={d.action}>
                 <dt className="font-medium text-fg">{d.label}</dt>
-                <dd className="text-fg/65">
+                <dd className="text-fg/75">
                   {d.meaning} {d.effect}
                 </dd>
               </div>

@@ -173,7 +173,7 @@ function ReviewPreview() {
             <AlertOctagon aria-hidden size={13} /> critical
           </span>
           <span className="tag">security</span>
-          <span className="ml-auto text-[11px] font-semibold uppercase tracking-[0.18em] text-fg/60">Example</span>
+          <span className="ml-auto text-[11px] font-semibold uppercase tracking-[0.18em] text-fg/70">Example</span>
         </div>
         <p className="font-display mt-3 text-lg font-semibold leading-snug text-fg">SQL query built by string concatenation</p>
         <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-fg/70">
@@ -292,7 +292,7 @@ export function Landing() {
                     <span className="icon-tile" style={tile(i)}>
                       <Icon size={19} aria-hidden="true" />
                     </span>
-                    <span className="font-display text-sm font-semibold text-fg/55">{String(i + 1).padStart(2, "0")}</span>
+                    <span className="font-display text-sm font-semibold text-fg/70">{String(i + 1).padStart(2, "0")}</span>
                   </div>
                   <h3 className="mt-5 text-lg font-semibold text-fg">{step.title}</h3>
                   <p className="mt-2 text-sm leading-relaxed text-fg/75">{step.body}</p>

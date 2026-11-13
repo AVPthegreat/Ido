@@ -63,6 +63,93 @@
   --clay-in: inset 5px 5px 10px rgb(255 255 255 / 0.9), inset -6px -6px 14px rgb(110 98 190 / 0.12);
 }
 
+/* ---------- glass palettes: html[data-palette] (aurora default, ocean, sunset, ice) ---------- */
+:root {
+  --g-backdrop:
+    radial-gradient(50rem 38rem at 6% 4%, rgb(109 40 217 / 0.8), transparent 62%),
+    radial-gradient(44rem 34rem at 96% 10%, rgb(67 56 202 / 0.75), transparent 60%),
+    radial-gradient(48rem 38rem at 82% 98%, rgb(13 148 136 / 0.6), transparent 62%),
+    radial-gradient(40rem 30rem at 10% 94%, rgb(30 64 175 / 0.6), transparent 60%),
+    linear-gradient(160deg, #140f3d 0%, #0b0b26 55%, #071a2c 100%);
+  --g-drift-1: rgb(139 92 246 / 0.5);
+  --g-drift-2: rgb(20 184 166 / 0.38);
+  --g-tint: rgb(18 14 56 / 0.5);
+  --g-ring: rgb(139 92 246 / 0.06);
+  --g-glow: rgb(167 139 250 / 0.7);
+  --g-code: rgb(6 5 26 / 0.62);
+  --g-dialog: rgb(22 16 62 / 0.86);
+  --g-header: rgb(16 12 50 / 0.5);
+  --g-bar: linear-gradient(90deg, #818cf8, #c4b5fd 55%, #5eead4);
+  --g-text: linear-gradient(120deg, #ffffff 15%, #ddd6fe 50%, #99f6e4 90%);
+}
+:root[data-palette="ocean"] {
+  --bg: #031024;
+  --on-accent: #032036;
+  --g-backdrop:
+    radial-gradient(50rem 38rem at 4% 0%, rgb(8 145 178 / 0.85), transparent 62%),
+    radial-gradient(46rem 34rem at 98% 8%, rgb(30 64 175 / 0.75), transparent 60%),
+    radial-gradient(50rem 38rem at 84% 100%, rgb(16 185 129 / 0.6), transparent 62%),
+    radial-gradient(40rem 30rem at 8% 96%, rgb(6 182 212 / 0.45), transparent 60%),
+    radial-gradient(34rem 24rem at 55% 55%, rgb(34 211 238 / 0.22), transparent 70%),
+    linear-gradient(165deg, #04183a 0%, #031024 55%, #021d24 100%);
+  --g-drift-1: rgb(34 211 238 / 0.5);
+  --g-drift-2: rgb(16 185 129 / 0.4);
+  --g-tint: rgb(4 22 48 / 0.55);
+  --g-ring: rgb(34 211 238 / 0.08);
+  --g-glow: rgb(103 232 249 / 0.65);
+  --g-code: rgb(2 10 24 / 0.65);
+  --g-dialog: rgb(5 26 52 / 0.88);
+  --g-header: rgb(3 20 42 / 0.55);
+  --g-bar: linear-gradient(90deg, #22d3ee, #34d399);
+  --g-text: linear-gradient(120deg, #ffffff 15%, #a5f3fc 55%, #6ee7b7 95%);
+}
+:root[data-palette="sunset"] {
+  --bg: #1a0821;
+  --on-accent: #3b0a2a;
+  --g-backdrop:
+    radial-gradient(50rem 38rem at 4% 2%, rgb(190 24 93 / 0.8), transparent 62%),
+    radial-gradient(44rem 34rem at 98% 6%, rgb(249 115 22 / 0.55), transparent 60%),
+    radial-gradient(50rem 38rem at 86% 100%, rgb(245 158 11 / 0.5), transparent 62%),
+    radial-gradient(42rem 30rem at 6% 96%, rgb(134 25 143 / 0.7), transparent 60%),
+    linear-gradient(160deg, #2a0a33 0%, #1a0821 55%, #2a0d14 100%);
+  --g-drift-1: rgb(244 63 94 / 0.45);
+  --g-drift-2: rgb(251 146 60 / 0.38);
+  --g-tint: rgb(40 8 40 / 0.55);
+  --g-ring: rgb(244 63 94 / 0.08);
+  --g-glow: rgb(253 164 175 / 0.65);
+  --g-code: rgb(20 4 20 / 0.65);
+  --g-dialog: rgb(48 12 46 / 0.9);
+  --g-header: rgb(36 8 38 / 0.55);
+  --g-bar: linear-gradient(90deg, #f472b6, #fb7185 50%, #fbbf24);
+  --g-text: linear-gradient(120deg, #ffffff 15%, #fecdd3 50%, #fde68a 95%);
+}
+:root[data-palette="ice"] {
+  --bg: #0a0b0d;
+  --accent: #2563eb;
+  --on-accent: #ffffff;
+  --g-backdrop:
+    radial-gradient(56rem 34rem at 50% -14%, rgb(255 255 255 / 0.16), transparent 64%),
+    radial-gradient(40rem 30rem at 100% 30%, rgb(59 130 246 / 0.22), transparent 62%),
+    radial-gradient(44rem 34rem at 0% 100%, rgb(148 163 184 / 0.12), transparent 60%),
+    linear-gradient(180deg, #121417 0%, #0a0b0d 60%, #08090b 100%);
+  --g-drift-1: rgb(226 232 240 / 0.12);
+  --g-drift-2: rgb(59 130 246 / 0.2);
+  --g-tint: rgb(18 20 24 / 0.6);
+  --g-ring: rgb(255 255 255 / 0.03);
+  --g-glow: rgb(96 165 250 / 0.6);
+  --g-code: rgb(4 5 6 / 0.7);
+  --g-dialog: rgb(20 22 26 / 0.92);
+  --g-header: rgb(12 13 16 / 0.6);
+  --g-bar: linear-gradient(90deg, #3b82f6, #60a5fa);
+  --g-text: linear-gradient(180deg, #ffffff 30%, #a1a1aa 100%);
+}
+:root[data-palette="ice"] .btn-primary {
+  box-shadow: 0 10px 30px -8px rgb(37 99 235 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.3) !important;
+}
+:root[data-palette="ice"] .btn-primary:hover:not(:disabled) {
+  background: #1d4ed8 !important;
+}
+
 html,
 body,
 #root {
@@ -111,12 +198,7 @@ h3,
   overflow: hidden;
 }
 :root:not([data-theme="clay"]) .ido-backdrop {
-  background:
-    radial-gradient(50rem 38rem at 6% 4%, rgb(109 40 217 / 0.8), transparent 62%),
-    radial-gradient(44rem 34rem at 96% 10%, rgb(67 56 202 / 0.75), transparent 60%),
-    radial-gradient(48rem 38rem at 82% 98%, rgb(13 148 136 / 0.6), transparent 62%),
-    radial-gradient(40rem 30rem at 10% 94%, rgb(30 64 175 / 0.6), transparent 60%),
-    linear-gradient(160deg, #140f3d 0%, #0b0b26 55%, #071a2c 100%);
+  background: var(--g-backdrop);
 }
 :root:not([data-theme="clay"]) .ido-backdrop::before,
 :root:not([data-theme="clay"]) .ido-backdrop::after {
@@ -131,14 +213,14 @@ h3,
   height: 30rem;
   left: 40%;
   top: -10rem;
-  background: rgb(139 92 246 / 0.5);
+  background: var(--g-drift-1);
 }
 :root:not([data-theme="clay"]) .ido-backdrop::after {
   width: 30rem;
   height: 28rem;
   left: -6rem;
   top: 42%;
-  background: rgb(20 184 166 / 0.38);
+  background: var(--g-drift-2);
   animation-duration: 34s;
   animation-direction: alternate-reverse;
 }
@@ -167,14 +249,14 @@ h3,
   }
   :root:not([data-theme="clay"]) .card {
     background: linear-gradient(155deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.04) 55%, rgb(255 255 255 / 0.07)),
-      rgb(18 14 56 / 0.5);
+      var(--g-tint);
     backdrop-filter: blur(18px) saturate(160%);
     -webkit-backdrop-filter: blur(18px) saturate(160%);
     border: 1px solid rgb(255 255 255 / 0.18);
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 0.35),
       inset 0 -1px 0 rgb(255 255 255 / 0.05),
-      0 0 0 1px rgb(139 92 246 / 0.06),
+      0 0 0 1px var(--g-ring),
       0 30px 60px -30px rgb(6 4 30 / 0.8);
   }
   :root[data-theme="clay"] .card {
@@ -190,10 +272,10 @@ h3,
   }
   :root:not([data-theme="clay"]) .card-hover:hover {
     background: linear-gradient(155deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.07) 55%, rgb(255 255 255 / 0.1)),
-      rgb(18 14 56 / 0.5);
+      var(--g-tint);
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 0.4),
-      0 0 40px -12px rgb(139 92 246 / 0.55),
+      0 0 40px -12px var(--g-glow),
       0 30px 60px -30px rgb(6 4 30 / 0.8);
   }
   :root[data-theme="clay"] .card-hover:hover {
@@ -231,8 +313,9 @@ h3,
     --clay-b: #3b6cf0;
   }
   :root:not([data-theme="clay"]) .sev {
-    color: var(--c);
-    background: color-mix(in oklab, var(--c) 16%, transparent);
+    color: color-mix(in oklab, var(--c) 82%, white);
+    background: linear-gradient(color-mix(in oklab, var(--c) 18%, transparent), color-mix(in oklab, var(--c) 18%, transparent)),
+      rgb(6 4 20 / 0.55);
     box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 50%, transparent), 0 0 16px -3px color-mix(in oklab, var(--c) 70%, transparent);
   }
   :root[data-theme="clay"] .sev {
@@ -240,6 +323,11 @@ h3,
     background: linear-gradient(160deg, var(--clay-a), var(--clay-b));
     box-shadow: 3px 4px 8px color-mix(in oklab, var(--clay-b) 35%, transparent), inset 2px 2px 3px rgb(255 255 255 / 0.45),
       inset -2px -2px 4px rgb(0 0 0 / 0.15);
+  }
+
+  :root:not([data-theme="clay"]) .badge {
+    background-image: linear-gradient(rgb(6 4 20 / 0.45), rgb(6 4 20 / 0.45));
+    background-blend-mode: normal;
   }
 
   /* ---------- controls ---------- */
@@ -266,7 +354,7 @@ h3,
     @apply bg-accent px-4 py-2 text-on-accent;
   }
   :root:not([data-theme="clay"]) .btn-primary {
-    box-shadow: 0 10px 30px -10px rgb(196 181 253 / 0.7), inset 0 -2px 0 rgb(23 18 61 / 0.12);
+    box-shadow: 0 10px 30px -10px var(--g-glow), inset 0 -2px 0 rgb(23 18 61 / 0.12);
   }
   :root:not([data-theme="clay"]) .btn-primary:hover {
     background: rgb(255 255 255 / 0.88);
@@ -284,8 +372,12 @@ h3,
   .btn-secondary {
     @apply px-3.5 py-1.5 text-fg/90 hover:text-fg;
   }
+  :root:not([data-theme="clay"]) .btn-secondary:hover:not(:disabled) {
+    background: linear-gradient(rgb(255 255 255 / 0.18), rgb(255 255 255 / 0.18)), var(--g-tint);
+  }
   :root:not([data-theme="clay"]) .btn-secondary {
-    @apply border border-fg/25 bg-fg/[0.1] hover:border-fg/40 hover:bg-fg/[0.18];
+    @apply border border-fg/25 hover:border-fg/40;
+    background: linear-gradient(rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.1)), var(--g-tint);
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25);
   }
   :root[data-theme="clay"] .btn-secondary {
@@ -303,7 +395,7 @@ h3,
     box-shadow: inset 4px 4px 8px rgb(110 98 190 / 0.25), inset -3px -3px 6px rgb(255 255 255 / 0.7);
   }
   .btn-ghost {
-    @apply px-3 py-1.5 font-medium text-fg/80 hover:bg-fg/[0.08] hover:text-fg;
+    @apply px-3 py-1.5 font-medium text-fg/90 hover:bg-fg/[0.08] hover:text-fg;
   }
 
   .nav-link {
@@ -311,7 +403,7 @@ h3,
   }
   :root:not([data-theme="clay"]) .nav-link[aria-current="page"] {
     @apply bg-fg/[0.16] text-fg;
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 0 20px -6px rgb(167 139 250 / 0.7);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 0 20px -6px var(--g-glow);
   }
   :root[data-theme="clay"] .nav-link[aria-current="page"] {
     @apply text-fg;
@@ -345,7 +437,7 @@ h3,
   }
   :root:not([data-theme="clay"]) .code {
     @apply border border-fg/12 text-fg/90;
-    background: rgb(6 5 26 / 0.62);
+    background: var(--g-code);
   }
   :root[data-theme="clay"] .code {
     color: #2a2350;
@@ -356,7 +448,7 @@ h3,
     @apply m-auto max-h-[calc(100dvh-2rem)] w-[min(34rem,calc(100vw-2rem))] overflow-y-auto rounded-3xl border-0 p-0 text-fg;
   }
   :root:not([data-theme="clay"]) .dialog {
-    background: linear-gradient(155deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.03)), rgb(22 16 62 / 0.86);
+    background: linear-gradient(155deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.03)), var(--g-dialog);
     backdrop-filter: blur(30px) saturate(160%);
     -webkit-backdrop-filter: blur(30px) saturate(160%);
     border: 1px solid rgb(255 255 255 / 0.22);
@@ -383,7 +475,7 @@ h3,
     @apply border-b border-fg/12;
   }
   :root:not([data-theme="clay"]) .ido-header {
-    background: rgb(16 12 50 / 0.5);
+    background: var(--g-header);
     backdrop-filter: blur(22px) saturate(160%);
     -webkit-backdrop-filter: blur(22px) saturate(160%);
   }
@@ -400,7 +492,8 @@ h3,
     @apply inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold text-fg/90;
   }
   :root:not([data-theme="clay"]) .chip {
-    @apply border border-fg/25 bg-fg/[0.1];
+    @apply border border-fg/25;
+    background: linear-gradient(rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.1)), var(--g-tint);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
   }
@@ -414,7 +507,7 @@ h3,
   :root:not([data-theme="clay"]) .icon-tile {
     @apply border border-fg/25;
     background: linear-gradient(150deg, rgb(255 255 255 / 0.26), rgb(255 255 255 / 0.05));
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 0 24px -8px rgb(167 139 250 / 0.8);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 0 24px -8px var(--g-glow);
   }
   :root[data-theme="clay"] .icon-tile {
     color: #fff;
@@ -433,8 +526,8 @@ h3,
     @apply h-full rounded-full;
   }
   :root:not([data-theme="clay"]) .bar-fill {
-    background: linear-gradient(90deg, #818cf8, #c4b5fd 55%, #5eead4);
-    box-shadow: 0 0 18px rgb(196 181 253 / 0.55);
+    background: var(--g-bar);
+    box-shadow: 0 0 18px var(--g-glow);
   }
   :root[data-theme="clay"] .bar-fill {
     background: linear-gradient(90deg, #8a6dff, #6d4aff);
@@ -445,7 +538,7 @@ h3,
     box-shadow: none;
   }
   .gradient-text {
-    background: linear-gradient(120deg, #ffffff 15%, #ddd6fe 50%, #99f6e4 90%);
+    background: var(--g-text);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
