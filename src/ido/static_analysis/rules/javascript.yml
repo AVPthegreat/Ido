@@ -31,6 +31,30 @@ rules:
           metavariable: $DB
           regex: (?i).*(db|database|conn|connection|client|pool|knex|sequelize|sql|pg|mysql|sqlite).*
       - pattern-not: $DB.$EXEC("..." + "...", ...)
+      # A prepared statement's run/get/all/... arguments are BOUND PARAMETERS,
+      # not SQL: db.prepare("... VALUES (?, ?)").run(`local:${x}`) is safe
+      # (false positive on a live review, 14 Nov 2026). The SQL text itself is
+      # still checked at the prepare() call.
+      - pattern-not: $D.prepare(...).$EXEC(...)
+      - pattern-not-inside: |
+          $STMT = $D.prepare(...);
+          ...
+      - pattern-not-inside: |
+          const $STMT = $D.prepare(...);
+          ...
+      - pattern-not-inside: |
+          let $STMT = $D.prepare(...);
+          ...
+    paths:
+      # SQL built in test code is not an attack surface; keep reviews quiet there
+      exclude:
+        - "*.test.js"
+        - "*.test.ts"
+        - "*.spec.js"
+        - "*.spec.ts"
+        - "__tests__/"
+        - "test/"
+        - "tests/"
 
   - id: ido.js.xss.express-reflected
     languages: [javascript, typescript]
