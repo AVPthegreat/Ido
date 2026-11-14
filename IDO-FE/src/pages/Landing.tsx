@@ -20,6 +20,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { FLOW } from "../glossary";
+import { Backdrop } from "../components/Backdrop";
 import { PaletteSwitcher } from "../components/PaletteSwitcher";
 
 // The Ido landing page. UI v2 (13 Nov 2026): the video background is gone; the page follows the
@@ -200,7 +201,7 @@ const STEPS = [
 export function Landing() {
   return (
     <MotionConfig reducedMotion="user">
-      <div aria-hidden className="ido-backdrop" />
+      <Backdrop scroll />
       <main className="relative w-full overflow-x-hidden">
         <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 pt-6 md:px-6">
           <span className="wordmark text-2xl font-semibold tracking-tight text-fg">Ido</span>

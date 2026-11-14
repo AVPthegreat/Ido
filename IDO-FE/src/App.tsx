@@ -1,4 +1,5 @@
 import { Compass } from "lucide-react";
+import { Backdrop } from "./components/Backdrop";
 import { Layout } from "./components/Layout";
 import { Empty, Loading } from "./components/ui";
 import { useRoute } from "./lib";
@@ -18,7 +19,7 @@ function Routes() {
   if (checking)
     return (
       <div className="grid min-h-full place-items-center">
-        <div aria-hidden className="ido-backdrop" />
+        <Backdrop calm />
         <Loading label="Checking your session" />
       </div>
     );
