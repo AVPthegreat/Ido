@@ -37,6 +37,14 @@
   "json": "eval/results/real_v2/runs/base-multi.json"
  },
  {
+  "label": "multi r2",
+  "config": "multi",
+  "what": "repeat of multi",
+  "ido": true,
+  "variant": "multi",
+  "json": "eval/results/real_v2/runs/base-multi-r2.json"
+ },
+ {
   "label": "multi all-Haiku",
   "config": "multi",
   "what": "multi with every agent on Haiku",

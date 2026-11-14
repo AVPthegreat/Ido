@@ -6596,5 +6596,2860 @@
   "titles": [
    "printRaw no longer escapes {{/html}} and its prefixes, enabling wiki-syntax injection"
   ]
+ },
+ "01746ff0fa26a3ecfac2": {
+  "yes": true,
+  "why": "joins the request path to the cache dir without checking it stays inside, allowing ../ file writes",
+  "titles": [
+   "Page cache path traversal check removed; cache_path no longer confines paths to cache_directory"
+  ]
+ },
+ "b21e6b757f54a60a0e6d": {
+  "yes": true,
+  "why": "writes CSV cells without neutralizing leading = + - @ characters (CSV injection)",
+  "titles": [
+   "CSV injection protection removed from exported data cells"
+  ]
+ },
+ "0572887e043a10aae177": {
+  "yes": true,
+  "why": "AIOHTTP: Secure attribute not enforced for shared cookie",
+  "titles": [
+   "Secure-flag check removed for shared cookies; Secure cookies may be sent over plain HTTP"
+  ]
+ },
+ "0eeddd7db60d38086c23": {
+  "yes": true,
+  "why": "parses the redirect without normalizing backslashes, so '\\\\evil.com' passes as a local path (open redirect)",
+  "titles": [
+   "Open redirect protections removed: backslash normalization and protocol-relative `//` check deleted"
+  ]
+ },
+ "79a8865af06f66afa7f2": {
+  "yes": true,
+  "why": "skips authentication for all actions and has no admin level on update_password_for_user, so anyone can reset passwords",
+  "titles": [
+   "Admin authorization removed from update_password_for_user",
+   "authenticate_for_action skipped for all UsersController actions, including admin password change"
+  ]
+ },
+ "8d966554fe77d199c8f0": {
+  "yes": false,
+  "why": "relay password is only filtered by cleanUpString and wrapped in double quotes, so Liquidsoap code can be injected",
+  "titles": [
+   "Backslash not neutralized before embedding password in a quoted string"
+  ]
+ },
+ "b900ad9dac5ccf235591": {
+  "yes": true,
+  "why": "never checks that the provided pubkey hashes to the hash in scriptPubKey, so any key with a valid signature passes",
+  "titles": [
+   "P2PKH verification no longer binds pubkey to the scriptPubKey hash",
+   "P2WPKH verification no longer checks pubkey hash against scriptPubKey"
+  ]
+ },
+ "7c63ea202370cae05428": {
+  "yes": true,
+  "why": "XSS in Bleach when noscript and raw tag whitelisted",
+  "titles": [
+   "Default scripting=False makes bleach parse <noscript> differently than browsers (mXSS risk)"
+  ]
+ },
+ "d604d80bfe3e3e430116": {
+  "yes": true,
+  "why": "parses extended urlencoded bodies with unlimited depth, so deeply nested keys exhaust CPU",
+  "titles": [
+   "Extended urlencoded parser now accepts unbounded nesting depth (depth: Infinity), enabling DoS"
+  ]
+ },
+ "6065a5a318073939ce39": {
+  "yes": true,
+  "why": "inserts cast type, extract part and date_add unit as raw SQL literals without validation, allowing SQL injection",
+  "titles": [
+   "Removed validation lets cast() $type inject raw SQL",
+   "Removed validation lets dateAdd() $unit inject raw SQL",
+   "Removed validation lets extract() $part inject raw SQL"
+  ]
+ },
+ "ec9beb815f3774d9040b": {
+  "yes": false,
+  "why": "when cls.app is a property, app becomes the property object (truthy), so the current_app fallback never runs and app.backend fails",
+  "titles": [
+   "Removed property guard lets a descriptor be used as the app"
+  ]
+ },
+ "2a7fb1f5ec2dadd5c47a": {
+  "yes": true,
+  "why": "always passes use_center to ephem methods that do not accept it, raising TypeError",
+  "titles": [
+   "use_center passed unconditionally to every solar calendar method"
+  ]
+ },
+ "4a6c3c7ef34e23604233": {
+  "yes": true,
+  "why": "shows an env var hint for empty envvar and prints a list repr for sequences",
+  "titles": [
+   "Empty-string envvar now produces envvars=('',) in help metadata",
+   "get_error_hint renders list-valued envvar as a Python repr"
+  ]
+ },
+ "b80523be05cace5d34cb": {
+  "yes": true,
+  "why": "on an exception while paging the temp file is not closed before unlink, so on Windows a PermissionError replaces the original exception",
+  "titles": [
+   "Removed close() in finally lets unlink mask the original exception on Windows"
+  ]
+ },
+ "45e00ea29a5f7802aef6": {
+  "yes": true,
+  "why": "uses the client-provided filename unsanitized when moving the upload, allowing path traversal",
+  "titles": [
+   "Path traversal via unsanitized client-supplied filename in move()"
+  ]
+ },
+ "641f5f0a1a83e3edd35f": {
+  "yes": true,
+  "why": "returns pretty version only for dev packages without git/hg source, and never falls back to the dist reference when the source ref is missing",
+  "titles": [
+   "SOURCE_REF_IF_DEV no longer falls back to the dist reference"
+  ]
+ },
+ "86ad3718775d6f2e669a": {
+  "yes": true,
+  "why": "does not check symlink/hardlink targets and uses a non-separator-aware HasPrefix, allowing writes outside the destination",
+  "titles": [
+   "Hardlink target validation removed from tar extraction",
+   "Symlink target validation removed from tar extraction (symlink escape / zip-slip)",
+   "checkPath uses non-separator-aware prefix check, allowing sibling-directory escape"
+  ]
+ },
+ "96929c716f6f829a48bd": {
+  "yes": true,
+  "why": "compares with ==, and NaN never equals itself, so CAS always fails and update loops forever",
+  "titles": [
+   "NaN expected value can never match, so compare_and_set always returns false"
+  ]
+ },
+ "594d94929599ce312fab": {
+  "yes": true,
+  "why": "the regex scan loops until it sees '/' with no end-of-input check, so an unterminated r/ literal loops forever",
+  "titles": [
+   "Unterminated regex literal loops forever (or panics) instead of returning EOF error"
+  ]
+ },
+ "37e6b1ba31f98a511d0b": {
+  "yes": true,
+  "why": "on Windows builds a shell command with paths in double quotes and runs it via backticks, so quotes in names inject commands",
+  "titles": [
+   "Shell command injection in Windows branch via backtick with unescaped paths and options",
+   "popen3 block reads only stdout; stderr and stdin are never drained or closed"
+  ]
+ },
+ "da691f8bcea66dc8e703": {
+  "yes": true,
+  "why": "builds an ffmpeg shell string with the file name and options interpolated and passes it to IO.popen, allowing command injection",
+  "titles": [
+   "Command injection in encode_file via shell-interpolated file and options",
+   "Shell injection through unquoted options in encode_io"
+  ]
+ },
+ "2e74fa9723e768f3656b": {
+  "yes": true,
+  "why": "Django has an SQL Injection issue",
+  "titles": [
+   "Removed extra_order_by check lets any dotted order_by() value reach raw SQL (SQL injection)"
+  ]
+ },
+ "010a9b7290c28eb876fd": {
+  "yes": true,
+  "why": "Django: UpdateCacheMiddleware may disclose cached responses due to case-sensitive Cache-Control handling",
+  "titles": [
+   "Cache-Control is no longer lowercased, so mixed-case private/no-store directives are missed"
+  ]
+ },
+ "51f50a76825df77f257f": {
+  "yes": true,
+  "why": "django-allauth does not reject access tokens for inactive users",
+  "titles": [
+   "Access-token validation no longer rejects inactive or userless tokens",
+   "Refresh-token flow authenticates inactive or userless users"
+  ]
+ },
+ "e3636caad71f3fd7eeaa": {
+  "yes": true,
+  "why": "Cross-site Scripting in djangorestframework",
+  "titles": [
+   "Removed HTML escaping before mark_safe enables XSS via long HTTP header values"
+  ]
+ },
+ "716c9a30aa11a9b483b9": {
+  "yes": true,
+  "why": "decodes the body with any codec named in Content-Type, including bytes-to-bytes decompression codecs (decompression bomb)",
+  "titles": [
+   "Removal of charset allow-list re-enables decompression-bomb via bytes-to-bytes codecs"
+  ]
+ },
+ "7abec62d1064b0d8c682": {
+  "yes": true,
+  "why": "attribute check omits </textarea, so a closing textarea tag in an attribute escapes and yields XSS",
+  "titles": [
+   "Removing textarea from SAFE_FOR_XML attribute check reopens mXSS via attribute values"
+  ]
+ },
+ "33ab9e119006f1ad5a13": {
+  "yes": true,
+  "why": "BitList.and keeps (and adds) tail invokers that are not in the target list, so filtered-out invokers leak back into the route result",
+  "titles": [
+   "AND now adds the target's tailList elements into this list, turning intersection into a partial union",
+   "Index-based AND applied without checking that both lists share the same originList"
+  ]
+ },
+ "952d43a4cabf314ce674": {
+  "yes": true,
+  "why": "pulls instances before registering the push listener, so a push arriving in between is lost",
+  "titles": [
+   "Initial pull now runs before the push callback is registered, so pushes during the pull can be lost",
+   "Removed push-vs-pull guard lets a stale pull overwrite fresher push data and delays map publication"
+  ]
+ },
+ "acfd894c2007dbff4e8e": {
+  "yes": true,
+  "why": "toBoolean(\"off\") returns TRUE",
+  "titles": [
+   "\"off\" string now parses to Boolean.TRUE"
+  ]
+ },
+ "ea29f8ef0eb06db5f103": {
+  "yes": true,
+  "why": "compares only scheme and host of the redirect URI, so any path on an allowed host passes and can leak the exchange code",
+  "titles": [
+   "Redirect allowlist check weakened to scheme+host only, reintroducing GHSA-p64j-f4x9-wq66"
+  ]
+ },
+ "f66d8579e794b203b6c0": {
+  "yes": true,
+  "why": "joins the raw URL path to the app dir without rejecting non-local paths, allowing ../ file reads",
+  "titles": [
+   "Path validation removed; raw URL path joined under AppDir"
+  ]
+ },
+ "625f8bc258f1dc109936": {
+  "yes": true,
+  "why": "builds shell command strings from user text and filename with a weak sanitizer, so $() or ; run commands",
+  "titles": [
+   "Shell command injection via text in espeak command string",
+   "Unescaped filename interpolated into lame shell command",
+   "save now returns a boolean instead of the command output"
+  ]
+ },
+ "da633e9d0d5a2b677a44": {
+  "yes": true,
+  "why": "after a permission-denied watch response the receive loop returns instead of continuing, closing the stream so later watch requests on it hang",
+  "titles": [
+   "Unconditional return nil ends the request loop after a control send"
+  ]
+ },
+ "85df05ae44e389f812d1": {
+  "yes": true,
+  "why": "releases the bolt read lock before kvsToEvents copies the values, so a re-mmap can free the memory and crash with SIGSEGV",
+  "titles": [
+   "Read lock released before boltdb-backed values are copied"
+  ]
+ },
+ "95922475720cac899032": {
+  "yes": true,
+  "why": "allocates the send buffer once and reuses it while srv.Send may still hold the previous slice, corrupting the snapshot",
+  "titles": [
+   "Snapshot send buffer is now reused across srv.Send calls"
+  ]
+ },
+ "8fbac9a3c99fe8302ad7": {
+  "yes": true,
+  "why": "sets the outgoing connection's peerID to the handler's id instead of the remote 'from' peer",
+  "titles": [
+   "peerID set to h.id instead of the remote peer's ID"
+  ]
+ },
+ "2cb4379166f957f4b2a1": {
+  "yes": true,
+  "why": "accepts any row number from the r attribute with no TotalRows limit, so a huge row number makes the row iterator loop for days",
+  "titles": [
+   "Next() no longer stops when rows.err is set",
+   "Row number upper bound check removed; ErrMaxRows is no longer raised"
+  ]
+ },
+ "36fa5c69aea211c867ee": {
+  "yes": true,
+  "why": "indexes order[] with pivot field and data field indexes from the file without bounds checks, so a crafted file panics",
+  "titles": [
+   "Removed bounds check lets pivot field index overflow the cache field list",
+   "Removed range check lets data field index panic on negative or out-of-range Fld"
+  ]
+ },
+ "dbcbc82773f95c76ec78": {
+  "yes": true,
+  "why": "fastify vulnerable to X-Forwarded-* spoofing under trustProxy hop-count",
+  "titles": [
+   "Numeric trust-proxy setting trusts forwarded headers from direct clients (X-Forwarded-* spoofing)"
+  ]
+ },
+ "971f27ed414d484627fe": {
+  "yes": true,
+  "why": "reads the whole decompressed body with io.ReadAll and no size limit, so a decompression bomb exhausts memory",
+  "titles": [
+   "Decompression bomb: size cap on decompressed body removed"
+  ]
+ },
+ "e6063dd66c6a366aa633": {
+  "yes": true,
+  "why": "follow-redirects' Proxy-Authorization header kept across hosts",
+  "titles": [
+   "Proxy-Authorization header no longer stripped on cross-origin or protocol-downgrade redirects"
+  ]
+ },
+ "83fc35b73df46c4c8f9a": {
+  "yes": true,
+  "why": "loads any sent notification by id with no canView check, exposing submission data",
+  "titles": [
+   "Removed null and permission guard lets a missing or unauthorized notification reach the modal render"
+  ]
+ },
+ "0097fd331e3240ca2dae": {
+  "yes": false,
+  "why": "uses an aliased expression's original column as a plain column name in the union cursor where clause, so it gets quoted as an identifier and the second page query fails",
+  "titles": [
+   "Removed Expression wrapping for raw cursor column expressions"
+  ]
+ },
+ "78d8f60eb56ec888a45a": {
+  "yes": true,
+  "why": "accepts non-string tokens/credentials (e.g. arrays), letting crafted input bypass token authentication",
+  "titles": [
+   "Removed is_string check lets non-string tokens reach hash() and the user provider"
+  ]
+ },
+ "d0edbb42c6e5eba59c26": {
+  "yes": false,
+  "why": "echoes the request URL inside a JS string literal with HTML escaping only, allowing script injection in the debug page",
+  "titles": [
+   "Raw Blade echo of URL inside JS string literal breaks out of the string"
+  ]
+ },
+ "2989536f042dc09da70f": {
+  "yes": true,
+  "why": "uses < 1 so a preg_match failure (false) counts as no match and not_regex passes",
+  "titles": [
+   "not_regex now fails open when preg_match returns false"
+  ]
+ },
+ "6e2e730383f5225b2d3b": {
+  "yes": true,
+  "why": "interpolates bounding-box coordinates into SQL without converting to float, allowing SQL injection",
+  "titles": [
+   "SQL injection: .to_f sanitization removed from bounding box coordinates"
+  ]
+ },
+ "1e83929e6bb0ebc876e2": {
+  "yes": true,
+  "why": "formats the filter value into the JSON path literal without escaping, allowing SQL/jsonpath injection",
+  "titles": [
+   "JSON path literal no longer escaped, enabling jsonpath injection"
+  ]
+ },
+ "060b82a8bc98fed57dae": {
+  "yes": true,
+  "why": "uses ctx.ContextUser (the repo owner) as the doer of lock/unlock instead of the signed-in user",
+  "titles": [
+   "Issue lock/unlock actor changed from authenticated user to ContextUser (repo owner)",
+   "Issue unlock performed as ContextUser instead of authenticated doer"
+  ]
+ },
+ "b8978991eccd65777af3": {
+  "yes": true,
+  "why": "dereferences req.Params.Ref without nil checks, so a request missing ref panics",
+  "titles": [
+   "Removed nil guard lets a request with missing params or ref panic on dereference"
+  ]
+ },
+ "a162ffa62ffa9f38df45": {
+  "yes": true,
+  "why": "subtracts attribute/withdrawn lengths from uint16 remaining lengths without bounds checks, so they underflow",
+  "titles": [
+   "Removed bounds check lets uint16 routelen underflow on malformed withdrawn routes",
+   "Removed path-attribute boundary check allows uint16 underflow of pathlen"
+  ]
+ },
+ "90a51b571bf4d8f94510": {
+  "yes": true,
+  "why": "reads and deletes playlists without checking they belong to the requesting user (IDOR)",
+  "titles": [
+   "Ownership and visibility check removed from ServeGetPlaylist",
+   "Removed ownership check allows any user to delete any playlist"
+  ]
+ },
+ "759f98949b45e7cc1a81": {
+  "yes": true,
+  "why": "compares field pairs with no upper bound, so crafted inline fragments make validation quadratic",
+  "titles": [
+   "Field comparison limit removed, leaving overlap validation unbounded"
+  ]
+ },
+ "5fa5f0a6d8e274c286a9": {
+  "yes": true,
+  "why": "lets a self-edit update the access and state fields, so a user can grant itself super admin",
+  "titles": [
+   "Self-edit can now set privileged fields 'state' and 'access' without api.users.write"
+  ]
+ },
+ "35af55c7cd8f37f19c9f": {
+  "yes": true,
+  "why": "uses the POST-supplied filename without basename or extension blocking, letting anonymous uploads overwrite page files",
+  "titles": [
+   "Removed hard block on page-content extensions allows overwriting page files via unauthenticated upload",
+   "Upload filename taken from POST without stripping path components (path traversal)"
+  ]
+ },
+ "0e602b8440f35ec1a98b": {
+  "yes": true,
+  "why": "Prototype Pollution in handlebars",
+  "titles": [
+   "Removal of 'constructor' guard in nameLookup re-enables access to prototype constructor from templates"
+  ]
+ },
+ "d74713f9ba142290d7eb": {
+  "yes": false,
+  "why": "Hono: `serveStatic` decodes the request path a second time, leading to bypass of middleware on static paths",
+  "titles": [
+   "Removed percent-sign guard and option have no test change"
+  ]
+ },
+ "abc2a6ba434ffb569c36": {
+  "yes": true,
+  "why": "buffers response headers until the end marker with no size limit, so a server can exhaust client memory",
+  "titles": [
+   "Response header size limit removed, allowing unbounded buffering (memory exhaustion DoS)"
+  ]
+ },
+ "b3a51d09360e4a1f91a0": {
+  "yes": false,
+  "why": "on the end chunk with an incomplete trailer substr()s with false and the CRLF check uses > 2, so malformed chunked bodies spin the CPU",
+  "titles": [
+   "Off-by-one: CRLF check now skips a 2-byte non-CRLF tail",
+   "Trailer-incomplete early return removed with no test change"
+  ]
+ },
+ "4e5869b733be3d05d68a": {
+  "yes": true,
+  "why": "parses yaml responses with YAML.load, allowing arbitrary object instantiation from server content",
+  "titles": [
+   "Unsafe deserialization: YAML.load on remote HTTP response body"
+  ]
+ },
+ "5e7b3bdeada5605d4028": {
+  "yes": true,
+  "why": "calls matchPathFilter without catching errors, so a malformed URL throws and crashes the process",
+  "titles": [
+   "matchPathFilter exceptions are no longer caught"
+  ]
+ },
+ "50210217347c728b4204": {
+  "yes": true,
+  "why": "creates the QLExpress runner without forbidding high-risk methods (e.g. JNDI lookup), allowing RCE via expressions",
+  "titles": [
+   "Removal of QLExpress security-risk-method blacklist re-opens expression-injection / RCE",
+   "allowClassSet parameter is silently ignored after removal of the whitelist loop"
+  ]
+ },
+ "da535b6505bf2eff45d4": {
+  "yes": true,
+  "why": "checks the raw path prefix against IGNITE_HOME without normalizing, so '../' paths read files outside it",
+  "titles": [
+   "Path traversal: log path check uses raw string prefix without normalization"
+  ]
+ },
+ "e9bbabe84b43b45ea701": {
+  "yes": true,
+  "why": "uses send, so operation names can call private methods like system/eval",
+  "titles": [
+   "public_send replaced with send in apply allows invoking private/arbitrary methods by name"
+  ]
+ },
+ "95460fc2e4c0dbd006cb": {
+  "yes": true,
+  "why": "custom volume copy never checks the caller may view the source volume in another project",
+  "titles": [
+   "Removed source-volume view permission check on custom volume copy"
+  ]
+ },
+ "bb7d2303e0db26c5290c": {
+  "yes": true,
+  "why": "accepts a pipe name containing path separators in the handshake, allowing path traversal",
+  "titles": [
+   "Removal of pipeName validation in handshake reopens path traversal risk"
+  ]
+ },
+ "3f82d55d8dc78b246d31": {
+  "yes": true,
+  "why": "trusts the camera's Content-Length and doubles an int capacity that overflows, looping forever",
+  "titles": [
+   "Remote Content-Length no longer validated before buffer allocation",
+   "int overflow in capacity doubling can cause an infinite loop (remote DoS)"
+  ]
+ },
+ "96fb163d11fd1e850c8c": {
+  "yes": false,
+  "why": "does not release the request buffer when fill returns 0/-1 or throws, so 100-Continue requests leak buffers until OOM",
+  "titles": [
+   "catch narrowed from Throwable to IOException changes the fill() error contract"
+  ]
+ },
+ "27345928f82ec6a9bf4d": {
+  "yes": true,
+  "why": " Open Redirect Vulnerability in jupyter-server",
+  "titles": [
+   "Scheme-relative redirect bypass: `https:///host` now skips the cross-origin check"
+  ]
+ },
+ "1629665738340319ee30": {
+  "yes": true,
+  "why": "dereferences schema.Value without checking schema for nil, so a header declared with content panics",
+  "titles": [
+   "Removed nil guard for schema, now dereferenced unconditionally"
+  ]
+ },
+ "f59a06a8a2fc09668a96": {
+  "yes": true,
+  "why": "type-asserts patchesJson6902 to string without the ok form, so a missing or non-string value panics the controller",
+  "titles": [
+   "Unchecked type assertion on optional patchesJson6902 key panics"
+  ]
+ },
+ "de733a6056209f09f897": {
+  "yes": true,
+  "why": "keeps '.' and '/' in the sanitized path, so ../ segments survive and allow path traversal",
+  "titles": [
+   "sanitizePath no longer removes '.' and '..' segments, allowing path traversal"
+  ]
+ },
+ "0128053a726850268ab8": {
+  "yes": true,
+  "why": "always tokenizes 'contains' as a comparison, even after a dot as a property name (a.contains.b)",
+  "titles": [
+   "Removing the dot guard makes property access named 'contains' lex as a comparison operator"
+  ]
+ },
+ "a88451ba6b0fae1350c5": {
+  "yes": true,
+  "why": "returns a nil ShardsResponse when no schema period matches, and the shard resolver dereferences it and panics",
+  "titles": [
+   "Empty-response case now returns nil response with nil error"
+  ]
+ },
+ "be778439c188e3081cba": {
+  "yes": true,
+  "why": "Append decides series creation and writes the WAL record without a dedicated lock, so concurrent appends can write WAL records out of order",
+  "titles": [
+   "Removing appendMtx lets concurrent Appends interleave in-memory updates and WAL writes"
+  ]
+ },
+ "39a92a97dba31927ed49": {
+  "yes": true,
+  "why": "only holds the read lock across the in-memory append and WAL write, so concurrent Appends can write WAL records out of order",
+  "titles": [
+   "Removing appendMtx lets in-memory append and WAL log interleave, reordering WAL records"
+  ]
+ },
+ "232fac7e7c164876dedc": {
+  "yes": true,
+  "why": "Mako: Path traversal via double-slash URI prefix in TemplateLookup",
+  "titles": [
+   "Path traversal check weakened: only one leading slash stripped"
+  ]
+ },
+ "ea607ad972ff18dbf81c": {
+  "yes": true,
+  "why": "tag attribute regex uses \".*?\" alternatives that backtrack catastrophically on crafted tags (ReDoS)",
+  "titles": [
+   "Removing the comma alternative breaks backwards-compatible comma-separated tag attributes",
+   "Unbounded `.*?` quoted-string alternative inside a repeated group can cause heavy backtracking"
+  ]
+ },
+ "8987c6c5c9f16f71e8a1": {
+  "yes": true,
+  "why": "outputs the path and attachment alt text without HTML escaping, enabling stored XSS",
+  "titles": [
+   "Image alt attribute is no longer HTML-escaped"
+  ]
+ },
+ "34e318865852a89f3695": {
+  "yes": true,
+  "why": "slices url[:nPath] before checking the length, panicking on URLs shorter than a path prefix",
+  "titles": [
+   "Slice taken before length check reintroduces out-of-range panic (GHSA-cv23-7vc5-jfh7)"
+  ]
+ },
+ "f4b085a1cc9f5dd3a1cd": {
+  "yes": false,
+  "why": "Cross-Site Scripting in marked",
+  "titles": [
+   "Dropping the case-insensitive flag stops uppercase hex entities like &#X41; from decoding"
+  ]
+ },
+ "63753a7879afb400977e": {
+  "yes": false,
+  "why": "passes the user-supplied path or URL to Kernel.open, so a value starting with | runs a shell command",
+  "titles": [
+   "Kernel.open no longer fetches http/ftp URLs, breaking remote image loading",
+   "Kernel.open on user-controlled path enables command injection and SSRF-style fetches"
+  ]
+ },
+ "514921ef9c3e4222c8da": {
+  "yes": true,
+  "why": "Prototype Pollution in minimist",
+  "titles": [
+   "Final-key 'constructor' guard removed from setKey"
+  ]
+ },
+ "d5cbfbf9b9eed6965375": {
+  "yes": true,
+  "why": "emphasis regex has nested quantifiers that backtrack catastrophically on crafted input (ReDoS)",
+  "titles": [
+   "Ambiguous alternation in ASTERISK_EMPHASIS enables exponential backtracking (ReDoS)",
+   "Escaped closing delimiter can close emphasis, e.g. `*foo\\*`"
+  ]
+ },
+ "9d8dfbc1b096a651614d": {
+  "yes": false,
+  "why": "falls back to require() and throws ERR_REQUIRE_ESM, hiding the original ERR_MODULE_NOT_FOUND",
+  "titles": [
+   "Removed fallback leaks ERR_REQUIRE_ESM instead of the original module error"
+  ]
+ },
+ "f62084287a3534f898bc": {
+  "yes": true,
+  "why": "passes the expiration action unwrapped to a fixed-delay scheduler, so one throwing entity stops all future expirations",
+  "titles": [
+   "Removing exception guard lets one failing expiration stop all future expirations"
+  ]
+ },
+ "1d54988afb3a185b5a14": {
+  "yes": false,
+  "why": "registers no error handler on the request stream and does not drain it on abort, so a malformed request crashes the process",
+  "titles": [
+   "Removed req 'error' listener leaves request stream errors unhandled"
+  ]
+ },
+ "7fb644e4541ecae968fd": {
+  "yes": true,
+  "why": "serializes any value as a UUID without validating it is hex, so crafted strings reach SQL unescaped",
+  "titles": [
+   "serialize no longer rejects invalid UUIDs; InvalidUUID removed"
+  ]
+ },
+ "b27085a1af9b0dab6ff4": {
+  "yes": true,
+  "why": "builds ResourceSnapshot in the constructor before field-injected IstioConfig is set, causing a NullPointerException",
+  "titles": [
+   "istioConfig is still null when the constructor passes it to ResourceSnapshot"
+  ]
+ },
+ "437ffd79b6eaea0a85d7": {
+  "yes": true,
+  "why": "reads the old cache entry with get() then put(), so a concurrent update makes the diff use a stale baseline",
+  "titles": [
+   "Non-atomic read-then-write on serviceInfoMap loses the true previous value"
+  ]
+ },
+ "19b114868e4d221548b5": {
+  "yes": true,
+  "why": "builds remote URLs from a null protocol/path ('null://host:3001null'), calls equals on a possibly null front protocol, and never sets the official status",
+  "titles": [
+   "Blank protocol no longer defaults to http, producing invalid URLs",
+   "Null path is formatted as the literal string \"null\"",
+   "Possible NullPointerException when frontProtocol is null"
+  ]
+ },
+ "5806e61d5bc47f8dbd34": {
+  "yes": true,
+  "why": "lets any operator set allow_private on create and update, disabling webhook SSRF protection without the admin role",
+  "titles": [
+   "Create webhook: admin gate on allow_private removed, enabling SSRF",
+   "Update webhook: admin gate on allow_private removed, enabling SSRF"
+  ]
+ },
+ "6bf49b8058380f45d2ca": {
+  "yes": false,
+  "why": "checks padding against the frame payloadLength right after reading the pad byte (off by the pad length byte) and drops the check from lengthWithoutTrailingPadding, so bad padding throws IndexOutOfBoundsException instead of a PROTOCOL_ERROR",
+  "titles": [
+   "verifyPadding uses full payloadLength, so the check is off by one"
+  ]
+ },
+ "87db3c3d7a5216697f91": {
+  "yes": true,
+  "why": "node-fetch Inefficient Regular Expression Complexity ",
+  "titles": [
+   "ReDoS: nested quantifier in new localhost regex causes catastrophic backtracking"
+  ]
+ },
+ "8a3fd5d16f227675f447": {
+  "yes": true,
+  "why": "Verification Bypass in jsonwebtoken",
+  "titles": [
+   "JWT verify no longer restricts algorithms (algorithm confusion)"
+  ]
+ },
+ "7ece127cd7858f9e3829": {
+  "yes": false,
+  "why": "only checks netloc, so URLs with a scheme but no netloc pass as local and redirect off-site",
+  "titles": [
+   "Open redirect: redirect validation no longer rejects scheme-relative URLs such as ///evil.com"
+  ]
+ },
+ "b803f686ad731a6a59d9": {
+  "yes": true,
+  "why": "falls back to VERIFY_NONE when no CA file is found, disabling certificate checks",
+  "titles": [
+   "@options[:no_verify] is no longer honored",
+   "verify_mode inverted: falls back to VERIFY_NONE when no CA file is found"
+  ]
+ },
+ "445b9a8650594535e324": {
+  "yes": true,
+  "why": "verify_signature only picks the key and algorithm and never calls JWT.decode, so the token signature is not checked",
+  "titles": [
+   "verify_signature no longer verifies the JWT signature"
+  ]
+ },
+ "8bae9cf274928127160f": {
+  "yes": true,
+  "why": "caches every requested resource name in SOURCE_MAPS via computeIfAbsent, so arbitrary names grow the cache without bound",
+  "titles": [
+   "computeIfAbsent caches empty source maps, reversing the bounded-cache guard"
+  ]
+ },
+ "9be8b6d2bf274d6b73fd": {
+  "yes": true,
+  "why": "extracts tar entries without re-checking symlink-resolved containment and writes through an existing symlink, so a symlink chain writes outside the store root",
+  "titles": [
+   "Removed symlink-escape check lets tar extraction write outside the extraction root (GHSA-m37j-52j7-pjw7)",
+   "writeFile now writes through a pre-existing symlink at the target path"
+  ]
+ },
+ "04adadbb874b34b624a4": {
+  "yes": true,
+  "why": "loops on inflate() returning 0 without checking needsInput/needsDictionary, causing an infinite loop on malformed DEFLATE data",
+  "titles": [
+   "Inflate loop never terminates on truncated or dictionary-requiring input"
+  ]
+ },
+ "98f41822d32dd33022ea": {
+  "yes": true,
+  "why": "inflates the DEFLATE payload with no output size limit, so a zip bomb exhausts memory",
+  "titles": [
+   "Removal of inflate size cap enables decompression-bomb DoS on SHC JWT payload"
+  ]
+ },
+ "bac106b87130e5e525e1": {
+  "yes": true,
+  "why": "when the setitem that added a row raises, the new row and upcast columns are left behind instead of being rolled back",
+  "titles": [
+   "Rollback of row expansion on exception removed (regresses GH#15490)"
+  ]
+ },
+ "2d73c4bea8edb43b380b": {
+  "yes": true,
+  "why": "take_nd with NaN fill promotes an integer level to float64, so MultiIndex iteration returns floats and loses precision for large ints",
+  "titles": [
+   "Integer level values with missing codes are upcast to float64 (GH#24375 regression)"
+  ]
+ },
+ "5e782ab27626d2ca4082": {
+  "yes": false,
+  "why": "iterates any list()-able label, so a bytes label drops its byte values and a __getitem__-only object drops nothing",
+  "titles": [
+   "Changed label coercion has no test coverage, including the Enum-class case the removed comment guarded",
+   "Scalar and tuple labels with explicit dtype now go through dtype coercion and can raise"
+  ]
+ },
+ "d3c3ac51ab11ee7536fa": {
+  "yes": true,
+  "why": "uses the raw back param as the redirect link, allowing javascript: XSS and external redirects",
+  "titles": [
+   "Open redirect / unsafe URL via unvalidated `back` param"
+  ]
+ },
+ "735c98d5c205ae1c0029": {
+  "yes": true,
+  "why": "checks javascript: hrefs and event attribute names case-sensitively, so JavaScript: or ONCLICK bypass the filter (XSS)",
+  "titles": [
+   "Event attribute denylist now case-sensitive, allowing onclick bypass via mixed case",
+   "href javascript: check lost case-insensitivity"
+  ]
+ },
+ "bccf51e45533e328df40": {
+  "yes": true,
+  "why": "accepts a 2FA token for any user id without a prior password step bound to that user, bypassing the password",
+  "titles": [
+   "2FA token step no longer bound to prior password authentication (2FA/password bypass)",
+   "Brute-force protection on 2FA token attempts removed"
+  ]
+ },
+ "cb53c102c5dc70bdcec6": {
+  "yes": true,
+  "why": "decodes OIDs of any length, so huge OIDs cause CPU exhaustion",
+  "titles": [
+   "OID length cap removed from decodeOID, allowing unbounded-size OID decoding (DoS)"
+  ]
+ },
+ "5c6552a907199b6e5e3f": {
+  "yes": true,
+  "why": "blocks only lowercase 'phar://', so 'PHAR://' reaches file functions and triggers deserialization",
+  "titles": [
+   "Case-sensitive phar:// check is bypassable and replaces the scheme allow-list"
+  ]
+ },
+ "3fb712d075c61a3ff6d1": {
+  "yes": true,
+  "why": "the command deny-list misses substitution, pipes to sh, eval, sudo etc., so injected shell commands run",
+  "titles": [
+   "Shell command denylist stripped of command-substitution, pipe-to-shell, eval, sudo and destructive patterns"
+  ]
+ },
+ "d65ee46786276377be28": {
+  "yes": true,
+  "why": "decompresses FlateDecode streams with no output limit, so a decompression bomb exhausts memory",
+  "titles": [
+   "Decompression bomb protection removed from PDF FlateDecode stream decoding"
+  ]
+ },
+ "e1dc54ea097d9297c98e": {
+  "yes": true,
+  "why": "Command Injection in pip when used with Mercurial",
+  "titles": [
+   "Revision passed as a separate argv element allows hg option injection (--config)"
+  ]
+ },
+ "004a6c2b4dbe4c7c2c2b": {
+  "yes": true,
+  "why": "emits setFiles(undefined) when the file chooser is cancelled without paths",
+  "titles": [
+   "Removing the `if (paths)` guard emits invalid code when paths is undefined"
+  ]
+ },
+ "eac09cfd760cd943b765": {
+  "yes": false,
+  "why": "acks dropped frames immediately while throttling, so the browser keeps sending frames at full rate and wastes CPU",
+  "titles": [
+   "Dropped frame is no longer held back, so the browser can keep sending frames"
+  ]
+ },
+ "3e020082f3dc844979ad": {
+  "yes": true,
+  "why": "checks containment with non-canonical absolute paths and a separator-less startsWith, allowing ../ and sibling-directory traversal",
+  "titles": [
+   "Path containment check is a plain string prefix on unnormalized absolute paths"
+  ]
+ },
+ "996da6b8d788f3ae2ab8": {
+  "yes": true,
+  "why": "trusts the caller-supplied zone id for the ownership check instead of deriving it from the record id (IDOR)",
+  "titles": [
+   "Removed server-side zone derivation reintroduces authorization bypass (IDOR) on record edit"
+  ]
+ },
+ "a9a9a235b2d00bc4fc4d": {
+  "yes": true,
+  "why": "accepts info(v, {}) with an empty data label selector instead of rejecting it, and it then prints as an unparseable query",
+  "titles": [
+   "Empty data label selector {} is now accepted"
+  ]
+ },
+ "68b4fbf2a2e5ee7730a0": {
+  "yes": false,
+  "why": "uses blocking syswrite from signal handlers, so IO#close in handle_servers' ensure can hang forever",
+  "titles": [
+   "syswrite drops the non-blocking/exception:false behavior and its failure is not rescued"
+  ]
+ },
+ "ff455e04b787456a4be4": {
+  "yes": true,
+  "why": "Use of \"infinity\" as an input to datetime and date fields causes infinite loop in pydantic",
+  "titles": [
+   "Infinite loop on +/-inf after removing the MAX_NUMBER clamp",
+   "Removing the MAX_NUMBER guard makes out-of-range timestamps silently map to wrong dates"
+  ]
+ },
+ "f63de6eb6ace62999929": {
+  "yes": true,
+  "why": "divides by 1000 in a loop with no upper bound check, so infinity never terminates",
+  "titles": [
+   "Infinite loop on inf input after removing the MAX_NUMBER clamp"
+  ]
+ },
+ "c638c6652bd61820459e": {
+  "yes": true,
+  "why": "Python-Multipart has Arbitrary File Write via Non-Default Configuration",
+  "titles": [
+   "Removal of os.path.basename sanitization reintroduces path traversal via client-supplied filename"
+  ]
+ },
+ "31357dc9e1809696984b": {
+  "yes": false,
+  "why": "qs has a remotely triggerable DoS: qs.stringify crashes with TypeError on null/undefined entries in comma-format arrays when encodeValuesOnly is set",
+  "titles": [
+   "Null array elements are now passed to encoder, changing comma-format output"
+  ]
+ },
+ "b88d95faf09e7badb2c8": {
+  "yes": true,
+  "why": "qs vulnerable to Prototype Pollution",
+  "titles": [
+   "Removal of __proto__ guard reintroduces prototype pollution in query parser"
+  ]
+ },
+ "5eeaaa45f8faf8e40168": {
+  "yes": true,
+  "why": "runs the request profiler_runs times from the query string with no maximum, allowing DoS",
+  "titles": [
+   "Removed cap on user-controlled profiler_runs enables request-amplification DoS"
+  ]
+ },
+ "b1ee85d6bc8ed05a5e7f": {
+  "yes": true,
+  "why": "sorts by preload_index[rhs], which is nil for records missing from the index (e.g. new ones), raising ArgumentError",
+  "titles": [
+   "sort_by! on preload_index[rhs] crashes or misorders records absent from the index"
+  ]
+ },
+ "f976b55bba0999c40378": {
+  "yes": true,
+  "why": "Unintended leak of Proxy-Authorization header in requests",
+  "titles": [
+   "Proxy-Authorization credentials now added for HTTPS destinations, risking leak"
+  ]
+ },
+ "507ecef66fe3d102e511": {
+  "yes": true,
+  "why": "Requests vulnerable to .netrc credentials leak via malicious URLs",
+  "titles": [
+   "netrc host derived from raw netloc can leak credentials to another host"
+  ]
+ },
+ "bd4f9cb64798b74959c0": {
+  "yes": true,
+  "why": "unserializes Redis pub/sub data without allowed_classes, allowing object injection",
+  "titles": [
+   "Unsafe unserialize of pub/sub payload: allowed_classes restriction removed (application)",
+   "Unsafe unserialize of pub/sub payload: allowed_classes restriction removed (metrics payload)"
+  ]
+ },
+ "d83240560afd7b94944d": {
+  "yes": true,
+  "why": "recursively deletes files without checking they stay under the base directory (and NPEs on null listFiles), allowing traversal deletion",
+  "titles": [
+   "Possible NullPointerException when listFiles() returns null",
+   "Recursive delete no longer confines deletions to the base directory (symlink/traversal guard removed)"
+  ]
+ },
+ "83fb1a081100e95662d1": {
+  "yes": true,
+  "why": "passes a negative size to remove_preceding when there is no space before the block brace (->a{), raising a range error during auto-correction",
+  "titles": [
+   "Unguarded remove_preceding can receive a negative size"
+  ]
+ },
+ "3ccdd603b85badb73338": {
+  "yes": true,
+  "why": "extracts entries without rejecting ../ path components, allowing directory traversal",
+  "titles": [
+   "Removal of '../' check in Entry#extract re-enables Zip Slip path traversal"
+  ]
+ },
+ "91487980350c1fd987a2": {
+  "yes": true,
+  "why": "builds Ruby source with the WSDL operation name and module_evals it, so a crafted operation name runs code",
+  "titles": [
+   "Code injection: operation name interpolated into module_eval string"
+  ]
+ },
+ "57815ecaea29017df935": {
+  "yes": true,
+  "why": "Scrapy: S3DownloadHandler sends signed S3 requests over plaintext HTTP by default",
+  "titles": [
+   "Default S3 scheme inverted from https to http when is_secure is unset"
+  ]
+ },
+ "57a5a6e1eb1d6f1ce39d": {
+  "yes": true,
+  "why": "Directory Traversal in send",
+  "titles": [
+   "Fixed +1 offset assumes a separator follows root",
+   "Root prefix check loses trailing separator, allowing sibling-directory traversal"
+  ]
+ },
+ "f4c697fa93088ceafdd9": {
+  "yes": false,
+  "why": "passes an unnormalized (string) file id to getFirstNodeById without validating it is an integer",
+  "titles": [
+   "Untyped $id passed to rootFolder lookups, removing int validation"
+  ]
+ },
+ "3150b171681660d89b0c": {
+  "yes": true,
+  "why": "calls Server::get(TrustedServers) unguarded, which throws when the federation app is disabled",
+  "titles": [
+   "Constructor now throws when TrustedServers is not registered"
+  ]
+ },
+ "d7c20df2ce031e9da253": {
+  "yes": true,
+  "why": "fetches TrustedServers without catching QueryNotFoundException, so federation crashes when the federation app is disabled",
+  "titles": [
+   "Unguarded Server::get(TrustedServers::class) can throw when the federation app is absent"
+  ]
+ },
+ "1ee0ecf084e0383769ca": {
+  "yes": true,
+  "why": "setuptools has a path traversal vulnerability in PackageIndex.download that leads to Arbitrary File Write",
+  "titles": [
+   "Removed tmpdir containment check allows writes outside tmpdir"
+  ]
+ },
+ "d5ea48ebbdeee590a569": {
+  "yes": true,
+  "why": "Improper Neutralization of Special Elements used in a Command in Shell-quote",
+  "titles": [
+   "Regex range [A-z] lets backtick, backslash, [, ], ^ bypass shell escaping (command injection)"
+  ]
+ },
+ "0d6533610ac1f25af342": {
+  "yes": false,
+  "why": "JobRetry::Skip from an interrupted iterable job falls into rescue Exception, so it is counted as a failure and logged as fail",
+  "titles": [
+   "JobRetry::Skip now counted as a job failure"
+  ]
+ },
+ "2c9b504effc9b49f7651": {
+  "yes": true,
+  "why": "opens the stream: resource path without checking the nested wrapper against the security policy, so php://filter etc. are allowed",
+  "titles": [
+   "Removal of nested stream wrapper security check before fopen()"
+  ]
+ },
+ "1d7eaeb2a2041f270392": {
+  "yes": true,
+  "why": "accepts any attachment count from the packet with no maximum, so a client makes the server wait for unbounded attachments",
+  "titles": [
+   "Removal of attachment count validation allows unbounded or invalid binary attachment counts (DoS)"
+  ]
+ },
+ "ac610e667afa4fa475ce": {
+  "yes": false,
+  "why": "accepts binary packets declaring zero attachments, leaving a reconstructor around and letting clients exhaust memory",
+  "titles": [
+   "Zero-attachment binary packet path and relaxed attachment check have no test change"
+  ]
+ },
+ "5edd2d58e26aae9dff5c": {
+  "yes": true,
+  "why": "accepts any attachment count from the packet with no upper bound, so a client can force unbounded buffering",
+  "titles": [
+   "Attachment count no longer validated or bounded (DoS via unbounded binary attachments)"
+  ]
+ },
+ "d88bf7d6a9c6e4f9c9a7": {
+  "yes": true,
+  "why": "parses untrusted kustomization YAML with a typed SnakeYAML Constructor, allowing arbitrary object instantiation",
+  "titles": [
+   "Representer property setting does not govern the loader",
+   "Unsafe YAML deserialization: SnakeYAML Constructor(Kustomization.class) replaces SafeConstructor on untrusted artifact"
+  ]
+ },
+ "9b2dffb9861742b82d28": {
+  "yes": true,
+  "why": "associates a guest cart by ID without authorizing or requiring the cart token, so any user can claim another's cart",
+  "titles": [
+   "Cart associate no longer requires the cart token (missing authorization check)"
+  ]
+ },
+ "1d7d77fa3e6a8f7b7d16": {
+  "yes": false,
+  "why": "creates a new Connection and closes the existing one inside compute, so a jar still in use by another thread is closed ('Zip file closed') under concurrent class loading",
+  "titles": [
+   "Concurrent createAndConnect closes a connection another thread just opened"
+  ]
+ },
+ "07ade720542d30b60d9b": {
+  "yes": true,
+  "why": "inverted condition returns null whenever an SSL bundle name is set, silently ignoring the configured bundle",
+  "titles": [
+   "Condition inverted: non-empty bundle names are rejected, so getBundle() never returns a configured bundle"
+  ]
+ },
+ "433b311e396d3c247678": {
+  "yes": true,
+  "why": "caches every relation string in an unbounded ConcurrentHashMap, so attacker-chosen relations exhaust the heap",
+  "titles": [
+   "Link relation cache is now unbounded"
+  ]
+ },
+ "853a219dac2ce94872ce": {
+  "yes": true,
+  "why": "evaluates XPath directly on SAX/InputSource input with the default parser, which resolves external entities (XXE)",
+  "titles": [
+   "XXE hardening removed: InputSource now parsed by XPath.evaluate with default parser",
+   "saxSource now ignores the caller-configured XMLReader, bypassing its entity settings"
+  ]
+ },
+ "2102af314381b00a90c5": {
+  "yes": false,
+  "why": "sqlparse contains a regular expression that is vulnerable to Regular Expression Denial of Service",
+  "titles": [
+   "Removing the escaped-backslash alternative breaks single-quoted strings ending in \\\\"
+  ]
+ },
+ "2d0606bb47c49e6c01da": {
+  "yes": true,
+  "why": "instantiates the reflex without verifying the requested method is defined on the reflex class, allowing arbitrary public method calls",
+  "titles": [
+   "Removed reflex method allowlist verification lets clients invoke arbitrary public methods"
+  ]
+ },
+ "7c955d132d59601a561c": {
+  "yes": true,
+  "why": "cleanUp only deletes items in the files map, so temp files of other parsed items are never removed and fill the disk",
+  "titles": [
+   "cleanUp() no longer deletes temp files for items outside the files map"
+  ]
+ },
+ "2ab59ce9950d20348dd9": {
+  "yes": true,
+  "why": "recurses into nested inline structures with no nesting-depth limit, so a deeply nested YAML document overflows the stack",
+  "titles": [
+   "Nesting-level tracking removed from lexInlineStructure"
+  ]
+ },
+ "e5236d476f4e64899ad1": {
+  "yes": false,
+  "why": "only rejects host/path parameters literally named _firewall; mapping a parameter to _firewall or using _firewall_context still lets the URL or Host header choose the firewall",
+  "titles": [
+   "Path parameters can again set _firewall_context or map to firewall attributes via the URL"
+  ]
+ },
+ "b6edec13af2f2aaed165": {
+  "yes": false,
+  "why": "when fields is a mapping, puts the default error path on the entity field instead of the validated object's property",
+  "titles": [
+   "Violation path now uses the entity field name instead of the form field key for associative `fields` mappings"
+  ]
+ },
+ "e7bc4b23122dd964d141": {
+  "yes": true,
+  "why": "without a sender constraint accepts a DPoP-bound token (cnf.jkt) presented as a plain bearer token",
+  "titles": [
+   "DPoP-bound tokens accepted as bearer when no sender constraint is configured"
+  ]
+ },
+ "2ac16359ebfc013be7d2": {
+  "yes": true,
+  "why": "creates the client SSL socket without endpoint identification, so the server hostname is never verified",
+  "titles": [
+   "TLS hostname verification removed from client SSL socket"
+  ]
+ },
+ "656587e91f40944ccb4f": {
+  "yes": true,
+  "why": "client SSL socket has no endpoint identification algorithm, so the server hostname is never verified",
+  "titles": [
+   "TLS hostname verification removed from client SSL socket"
+  ]
+ },
+ "cee160e78187fe0d7b7d": {
+  "yes": true,
+  "why": "Tornado: Open redirect in RedirectHandler via protocol-relative URLs",
+  "titles": [
+   "Removal of '//' guard in RedirectHandler reintroduces open redirect"
+  ]
+ },
+ "32f4280817bcbb17b703": {
+  "yes": false,
+  "why": "forwards request trailer values to the backend, bypassing the entrypoint header-name sanitization done on the header section",
+  "titles": [
+   "Removal of request trailer value stripping lets trailers reach backend after routing/security decisions"
+  ]
+ },
+ "1d5440874f80c48f0a87": {
+  "yes": true,
+  "why": "does not strip path parameters from '..;', '.;' and ';' segments before cleaning, so routing differs from backends that strip them",
+  "titles": [
+   "Removing path-parameter stripping reintroduces ';' dot-segment path traversal / routing bypass"
+  ]
+ },
+ "b26c9eb23f6a42c0d285": {
+  "yes": true,
+  "why": "stores a copy of the go-cache value, so the finalizer on the original pointer stops the janitor and expired staples are never evicted",
+  "titles": [
+   "cache.Cache stored by value, reintroducing the janitor-finalizer bug the removed comment warned about"
+  ]
+ },
+ "4d5e1a049352bbf3fd58": {
+  "yes": true,
+  "why": "calls req.json() on an empty POST body, which throws 'Unexpected end of JSON input' for optional-input mutations sent with no body",
+  "titles": [
+   "req.json() throws on empty body that the removed code handled"
+  ]
+ },
+ "c7e539167436217d326f": {
+  "yes": true,
+  "why": "awaits the procedure without racing the abort signal, so an aborted query/mutation stays pending and later resolves as success",
+  "titles": [
+   "Removing Promise.race drops abort handling for query/mutation"
+  ]
+ },
+ "007c6d4de5b6231291aa": {
+  "yes": true,
+  "why": "returns {} for a non-text ?q=, so the router keeps the URL's raw value and query.trim crashes",
+  "titles": [
+   "Invalid ?q= now returns {} instead of clearing the key"
+  ]
+ },
+ "7c45d4237b608d086b8f": {
+  "yes": true,
+  "why": "validates the command method with respond_to?, allowing invocation of any inherited public method",
+  "titles": [
+   "respond_to? loosens method validation to inherited and Object methods"
+  ]
+ },
+ "6a477e20eaa6270ecef4": {
+  "yes": true,
+  "why": "Twisted: Denial of Service in the Twisted IMAP4 Server via a Negative Literal Size in SEARCH",
+  "titles": [
+   "Removed negative literal size check in IMAP parser allows negative slice/index manipulation"
+  ]
+ },
+ "00a2bb7cecb278b415dc": {
+  "yes": true,
+  "why": "follows DNS compression pointers without tracking visited offsets, so a pointer loop never terminates",
+  "titles": [
+   "DNS name decompression loop protection removed, enabling infinite loop DoS"
+  ]
+ },
+ "f589b47e37e547a8f7d1": {
+  "yes": true,
+  "why": "follows alias chains without tracking visited symbols, so a circular re-export loops forever",
+  "titles": [
+   "Removed cycle guard can loop forever on circular alias chains"
+  ]
+ },
+ "f8d48f55bb0a33fdc9f9": {
+  "yes": false,
+  "why": "reports number-to-numeric-enum assertions as unnecessary although removing them breaks compilation",
+  "titles": [
+   "Removing the number-to-enum guard likely reintroduces a false positive"
+  ]
+ },
+ "5545ee82b9608ac958ff": {
+  "yes": true,
+  "why": "caches stream.id at bind time, which can be undefined for pending streams, so accepted responses are rejected on GOAWAY",
+  "titles": [
+   "Stream ID is snapshotted at bind time, so pending streams never get a usable ID"
+  ]
+ },
+ "bd5592a7076f0dfdd714": {
+  "yes": true,
+  "why": "url-parse incorrectly parses hostname / protocol due to unstripped leading control characters.",
+  "titles": [
+   "Leading C0 control characters no longer trimmed, causing a URL parser differential"
+  ]
+ },
+ "d9e1dd28ce6cda702d75": {
+  "yes": true,
+  "why": "the fallback page declares no charset, so browsers may decode the non-ASCII inline HMR runtime with a legacy encoding and corrupt the script",
+  "titles": [
+   "Removed <meta charset> leaves inlined non-ASCII HMR runtime without a declared encoding"
+  ]
+ },
+ "3d7eb6185966f701a39a": {
+  "yes": false,
+  "why": "sets typescript ~6.0.3 after devDepsEntries was built, so Object.fromEntries writes TypeScript 7 back",
+  "titles": [
+   "Reordered TypeScript pin changes generated output with no test change"
+  ]
+ },
+ "36ea1a239a958b231d47": {
+  "yes": true,
+  "why": "matches server.fs.deny case-sensitively, so on case-insensitive filesystems a different-case path bypasses deny",
+  "titles": [
+   "Removing nocase from fs.deny matcher allows case-variant bypass of deny list"
+  ]
+ },
+ "5caaeb1dee79be0605de": {
+  "yes": true,
+  "why": "trusts the part count from the cookie name and allocates a slice of that size without an upper bound, and indexes parts without bounds checks",
+  "titles": [
+   "Removed bounds checks on multipart cookie parts allow attacker-triggered memory exhaustion and panic"
+  ]
+ },
+ "c71136da8b8d5990334a": {
+  "yes": true,
+  "why": "validates asset/resource and asset/inline with options merged from module.generator.asset, rejecting valid configs",
+  "titles": [
+   "Inline generator options validated without stripping emitted-file keys",
+   "Resource generator options validated without stripping asset-only keys (dataUrl)"
+  ]
+ },
+ "7ee0f7748592f825207a": {
+  "yes": false,
+  "why": "lets a rebuild start while async done taps are still running, since invalidation only checks running",
+  "titles": [
+   "Changes made during a build are no longer rebuilt",
+   "Removing _doneHookRunning lets a new build start while the async done hook is still running"
+  ]
+ },
+ "0d6bc0371a96ef81e62e": {
+  "yes": true,
+  "why": "accepts requests with both Transfer-Encoding and Content-Length, enabling request smuggling",
+  "titles": [
+   "Removed Transfer-Encoding + Content-Length rejection enables HTTP request smuggling"
+  ]
+ },
+ "ea1f7d20ba2091c4a8a1": {
+  "yes": true,
+  "why": "parses the Host header with URI.parse without rescuing InvalidURIError, so a malformed Host crashes the driver",
+  "titles": [
+   "Invalid Host header now raises URI::InvalidURIError instead of calling error"
+  ]
+ },
+ "cebb6d05951c90f23701": {
+  "yes": true,
+  "why": "Pallets Werkzeug cross-site scripting vulnerability",
+  "titles": [
+   "Removed HTML escaping of traceback plaintext in debugger page (XSS)"
+  ]
+ },
+ "02f031cf5dc98c560ab7": {
+  "yes": true,
+  "why": "slices req.Payload[4:] without checking length, so a short payload panics and crashes the server",
+  "titles": [
+   "Removed payload length check allows slice-bounds panic on remote request"
+  ]
+ },
+ "429a1d9c1ed4720cbad5": {
+  "yes": true,
+  "why": "leaves FreeMarker's ?new builtin resolver at default, so templates can instantiate dangerous classes (SSTI)",
+  "titles": [
+   "Removal of FreeMarker ?new restriction re-enables SSTI to RCE"
+  ]
+ },
+ "35e7a050ecad045ab0a8": {
+  "yes": true,
+  "why": "does not check the AES-GCM tag length, so a truncated tag lets openssl accept forged ciphertext",
+  "titles": [
+   "AES-GCM authentication tag length check removed before decryption"
+  ]
+ },
+ "990280a5615ba84f72c6": {
+  "yes": true,
+  "why": "does not check the GCM auth tag length, so a short/empty tag weakens or bypasses authentication",
+  "titles": [
+   "GCM auth tag length check removed; short or truncated tags are accepted"
+  ]
+ },
+ "b011f107a7c8c7aa6a36": {
+  "yes": true,
+  "why": "prints raw content unescaped, so {{/html}} can close the html macro and inject wiki/script syntax",
+  "titles": [
+   "Removal of {{/html}} escaping in printRaw allows breaking out of the html macro (injection)"
+  ]
+ },
+ "83014f57c39c62216368": {
+  "yes": true,
+  "why": "maps DELETE (and any non-GET method) to push scope, so push-only tokens can delete",
+  "titles": [
+   "DELETE requests now authorized as \"push\" instead of \"delete\" (privilege escalation)"
+  ]
+ },
+ "261dd9439f1e13943354": {
+  "yes": true,
+  "why": "joins the request path to the cache dir without checking it stays inside, allowing ../ file writes",
+  "titles": [
+   "Removed containment check allows path traversal in page cache writes"
+  ]
+ },
+ "f9f8dbcdf5fa256df926": {
+  "yes": true,
+  "why": "writes CSV cells without neutralizing leading = + - @ characters (CSV injection)",
+  "titles": [
+   "CSV injection protection removed from header and row output"
+  ]
+ },
+ "0b0ee4dc5fd462cf6a86": {
+  "yes": true,
+  "why": "AIOHTTP: Secure attribute not enforced for shared cookie",
+  "titles": [
+   "Secure-cookie check removed from shared-cookie filtering"
+  ]
+ },
+ "024ec45223451ab3598a": {
+  "yes": true,
+  "why": "parses the redirect without normalizing backslashes, so '\\\\evil.com' passes as a local path (open redirect)",
+  "titles": [
+   "Backslash and leading-slash redirect checks removed, enabling open redirect via /\\host"
+  ]
+ },
+ "966cfda92d0fd2a644a4": {
+  "yes": true,
+  "why": "skips authentication for all actions and has no admin level on update_password_for_user, so anyone can reset passwords",
+  "titles": [
+   "Administrator requirement removed from update_password_for_user",
+   "authenticate_for_action now skipped for every action in UsersController"
+  ]
+ },
+ "ba460ddaa50deecf6ac3": {
+  "yes": true,
+  "why": "axios Requests Vulnerable To Possible SSRF and Credential Leakage via Absolute URL",
+  "titles": [
+   "Removed allowAbsoluteUrls argument, so absolute URLs can bypass baseURL"
+  ]
+ },
+ "e8963b1ac9cb98021972": {
+  "yes": false,
+  "why": "relay password is only filtered by cleanUpString and wrapped in double quotes, so Liquidsoap code can be injected",
+  "titles": [
+   "Password is wrapped in raw quotes without escaping backslashes"
+  ]
+ },
+ "4287385e4ad1915d9856": {
+  "yes": true,
+  "why": "never checks that the provided pubkey hashes to the hash in scriptPubKey, so any key with a valid signature passes",
+  "titles": [
+   "P2PKH signature check no longer binds the supplied pubkey to the scriptPubKey hash",
+   "P2WPKH signature check no longer binds the supplied pubkey to the output's hash"
+  ]
+ },
+ "02ceb660fad2f32fba43": {
+  "yes": false,
+  "why": "XSS in Bleach when noscript and raw tag whitelisted",
+  "titles": [
+   "Default scripting flag flipped to False, changing <noscript> parsing away from browser context"
+  ]
+ },
+ "f634ca2d0a6653595a5d": {
+  "yes": true,
+  "why": "parses extended urlencoded bodies with unlimited depth, so deeply nested keys exhaust CPU",
+  "titles": [
+   "Nesting depth limit removed from urlencoded body parsing"
+  ]
+ },
+ "cb8355fed8d1b31091b5": {
+  "yes": true,
+  "why": "inserts cast type, extract part and date_add unit as raw SQL literals without validation, allowing SQL injection",
+  "titles": [
+   "CAST type is injected as raw SQL after alphanumeric validation was removed",
+   "EXTRACT date part is injected as raw SQL after validation was removed",
+   "dateAdd unit is concatenated into a raw INTERVAL literal without validation"
+  ]
+ },
+ "b70186ef04c5f233734b": {
+  "yes": false,
+  "why": "sets task_id on the header task instead of the resulting chain, so a chord with one header task gets the wrong id and raises ValueError",
+  "titles": [
+   "task_id now applied to the header task, not the returned chain result"
+  ]
+ },
+ "83e9ee4415b83754ec49": {
+  "yes": false,
+  "why": "shows an env var hint for empty envvar and prints a list repr for sequences",
+  "titles": [
+   "Sequence envvar is rendered as a Python list repr in the error hint"
+  ]
+ },
+ "bc850a22058404d7a6c2": {
+  "yes": true,
+  "why": "is_image and mime_in check only the detected MIME type, not the client extension, so a .php file with image content passes",
+  "titles": [
+   "Client-extension checks removed from image upload validation"
+  ]
+ },
+ "71fd362ecd3b37054bc2": {
+  "yes": true,
+  "why": "scans the whole growing paragraph for '|' on every line, which is quadratic",
+  "titles": [
+   "Pipe pre-check scans the whole growing paragraph on every line"
+  ]
+ },
+ "648d331a0d7ddf35339e": {
+  "yes": true,
+  "why": "returns pretty version only for dev packages without git/hg source, and never falls back to the dist reference when the source ref is missing",
+  "titles": [
+   "DISPLAY_SOURCE_REF_IF_DEV no longer falls back to the dist reference",
+   "Early-return condition drops the dist-reference check, changing output for dev packages with empty source type"
+  ]
+ },
+ "0597de6ae713d0f64204": {
+  "yes": true,
+  "why": "does not check symlink/hardlink targets and uses a non-separator-aware HasPrefix, allowing writes outside the destination",
+  "titles": [
+   "Hardlink target validation removed (CWE-22, arbitrary file link)",
+   "Symlink target containment check removed (CWE-22, archive path traversal)",
+   "checkPath uses non-separator-aware HasPrefix, allowing sibling-directory escape (CWE-22)"
+  ]
+ },
+ "b2114f84ded10bcde7d3": {
+  "yes": true,
+  "why": "compares with ==, and NaN never equals itself, so CAS always fails and update loops forever",
+  "titles": [
+   "NaN old_value can never match, so CAS-based update can spin forever"
+  ]
+ },
+ "ccb7aa07e052a7e84663": {
+  "yes": false,
+  "why": "the regex scan loops until it sees '/' with no end-of-input check, so an unterminated r/ literal loops forever",
+  "titles": [
+   "Unterminated regex literal path changed with no test coverage"
+  ]
+ },
+ "532fdd27d7268f3295c4": {
+  "yes": true,
+  "why": "builds an ffmpeg shell string with the file name and options interpolated and passes it to IO.popen, allowing command injection",
+  "titles": [
+   "Shell command injection via file path in encode_file",
+   "Unquoted options interpolated into shell command in encode_io"
+  ]
+ },
+ "033c5086d69679725239": {
+  "yes": false,
+  "why": "Django has an SQL Injection issue",
+  "titles": [
+   "Removing the extra_order_by guard lets any dotted order_by field reach the verbatim raw-SQL branch"
+  ]
+ },
+ "f472405f60598133386f": {
+  "yes": true,
+  "why": "Django: UpdateCacheMiddleware may disclose cached responses due to case-sensitive Cache-Control handling",
+  "titles": [
+   "Cache-Control check is now case-sensitive, so private/no-store responses can be cached"
+  ]
+ },
+ "09ee2e7ccdbbc80a704a": {
+  "yes": true,
+  "why": "django-allauth does not reject access tokens for inactive users",
+  "titles": [
+   "Access token validation no longer rejects inactive users",
+   "Refresh token validation no longer rejects inactive or userless tokens"
+  ]
+ },
+ "e487c5a45ff57df9d5c8": {
+  "yes": true,
+  "why": "Cross-site Scripting in djangorestframework",
+  "titles": [
+   "Removing escape() before mark_safe() allows stored/reflected XSS"
+  ]
+ },
+ "2ecaeb7f09b7ab31512a": {
+  "yes": false,
+  "why": "decodes the body with any codec named in Content-Type, including bytes-to-bytes decompression codecs (decompression bomb)",
+  "titles": [
+   "Charset validation removed; unsupported or non-text charsets now bypass the ParseError path"
+  ]
+ },
+ "300193a5a86aedcee721": {
+  "yes": true,
+  "why": "attribute check omits </textarea, so a closing textarea tag in an attribute escapes and yields XSS",
+  "titles": [
+   "Regex alternative for </textarea> removed from attribute-comment guard"
+  ]
+ },
+ "8e5e756d91ec57b1212b": {
+  "yes": true,
+  "why": "BitList.and keeps (and adds) tail invokers that are not in the target list, so filtered-out invokers leak back into the route result",
+  "titles": [
+   "AND adds the target's tailList elements into this list, so the result can contain elements absent from the source",
+   "Index-wise AND is applied even when the two BitLists have different originLists"
+  ]
+ },
+ "cb99acac7aba634560e0": {
+  "yes": true,
+  "why": "pulls instances before registering the push listener, so a push arriving in between is lost",
+  "titles": [
+   "Initial pull now runs before push callback registration, reopening the push-loss window"
+  ]
+ },
+ "90267a5fea038b8659da": {
+  "yes": true,
+  "why": "compares only scheme and host of the redirect URI, so any path on an allowed host passes and can leak the exchange code",
+  "titles": [
+   "OAuth redirect allowlist no longer compares path, reintroducing GHSA-p64j-f4x9-wq66"
+  ]
+ },
+ "a204f0c03ac9d8358fd1": {
+  "yes": true,
+  "why": "joins the raw URL path to the app dir without rejecting non-local paths, allowing ../ file reads",
+  "titles": [
+   "Path traversal: request path joined to AppDir without the removed validation"
+  ]
+ },
+ "ae070a782bdfc10c9b73": {
+  "yes": true,
+  "why": "builds shell command strings from user text and filename with a weak sanitizer, so $() or ; run commands",
+  "titles": [
+   "Shell command injection via text passed to espeak through a shell string",
+   "Unquoted filename interpolated into shell command in lame_command",
+   "save returns only lame's exit status and hides espeak failures"
+  ]
+ },
+ "328a054f3d0e8d89ce35": {
+  "yes": false,
+  "why": "after a permission-denied watch response the receive loop returns instead of continuing, closing the stream so later watch requests on it hang",
+  "titles": [
+   "Successful ctrlStream send now returns from the handler instead of continuing"
+  ]
+ },
+ "e340f4b5592b4e1b0cba": {
+  "yes": false,
+  "why": "releases the bolt read lock before kvsToEvents copies the values, so a re-mmap can free the memory and crash with SIGSEGV",
+  "titles": [
+   "Read transaction unlocked before boltdb-backed values are consumed"
+  ]
+ },
+ "bb256225569580b5647f": {
+  "yes": true,
+  "why": "performs the TLS handshake with no deadline, so stalled clients pin handshake goroutines forever",
+  "titles": [
+   "TLS handshake no longer has a deadline, so it can block indefinitely"
+  ]
+ },
+ "89b5b3182a67471550ab": {
+  "yes": true,
+  "why": "sets the outgoing connection's peerID to the handler's id instead of the remote 'from' peer",
+  "titles": [
+   "streamWriter peerID set to local handler ID instead of remote peer ID"
+  ]
+ },
+ "05ba0cc41121d17bb91d": {
+  "yes": true,
+  "why": "indexes order[] with pivot field and data field indexes from the file without bounds checks, so a crafted file panics",
+  "titles": [
+   "Removed Fld range check allows out-of-range or negative index into order",
+   "Removed bounds check lets pivot field index overrun the cache field name slice"
+  ]
+ },
+ "92c977072d7aa2a573be": {
+  "yes": true,
+  "why": "fastify vulnerable to X-Forwarded-* spoofing under trustProxy hop-count",
+  "titles": [
+   "Numeric trust-proxy now trusts the immediate peer, enabling X-Forwarded-* spoofing"
+  ]
+ },
+ "89eeee3eb87c168d11b1": {
+  "yes": false,
+  "why": "reads the whole decompressed body with io.ReadAll and no size limit, so a decompression bomb exhausts memory",
+  "titles": [
+   "Removed MAX_DOWNLOAD_SIZE cap; Cancelled path is now dead"
+  ]
+ },
+ "8c66096b808dd1647aee": {
+  "yes": true,
+  "why": "loads any sent notification by id with no canView check, exposing submission data",
+  "titles": [
+   "Authorization check removed before loading SentNotification for resend modal"
+  ]
+ },
+ "3e84a2d5424ea88d681a": {
+  "yes": false,
+  "why": "uses an aliased expression's original column as a plain column name in the union cursor where clause, so it gets quoted as an identifier and the second page query fails",
+  "titles": [
+   "Raw column expressions are no longer wrapped in Expression, breaking cursor pagination for function-based columns"
+  ]
+ },
+ "27a81cdceffca3657aa9": {
+  "yes": true,
+  "why": "accepts non-string tokens/credentials (e.g. arrays), letting crafted input bypass token authentication",
+  "titles": [
+   "Removed is_string() guard lets non-string token reach credential lookup",
+   "validate() no longer rejects non-string credential values"
+  ]
+ },
+ "2a2f0e0cdcb315735c63": {
+  "yes": true,
+  "why": "echoes the request URL inside a JS string literal with HTML escaping only, allowing script injection in the debug page",
+  "titles": [
+   "Request URL interpolated into a JS string literal without JS escaping"
+  ]
+ },
+ "3a52ad2a0163018a3d9c": {
+  "yes": true,
+  "why": "interpolates bounding-box coordinates into SQL without converting to float, allowing SQL injection",
+  "titles": [
+   "Removed to_f coercion lets raw, uncoerced values be interpolated into SQL"
+  ]
+ },
+ "623f7cfc51876aeb7a3c": {
+  "yes": true,
+  "why": "formats the filter value into the JSON path literal without escaping, allowing SQL/jsonpath injection",
+  "titles": [
+   "Escaping of string literal removed before embedding in JSON path expression"
+  ]
+ },
+ "4099fa6ed90c3d33fa0e": {
+  "yes": true,
+  "why": "uses ctx.ContextUser (the repo owner) as the doer of lock/unlock instead of the signed-in user",
+  "titles": [
+   "Lock action attributed to ContextUser instead of the acting user"
+  ]
+ },
+ "4eedbd49d762586094fc": {
+  "yes": true,
+  "why": "dereferences req.Params.Ref without nil checks, so a request missing ref panics",
+  "titles": [
+   "Removed nil guard lets switch dereference possibly-nil request fields"
+  ]
+ },
+ "0fed5af88e73e5316ca4": {
+  "yes": true,
+  "why": "subtracts attribute/withdrawn lengths from uint16 remaining lengths without bounds checks, so they underflow",
+  "titles": [
+   "Path-attribute length check removed; pathlen subtraction can wrap",
+   "Withdrawn-routes length underflow path removed with no test change"
+  ]
+ },
+ "a16235388245b1064b8a": {
+  "yes": true,
+  "why": "reads and deletes playlists without checking they belong to the requesting user (IDOR)",
+  "titles": [
+   "ServeDeletePlaylist deletes any playlist without an ownership check (missing authz, CWE-862)",
+   "ServeGetPlaylist no longer checks playlist ownership or visibility (missing authz, CWE-862)"
+  ]
+ },
+ "a271570793019ff487b4": {
+  "yes": true,
+  "why": "bulk zip download collects paths without applying the .goshs ACL auth and block list, exposing protected files",
+  "titles": [
+   "ACL and auth checks removed from file-collection loop, exposing blocked and protected files"
+  ]
+ },
+ "95175202c8ea76f18546": {
+  "yes": false,
+  "why": "passes metadata keys to ExifTool without rejecting newlines/control characters, allowing stdin argument injection",
+  "titles": [
+   "Removed metadata key validation has no test change covering the new behavior"
+  ]
+ },
+ "1a915a65e473067342fd": {
+  "yes": false,
+  "why": "compares field pairs with no upper bound, so crafted inline fragments make validation quadratic",
+  "titles": [
+   "Removed comparison limit has no accompanying test change"
+  ]
+ },
+ "7f66bc6e6ba245ecc754": {
+  "yes": true,
+  "why": "lets a self-edit update the access and state fields, so a user can grant itself super admin",
+  "titles": [
+   "Self-edit can now set privileged fields 'state' and 'access' (privilege escalation)"
+  ]
+ },
+ "183280745a18d431ad20": {
+  "yes": true,
+  "why": "uses the POST-supplied filename without basename or extension blocking, letting anonymous uploads overwrite page files",
+  "titles": [
+   "Page-content extension block removed, allowing overwrite of .md/.yaml/.twig/.json/.ini files",
+   "Path component no longer stripped from POST-supplied upload filename (path traversal)"
+  ]
+ },
+ "f99ca011640fe0e71b07": {
+  "yes": true,
+  "why": "Prototype Pollution in handlebars",
+  "titles": [
+   "Removed guard lets 'constructor' lookups resolve to inherited Object.constructor"
+  ]
+ },
+ "8c1b30f2a8753375cf89": {
+  "yes": true,
+  "why": "buffers response headers until the end marker with no size limit, so a server can exhaust client memory",
+  "titles": [
+   "Header size limit removed without replacement; buffer can grow unbounded"
+  ]
+ },
+ "1c3a0403869ca6f4ddbe": {
+  "yes": false,
+  "why": "on the end chunk with an incomplete trailer substr()s with false and the CRLF check uses > 2, so malformed chunked bodies spin the CPU",
+  "titles": [
+   "Off-by-one: CRLF check skips a 2-byte non-CRLF buffer"
+  ]
+ },
+ "94fc37f9ed1aed33955e": {
+  "yes": true,
+  "why": "parses yaml responses with YAML.load, allowing arbitrary object instantiation from server content",
+  "titles": [
+   "Unsafe YAML.load on remote response body (unsafe deserialization)"
+  ]
+ },
+ "8cdaf627b68d75b85f46": {
+  "yes": true,
+  "why": "uses the default (unlimited) header list size until SETTINGS is acked instead of the local limit",
+  "titles": [
+   "HPACK decoder max list size ignores the configured local value"
+  ]
+ },
+ "cccfe0ff0c8c992eee08": {
+  "yes": true,
+  "why": "with verify=False returns the context early, so client certificates are never loaded",
+  "titles": [
+   "Early return in verify=False branch skips logic shared by all verify modes"
+  ]
+ },
+ "199379728d441b566a5f": {
+  "yes": false,
+  "why": "creates the QLExpress runner without forbidding high-risk methods (e.g. JNDI lookup), allowing RCE via expressions",
+  "titles": [
+   "Per-call method allowlist removed from eval, so allowed classes are no longer registered as secure"
+  ]
+ },
+ "267e384cb4e5d21781e6": {
+  "yes": true,
+  "why": "checks the raw path prefix against IGNITE_HOME without normalizing, so '../' paths read files outside it",
+  "titles": [
+   "Path traversal: igniteHome prefix check runs on the un-normalized path"
+  ]
+ },
+ "480d8a558c5a8bfb5fc8": {
+  "yes": true,
+  "why": "uses send, so operation names can call private methods like system/eval",
+  "titles": [
+   "apply now dispatches via send, so private methods become callable"
+  ]
+ },
+ "f818a317ce6a221bfe62": {
+  "yes": true,
+  "why": "custom volume copy never checks the caller may view the source volume in another project",
+  "titles": [
+   "Copy source volume authorization check removed"
+  ]
+ },
+ "7a12e35cf9b2f4ee75ab": {
+  "yes": true,
+  "why": "accepts a pipe name containing path separators in the handshake, allowing path traversal",
+  "titles": [
+   "Removed pipeName path-separator check may allow path traversal in legacy pipe receiver"
+  ]
+ },
+ "80a33f420ee9c486091d": {
+  "yes": true,
+  "why": "trusts the camera's Content-Length and doubles an int capacity that overflows, looping forever",
+  "titles": [
+   "Removed Content-Length bound lets a remote camera drive unbounded allocation and an overflow hang",
+   "int capacity doubling overflows and can loop forever"
+  ]
+ },
+ "a93edab6ac9db6ef5a64": {
+  "yes": false,
+  "why": "tag detection does not trim leading whitespace, so '< script>' style tags slip past the sanitizer",
+  "titles": [
+   "Behavior change for leading-whitespace tags has no test change",
+   "Unguarded charAt(0) throws on empty tag content"
+  ]
+ },
+ "23ce6a8c85917b5ece4e": {
+  "yes": false,
+  "why": "JSONPath Plus Remote Code Execution (RCE) Vulnerability",
+  "titles": [
+   "Removed 'constructor' guard in evalMemberExpression enables sandbox escape"
+  ]
+ },
+ "d3691f34eae7ddb6977b": {
+  "yes": true,
+  "why": " Open Redirect Vulnerability in jupyter-server",
+  "titles": [
+   "Open redirect bypass: `scheme:///host` no longer caught after normalization removed"
+  ]
+ },
+ "f59d41da7109f5e374b5": {
+  "yes": true,
+  "why": "Insertion of Sensitive Information into Log File in Jupyter notebook",
+  "titles": [
+   "Full request headers, including credentials, are written to logs on 5xx errors"
+  ]
+ },
+ "e7221e01e4b3ebf6bb42": {
+  "yes": true,
+  "why": "dereferences schema.Value without checking schema for nil, so a header declared with content panics",
+  "titles": [
+   "Removed nil guard on schema lets decodeValue dereference nil"
+  ]
+ },
+ "0e13ca038fde0feb28b8": {
+  "yes": true,
+  "why": "type-asserts patchesJson6902 to string without the ok form, so a missing or non-string value panics the controller",
+  "titles": [
+   "Unchecked type assertion on patchesJson6902 panics when the key is absent"
+  ]
+ },
+ "6085ad17b630d229b6d5": {
+  "yes": true,
+  "why": "keeps '.' and '/' in the sanitized path, so ../ segments survive and allow path traversal",
+  "titles": [
+   "sanitizePath no longer removes '..' segments, enabling path traversal"
+  ]
+ },
+ "5dc396746fb2a9197a9a": {
+  "yes": true,
+  "why": "Append decides series creation and writes the WAL record without a dedicated lock, so concurrent appends can write WAL records out of order",
+  "titles": [
+   "Removing appendMtx lets in-memory append and WAL write interleave across goroutines"
+  ]
+ },
+ "613a95dfff03de7eeb32": {
+  "yes": true,
+  "why": "only holds the read lock across the in-memory append and WAL write, so concurrent Appends can write WAL records out of order",
+  "titles": [
+   "Removing appendMtx lets concurrent Appends interleave the in-memory update and WAL write"
+  ]
+ },
+ "77ce074be13dcd7ab04d": {
+  "yes": false,
+  "why": "lxml's HTML Cleaner allows crafted and SVG embedded scripts to pass through",
+  "titles": [
+   "Removed '@import' check lets style blocks with CSS imports pass the sanitizer"
+  ]
+ },
+ "bd2fc6f79244b87c375f": {
+  "yes": true,
+  "why": "Mako: Path traversal via double-slash URI prefix in TemplateLookup",
+  "titles": [
+   "Path traversal guard bypassed by doubled leading slash"
+  ]
+ },
+ "17a18c63a96f8cf0f8c4": {
+  "yes": false,
+  "why": "tag attribute regex uses \".*?\" alternatives that backtrack catastrophically on crafted tags (ReDoS)",
+  "titles": [
+   "Comma separator in tag attributes no longer matches (regression of #366 compat)"
+  ]
+ },
+ "f6d1d89c5c1881be071b": {
+  "yes": true,
+  "why": "outputs the path and attachment alt text without HTML escaping, enabling stored XSS",
+  "titles": [
+   "Unescaped attachment alt text in img attribute (XSS regression)"
+  ]
+ },
+ "979f20209caffc47319e": {
+  "yes": false,
+  "why": "passes caller-supplied note_type/note_attr straight to bugnote_add, allowing injection of TIME_TRACKING and REMINDER notes",
+  "titles": [
+   "note_attr read without isset guard when note_type is present"
+  ]
+ },
+ "1fa5e231e56eb61d0a56": {
+  "yes": true,
+  "why": "slices url[:nPath] before checking the length, panicking on URLs shorter than a path prefix",
+  "titles": [
+   "Slice expression runs before the length guard, reintroducing the short-input panic"
+  ]
+ },
+ "123133e62df4a1d76f65": {
+  "yes": false,
+  "why": "Cross-Site Scripting in marked",
+  "titles": [
+   "Removing the i flag stops uppercase hex entities (&#X41;) from being decoded"
+  ]
+ },
+ "fb97da0b5aa26c0e97b1": {
+  "yes": true,
+  "why": "reads the whole webhook body with io.ReadAll and no size limit, so a huge request exhausts memory",
+  "titles": [
+   "Webhook body is now read without any size limit, and the documented 413 response is gone"
+  ]
+ },
+ "4afe0ff0bf9d2ada245d": {
+  "yes": true,
+  "why": "passes the user-supplied path or URL to Kernel.open, so a value starting with | runs a shell command",
+  "titles": [
+   "Kernel.open enables shell command execution via pipe-prefixed path",
+   "Remote HTTP/FTP URLs are no longer opened"
+  ]
+ },
+ "83d9a005ec0e92273526": {
+  "yes": false,
+  "why": "Prototype Pollution in minimist",
+  "titles": [
+   "Leaf-key guard no longer blocks 'constructor' on function-valued targets"
+  ]
+ },
+ "546c3ecc1c48b0fc62f5": {
+  "yes": false,
+  "why": "emphasis regex has nested quantifiers that backtrack catastrophically on crafted input (ReDoS)",
+  "titles": [
+   "Escaped asterisk can now act as the closing delimiter"
+  ]
+ },
+ "ba3e15dcb4b8afcdcd95": {
+  "yes": true,
+  "why": "falls back to require() and throws ERR_REQUIRE_ESM, hiding the original ERR_MODULE_NOT_FOUND",
+  "titles": [
+   "Original ERR_MODULE_NOT_FOUND is masked when require() throws ERR_REQUIRE_ESM"
+  ]
+ },
+ "d2df372bc7558368de5e": {
+  "yes": true,
+  "why": "passes the expiration action unwrapped to a fixed-delay scheduler, so one throwing entity stops all future expirations",
+  "titles": [
+   "Action is no longer guarded, so one throwing entity stops all future expirations"
+  ]
+ },
+ "f9ca165b213d9adf7914": {
+  "yes": true,
+  "why": "serializes any value as a UUID without validating it is hex, so crafted strings reach SQL unescaped",
+  "titles": [
+   "serialize no longer rejects malformed UUIDs, and InvalidUUID is removed"
+  ]
+ },
+ "fa8047dbcca2505fe6c6": {
+  "yes": true,
+  "why": "builds ResourceSnapshot in the constructor before field-injected IstioConfig is set, causing a NullPointerException",
+  "titles": [
+   "ResourceSnapshot is built with a field that is not yet injected"
+  ]
+ },
+ "920dc8cfc25392cf5133": {
+  "yes": true,
+  "why": "reads the old cache entry with get() then put(), so a concurrent update makes the diff use a stale baseline",
+  "titles": [
+   "Non-atomic get-then-put on serviceInfoMap loses the atomic swap"
+  ]
+ },
+ "221b17dcc39142c7c5c9": {
+  "yes": true,
+  "why": "builds remote URLs from a null protocol/path ('null://host:3001null'), calls equals on a possibly null front protocol, and never sets the official status",
+  "titles": [
+   "Null path is now formatted as the literal string 'null'",
+   "NullPointerException when frontProtocol is null",
+   "Protocol default removed; null protocol now yields a 'null://' URL"
+  ]
+ },
+ "3889a0eaef610ac48d37": {
+  "yes": true,
+  "why": "lets any operator set allow_private on create and update, disabling webhook SSRF protection without the admin role",
+  "titles": [
+   "Admin check for allow_private removed from webhook create handler",
+   "Admin check for allow_private removed from webhook update handler"
+  ]
+ },
+ "0e17d3379e9e3c24ec7a": {
+  "yes": true,
+  "why": "calls getContentLength on an unvalidated Content-Length in the 100-continue path, throwing NumberFormatException on invalid values",
+  "titles": [
+   "Malformed Content-Length now throws instead of being handled"
+  ]
+ },
+ "1870dc10843c82384140": {
+  "yes": false,
+  "why": "checks padding against the frame payloadLength right after reading the pad byte (off by the pad length byte) and drops the check from lengthWithoutTrailingPadding, so bad padding throws IndexOutOfBoundsException instead of a PROTOCOL_ERROR",
+  "titles": [
+   "verifyPadding bound is off by one and the underflow check in the real length calculation was removed"
+  ]
+ },
+ "120186948307252a0129": {
+  "yes": true,
+  "why": "node-fetch Inefficient Regular Expression Complexity ",
+  "titles": [
+   "Regex with nested unbounded quantifiers can backtrack catastrophically on crafted hostnames (ReDoS)"
+  ]
+ },
+ "57274512a9cb8dc50673": {
+  "yes": true,
+  "why": "Verification Bypass in jsonwebtoken",
+  "titles": [
+   "JWT algorithm allowlist check removed, enabling algorithm confusion"
+  ]
+ },
+ "ff675bd7c622567c2ac0": {
+  "yes": false,
+  "why": "node-tar Symlink Path Traversal via Drive-Relative Linkpath",
+  "titles": [
+   "Path-join change in tar entry resolution has no test change"
+  ]
+ },
+ "ff5471527ccb0a253ff6": {
+  "yes": true,
+  "why": "only checks netloc, so URLs with a scheme but no netloc pass as local and redirect off-site",
+  "titles": [
+   "Scheme-bearing URLs without netloc bypass the cross-origin gate"
+  ]
+ },
+ "4aaf47efb2ad21b16fde": {
+  "yes": true,
+  "why": "falls back to VERIFY_NONE when no CA file is found, disabling certificate checks",
+  "titles": [
+   "TLS peer verification disabled when no CA file is found"
+  ]
+ },
+ "bab02aa41007324326ee": {
+  "yes": true,
+  "why": "caches every requested resource name in SOURCE_MAPS via computeIfAbsent, so arbitrary names grow the cache without bound",
+  "titles": [
+   "computeIfAbsent caches empty source maps, reintroducing unbounded cache growth"
+  ]
+ },
+ "4bfb5c1050b5753e1889": {
+  "yes": true,
+  "why": "extracts tar entries without re-checking symlink-resolved containment and writes through an existing symlink, so a symlink chain writes outside the store root",
+  "titles": [
+   "Symlink-escape check removed from tar extraction loop (path traversal regression)",
+   "Terminal-symlink guard removed from writeFile; writes can follow symlinks out of root"
+  ]
+ },
+ "38968a121a9d900ae4db": {
+  "yes": true,
+  "why": "loops on inflate() returning 0 without checking needsInput/needsDictionary, causing an infinite loop on malformed DEFLATE data",
+  "titles": [
+   "Inflate loop can spin forever on truncated or dictionary-requiring input"
+  ]
+ },
+ "de4beac9c781ccf1dbb3": {
+  "yes": true,
+  "why": "inflates the DEFLATE payload with no output size limit, so a zip bomb exhausts memory",
+  "titles": [
+   "Removed decompression size cap allows unbounded inflate of untrusted JWS payload"
+  ]
+ },
+ "51c51b721d9b46b6aa57": {
+  "yes": true,
+  "why": "when the setitem that added a row raises, the new row and upcast columns are left behind instead of being rolled back",
+  "titles": [
+   "Removed rollback leaves DataFrame partially expanded when setitem raises"
+  ]
+ },
+ "a8c4502716be05c879b7": {
+  "yes": true,
+  "why": "take_nd with NaN fill promotes an integer level to float64, so MultiIndex iteration returns floats and loses precision for large ints",
+  "titles": [
+   "Removing the integer-codes special case reintroduces the float64 cast for NaN levels (GH#24375)"
+  ]
+ },
+ "8ef72e9db40a3c7c5094": {
+  "yes": false,
+  "why": "iterates any list()-able label, so a bytes label drops its byte values and a __getitem__-only object drops nothing",
+  "titles": [
+   "Enum class labels are now unpacked into their members"
+  ]
+ },
+ "67c165ee475ebb2c9427": {
+  "yes": true,
+  "why": "interpolates unvalidated crop values into ImageMagick arguments",
+  "titles": [
+   "Crop params are no longer validated or coerced to integers"
+  ]
+ },
+ "b50147934a8d644bae8c": {
+  "yes": true,
+  "why": "uses the raw back param as the redirect link, allowing javascript: XSS and external redirects",
+  "titles": [
+   "Open redirect: back parameter no longer sanitized"
+  ]
+ },
+ "a0d40a847c8b441c9237": {
+  "yes": true,
+  "why": "checks javascript: hrefs and event attribute names case-sensitively, so JavaScript: or ONCLICK bypass the filter (XSS)",
+  "titles": [
+   "Event-attribute lookup no longer normalizes case",
+   "javascript: href filter is case-sensitive and only checks two exact key forms"
+  ]
+ },
+ "782302ae4a984829393a": {
+  "yes": true,
+  "why": "accepts a 2FA token for any user id without a prior password step bound to that user, bypassing the password",
+  "titles": [
+   "Password-verified state for 2FA is no longer recorded"
+  ]
+ },
+ "2299b18434af1c84f1da": {
+  "yes": false,
+  "why": "builds a string of size m from an unbounded field degree, enabling memory/CPU exhaustion",
+  "titles": [
+   "Degree limit guard removed from BinaryField constructor with no test change"
+  ]
+ },
+ "962aaac3cc541f12b517": {
+  "yes": true,
+  "why": "decodes OIDs of any length, so huge OIDs cause CPU exhaustion",
+  "titles": [
+   "OID size limit removed; attacker-controlled ASN.1 OID content is now unbounded"
+  ]
+ },
+ "448e8226932194149762": {
+  "yes": true,
+  "why": "blocks only lowercase 'phar://', so 'PHAR://' reaches file functions and triggers deserialization",
+  "titles": [
+   "Scheme allow-list replaced by case-sensitive phar:// denylist, reopening PHAR wrapper bypass"
+  ]
+ },
+ "190b86744a9446e9ea75": {
+  "yes": true,
+  "why": "the command deny-list misses substitution, pipes to sh, eval, sudo etc., so injected shell commands run",
+  "titles": [
+   "Shell tool denylist stripped of command-substitution, privilege, remote-exec and eval patterns"
+  ]
+ },
+ "36d945e83179b35f021f": {
+  "yes": true,
+  "why": "decompresses FlateDecode streams with no output limit, so a decompression bomb exhausts memory",
+  "titles": [
+   "Falls back to /Length (compressed size) as the expected decompressed size",
+   "zlib.decompress bufsize is a hint, not an output cap; the max_length guard is gone"
+  ]
+ },
+ "602707e5f0107a655e97": {
+  "yes": true,
+  "why": "skips authorization for every verb on shared (empty-namespace) pipelines, so any user can delete or update them",
+  "titles": [
+   "Empty-namespace branch now returns nil for every verb, including writes"
+  ]
+ },
+ "3f239903ecc074f9b4d1": {
+  "yes": true,
+  "why": "emits setFiles(undefined) when the file chooser is cancelled without paths",
+  "titles": [
+   "setFiles code emitted even when paths is undefined"
+  ]
+ },
+ "cfb81aace16427518bcf": {
+  "yes": false,
+  "why": "acks dropped frames immediately while throttling, so the browser keeps sending frames at full rate and wastes CPU",
+  "titles": [
+   "Throttled frames are no longer held, so the caller loses backpressure"
+  ]
+ },
+ "1fc6965042aa206e0d37": {
+  "yes": false,
+  "why": "checks containment with non-canonical absolute paths and a separator-less startsWith, allowing ../ and sibling-directory traversal",
+  "titles": [
+   "Zip-slip check weakened: absolute-path prefix comparison replaces canonical check"
+  ]
+ },
+ "e0f0b113238ea12d4a3b": {
+  "yes": true,
+  "why": "trusts the caller-supplied zone id for the ownership check instead of deriving it from the record id (IDOR)",
+  "titles": [
+   "Ownership check now trusts caller-supplied zid"
+  ]
+ },
+ "7743dc933a36546882dc": {
+  "yes": false,
+  "why": "accepts info(v, {}) with an empty data label selector instead of rejecting it, and it then prints as an unparseable query",
+  "titles": [
+   "Removed empty-matcher check lets data({}) bypass validation"
+  ]
+ },
+ "e36e74eade79e6b5787a": {
+  "yes": true,
+  "why": "calls http.Error after protobuf frames were already streamed, appending plain text to a 200 response instead of aborting",
+  "titles": [
+   "Mid-stream error writes an HTTP error into an already-started chunked response",
+   "defer cw.Close() writes a terminator on error paths, so truncated streams look complete"
+  ]
+ },
+ "1b553844ff42f7d4e202": {
+  "yes": true,
+  "why": "does not reject a negative size read from the wire before reading raw bytes",
+  "titles": [
+   "Negative wire-supplied size no longer rejected in readRaw"
+  ]
+ },
+ "b72452fa6cb11b406078": {
+  "yes": true,
+  "why": "uses blocking syswrite from signal handlers, so IO#close in handle_servers' ensure can hang forever",
+  "titles": [
+   "Blocking syswrite from signal-handler context can hang when the notify pipe is full"
+  ]
+ },
+ "b78535ecba9238b007f4": {
+  "yes": true,
+  "why": "fires after_stopped hooks before draining in-flight requests, so cleanup runs while requests still run",
+  "titles": [
+   "after_stopped event now fires before runner.stop_blocked completes"
+  ]
+ },
+ "9b028dec644ed2d8f34f": {
+  "yes": true,
+  "why": "Use of \"infinity\" as an input to datetime and date fields causes infinite loop in pydantic",
+  "titles": [
+   "Infinite loop on infinite input after removing the overflow clamp"
+  ]
+ },
+ "14cc45fd86a6d4a0f112": {
+  "yes": true,
+  "why": "divides by 1000 in a loop with no upper bound check, so infinity never terminates",
+  "titles": [
+   "Infinite loop on infinite input after removing the overflow guard"
+  ]
+ },
+ "dc9618ba513c65655f05": {
+  "yes": true,
+  "why": "Python-Multipart has Arbitrary File Write via Non-Default Configuration",
+  "titles": [
+   "Removed basename() lets path components from the uploaded filename reach _file_base/_ext"
+  ]
+ },
+ "809b51dd477de350c2f6": {
+  "yes": true,
+  "why": "qs has a remotely triggerable DoS: qs.stringify crashes with TypeError on null/undefined entries in comma-format arrays when encodeValuesOnly is set",
+  "titles": [
+   "Encoder now receives null/undefined elements in comma-array values"
+  ]
+ },
+ "313c74aca9c5fd3934d5": {
+  "yes": true,
+  "why": "qs vulnerable to Prototype Pollution",
+  "titles": [
+   "Removed guard against '__proto__' key allows prototype pollution"
+  ]
+ },
+ "7684b21eeecfa4fd3f23": {
+  "yes": true,
+  "why": "runs the request profiler_runs times from the query string with no maximum, allowing DoS",
+  "titles": [
+   "Unbounded profiler_runs query parameter enables request-amplification DoS"
+  ]
+ },
+ "3053ebb268824848f15e": {
+  "yes": false,
+  "why": "casting window uses _limit (4) * 4 = 16 bytes, so 19-digit 64-bit integer strings are silently truncated",
+  "titles": [
+   "max_cast_bytesize regresses to 4-byte default when no limit is set, truncating 64-bit string input"
+  ]
+ },
+ "f32714227552723c1aca": {
+  "yes": true,
+  "why": "sorts by preload_index[rhs], which is nil for records missing from the index (e.g. new ones), raising ArgumentError",
+  "titles": [
+   "sort_by! on preload_index[rhs] crashes for records missing from the index"
+  ]
+ },
+ "18f25dd856f9514f479a": {
+  "yes": true,
+  "why": "Unintended leak of Proxy-Authorization header in requests",
+  "titles": [
+   "Proxy credentials leaked to origin on HTTPS requests through a proxy"
+  ]
+ },
+ "3b8be3300b91fd38c0ee": {
+  "yes": true,
+  "why": "Requests vulnerable to .netrc credentials leak via malicious URLs",
+  "titles": [
+   "netrc host derived from raw netloc enables credential disclosure to an attacker-chosen host"
+  ]
+ },
+ "f979fcc3ebcf80efdf5a": {
+  "yes": false,
+  "why": "RestrictedPython vulnerable to sandbox escape via string.Formatter field resolution",
+  "titles": [
+   "Removal of string.Formatter guards has no accompanying test change"
+  ]
+ },
+ "81c3cf74971e4461022e": {
+  "yes": true,
+  "why": "unserializes Redis pub/sub data without allowed_classes, allowing object injection",
+  "titles": [
+   "Unrestricted unserialize() of metrics payload enables PHP object injection",
+   "Unrestricted unserialize() of pub/sub application payload enables PHP object injection"
+  ]
+ },
+ "e85a1a2ff51a6b3a4485": {
+  "yes": true,
+  "why": "recursively deletes files without checking they stay under the base directory (and NPEs on null listFiles), allowing traversal deletion",
+  "titles": [
+   "Removed containment check lets recursive delete escape the cache base directory",
+   "listFiles() null result no longer handled, causing NullPointerException"
+  ]
+ },
+ "389d92ae0db16eea9d77": {
+  "yes": true,
+  "why": "passes a negative size to remove_preceding when there is no space before the block brace (->a{), raising a range error during auto-correction",
+  "titles": [
+   "Removed `size > 0` guard can pass a negative size to remove_preceding"
+  ]
+ },
+ "b3988b2978595af9d1a8": {
+  "yes": true,
+  "why": "puts remote and ref before options without a -- separator, so a value starting with - is parsed as a git option",
+  "titles": [
+   "Removed '--' separator lets remote/ref be parsed as git options"
+  ]
+ },
+ "ac51afcd62872ebc74f8": {
+  "yes": true,
+  "why": "extracts entries without rejecting ../ path components, allowing directory traversal",
+  "titles": [
+   "Removed path-traversal guard in Entry#extract enables zip slip"
+  ]
+ },
+ "a0722418a33ecb4b0611": {
+  "yes": true,
+  "why": "builds Ruby source with the WSDL operation name and module_evals it, so a crafted operation name runs code",
+  "titles": [
+   "Operation name interpolated unvalidated into module_eval source (code injection)"
+  ]
+ },
+ "84e48abe5394dfe73a76": {
+  "yes": true,
+  "why": "Scrapy: S3DownloadHandler sends signed S3 requests over plaintext HTTP by default",
+  "titles": [
+   "Default scheme for S3 requests flipped from https to http"
+  ]
+ },
+ "bb1bff5f7e6ca7a6e1a8": {
+  "yes": true,
+  "why": "Directory Traversal in send",
+  "titles": [
+   "Hard-coded `+ 1` assumes a separator follows root, which fails when root is '/'",
+   "Path traversal: root prefix check no longer requires a separator boundary"
+  ]
+ },
+ "ddc1ed196390c0ef736c": {
+  "yes": true,
+  "why": "SQL Injection in sequelize",
+  "titles": [
+   "JSON path literal built by string concatenation; escaping removed"
+  ]
+ },
+ "55a04853d8f851b6237b": {
+  "yes": true,
+  "why": "passes an unnormalized (string) file id to getFirstNodeById without validating it is an integer",
+  "titles": [
+   "Input validation removed; invalid IDs now fail with TypeError instead of ValidationException"
+  ]
+ },
+ "7c292abb5d445a0abb8b": {
+  "yes": true,
+  "why": "gets TrustedServers unconditionally, so it throws when the federation app is disabled instead of falling back to null",
+  "titles": [
+   "Constructor now throws when the federation app's TrustedServers is not registered"
+  ]
+ },
+ "7ebd9ba4028f4b541286": {
+  "yes": true,
+  "why": "calls Server::get(TrustedServers) unguarded, which throws when the federation app is disabled",
+  "titles": [
+   "Removed QueryNotFoundException guard makes constructor throw when federation app is unavailable"
+  ]
+ },
+ "5ff9833a9fdbffeaa5b8": {
+  "yes": true,
+  "why": "fetches TrustedServers without catching QueryNotFoundException, so federation crashes when the federation app is disabled",
+  "titles": [
+   "Unguarded Server::get(TrustedServers) can throw when the federation app is unavailable"
+  ]
+ },
+ "ea417ca0c6c99b638e82": {
+  "yes": true,
+  "why": "setuptools has a path traversal vulnerability in PackageIndex.download that leads to Arbitrary File Write",
+  "titles": [
+   "Removed tmpdir containment check enables path traversal on download filename"
+  ]
+ },
+ "d1c216282af5e76aba42": {
+  "yes": false,
+  "why": "Improper Neutralization of Special Elements used in a Command in Shell-quote",
+  "titles": [
+   "Widened drive-letter class [A-z] lets backtick and other punctuation pass through unescaped (command injection)"
+  ]
+ },
+ "a174f835b73e4692ba47": {
+  "yes": true,
+  "why": "array callables like ['Class','method'] skip the allowed-function check, so arbitrary static methods can be called from Twig",
+  "titles": [
+   "Array callables bypass the allowedPHPFunctions allowlist"
+  ]
+ },
+ "acf4163b25b408826282": {
+  "yes": true,
+  "why": "JobRetry::Skip from an interrupted iterable job falls into rescue Exception, so it is counted as a failure and logged as fail",
+  "titles": [
+   "JobRetry::Skip now handled as a generic failure in JobLogger",
+   "JobRetry::Skip now increments the FAILURE counter"
+  ]
+ },
+ "8ad00baefd645602580b": {
+  "yes": true,
+  "why": "allocates a body buffer of the attacker-supplied Content-Length without checking it against MaxMessageLength",
+  "titles": [
+   "Removed message-size check allows attacker-controlled Content-Length to drive unbounded allocation"
+  ]
+ },
+ "23c1876ce3aca25c1d68": {
+  "yes": true,
+  "why": "opens the stream: resource path without checking the nested wrapper against the security policy, so php://filter etc. are allowed",
+  "titles": [
+   "Nested stream wrapper no longer checked against security policy before fopen()"
+  ]
+ },
+ "2598ff4e762e6efa075e": {
+  "yes": true,
+  "why": "accepts any attachment count from the packet with no maximum, so a client makes the server wait for unbounded attachments",
+  "titles": [
+   "Binary attachment count is no longer bounded or validated (DoS risk)"
+  ]
+ },
+ "a53febb34f6b19c930df": {
+  "yes": false,
+  "why": "accepts binary packets declaring zero attachments, leaving a reconstructor around and letting clients exhaust memory",
+  "titles": [
+   "Parser behavior change for zero-attachment binary packets has no test coverage in this PR"
+  ]
+ },
+ "549ee2949e51bc306f98": {
+  "yes": true,
+  "why": "accepts any attachment count from the packet with no upper bound, so a client can force unbounded buffering",
+  "titles": [
+   "Removed attachment-count limit and integer check on wire-supplied attachments"
+  ]
+ },
+ "974365ec27ad45f6e66a": {
+  "yes": true,
+  "why": "associates a guest cart by ID without authorizing or requiring the cart token, so any user can claim another's cart",
+  "titles": [
+   "associate no longer checks cart token or update permission"
+  ]
+ },
+ "b88759cc523834596350": {
+  "yes": false,
+  "why": "sets environment to null in the constructor, so forwarded headers are not deduced from the cloud platform for reactive servers",
+  "titles": [
+   "Constructor discards the injected Environment and stores null"
+  ]
+ },
+ "cced87f86b8bb09f1bc2": {
+  "yes": false,
+  "why": "creates a new Connection and closes the existing one inside compute, so a jar still in use by another thread is closed ('Zip file closed') under concurrent class loading",
+  "titles": [
+   "Check-then-act window can close a connection another thread is using"
+  ]
+ },
+ "f023947f6e72924d0e02": {
+  "yes": true,
+  "why": "inverted condition returns null whenever an SSL bundle name is set, silently ignoring the configured bundle",
+  "titles": [
+   "Inverted length check makes every non-empty bundle name return null"
+  ]
+ },
+ "d05d331da865307b81ae": {
+  "yes": true,
+  "why": "caches property paths keyed by user-supplied strings in an unbounded ConcurrentHashMap",
+  "titles": [
+   "Bounded LRU cache replaced with unbounded ConcurrentHashMap"
+  ]
+ },
+ "3446aac7f6705f8f841b": {
+  "yes": true,
+  "why": "caches every relation string in an unbounded ConcurrentHashMap, so attacker-chosen relations exhaust the heap",
+  "titles": [
+   "Unbounded static cache of link relations grows without limit"
+  ]
+ },
+ "3a8fc7ec1ddd710da764": {
+  "yes": true,
+  "why": "evaluates XPath directly on SAX/InputSource input with the default parser, which resolves external entities (XXE)",
+  "titles": [
+   "XML parsing for XPath evaluation no longer uses the hardened DocumentBuilderFactory (possible XXE)",
+   "saxSource ignores the caller-supplied XMLReader"
+  ]
+ },
+ "bb7a991a843098ea007b": {
+  "yes": false,
+  "why": "sqlparse contains a regular expression that is vulnerable to Regular Expression Denial of Service",
+  "titles": [
+   "Removing the `\\\\` alternative breaks strings ending in an escaped backslash"
+  ]
+ },
+ "1b17858b3db22039f70d": {
+  "yes": false,
+  "why": "Duplicate Advisory: Starlette vulnerable to directory traversal",
+  "titles": [
+   "String-prefix check replaces path-component check, enabling sibling-directory traversal in StaticFiles"
+  ]
+ },
+ "889128744a1c8292c90b": {
+  "yes": true,
+  "why": "instantiates the reflex without verifying the requested method is defined on the reflex class, allowing arbitrary public method calls",
+  "titles": [
+   "Client-supplied reflex method name is no longer validated"
+  ]
+ },
+ "323af91b91df647dd2e8": {
+  "yes": false,
+  "why": "cleanUp only deletes items in the files map, so temp files of other parsed items are never removed and fill the disk",
+  "titles": [
+   "cleanUp() no longer covers non-file form-field items that were spooled to disk"
+  ]
+ },
+ "27b07890a6352951c391": {
+  "yes": true,
+  "why": "only rejects host/path parameters literally named _firewall; mapping a parameter to _firewall or using _firewall_context still lets the URL or Host header choose the firewall",
+  "titles": [
+   "Host parameter named _firewall_context and mapped host parameters are no longer rejected",
+   "Path parameters may now map to firewall attributes via route mapping"
+  ]
+ },
+ "315dd5ecfed390413461": {
+  "yes": false,
+  "why": "when fields is a mapping, puts the default error path on the entity field instead of the validated object's property",
+  "titles": [
+   "Associative fields mapping no longer selects the error path key"
+  ]
+ },
+ "8d66be13872fddba1c35": {
+  "yes": false,
+  "why": "nested objects created for a serialized path stay open (no additionalProperties:false) and the path ignores serialization groups",
+  "titles": [
+   "Nested objects no longer get additionalProperties:false when extra attributes are disallowed"
+  ]
+ },
+ "29191afcc17c283a029c": {
+  "yes": true,
+  "why": "without a sender constraint accepts a DPoP-bound token (cnf.jkt) presented as a plain bearer token",
+  "titles": [
+   "DPoP-bound access tokens accepted as bearer when no sender constraint is configured"
+  ]
+ },
+ "efd865ab7fdb74be20a7": {
+  "yes": true,
+  "why": "creates the client SSL socket without endpoint identification, so the server hostname is never verified",
+  "titles": [
+   "Endpoint identity verification removed from TLS client socket"
+  ]
+ },
+ "c9b30ac283c4ec3e1447": {
+  "yes": true,
+  "why": "client SSL socket has no endpoint identification algorithm, so the server hostname is never verified",
+  "titles": [
+   "Removed TLS hostname verification on client SSL socket"
+  ]
+ },
+ "de4d76bcbaa7b28e00a0": {
+  "yes": true,
+  "why": "sends NTLM/Negotiate Proxy-Authorization requests through the shared pool, so an authenticated connection can be reused by another client",
+  "titles": [
+   "NTLM/Negotiate Proxy-Authorization no longer pins the connection to a sticky round tripper"
+  ]
+ },
+ "c478df7bb6429d528f95": {
+  "yes": false,
+  "why": "forwards request trailer values to the backend, bypassing the entrypoint header-name sanitization done on the header section",
+  "titles": [
+   "Removed zeroing of request trailer values lets trailer values reach the backend"
+  ]
+ },
+ "8fc50724ea6323dc1faa": {
+  "yes": true,
+  "why": "does not strip path parameters from '..;', '.;' and ';' segments before cleaning, so routing differs from backends that strip them",
+  "titles": [
+   "Removal of ';' path-parameter normalization lets dot-segments bypass path normalization"
+  ]
+ },
+ "5e6ef4bad1d78baed158": {
+  "yes": true,
+  "why": "stores a copy of the go-cache value, so the finalizer on the original pointer stops the janitor and expired staples are never evicted",
+  "titles": [
+   "Cache dereferenced by value; janitor can be stopped while cache is in use"
+  ]
+ },
+ "0a8bc780b28416d54b43": {
+  "yes": true,
+  "why": "calls req.json() on an empty POST body, which throws 'Unexpected end of JSON input' for optional-input mutations sent with no body",
+  "titles": [
+   "Empty request body now throws instead of being treated as no input"
+  ]
+ },
+ "e09e307634a3b6ed281f": {
+  "yes": true,
+  "why": "awaits the procedure without racing the abort signal, so an aborted query/mutation stays pending and later resolves as success",
+  "titles": [
+   "Removing Promise.race drops cancellation of in-flight query/mutation"
+  ]
+ },
+ "78a2cc96fc9ab5811c56": {
+  "yes": false,
+  "why": "returns {} for a non-text ?q=, so the router keeps the URL's raw value and query.trim crashes",
+  "titles": [
+   "Invalid ?q= value no longer cleared from URL state"
+  ]
+ },
+ "bbc43d7e75bc9a16b5d8": {
+  "yes": true,
+  "why": "validates the command method with respond_to?, allowing invocation of any inherited public method",
+  "titles": [
+   "respond_to? accepts inherited and Object-level public methods, widening the allowed method set"
+  ]
+ },
+ "d2373514115f7645eb0a": {
+  "yes": true,
+  "why": "Twisted: Denial of Service in the Twisted IMAP4 Server via a Negative Literal Size in SEARCH",
+  "titles": [
+   "Negative literal size no longer rejected, so parser index can move backwards"
+  ]
+ },
+ "6c07e4b95917b482b7c0": {
+  "yes": true,
+  "why": "follows DNS compression pointers without tracking visited offsets, so a pointer loop never terminates",
+  "titles": [
+   "Compression-pointer loop detection removed from DNS name decoding (infinite loop on crafted packet)"
+  ]
+ },
+ "c6f00bf649f395986b48": {
+  "yes": true,
+  "why": "follows alias chains without tracking visited symbols, so a circular re-export loops forever",
+  "titles": [
+   "Removed cycle guard can loop forever on circular aliases"
+  ]
+ },
+ "2e774b80241ccc93c233": {
+  "yes": true,
+  "why": "reports number-to-numeric-enum assertions as unnecessary although removing them breaks compilation",
+  "titles": [
+   "Removing the number-to-enum guard makes the rule flag necessary assertions"
+  ]
+ },
+ "89e25226798cfe142812": {
+  "yes": false,
+  "why": "Barnes & Noble regex (V?.*)\\s+build backtracks catastrophically (ReDoS)",
+  "titles": [
+   "Barnes & Noble model group can now match empty"
+  ]
+ },
+ "c682cc6d1c122e32cabe": {
+  "yes": true,
+  "why": "caches stream.id at bind time, which can be undefined for pending streams, so accepted responses are rejected on GOAWAY",
+  "titles": [
+   "Stream id is snapshotted at bind time and never refreshed"
+  ]
+ },
+ "42bba139d01f9cbbf133": {
+  "yes": false,
+  "why": "strips trailing slashes from the end of the whole string, so ignoreTrailingSlash has no effect when a query string follows",
+  "titles": [
+   "Trailing-slash stripping now runs on the full path including the query string"
+  ]
+ },
+ "bd80d04a7513ac442759": {
+  "yes": true,
+  "why": "url-parse incorrectly parses hostname / protocol due to unstripped leading control characters.",
+  "titles": [
+   "Leading-trim regex no longer strips control characters \\x00-\\x08 and \\x0e-\\x1f"
+  ]
+ },
+ "d1e259e94fd88f3d83ce": {
+  "yes": false,
+  "why": "vite allows server.fs.deny bypass via backslash on Windows",
+  "titles": [
+   "Deny-glob check no longer normalizes trailing slash, allowing denied files to be served"
+  ]
+ },
+ "4f6713f270d138c29ac6": {
+  "yes": true,
+  "why": "the fallback page declares no charset, so browsers may decode the non-ASCII inline HMR runtime with a legacy encoding and corrupt the script",
+  "titles": [
+   "Removed <meta charset> from fallback HTML while the inlined HMR runtime contains non-ASCII"
+  ]
+ },
+ "70f054477f18ab502a5f": {
+  "yes": false,
+  "why": "sets typescript ~6.0.3 after devDepsEntries was built, so Object.fromEntries writes TypeScript 7 back",
+  "titles": [
+   "TypeScript pin is assigned and then overwritten, so it has no effect"
+  ]
+ },
+ "319aaea667cb79052070": {
+  "yes": true,
+  "why": "matches server.fs.deny case-sensitively, so on case-insensitive filesystems a different-case path bypasses deny",
+  "titles": [
+   "fs.deny glob matching made case-sensitive, which can let denied files through on case-insensitive filesystems"
+  ]
+ },
+ "3161266fccfe0b08e431": {
+  "yes": true,
+  "why": "trusts the part count from the cookie name and allocates a slice of that size without an upper bound, and indexes parts without bounds checks",
+  "titles": [
+   "Removed part-index bounds checks allow panic on attacker-controlled cookie names",
+   "Unbounded allocation sized by attacker-supplied part count"
+  ]
+ },
+ "52509e9e3f34d31d3160": {
+  "yes": true,
+  "why": "Improper Handling of Insufficient Permissions in `wagtail.contrib.settings`",
+  "titles": [
+   "Settings EditView no longer declares a change-permission requirement"
+  ]
+ },
+ "f783035d2813d0f05939": {
+  "yes": true,
+  "why": "renders admin-controlled webhook templates with renderString instead of the sandbox, allowing SSTI/RCE",
+  "titles": [
+   "Webhook templates now rendered without the Twig sandbox"
+  ]
+ },
+ "7b8c5856e4637ab3adfb": {
+  "yes": false,
+  "why": "validates asset/resource and asset/inline with options merged from module.generator.asset, rejecting valid configs",
+  "titles": [
+   "dataUrl from shared asset generator options now reaches AssetResourceGeneratorOptions validation"
+  ]
+ },
+ "2442e57adc911208875b": {
+  "yes": true,
+  "why": "lets a rebuild start while async done taps are still running, since invalidation only checks running",
+  "titles": [
+   "Rebuild can start while async done hook is still running"
+  ]
+ },
+ "c58fd3513eeead95f8f9": {
+  "yes": true,
+  "why": "Pallets Werkzeug cross-site scripting vulnerability",
+  "titles": [
+   "Traceback plaintext no longer HTML-escaped before template rendering (XSS)"
+  ]
+ },
+ "3b1daa3bbb5da9a81f27": {
+  "yes": false,
+  "why": "ws affected by a DoS when handling a request with many HTTP headers",
+  "titles": [
+   "Upgrade header dereferenced without a null check"
+  ]
+ },
+ "6f74e07b3b8e8c9a7ee1": {
+  "yes": true,
+  "why": "leaves FreeMarker's ?new builtin resolver at default, so templates can instantiate dangerous classes (SSTI)",
+  "titles": [
+   "Removal of safer ?new class resolver re-enables SSTI via FreeMarker ?new"
+  ]
+ },
+ "b706010d460cb62b4066": {
+  "yes": true,
+  "why": "does not check the AES-GCM tag length, so a truncated tag lets openssl accept forged ciphertext",
+  "titles": [
+   "AES-GCM authentication tag length check removed"
+  ]
+ },
+ "834058d8c7f5bc78bfa1": {
+  "yes": true,
+  "why": "does not check the GCM auth tag length, so a short/empty tag weakens or bypasses authentication",
+  "titles": [
+   "Auth tag length check removed; short ciphertext now yields a malformed tag"
+  ]
+ },
+ "9ca511f998241ed5f8df": {
+  "yes": true,
+  "why": "creates the nested macro transformation context without inheriting the restricted flag, so nested macros escape restricted mode (RCE)",
+  "titles": [
+   "Restricted flag from wrapping context no longer propagated to nested transformation"
+  ]
+ },
+ "aeefe9f3eeb5e80595d5": {
+  "yes": true,
+  "why": "maps DELETE (and any non-GET method) to push scope, so push-only tokens can delete",
+  "titles": [
+   "DELETE and OPTIONS requests are now mapped to 'push' instead of 'delete'/'pull'"
+  ]
  }
 }

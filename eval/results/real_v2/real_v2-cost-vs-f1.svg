@@ -38,12 +38,16 @@
 <circle cx='468.7' cy='112.0' r='6' fill='#eda100' stroke='#0b0b0b' stroke-width='2'><title>multi: F1 0.793, $0.0137/review</title></circle>
 <circle cx='652' cy='120' r='5' fill='#eda100'/>
 <text x='662' y='124' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b'>multi (frontier)</text>
-<line x1='343.5' x2='343.5' y1='131.5' y2='109.8' stroke='#e87ba4' stroke-width='2' opacity='0.5'/>
-<circle cx='343.5' cy='120.4' r='6' fill='#e87ba4' stroke='#0b0b0b' stroke-width='2'><title>multi all-Haiku: F1 0.765, $0.0029/review</title></circle>
+<line x1='465.9' x2='465.9' y1='134.8' y2='114.5' stroke='#e87ba4' stroke-width='2' opacity='0.5'/>
+<circle cx='465.9' cy='124.9' r='6' fill='#e87ba4' stroke='#fcfcfb' stroke-width='2'><title>multi r2: F1 0.750, $0.0132/review</title></circle>
 <circle cx='652' cy='140' r='5' fill='#e87ba4'/>
-<text x='662' y='144' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b'>multi all-Haiku (frontier)</text>
-<line x1='463.6' x2='463.6' y1='176.8' y2='159.3' stroke='#008300' stroke-width='2' opacity='0.5'/>
-<circle cx='463.6' cy='168.2' r='6' fill='#008300' stroke='#fcfcfb' stroke-width='2'><title>PR-Agent: F1 0.606, $0.0128/review</title></circle>
+<text x='662' y='144' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b'>multi r2</text>
+<line x1='343.5' x2='343.5' y1='131.5' y2='109.8' stroke='#008300' stroke-width='2' opacity='0.5'/>
+<circle cx='343.5' cy='120.4' r='6' fill='#008300' stroke='#0b0b0b' stroke-width='2'><title>multi all-Haiku: F1 0.765, $0.0029/review</title></circle>
 <circle cx='652' cy='160' r='5' fill='#008300'/>
-<text x='662' y='164' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b'>PR-Agent</text>
+<text x='662' y='164' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b'>multi all-Haiku (frontier)</text>
+<line x1='463.6' x2='463.6' y1='176.8' y2='159.3' stroke='#6250d6' stroke-width='2' opacity='0.5'/>
+<circle cx='463.6' cy='168.2' r='6' fill='#6250d6' stroke='#fcfcfb' stroke-width='2'><title>PR-Agent: F1 0.606, $0.0128/review</title></circle>
+<circle cx='652' cy='180' r='5' fill='#6250d6'/>
+<text x='662' y='184' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b'>PR-Agent</text>
 </svg>

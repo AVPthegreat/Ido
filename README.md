@@ -7,8 +7,7 @@ Ido is a GitHub App. When a pull request is opened or updated, it runs Semgrep (
 Team G66: Anant Vardhan Pandey and Pranjal Thange.
 
 > **Status (12 Nov 2026).** Everything in the table below is built and tested offline (numbers in [Testing](#testing)).
-> **No real LLM has been called yet** (no API key yet), so there are no real-model accuracy numbers, and the GitHub App has not been registered or installed on a live repository yet.
-> The only measured benchmark numbers are for the LLM-free configurations (Semgrep only, and the built-in regex signals).
+> **Real-model results (13-14 Nov 2026):** on 407 real pull requests in 7 languages the single reviewer on Sonnet 5.5 scored F1 0.79 (recall 80%, precision 78%, 10% of clean PRs flagged) at about $0.012 per review; see [`docs/report/real_world_v2.md`](docs/report/real_world_v2.md).
 > The offline demo uses canned model answers and says so on every page.
 
 ---

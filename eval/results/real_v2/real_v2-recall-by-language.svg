@@ -1,4 +1,4 @@
-<svg xmlns='http://www.w3.org/2000/svg' width='1054' height='406' viewBox='0 0 1054 406' role='img' aria-label='Recall by language'>
+<svg xmlns='http://www.w3.org/2000/svg' width='1192' height='406' viewBox='0 0 1192 406' role='img' aria-label='Recall by language'>
 <title>Recall by language</title>
 <rect width='100%' height='100%' fill='#fcfcfb'/>
 <text x='16' y='26' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='15' font-weight='600' fill='#0b0b0b'>Recall by language</text>
@@ -16,15 +16,15 @@
 <text x='391' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>ruby</text>
 <rect x='441' y='40' width='10' height='10' rx='2' fill='#6250d6'/>
 <text x='456' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>typescript</text>
-<line x1='64' x2='1038' y1='310.0' y2='310.0' stroke='#e4e3df'/>
+<line x1='64' x2='1176' y1='310.0' y2='310.0' stroke='#e4e3df'/>
 <text x='56' y='314.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>0%</text>
-<line x1='64' x2='1038' y1='250.0' y2='250.0' stroke='#e4e3df'/>
+<line x1='64' x2='1176' y1='250.0' y2='250.0' stroke='#e4e3df'/>
 <text x='56' y='254.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>25%</text>
-<line x1='64' x2='1038' y1='190.0' y2='190.0' stroke='#e4e3df'/>
+<line x1='64' x2='1176' y1='190.0' y2='190.0' stroke='#e4e3df'/>
 <text x='56' y='194.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>50%</text>
-<line x1='64' x2='1038' y1='130.0' y2='130.0' stroke='#e4e3df'/>
+<line x1='64' x2='1176' y1='130.0' y2='130.0' stroke='#e4e3df'/>
 <text x='56' y='134.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>75%</text>
-<line x1='64' x2='1038' y1='70.0' y2='70.0' stroke='#e4e3df'/>
+<line x1='64' x2='1176' y1='70.0' y2='70.0' stroke='#e4e3df'/>
 <text x='56' y='74.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>100%</text>
 <path d='M78,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>static - go: 0%</title></path>
 <path d='M94,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>static - java: 0%</title></path>
@@ -66,20 +66,28 @@
 <path d='M710,310 V104.76923076923077 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>multi - ruby: 87%</title></path>
 <path d='M726,310 V171.77777777777777 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>multi - typescript: 59%</title></path>
 <text x='686.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 686.0 326)'>multi</text>
-<path d='M768,310 V131.6 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>multi all-Haiku - go: 76%</title></path>
-<path d='M784,310 V134.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>multi all-Haiku - java: 75%</title></path>
-<path d='M800,310 V183.56521739130434 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>multi all-Haiku - javascript: 54%</title></path>
-<path d='M816,310 V95.33333333333334 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>multi all-Haiku - php: 91%</title></path>
-<path d='M832,310 V141.20000000000002 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>multi all-Haiku - python: 72%</title></path>
-<path d='M848,310 V117.0769230769231 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>multi all-Haiku - ruby: 82%</title></path>
-<path d='M864,310 V162.88888888888889 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>multi all-Haiku - typescript: 63%</title></path>
-<text x='824.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 824.0 326)'>multi all-Haiku</text>
-<path d='M906,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>PR-Agent - go: 100%</title></path>
-<path d='M922,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>PR-Agent - java: 100%</title></path>
-<path d='M938,310 V84.43478260869566 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>PR-Agent - javascript: 96%</title></path>
-<path d='M954,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>PR-Agent - php: 100%</title></path>
-<path d='M970,310 V88.4 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>PR-Agent - python: 94%</title></path>
-<path d='M986,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>PR-Agent - ruby: 100%</title></path>
-<path d='M1002,310 V82.88888888888891 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>PR-Agent - typescript: 96%</title></path>
-<text x='962.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 962.0 326)'>PR-Agent</text>
+<path d='M768,310 V136.4 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>multi r2 - go: 74%</title></path>
+<path d='M784,310 V124.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>multi r2 - java: 79%</title></path>
+<path d='M800,310 V188.7826086956522 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>multi r2 - javascript: 52%</title></path>
+<path d='M816,310 V127.33333333333334 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>multi r2 - php: 78%</title></path>
+<path d='M832,310 V126.79999999999998 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>multi r2 - python: 78%</title></path>
+<path d='M848,310 V123.23076923076925 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>multi r2 - ruby: 79%</title></path>
+<path d='M864,310 V162.88888888888889 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>multi r2 - typescript: 63%</title></path>
+<text x='824.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 824.0 326)'>multi r2</text>
+<path d='M906,310 V131.6 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>multi all-Haiku - go: 76%</title></path>
+<path d='M922,310 V134.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>multi all-Haiku - java: 75%</title></path>
+<path d='M938,310 V183.56521739130434 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>multi all-Haiku - javascript: 54%</title></path>
+<path d='M954,310 V95.33333333333334 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>multi all-Haiku - php: 91%</title></path>
+<path d='M970,310 V141.20000000000002 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>multi all-Haiku - python: 72%</title></path>
+<path d='M986,310 V117.0769230769231 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>multi all-Haiku - ruby: 82%</title></path>
+<path d='M1002,310 V162.88888888888889 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>multi all-Haiku - typescript: 63%</title></path>
+<text x='962.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 962.0 326)'>multi all-Haiku</text>
+<path d='M1044,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>PR-Agent - go: 100%</title></path>
+<path d='M1060,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>PR-Agent - java: 100%</title></path>
+<path d='M1076,310 V84.43478260869566 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>PR-Agent - javascript: 96%</title></path>
+<path d='M1092,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>PR-Agent - php: 100%</title></path>
+<path d='M1108,310 V88.4 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>PR-Agent - python: 94%</title></path>
+<path d='M1124,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>PR-Agent - ruby: 100%</title></path>
+<path d='M1140,310 V82.88888888888891 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>PR-Agent - typescript: 96%</title></path>
+<text x='1100.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 1100.0 326)'>PR-Agent</text>
 </svg>
