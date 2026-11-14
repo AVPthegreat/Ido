@@ -1,0 +1,2626 @@
+{
+  "bench_version": "2.0.0",
+  "ido_version": "0.1.0",
+  "dataset": "sub_mmiss",
+  "split": "all",
+  "cases": 43,
+  "llm": "real",
+  "model": "anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5",
+  "routing": {
+    "reviewer": "anthropic/claude-sonnet-5-5",
+    "triage": "anthropic/claude-haiku-5-5",
+    "security": "anthropic/claude-sonnet-5-5",
+    "logic": "anthropic/claude-haiku-5-5",
+    "quality": "anthropic/claude-haiku-5-5",
+    "verifier": "anthropic/claude-sonnet-5-5",
+    "judge": "anthropic/claude-haiku-5-5",
+    "fix": "anthropic/claude-sonnet-5-5"
+  },
+  "started_at": "2026-11-14 08:44 UTC",
+  "finished_at": "2026-11-14 08:58 UTC",
+  "configs": {
+    "multi": {
+      "overall": {
+        "cases": 43,
+        "errors": 0,
+        "bugs": 43,
+        "posted": 21,
+        "tp": 19,
+        "fp": 2,
+        "fn": 24,
+        "precision": 0.9048,
+        "recall": 0.4419,
+        "f1": 0.5938,
+        "clean_prs": 0,
+        "fpr_clean_prs": null,
+        "false_discovery": 0.0952,
+        "line_grounding": 1.0,
+        "evidence_grounding": 0.5238,
+        "latency_ms_p50": 18278.9,
+        "latency_ms_p95": 31651.7,
+        "cost_usd_per_review": 0.0123,
+        "cost_usd_total": 0.52876,
+        "cost_usd_per_true_bug": 0.02783,
+        "tokens_per_review": 10735,
+        "targets": {
+          "f1": {
+            "value": 0.5938,
+            "target": ">= 0.75",
+            "met": false
+          },
+          "fpr_clean_prs": {
+            "value": null,
+            "target": "<= 0.15",
+            "met": null
+          },
+          "line_grounding": {
+            "value": 1.0,
+            "target": ">= 0.98",
+            "met": true
+          }
+        }
+      },
+      "splits": {
+        "tuning": {
+          "cases": 43,
+          "errors": 0,
+          "bugs": 43,
+          "posted": 21,
+          "tp": 19,
+          "fp": 2,
+          "fn": 24,
+          "precision": 0.9048,
+          "recall": 0.4419,
+          "f1": 0.5938,
+          "clean_prs": 0,
+          "fpr_clean_prs": null,
+          "false_discovery": 0.0952,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.5238,
+          "latency_ms_p50": 18278.9,
+          "latency_ms_p95": 31651.7,
+          "cost_usd_per_review": 0.0123,
+          "cost_usd_total": 0.52876,
+          "cost_usd_per_true_bug": 0.02783,
+          "tokens_per_review": 10735,
+          "targets": {
+            "f1": {
+              "value": 0.5938,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": null,
+              "target": "<= 0.15",
+              "met": null
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 18,
+          "caught": 7,
+          "recall": 0.3889
+        },
+        "logic": {
+          "bugs": 22,
+          "caught": 12,
+          "recall": 0.5455
+        },
+        "quality": {
+          "bugs": 3,
+          "caught": 0,
+          "recall": 0.0
+        }
+      },
+      "by_agent": {
+        "specialist:concurrency": {
+          "posted": 1,
+          "tp": 1,
+          "fp": 0,
+          "precision": 1.0
+        },
+        "specialist:correctness": {
+          "posted": 10,
+          "tp": 10,
+          "fp": 0,
+          "precision": 1.0
+        },
+        "specialist:performance": {
+          "posted": 1,
+          "tp": 1,
+          "fp": 0,
+          "precision": 1.0
+        },
+        "specialist:security": {
+          "posted": 5,
+          "tp": 3,
+          "fp": 2,
+          "precision": 0.6
+        },
+        "specialist:tests": {
+          "posted": 4,
+          "tp": 4,
+          "fp": 0,
+          "precision": 1.0
+        }
+      },
+      "cost_by_stage": {
+        "judge": {
+          "calls": 20,
+          "prompt_tokens": 33244,
+          "completion_tokens": 8274,
+          "cost_usd": 0.00746,
+          "share": 0.0141
+        },
+        "specialist:concurrency": {
+          "calls": 4,
+          "prompt_tokens": 7659,
+          "completion_tokens": 5655,
+          "cost_usd": 0.00359,
+          "share": 0.0068
+        },
+        "specialist:correctness": {
+          "calls": 43,
+          "prompt_tokens": 87647,
+          "completion_tokens": 49495,
+          "cost_usd": 0.03351,
+          "share": 0.0634
+        },
+        "specialist:performance": {
+          "calls": 3,
+          "prompt_tokens": 6678,
+          "completion_tokens": 3671,
+          "cost_usd": 0.0025,
+          "share": 0.0047
+        },
+        "specialist:security": {
+          "calls": 23,
+          "prompt_tokens": 46454,
+          "completion_tokens": 17203,
+          "cost_usd": 0.26494,
+          "share": 0.5011
+        },
+        "specialist:tests": {
+          "calls": 25,
+          "prompt_tokens": 50184,
+          "completion_tokens": 25775,
+          "cost_usd": 0.01791,
+          "share": 0.0339
+        },
+        "triage": {
+          "calls": 43,
+          "prompt_tokens": 53170,
+          "completion_tokens": 9366,
+          "cost_usd": 0.01,
+          "share": 0.0189
+        },
+        "verifier": {
+          "calls": 21,
+          "prompt_tokens": 47823,
+          "completion_tokens": 9320,
+          "cost_usd": 0.18885,
+          "share": 0.3572
+        }
+      },
+      "by_language": {
+        "go": {
+          "cases": 7,
+          "bugs": 7,
+          "caught": 4,
+          "posted": 5,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.5714,
+          "precision": 0.8,
+          "fpr_clean_prs": null
+        },
+        "java": {
+          "cases": 6,
+          "bugs": 6,
+          "caught": 3,
+          "posted": 3,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.5,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "javascript": {
+          "cases": 12,
+          "bugs": 12,
+          "caught": 2,
+          "posted": 3,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.1667,
+          "precision": 0.6667,
+          "fpr_clean_prs": null
+        },
+        "php": {
+          "cases": 5,
+          "bugs": 5,
+          "caught": 2,
+          "posted": 2,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.4,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "python": {
+          "cases": 6,
+          "bugs": 6,
+          "caught": 4,
+          "posted": 4,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.6667,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "ruby": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "typescript": {
+          "cases": 6,
+          "bugs": 6,
+          "caught": 4,
+          "posted": 4,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.6667,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        }
+      },
+      "by_project": {
+        "argoworkflows": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "bodyparser": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 1,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": 0.0,
+          "fpr_clean_prs": null
+        },
+        "celery": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "codeigniter4": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "composer": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "coverageplugin": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "dompurify": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "etcd": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.5,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "httpproxymiddleware": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "iplweb": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "lodash": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "mocha": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "moment": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "multer": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "nebulamesh": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 2,
+          "fp": 1,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 0.5,
+          "fpr_clean_prs": null
+        },
+        "nginxignition": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "nodetar": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 2,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "pip": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "prometheus": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.5,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "pydantic": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "restrictedpython": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.5,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "safemode": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "server": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "servestatic": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "springboot": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.5,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "springdatacommons": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "tomcat": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "toughcookie": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "trpc": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "typescripteslint": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "undici": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "valtimobackendlibraries": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "vite": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 0,
+          "posted": 0,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 0.0,
+          "precision": null,
+          "fpr_clean_prs": null
+        },
+        "wagtail": {
+          "cases": 1,
+          "bugs": 1,
+          "caught": 1,
+          "posted": 1,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        },
+        "webpack": {
+          "cases": 2,
+          "bugs": 2,
+          "caught": 2,
+          "posted": 2,
+          "fp": 0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "recall": 1.0,
+          "precision": 1.0,
+          "fpr_clean_prs": null
+        }
+      },
+      "cases": [
+        {
+          "case_id": "argoworkflows_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 28375.8,
+          "cost_usd": 0.025823,
+          "tokens": 18170,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "workflow/artifacts/logging/driver.go",
+              "line_start": 24,
+              "line_end": 24,
+              "category": "security",
+              "severity": "medium",
+              "title": "Whole artifact driver object attached to log fields may leak credentials",
+              "agent": "specialist:security",
+              "evidence": [
+                "log.WithField(\"driver\", d.ArtifactDriver).Info(ctx, \"Loading artifact\")"
+              ]
+            }
+          ],
+          "dropped": [],
+          "missed": []
+        },
+        {
+          "case_id": "bodyparser_01",
+          "split": "tuning",
+          "group": "error-handling",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 1,
+          "fn": 1,
+          "latency_ms": 35358.5,
+          "cost_usd": 0.031269,
+          "tokens": 19251,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/read.js",
+              "line_start": 56,
+              "line_end": 62,
+              "category": "security",
+              "severity": "high",
+              "title": "Charset 415 check moved after decompression stream creation, enabling remote crash (DoS)",
+              "agent": "specialist:security",
+              "evidence": [
+                "-  // assert charset is supported before creating the decompression stream, so a",
+                "-  // 415 cannot leave a decoder piped with no error listener",
+                "+  // assert charset is supported",
+                "+  if (opts.encoding === null && encoding !== null && !iconv.encodingExists(encoding)) {"
+              ]
+            }
+          ],
+          "dropped": [
+            {
+              "file_path": "lib/read.js",
+              "line_start": 89,
+              "line_end": 93,
+              "category": "correctness",
+              "title": "Removed block leaves unbalanced braces around the error return",
+              "confidence": 0.7,
+              "agent": "specialist:correctness",
+              "reason": "verifier: REJECTED — The removed lines are a closing brace for `if (err)`, a blank line, a comment, and the entire `if (stream !== req) { ... }` block including its closing `}`. The diff shows the removed `}` right after "
+            },
+            {
+              "file_path": "lib/read.js",
+              "line_start": 56,
+              "line_end": 58,
+              "category": "correctness",
+              "title": "Charset 415 check moved after decompression stream is created, reintroducing the leak the comment warns about",
+              "confidence": 0.6,
+              "agent": "specialist:correctness",
+              "reason": "not planned (judge or comment budget)"
+            },
+            {
+              "file_path": "lib/read.js",
+              "line_start": 56,
+              "line_end": 63,
+              "category": "tests",
+              "title": "Moved charset 415 check changes behavior with no test change in the diff",
+              "confidence": 0.5,
+              "agent": "specialist:tests",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "lib/read.js",
+              "line_start": 91,
+              "line_end": 92,
+              "locations": [
+                {
+                  "file_path": "lib/read.js",
+                  "line_start": 91,
+                  "line_end": 92
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "body-parser vulnerable to Denial of Service via trailing bytes after a compresse",
+              "cwe": "CWE-248",
+              "why": "after reading leaves the decompression stream piped with no error listener, so trailing bytes raise an uncaught error and crash"
+            }
+          ]
+        },
+        {
+          "case_id": "celery_03",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 20052.8,
+          "cost_usd": 0.007188,
+          "tokens": 9421,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "celery/canvas.py",
+              "line_start": 94,
+              "line_end": 94,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "task_id now applied to the first task instead of the resulting chain",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "+            return (self.tasks[0].set(task_id=task_id) | body).apply_async(",
+                "-            return (self.tasks[0] | body).set(task_id=task_id).apply_async("
+              ]
+            }
+          ],
+          "dropped": [
+            {
+              "file_path": "celery/canvas.py",
+              "line_start": 94,
+              "line_end": 94,
+              "category": "tests",
+              "title": "Changed task_id placement in single-task chord shortcut has no test change",
+              "confidence": 0.5,
+              "agent": "specialist:tests",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "codeigniter4_02",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 26374.9,
+          "cost_usd": 0.025813,
+          "tokens": 15813,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "system/Validation/StrictRules/FileRules.php",
+              "line_start": 152,
+              "line_end": 153,
+              "category": "tests",
+              "severity": "high",
+              "title": "Removed upload extension validation with no test change",
+              "agent": "specialist:tests",
+              "evidence": [
+                "-            if ($this->hasInvalidImageClientExtension($file)) {\n-                return false;\n-            }",
+                "-            if ($this->hasMismatchedClientExtension($file)) {\n-                return false;\n-            }"
+              ]
+            }
+          ],
+          "dropped": [
+            {
+              "file_path": "system/Validation/StrictRules/FileRules.php",
+              "line_start": 150,
+              "line_end": 152,
+              "category": "security",
+              "title": "Removed client-extension checks weaken upload validation in is_image and mime_in",
+              "confidence": 0.5,
+              "agent": "specialist:security",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "composer_01",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 12903.0,
+          "cost_usd": 0.001403,
+          "tokens": 8903,
+          "error": "",
+          "posted": [],
+          "dropped": [],
+          "missed": [
+            {
+              "file_path": "src/Composer/Repository/FilesystemRepository.php",
+              "line_start": 121,
+              "line_end": 122,
+              "locations": [
+                {
+                  "file_path": "src/Composer/Repository/FilesystemRepository.php",
+                  "line_start": 121,
+                  "line_end": 122
+                },
+                {
+                  "file_path": "src/Composer/InstalledVersions.php",
+                  "line_start": 339,
+                  "line_end": 339
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "Fix InstalledVersions showing duplicates at Composer runtime during installation",
+              "cwe": null,
+              "why": "after reloading installed versions in memory, never points InstalledVersions' self dir at the vendor dir, so installed.php is loaded again and packages show twice at runtime"
+            }
+          ]
+        },
+        {
+          "case_id": "composer_04",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 11384.6,
+          "cost_usd": 0.005187,
+          "tokens": 7279,
+          "error": "",
+          "posted": [],
+          "dropped": [],
+          "missed": [
+            {
+              "file_path": "src/Composer/Repository/Vcs/GitHubDriver.php",
+              "line_start": 121,
+              "line_end": 121,
+              "locations": [
+                {
+                  "file_path": "src/Composer/Repository/Vcs/GitHubDriver.php",
+                  "line_start": 121,
+                  "line_end": 121
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "GitHubDriverTest::testFundingFormat(): expand the tests + fix bug",
+              "cwe": null,
+              "why": "applies basename() to thanks_dev funding values, stripping the required u/gh/ prefix"
+            }
+          ]
+        },
+        {
+          "case_id": "coverageplugin_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 13880.6,
+          "cost_usd": 0.013144,
+          "tokens": 6775,
+          "error": "",
+          "posted": [],
+          "dropped": [
+            {
+              "file_path": "plugin/src/main/java/io/jenkins/plugins/coverage/metrics/steps/CoverageBuildAction.java",
+              "line_start": 208,
+              "line_end": 212,
+              "category": "security",
+              "title": "Removed ensureValidId validation on action id in constructor",
+              "confidence": 0.45,
+              "agent": "specialist:security",
+              "reason": "confidence below threshold"
+            },
+            {
+              "file_path": "plugin/src/main/java/io/jenkins/plugins/coverage/metrics/steps/CoverageBuildAction.java",
+              "line_start": 239,
+              "line_end": 243,
+              "category": "security",
+              "title": "Id validation removed from readResolve for deserialized build.xml data",
+              "confidence": 0.4,
+              "agent": "specialist:security",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "plugin/src/main/java/io/jenkins/plugins/coverage/metrics/steps/CoverageBuildAction.java",
+              "line_start": 210,
+              "line_end": 211,
+              "locations": [
+                {
+                  "file_path": "plugin/src/main/java/io/jenkins/plugins/coverage/metrics/steps/CoverageBuildAction.java",
+                  "line_start": 210,
+                  "line_end": 211
+                },
+                {
+                  "file_path": "plugin/src/main/java/io/jenkins/plugins/coverage/metrics/steps/CoverageBuildAction.java",
+                  "line_start": 240,
+                  "line_end": 241
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Jenkins Coverage Plugin has a stored cross-site scripting (XSS) vulnerability",
+              "cwe": "CWE-79",
+              "why": "accepts the action id without validation in the constructor and readResolve, so a crafted id is rendered into pages (stored XSS)"
+            }
+          ]
+        },
+        {
+          "case_id": "dompurify_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 7387.1,
+          "cost_usd": 0.000389,
+          "tokens": 2687,
+          "error": "",
+          "posted": [],
+          "dropped": [],
+          "missed": [
+            {
+              "file_path": "src/utils.js",
+              "line_start": 41,
+              "line_end": 41,
+              "locations": [
+                {
+                  "file_path": "src/utils.js",
+                  "line_start": 41,
+                  "line_end": 41
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "DOMPurify vulnerable to tampering by prototype polution",
+              "cwe": "CWE-1321",
+              "why": "DOMPurify vulnerable to tampering by prototype polution"
+            }
+          ]
+        },
+        {
+          "case_id": "etcd_04",
+          "split": "tuning",
+          "group": "concurrency",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 24222.5,
+          "cost_usd": 0.008578,
+          "tokens": 11699,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "etcdserver/api/v3rpc/maintenance.go",
+              "line_start": 44,
+              "line_end": 44,
+              "category": "concurrency",
+              "severity": "medium",
+              "title": "Send buffer hoisted out of loop, removing the reuse safeguard",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-\t\t// NOTE: srv.Send does not wait until the message is received by the client.",
+                "-\t\t// Therefore the buffer can not be safely reused between Send operations",
+                "+\tbuf := make([]byte, snapshotSendBufferSize)"
+              ]
+            }
+          ],
+          "dropped": [
+            {
+              "file_path": "etcdserver/api/v3rpc/maintenance.go",
+              "line_start": 44,
+              "line_end": 56,
+              "category": "concurrency",
+              "title": "Snapshot send buffer is now shared across Send calls",
+              "confidence": 0.6,
+              "agent": "specialist:concurrency",
+              "reason": "lines outside changed hunk"
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "etcd_05",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 12609.1,
+          "cost_usd": 0.001339,
+          "tokens": 6735,
+          "error": "",
+          "posted": [],
+          "dropped": [],
+          "missed": [
+            {
+              "file_path": "server/etcdserver/api/v3rpc/watch.go",
+              "line_start": 41,
+              "line_end": 48,
+              "locations": [
+                {
+                  "file_path": "server/etcdserver/api/v3rpc/watch.go",
+                  "line_start": 41,
+                  "line_end": 48
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "etcd: Watch API authorization bypass via open-ended range requests",
+              "cwe": "CWE-863",
+              "why": "normalizes RangeEnd (\\x00 to empty) before the permission check, so an open-ended range watch is checked as a single key and bypasses auth"
+            }
+          ]
+        },
+        {
+          "case_id": "httpproxymiddleware_01",
+          "split": "tuning",
+          "group": "error-handling",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 28703.4,
+          "cost_usd": 0.022566,
+          "tokens": 18296,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/handlers/fix-request-body.ts",
+              "line_start": 24,
+              "line_end": 26,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "Removed readableLength guard lets body rewrite run after a bodyParser failure",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-  // skip fixRequestBody() when req.readableLength not 0 (bodyParser failure)\n-  if (req.readableLength !== 0) {\n-    return;\n-  }",
+                "const requestBody = req.body;"
+              ]
+            }
+          ],
+          "dropped": [
+            {
+              "file_path": "src/handlers/fix-request-body.ts",
+              "line_start": 87,
+              "line_end": 92,
+              "category": "tests",
+              "title": "New request-rejection path (socket destroy, 400 response) has no test change",
+              "confidence": 0.5,
+              "agent": "specialist:tests",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "iplweb_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 9047.6,
+          "cost_usd": 0.00053,
+          "tokens": 3156,
+          "error": "",
+          "posted": [],
+          "dropped": [],
+          "missed": [
+            {
+              "file_path": "src/Compat/CompatController.php",
+              "line_start": 121,
+              "line_end": 121,
+              "locations": [
+                {
+                  "file_path": "src/Compat/CompatController.php",
+                  "line_start": 121,
+                  "line_end": 121
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "ipl/web is vulnerable to reflected XSS by malformed search requests",
+              "cwe": "CWE-79",
+              "why": "sends multipart responses without the multipart Content-Type, so the browser renders them as HTML (reflected XSS)"
+            }
+          ]
+        },
+        {
+          "case_id": "lodash_01",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 11336.1,
+          "cost_usd": 0.001179,
+          "tokens": 5945,
+          "error": "",
+          "posted": [],
+          "dropped": [],
+          "missed": [
+            {
+              "file_path": "lodash.js",
+              "line_start": 121,
+              "line_end": 121,
+              "locations": [
+                {
+                  "file_path": "lodash.js",
+                  "line_start": 121,
+                  "line_end": 121
+                }
+              ],
+              "category": "performance",
+              "severity": "medium",
+              "bug_type": "Regular Expression Denial of Service (ReDoS) in lodash",
+              "cwe": "CWE-400",
+              "why": "Regular Expression Denial of Service (ReDoS) in lodash"
+            }
+          ]
+        },
+        {
+          "case_id": "mocha_01",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 11033.7,
+          "cost_usd": 0.000835,
+          "tokens": 3714,
+          "error": "",
+          "posted": [],
+          "dropped": [
+            {
+              "file_path": "lib/esm-utils.js",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "correctness",
+              "title": "ERR_UNSUPPORTED_DIR_IMPORT no longer falls back to require()",
+              "confidence": 0.4,
+              "agent": "specialist:correctness",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "lib/esm-utils.js",
+              "line_start": 41,
+              "line_end": 41,
+              "locations": [
+                {
+                  "file_path": "lib/esm-utils.js",
+                  "line_start": 41,
+                  "line_end": 41
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "Fixes #4665. make \"-r <dir>\" work with new import-first loading",
+              "cwe": null,
+              "why": "does not fall back to require() on ERR_UNSUPPORTED_DIR_IMPORT, so -r <dir> fails"
+            }
+          ]
+        },
+        {
+          "case_id": "moment_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 12100.9,
+          "cost_usd": 0.009558,
+          "tokens": 5559,
+          "error": "",
+          "posted": [],
+          "dropped": [
+            {
+              "file_path": "src/lib/locale/locales.js",
+              "line_start": 46,
+              "line_end": 50,
+              "category": "security",
+              "title": "Removal of locale name sanity check re-enables path traversal in loadLocale",
+              "confidence": 0.85,
+              "agent": "specialist:security",
+              "reason": "hallucinated evidence: quote not found in the changed hunks"
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "src/lib/locale/locales.js",
+              "line_start": 49,
+              "line_end": 49,
+              "locations": [
+                {
+                  "file_path": "src/lib/locale/locales.js",
+                  "line_start": 49,
+                  "line_end": 49
+                },
+                {
+                  "file_path": "src/lib/locale/locales.js",
+                  "line_start": 40,
+                  "line_end": 41
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Path Traversal: 'dir/../../filename' in moment.locale",
+              "cwe": "CWE-22,CWE-27",
+              "why": "Path Traversal: 'dir/../../filename' in moment.locale"
+            }
+          ]
+        },
+        {
+          "case_id": "multer_02",
+          "split": "tuning",
+          "group": "resource",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 18137.9,
+          "cost_usd": 0.016692,
+          "tokens": 8638,
+          "error": "",
+          "posted": [],
+          "dropped": [
+            {
+              "file_path": "lib/make-middleware.js",
+              "line_start": 120,
+              "line_end": 121,
+              "category": "security",
+              "title": "Removed errorOccured guard lets files be stored after the upload was aborted",
+              "confidence": 0.5,
+              "agent": "specialist:security",
+              "reason": "confidence below threshold"
+            },
+            {
+              "file_path": "lib/make-middleware.js",
+              "line_start": 120,
+              "line_end": 121,
+              "category": "tests",
+              "title": "Removed errorOccured early-exit in file filter path has no accompanying test change",
+              "confidence": 0.5,
+              "agent": "specialist:tests",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "lib/make-middleware.js",
+              "line_start": 120,
+              "line_end": 121,
+              "locations": [
+                {
+                  "file_path": "lib/make-middleware.js",
+                  "line_start": 120,
+                  "line_end": 121
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "Multer vulnerable to Denial of Service via incomplete cleanup",
+              "cwe": "CWE-459",
+              "why": "after an error the fileFilter callback still processes the file and never resumes the stream, leaving uploads uncleaned"
+            }
+          ]
+        },
+        {
+          "case_id": "nebulamesh_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 1,
+          "fn": 0,
+          "latency_ms": 51199.6,
+          "cost_usd": 0.062967,
+          "tokens": 23405,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "internal/api/webhooks.go",
+              "line_start": 40,
+              "line_end": 41,
+              "category": "security",
+              "severity": "high",
+              "title": "Admin check on allow_private removed from webhook create, enabling SSRF",
+              "agent": "specialist:security",
+              "evidence": [
+                "if req.AllowPrivate && !s.isActiveAdmin(r.Context()) {",
+                "writeError(w, http.StatusForbidden, \"allow_private requires the admin role\")",
+                "if err := config.ValidateWebhookURL(\"url\", req.URL, req.AllowPrivate); err != nil {"
+              ]
+            },
+            {
+              "file_path": "internal/api/webhooks.go",
+              "line_start": 90,
+              "line_end": 91,
+              "category": "security",
+              "severity": "high",
+              "title": "Admin check on allow_private removed from webhook update, allowing SSRF bypass",
+              "agent": "specialist:security",
+              "evidence": [
+                "if req.AllowPrivate && !s.isActiveAdmin(r.Context()) {",
+                "writeError(w, http.StatusForbidden, \"allow_private requires the admin role\")",
+                "if err := config.ValidateWebhookURL(\"url\", req.URL, req.AllowPrivate); err != nil {"
+              ]
+            }
+          ],
+          "dropped": [
+            {
+              "file_path": "internal/api/webhooks.go",
+              "line_start": 40,
+              "line_end": 41,
+              "category": "contract",
+              "title": "Admin check for allow_private removed from webhook create handler",
+              "confidence": 0.8,
+              "agent": "specialist:correctness",
+              "reason": "not planned (judge or comment budget)"
+            },
+            {
+              "file_path": "internal/api/webhooks.go",
+              "line_start": 90,
+              "line_end": 91,
+              "category": "contract",
+              "title": "Admin check for allow_private removed from webhook update handler",
+              "confidence": 0.8,
+              "agent": "specialist:correctness",
+              "reason": "not planned (judge or comment budget)"
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "nginxignition_01",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 11489.2,
+          "cost_usd": 0.010321,
+          "tokens": 5804,
+          "error": "",
+          "posted": [],
+          "dropped": [
+            {
+              "file_path": "api/common/server/i18n.go",
+              "line_start": 15,
+              "line_end": 17,
+              "category": "security",
+              "title": "Removed cap on Accept-Language complexity before ParseAcceptLanguage",
+              "confidence": 0.35,
+              "agent": "specialist:security",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "api/common/server/i18n.go",
+              "line_start": 16,
+              "line_end": 17,
+              "locations": [
+                {
+                  "file_path": "api/common/server/i18n.go",
+                  "line_start": 16,
+                  "line_end": 17
+                }
+              ],
+              "category": "performance",
+              "severity": "medium",
+              "bug_type": "nginx ignition has  ParseAcceptLanguage `_` separator bypass that enables ~75x C",
+              "cwe": "CWE-770",
+              "why": "parses an arbitrarily long Accept-Language header with no cap on tag count, enabling CPU amplification"
+            }
+          ]
+        },
+        {
+          "case_id": "nodetar_01",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 20999.2,
+          "cost_usd": 0.01569,
+          "tokens": 11524,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/pax.ts",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "Removed NUL truncation of pax record value",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-  const v = kv.join('=').replace(/\\0.*/, '')",
+                "+  const v = kv.join('=')",
+                "set[k] =",
+                "new Date(Number(v) * 1000)"
+              ]
+            }
+          ],
+          "dropped": [
+            {
+              "file_path": "src/pax.ts",
+              "line_start": 41,
+              "line_end": 41,
+              "category": "tests",
+              "title": "NUL-truncation removed from pax header value parsing with no test change",
+              "confidence": 0.45,
+              "agent": "specialist:tests",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "nodetar_02",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 21180.5,
+          "cost_usd": 0.01384,
+          "tokens": 11334,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/unpack.ts",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "tests",
+              "severity": "high",
+              "title": "Path-traversal guard changed with no test change",
+              "agent": "specialist:tests",
+              "evidence": [
+                "-          path.posix.join(entryDir, parts.join('/'))",
+                "+          path.posix.join(entryDir, p),"
+              ]
+            }
+          ],
+          "dropped": [
+            {
+              "file_path": "src/unpack.ts",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "correctness",
+              "title": "Resolved path now joins only `p` instead of all `parts`",
+              "confidence": 0.4,
+              "agent": "specialist:correctness",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "pip_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 8594.8,
+          "cost_usd": 0.000485,
+          "tokens": 2955,
+          "error": "",
+          "posted": [],
+          "dropped": [],
+          "missed": [
+            {
+              "file_path": "src/pip/_internal/vcs/mercurial.py",
+              "line_start": 34,
+              "line_end": 34,
+              "locations": [
+                {
+                  "file_path": "src/pip/_internal/vcs/mercurial.py",
+                  "line_start": 34,
+                  "line_end": 34
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Command Injection in pip when used with Mercurial",
+              "cwe": "CWE-77",
+              "why": "Command Injection in pip when used with Mercurial"
+            }
+          ]
+        },
+        {
+          "case_id": "prometheus_05",
+          "split": "tuning",
+          "group": "error-handling",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 31686.1,
+          "cost_usd": 0.020836,
+          "tokens": 19618,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "storage/remote/read_handler.go",
+              "line_start": 248,
+              "line_end": 250,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Mid-stream error now writes an HTTP error body into the protobuf stream and the response looks successful",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-\t\t\tif sw.started {\n-\t\t\t\tif h.logger != nil {\n-\t\t\t\t\th.logger.Error(\"Error streaming remote read response\", \"err\", err, \"query_index\", i)\n-\t\t\t\t}\n-\t\t\t\t// Returning normally would make the incomplete stream appear successful.\n-\t\t\t\tpanic(http.ErrAbortHandler)\n-\t\t\t}",
+                "\t\t\tif httpErr, ok := errors.AsType[HTTPError](err); ok {\n\t\t\t\thttp.Error(w, httpErr.Error(), httpErr.Status())"
+              ]
+            }
+          ],
+          "dropped": [
+            {
+              "file_path": "storage/remote/read_handler.go",
+              "line_start": 198,
+              "line_end": 199,
+              "category": "tests",
+              "title": "Streaming-failure behavior change in remote read has no test change",
+              "confidence": 0.5,
+              "agent": "specialist:tests",
+              "reason": "hallucinated evidence: quote not found in the changed hunks"
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "prometheus_07",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 16351.9,
+          "cost_usd": 0.00243,
+          "tokens": 9292,
+          "error": "",
+          "posted": [],
+          "dropped": [
+            {
+              "file_path": "tsdb/head_read.go",
+              "line_start": 38,
+              "line_end": 38,
+              "category": "correctness",
+              "title": "stopIterator no longer overrides Seek, so Seek can read past stopAfter",
+              "confidence": 0.5,
+              "agent": "specialist:correctness",
+              "reason": "hallucinated evidence: quote not found in the changed hunks"
+            },
+            {
+              "file_path": "tsdb/head_read.go",
+              "line_start": 47,
+              "line_end": 48,
+              "category": "tests",
+              "title": "Removed stopIterator.Seek has no test coverage and silently changes bounds behavior",
+              "confidence": 0.5,
+              "agent": "specialist:tests",
+              "reason": "hallucinated evidence: quote not found in the changed hunks"
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "tsdb/head_read.go",
+              "line_start": 43,
+              "line_end": 48,
+              "locations": [
+                {
+                  "file_path": "tsdb/head_read.go",
+                  "line_start": 43,
+                  "line_end": 48
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "tsdb: respect isolation when seeking in head chunks",
+              "cwe": null,
+              "why": "stopIterator only overrides Next, so the inherited Seek of the wrapped chunk iterator can move past stopAfter and expose samples the querier must not see (isolation broken)"
+            }
+          ]
+        },
+        {
+          "case_id": "pydantic_04",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 24121.3,
+          "cost_usd": 0.017764,
+          "tokens": 13646,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "pydantic/datetime_parse.py",
+              "line_start": 56,
+              "line_end": 57,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Removed MAX_NUMBER clamp lets infinite input hang from_unix_seconds",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-    if seconds > MAX_NUMBER:\n-        return datetime.max\n-    elif seconds < -MAX_NUMBER:\n-        return datetime.min\n-\n     while abs(seconds) > MS_WATERSHED:\n         seconds /= 1000"
+              ]
+            }
+          ],
+          "dropped": [],
+          "missed": []
+        },
+        {
+          "case_id": "restrictedpython_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 22444.5,
+          "cost_usd": 0.021473,
+          "tokens": 15261,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/RestrictedPython/Guards.py",
+              "line_start": 254,
+              "line_end": 257,
+              "category": "security",
+              "severity": "critical",
+              "title": "safer_getattr no longer blocks string.Formatter, re-opening format-string attribute disclosure",
+              "agent": "specialist:security",
+              "evidence": [
+                "-    if object is string and name == 'Formatter':",
+                "-        raise NotImplementedError('string.Formatter is not safe')",
+                "-    if name in _FORMATTER_UNSAFE_METHODS and (",
+                "-            isinstance(object, string.Formatter) or"
+              ]
+            }
+          ],
+          "dropped": [
+            {
+              "file_path": "src/RestrictedPython/Guards.py",
+              "line_start": 254,
+              "line_end": 257,
+              "category": "security",
+              "title": "Removes string.Formatter guards from safer_getattr, reopening a sandbox escape",
+              "confidence": 0.8,
+              "agent": "specialist:correctness",
+              "reason": "hallucinated evidence: quote not found in the changed hunks"
+            },
+            {
+              "file_path": "src/RestrictedPython/Guards.py",
+              "line_start": 257,
+              "line_end": 257,
+              "category": "tests",
+              "title": "Removal of string.Formatter guards has no accompanying test change",
+              "confidence": 0.55,
+              "agent": "specialist:tests",
+              "reason": "not planned (judge or comment budget)"
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "restrictedpython_02",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 9596.4,
+          "cost_usd": 0.004669,
+          "tokens": 4912,
+          "error": "",
+          "posted": [],
+          "dropped": [],
+          "missed": [
+            {
+              "file_path": "src/RestrictedPython/Utilities.py",
+              "line_start": 32,
+              "line_end": 32,
+              "locations": [
+                {
+                  "file_path": "src/RestrictedPython/Utilities.py",
+                  "line_start": 32,
+                  "line_end": 32
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "RestrictedPython information leakage via `AttributeError.obj` and the `string` m",
+              "cwe": "CWE-200",
+              "why": "lets AttributeError carry the real module as e.obj, leaking it out of the sandbox"
+            }
+          ]
+        },
+        {
+          "case_id": "safemode_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 15134.1,
+          "cost_usd": 0.010386,
+          "tokens": 5802,
+          "error": "",
+          "posted": [],
+          "dropped": [],
+          "missed": [
+            {
+              "file_path": "lib/safemode/blankslate.rb",
+              "line_start": 3,
+              "line_end": 4,
+              "locations": [
+                {
+                  "file_path": "lib/safemode/blankslate.rb",
+                  "line_start": 3,
+                  "line_end": 4
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "safemode gem allows context-dependent attackers to obtain sensitive information ",
+              "cwe": "CWE-200",
+              "why": "allows inspect on sandboxed objects, leaking internal state from templates"
+            }
+          ]
+        },
+        {
+          "case_id": "server_05",
+          "split": "tuning",
+          "group": "error-handling",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 18278.9,
+          "cost_usd": 0.006573,
+          "tokens": 7482,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/private/AppFramework/Http/Attributes/FederationRateLimit.php",
+              "line_start": 34,
+              "line_end": 34,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Unguarded Server::get(TrustedServers::class) can throw in the constructor",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-\t\ttry {\n-\t\t\t$this->trustedServers = Server::get(TrustedServers::class);\n-\t\t} catch (QueryNotFoundException) {\n-\t\t\t$this->trustedServers = null;\n-\t\t}\n+\t\t$this->trustedServers = Server::get(TrustedServers::class);"
+              ]
+            }
+          ],
+          "dropped": [],
+          "missed": []
+        },
+        {
+          "case_id": "servestatic_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 11912.4,
+          "cost_usd": 0.007306,
+          "tokens": 5024,
+          "error": "",
+          "posted": [],
+          "dropped": [],
+          "missed": [
+            {
+              "file_path": "index.js",
+              "line_start": 41,
+              "line_end": 42,
+              "locations": [
+                {
+                  "file_path": "index.js",
+                  "line_start": 41,
+                  "line_end": 42
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "serve-static vulnerable to template injection that can lead to XSS",
+              "cwe": "CWE-79",
+              "why": "serve-static vulnerable to template injection that can lead to XSS"
+            }
+          ]
+        },
+        {
+          "case_id": "springboot_03",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 18855.1,
+          "cost_usd": 0.011765,
+          "tokens": 13587,
+          "error": "",
+          "posted": [],
+          "dropped": [
+            {
+              "file_path": "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+              "line_start": 197,
+              "line_end": 197,
+              "category": "correctness",
+              "title": "Hidden-element check runs on the full path, not the path relative to the source directory",
+              "confidence": 0.4,
+              "agent": "specialist:correctness",
+              "reason": "confidence below threshold"
+            },
+            {
+              "file_path": "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+              "line_start": 198,
+              "line_end": 205,
+              "category": "tests",
+              "title": "Hidden-element filter changed to full path with no test coverage",
+              "confidence": 0.5,
+              "agent": "specialist:tests",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+              "line_start": 179,
+              "line_end": 179,
+              "locations": [
+                {
+                  "file_path": "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+                  "line_start": 179,
+                  "line_end": 179
+                },
+                {
+                  "file_path": "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+                  "line_start": 199,
+                  "line_end": 199
+                },
+                {
+                  "file_path": "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+                  "line_start": 202,
+                  "line_end": 204
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "Config tree imports referencing parent directories contain no data",
+              "cwe": null,
+              "why": "checks every element of the absolute path for '..', so a source directory referenced via '..' is treated as hidden and yields no properties"
+            }
+          ]
+        },
+        {
+          "case_id": "springboot_04",
+          "split": "tuning",
+          "group": "concurrency",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 31342.0,
+          "cost_usd": 0.017313,
+          "tokens": 16629,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+              "line_start": 127,
+              "line_end": 130,
+              "category": "concurrency",
+              "severity": "medium",
+              "title": "Compute-then-replace can close a connection another thread has already been handed",
+              "agent": "specialist:concurrency",
+              "evidence": [
+                "Connection connection = this.connections.computeIfPresent(url, (key, existing) -> existing.open());",
+                "return (connection != null) ? connection : createAndConnect(url);",
+                "Connection connection = Connection.create(url);",
+                "Connection.closeIfNotNull(existing);"
+              ]
+            }
+          ],
+          "dropped": [],
+          "missed": []
+        },
+        {
+          "case_id": "springdatacommons_01",
+          "split": "tuning",
+          "group": "resource",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 27005.8,
+          "cost_usd": 0.009321,
+          "tokens": 15120,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "src/main/java/org/springframework/data/mapping/context/PersistentPropertyPathFactory.java",
+              "line_start": 53,
+              "line_end": 53,
+              "category": "performance",
+              "severity": "medium",
+              "title": "Bounded LRU cache replaced with unbounded ConcurrentHashMap",
+              "agent": "specialist:performance",
+              "evidence": [
+                "-\tprivate final ConcurrentLruCache<TypeAndPath, PathResolution> propertyPaths = new ConcurrentLruCache<>(512, it -> createPersistentPropertyPath(it.path(), it.type()));",
+                "+\tprivate final Map<TypeAndPath, PathResolution> propertyPaths = new ConcurrentHashMap<>();",
+                "+\t\treturn propertyPaths.computeIfAbsent(TypeAndPath.of(type, propertyPath),"
+              ]
+            }
+          ],
+          "dropped": [],
+          "missed": []
+        },
+        {
+          "case_id": "tomcat_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 21479.9,
+          "cost_usd": 0.021045,
+          "tokens": 13385,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "java/org/apache/coyote/http2/Stream.java",
+              "line_start": 121,
+              "line_end": 121,
+              "category": "tests",
+              "severity": "medium",
+              "title": "Removed serverName null check in HTTP/2 request validation has no test change",
+              "agent": "specialist:tests",
+              "evidence": [
+                "-            if (coyoteRequest.scheme().isNull() || coyoteRequest.requestURI().isNull() ||",
+                "-                    coyoteRequest.serverName().isNull()) {",
+                "+            if (coyoteRequest.scheme().isNull() || coyoteRequest.requestURI().isNull()) {"
+              ]
+            }
+          ],
+          "dropped": [],
+          "missed": []
+        },
+        {
+          "case_id": "toughcookie_01",
+          "split": "tuning",
+          "group": "quality",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 16766.0,
+          "cost_usd": 0.01372,
+          "tokens": 11775,
+          "error": "",
+          "posted": [],
+          "dropped": [
+            {
+              "file_path": "lib/cookie.js",
+              "line_start": 41,
+              "line_end": 45,
+              "category": "security",
+              "title": "Bounded whitespace quantifier removed from cookie regexes, reintroducing ReDoS",
+              "confidence": 0.8,
+              "agent": "specialist:security",
+              "reason": "hallucinated evidence: quote not found in the changed hunks"
+            },
+            {
+              "file_path": "lib/cookie.js",
+              "line_start": 41,
+              "line_end": 45,
+              "category": "contract",
+              "title": "Unbounded whitespace quantifiers change cookie-pair parsing and allow super-linear backtracking",
+              "confidence": 0.5,
+              "agent": "specialist:correctness",
+              "reason": "hallucinated evidence: quote not found in the changed hunks"
+            },
+            {
+              "file_path": "lib/cookie.js",
+              "line_start": 41,
+              "line_end": 45,
+              "category": "performance",
+              "title": "Unbounded whitespace in cookie-pair regexes enables quadratic backtracking",
+              "confidence": 0.6,
+              "agent": "specialist:performance",
+              "reason": "hallucinated evidence: quote not found in the changed hunks"
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "lib/cookie.js",
+              "line_start": 41,
+              "line_end": 41,
+              "locations": [
+                {
+                  "file_path": "lib/cookie.js",
+                  "line_start": 41,
+                  "line_end": 41
+                },
+                {
+                  "file_path": "lib/cookie.js",
+                  "line_start": 45,
+                  "line_end": 45
+                }
+              ],
+              "category": "performance",
+              "severity": "medium",
+              "bug_type": "Regular Expression Denial of Service in tough-cookie",
+              "cwe": "CWE-400",
+              "why": "cookie pair regex uses unbounded \\s* before '=', allowing catastrophic backtracking (ReDoS)"
+            }
+          ]
+        },
+        {
+          "case_id": "trpc_05",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 25112.2,
+          "cost_usd": 0.008633,
+          "tokens": 12891,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "www/src/pages.ts",
+              "line_start": 43,
+              "line_end": 43,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "Invalid ?q= values no longer clear the URL key",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "-  return { q: typeof text === 'string' && text !== '' ? text : undefined };",
+                "+  return typeof text === 'string' && text !== '' ? { q: text } : {};"
+              ]
+            }
+          ],
+          "dropped": [
+            {
+              "file_path": "www/src/reload-once.ts",
+              "line_start": 7,
+              "line_end": 9,
+              "category": "contract",
+              "title": "Exported reloadPage removed while its callers are documented as using it",
+              "confidence": 0.5,
+              "agent": "specialist:correctness",
+              "reason": "hallucinated evidence: quote not found in the changed hunks"
+            },
+            {
+              "file_path": "www/src/pages.ts",
+              "line_start": 43,
+              "line_end": 43,
+              "category": "tests",
+              "title": "Query-search parsing behavior changed with no test change",
+              "confidence": 0.5,
+              "agent": "specialist:tests",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "typescripteslint_04",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 15577.9,
+          "cost_usd": 0.001902,
+          "tokens": 7855,
+          "error": "",
+          "posted": [],
+          "dropped": [
+            {
+              "file_path": "packages/eslint-plugin/src/rules/require-array-sort-compare.ts",
+              "line_start": 90,
+              "line_end": 90,
+              "category": "correctness",
+              "title": "Tuple receivers no longer flagged by require-array-sort-compare",
+              "confidence": 0.5,
+              "agent": "specialist:correctness",
+              "reason": "confidence below threshold"
+            },
+            {
+              "file_path": "packages/eslint-plugin/src/rules/require-array-sort-compare.ts",
+              "line_start": 90,
+              "line_end": 90,
+              "category": "tests",
+              "title": "Tuple-handling behavior change has no test coverage",
+              "confidence": 0.4,
+              "agent": "specialist:tests",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "packages/eslint-plugin/src/rules/require-array-sort-compare.ts",
+              "line_start": 90,
+              "line_end": 90,
+              "locations": [
+                {
+                  "file_path": "packages/eslint-plugin/src/rules/require-array-sort-compare.ts",
+                  "line_start": 90,
+                  "line_end": 90
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "fix(eslint-plugin): [require-array-sort-compare] check tuples",
+              "cwe": null,
+              "why": "uses an array-only check, so sort() on tuples is not reported"
+            }
+          ]
+        },
+        {
+          "case_id": "undici_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 14467.0,
+          "cost_usd": 0.006339,
+          "tokens": 6615,
+          "error": "",
+          "posted": [],
+          "dropped": [
+            {
+              "file_path": "lib/dispatcher/agent.js",
+              "line_start": 25,
+              "line_end": 44,
+              "category": "correctness",
+              "title": "tls option no longer handled explicitly; it is now deep-cloned with the rest of options",
+              "confidence": 0.6,
+              "agent": "specialist:correctness",
+              "reason": "lines outside changed hunk"
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "lib/dispatcher/agent.js",
+              "line_start": 25,
+              "line_end": 25,
+              "locations": [
+                {
+                  "file_path": "lib/dispatcher/agent.js",
+                  "line_start": 25,
+                  "line_end": 25
+                },
+                {
+                  "file_path": "lib/dispatcher/agent.js",
+                  "line_start": 44,
+                  "line_end": 44
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "undici vulnerable to TLS certificate validation bypass via dropped tls options i",
+              "cwe": "CWE-295",
+              "why": "undici vulnerable to TLS certificate validation bypass via dropped tls options in Agent"
+            }
+          ]
+        },
+        {
+          "case_id": "undici_04",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 25071.4,
+          "cost_usd": 0.010239,
+          "tokens": 9792,
+          "error": "",
+          "posted": [],
+          "dropped": [
+            {
+              "file_path": "lib/mock/mock-utils.js",
+              "line_start": 49,
+              "line_end": 49,
+              "category": "correctness",
+              "title": "Query string is silently dropped from normalized mock path",
+              "confidence": 0.7,
+              "agent": "specialist:correctness",
+              "reason": "verifier: REJECTED — The claimed mechanism is wrong. The diff removes the code that sliced `path` at '?' and re-appended `search`, but it also removes the `path = path.slice(0, queryIndex)` step. `path` is therefore never"
+            },
+            {
+              "file_path": "lib/mock/mock-utils.js",
+              "line_start": 49,
+              "line_end": 49,
+              "category": "tests",
+              "title": "Query-string handling removed from mock path normalization with no test change in the diff",
+              "confidence": 0.4,
+              "agent": "specialist:tests",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "lib/mock/mock-utils.js",
+              "line_start": 40,
+              "line_end": 41,
+              "locations": [
+                {
+                  "file_path": "lib/mock/mock-utils.js",
+                  "line_start": 40,
+                  "line_end": 41
+                },
+                {
+                  "file_path": "lib/mock/mock-utils.js",
+                  "line_start": 49,
+                  "line_end": 49
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "fix(mock): ignore the trailing slash before a query string",
+              "cwe": null,
+              "why": "strips trailing slashes from the end of the whole string, so ignoreTrailingSlash has no effect when a query string follows"
+            }
+          ]
+        },
+        {
+          "case_id": "valtimobackendlibraries_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 16528.1,
+          "cost_usd": 0.012896,
+          "tokens": 11638,
+          "error": "",
+          "posted": [],
+          "dropped": [
+            {
+              "file_path": "core/src/main/java/com/ritense/valtimo/autoconfigure/CamundaContextConfiguration.java",
+              "line_start": 40,
+              "line_end": 42,
+              "category": "tests",
+              "title": "Removed scriptingWhitelistPlugin bean has no test change",
+              "confidence": 0.6,
+              "agent": "specialist:tests",
+              "reason": "hallucinated evidence: quote not found in the changed hunks"
+            }
+          ],
+          "missed": [
+            {
+              "file_path": "core/src/main/java/com/ritense/valtimo/autoconfigure/CamundaContextConfiguration.java",
+              "line_start": 42,
+              "line_end": 43,
+              "locations": [
+                {
+                  "file_path": "core/src/main/java/com/ritense/valtimo/autoconfigure/CamundaContextConfiguration.java",
+                  "line_start": 42,
+                  "line_end": 43
+                }
+              ],
+              "category": "security",
+              "severity": "high",
+              "bug_type": "Valtimo scripting engine can be used to gain access to sensitive data or resourc",
+              "cwe": "CWE-78,CWE-200",
+              "why": "no longer registers the scripting class whitelist plugin, so process scripts can access arbitrary Java classes"
+            }
+          ]
+        },
+        {
+          "case_id": "vite_06",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "latency_ms": 12189.2,
+          "cost_usd": 0.000467,
+          "tokens": 2888,
+          "error": "",
+          "posted": [],
+          "dropped": [],
+          "missed": [
+            {
+              "file_path": "packages/vite/src/node/config.ts",
+              "line_start": 120,
+              "line_end": 121,
+              "locations": [
+                {
+                  "file_path": "packages/vite/src/node/config.ts",
+                  "line_start": 120,
+                  "line_end": 121
+                }
+              ],
+              "category": "correctness",
+              "severity": "medium",
+              "bug_type": "fix: use top-level `input` for SSR build when `build.ssr: true`",
+              "cwe": null,
+              "why": "ignores top-level input for SSR build with build.ssr: true"
+            }
+          ]
+        },
+        {
+          "case_id": "wagtail_01",
+          "split": "tuning",
+          "group": "security",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 21449.7,
+          "cost_usd": 0.016227,
+          "tokens": 13056,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "wagtail/contrib/settings/views.py",
+              "line_start": 81,
+              "line_end": 89,
+              "category": "tests",
+              "severity": "high",
+              "title": "Permission enforcement change in settings EditView has no accompanying test",
+              "agent": "specialist:tests",
+              "evidence": [
+                "-    permission_required = \"change\"",
+                "-        self.permission_policy = ModelPermissionPolicy(self.model)"
+              ]
+            }
+          ],
+          "dropped": [
+            {
+              "file_path": "wagtail/contrib/settings/views.py",
+              "line_start": 81,
+              "line_end": 90,
+              "category": "security",
+              "title": "Permission check removed from settings EditView (missing authorization)",
+              "confidence": 0.6,
+              "agent": "specialist:security",
+              "reason": "hallucinated evidence: quote not found in the changed hunks"
+            },
+            {
+              "file_path": "wagtail/contrib/settings/views.py",
+              "line_start": 83,
+              "line_end": 85,
+              "category": "security",
+              "title": "EditView no longer sets an explicit permission policy or permission_required",
+              "confidence": 0.5,
+              "agent": "specialist:correctness",
+              "reason": "hallucinated evidence: quote not found in the changed hunks"
+            }
+          ],
+          "missed": []
+        },
+        {
+          "case_id": "webpack_02",
+          "split": "tuning",
+          "group": "logic",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 27721.3,
+          "cost_usd": 0.020443,
+          "tokens": 21858,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/graph/buildChunkGraph.js",
+              "line_start": 379,
+              "line_end": 383,
+              "category": "correctness",
+              "severity": "medium",
+              "title": "Block-modules cache is keyed only by active states, not by connection targets",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "stateEtag += state === true ? \"T\" : state === false ? \"F\" : \"O\";",
+                "\"bundleChunkGraph.blockModules\",\nruntime,\nstateEtag,"
+              ]
+            }
+          ],
+          "dropped": [],
+          "missed": []
+        },
+        {
+          "case_id": "webpack_06",
+          "split": "tuning",
+          "group": "concurrency",
+          "bugs": 1,
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "latency_ms": 23459.1,
+          "cost_usd": 0.012217,
+          "tokens": 16429,
+          "error": "",
+          "posted": [
+            {
+              "file_path": "lib/watch/Watching.js",
+              "line_start": 436,
+              "line_end": 438,
+              "category": "correctness",
+              "severity": "high",
+              "title": "Changes made during an async done hook can be lost or overlap the next build",
+              "agent": "specialist:correctness",
+              "evidence": [
+                "if (this.running) {",
+                "this._mergeWithCollected(changedFiles, removedFiles);",
+                "this.invalid = true;"
+              ]
+            }
+          ],
+          "dropped": [
+            {
+              "file_path": "lib/watch/Watching.js",
+              "line_start": 436,
+              "line_end": 438,
+              "category": "concurrency",
+              "title": "Invalidation during an async done hook can start a build that overlaps it",
+              "confidence": 0.6,
+              "agent": "specialist:concurrency",
+              "reason": "not planned (judge or comment budget)"
+            },
+            {
+              "file_path": "lib/watch/Watching.js",
+              "line_start": 308,
+              "line_end": 309,
+              "category": "tests",
+              "title": "Watcher done-hook/re-invalidation behavior changed with no test change",
+              "confidence": 0.5,
+              "agent": "specialist:tests",
+              "reason": "confidence below threshold"
+            }
+          ],
+          "missed": []
+        }
+      ],
+      "provider": "real",
+      "model": "anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5",
+      "measurement": true,
+      "routing": {
+        "reviewer": "anthropic/claude-sonnet-5-5",
+        "triage": "anthropic/claude-haiku-5-5",
+        "security": "anthropic/claude-sonnet-5-5",
+        "logic": "anthropic/claude-haiku-5-5",
+        "quality": "anthropic/claude-haiku-5-5",
+        "verifier": "anthropic/claude-sonnet-5-5",
+        "judge": "anthropic/claude-haiku-5-5",
+        "fix": "anthropic/claude-sonnet-5-5"
+      }
+    }
+  }
+}

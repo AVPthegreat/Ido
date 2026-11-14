@@ -1,0 +1,10 @@
+gate v1 floor 0.50: P=0.68 R=0.9444 F1=0.7907 clean flagged=0.3171 tp=119 fp=56
+gate v1 floor 0.55: P=0.75 R=0.9286 F1=0.8298 clean flagged=0.1707 tp=117 fp=39
+gate v1 floor 0.60: P=0.7616 R=0.9127 F1=0.8303 clean flagged=0.122 tp=115 fp=36
+gate v1 floor 0.65: P=0.7929 R=0.881 F1=0.8346 clean flagged=0.0244 tp=111 fp=29
+gate v1 floor 0.70: P=0.7971 R=0.873 F1=0.8333 clean flagged=0.0244 tp=110 fp=28
+gate v2 floor 0.50: P=0.6667 R=0.9841 F1=0.7949 clean flagged=0.3415 tp=124 fp=62
+gate v2 floor 0.55: P=0.7305 R=0.9683 F1=0.8328 clean flagged=0.1951 tp=122 fp=45
+gate v2 floor 0.60: P=0.7407 R=0.9524 F1=0.8333 clean flagged=0.1463 tp=120 fp=42
+gate v2 floor 0.65: P=0.7733 R=0.9206 F1=0.8405 clean flagged=0.0244 tp=116 fp=34
+gate v2 floor 0.70: P=0.777 R=0.9127 F1=0.8394 clean flagged=0.0244 tp=115 fp=33
