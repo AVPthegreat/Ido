@@ -71,6 +71,36 @@ or library code.
 | `rules/library.yml` | - | five library-level Semgrep rules: nested-quantifier ReDoS (JS, Python), a value concatenated into `href`/`src`, `extractall()` without a filter, `for...in` copy without an own-property check |
 | bench | - | `drafts` and `dropped` per case; `scripts/improve_compare.py` re-scores runs on the same split |
 
-TUNING_PLACEHOLDER
+## 3. Tuning-split results (used for choices; inflated, see below)
+
+Tuning split, 167 cases (126 bugs, 41 clean). These numbers are **optimistic**: the policies and
+checklists were written after reading these exact misses, so they partly memorise them. They were
+used only to choose settings; the honest test is section 4.
+
+| run (tuning) | precision | recall | F1 | clean PRs flagged | USD / review | JS recall | TS recall |
+|---|---|---|---|---|---|---|---|
+| before: single Sonnet (base) | 80.2% | 80.2% | 0.802 | 4.9% | $0.0119 | 55.6% | 55.6% |
+| before: single Haiku (base, 2 runs) | 77.4%, 75.0% | 70.6%, 71.4% | 0.739, 0.732 | 4.9% | $0.0011 | 50.0%, 61.1% | 11.1% |
+| T2: v3 + surrounding 25/200 + gate v2, floor 0.55 | 73.2% | 97.6% | 0.837 | 19.5% | $0.0161 | 94.4% | 100% |
+| T3: v3 (one finding per defect) + surrounding 12/120 + gate v2, floor 0.55 | 78.3% | 97.6% | 0.869 | 26.8% | $0.0148 | 88.9% | 100% |
+| T3 Haiku, floor 0.55 | 75.8% | 94.4% | 0.841 | 26.8% | $0.0014 | 88.9% | 88.9% |
+
+Choices made here (offline gate simulation on the recorded drafts, `scripts/improve_gate_sim.py`,
+`eval/results/improve/gate-sim-*.txt`):
+- **Confidence floor 0.65 with the v3 prompt.** On T3 Sonnet: floor 0.55 flags 27% of clean PRs,
+  0.60 17%, **0.65 7%** at F1 0.856 (0.60: 0.870). The v3 prompt moved the model's scale: most clean-PR
+  findings sit at 0.60 ("plausible"), real bugs at 0.75-0.9. Same picture on T2 and on Haiku.
+- **Gate v2 is worth +5 recall points by itself**: T3 at floor 0.65, gate v1 recall 84.9% vs v2 89.7%,
+  3 more false positives.
+- **Surrounding window 12 lines, 120 per review** (T3) instead of 25/200 (T2): same recall, $0.0013
+  cheaper, under the ceiling.
+- **One finding per defect.** In T2, 27 of 37 "false positives" on buggy PRs were the same bug
+  reported again at its second location (one bug can match only one comment), caused by the
+  prompt's first "one finding per hunk" rule. T3 fixed it (precision 73% to 78%).
+- **Multi v2** (43 tuning cases that base multi or single had missed): recall 44% to 74%, precision
+  91%, but **$0.0237 per review**, 50% over the cost ceiling, because the security specialist now
+  always runs on Sonnet and every prompt is longer. Not run on the held-out split at default
+  routing for that reason (and budget); its all-Haiku form was.
+
 
 RESULTS_PLACEHOLDER

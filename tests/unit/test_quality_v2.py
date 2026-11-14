@@ -265,3 +265,23 @@ class TestMultiPolicyV2:
         run_verifier(Spy(), self._ctx(), [])  # type: ignore[arg-type]
         assert "rejecting a real defect" in seen[0]
         assert "rejecting a real defect" not in seen[1]
+
+
+class TestConfidenceFloor:
+    def test_floor_follows_prompt_calibration(self) -> None:
+        from ido.core.config import Settings
+
+        s = Settings(review_prompt="v2", multi_policy="v1", review_min_confidence=None)
+        assert s.min_confidence_for("single") == 0.55
+        assert s.min_confidence_for("multi") == 0.55
+        s = Settings(review_prompt="v3", multi_policy="v2", review_min_confidence=None)
+        assert s.min_confidence_for("single") == 0.65
+        assert s.min_confidence_for("multi") == 0.65
+        s = Settings(review_prompt="v3", multi_policy="v1", review_min_confidence=None)
+        assert s.min_confidence_for("multi") == 0.55
+
+    def test_explicit_floor_wins(self) -> None:
+        from ido.core.config import Settings
+
+        s = Settings(review_prompt="v3", review_min_confidence=0.4)
+        assert s.min_confidence_for("single") == 0.4

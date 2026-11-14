@@ -12,3 +12,6 @@ $0.10/$0.50 per million tokens in/out). Budget caps raised only in the eval comm
 | 14 Nov 09:28 | T2: v3 prompt + language policies, surrounding 25/200, gate v2 | single Sonnet | 167 (tuning) | 2.689 |
 | 14 Nov 09:53 | T3: v3 prompt (one finding per defect), surrounding 12/120, gate v2 | single Sonnet | 167 (tuning) | 2.477 |
 | 14 Nov 10:02 | T3-haiku: same as T3 on Haiku | single Haiku | 167 (tuning) | 0.23324 |
+| 14 Nov 10:13 | diag-multi-v2: multi policy v2 + gate v2 + surrounding 12/120 + floor 0.65 on the same 43 tuning cases | multi | 43 | 1.01907 |
+| 14 Nov 10:34 | **HELDOUT** final single: v3 + gate v2 + surrounding 12/120 + floor 0.65 | single Sonnet | 240 (heldout) | 3.60142 |
+| 14 Nov 11:00 | **HELDOUT** final single on Haiku (same settings) | single Haiku | 240 (heldout) | 0.36778 |

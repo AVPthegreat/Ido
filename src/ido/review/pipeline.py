@@ -402,7 +402,7 @@ def _run_single(
     gate = run_gate(
         drafts,
         ctx.included,
-        min_confidence=settings.review_min_confidence,
+        min_confidence=settings.min_confidence_for("single"),
         max_inline_comments=max_inline,
         require_evidence=settings.review_require_evidence,
         extra_evidence=evidence_text(ctx.surrounding),

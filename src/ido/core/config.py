@@ -84,7 +84,10 @@ class Settings(BaseSettings):
     github_token: str = ""
 
     # Review knobs (plan Section 8/9)
-    review_min_confidence: float = 0.55
+    # G0 confidence floor. Unset = by prompt calibration: 0.65 for the
+    # calibrated prompts (single reviewer v3, multi policy v2; chosen on the
+    # real_v2 tuning split), 0.55 for the original ones. A set value wins.
+    review_min_confidence: float | None = None  # env: IDO_REVIEW_MIN_CONFIDENCE
     review_max_inline_comments: int = 8
     # G0: reject findings whose quoted evidence is not in the changed hunks
     review_require_evidence: bool = True
@@ -175,6 +178,15 @@ class Settings(BaseSettings):
     api_auth_failures_per_minute: int = 20  # per client IP, bad/missing keys
     api_max_body_bytes: int = 64 * 1024  # /api/v1 JSON bodies (webhooks excluded)
     cors_origins: str = ""  # comma-separated dashboard origins, e.g. https://ido.example
+
+    def min_confidence_for(self, pipeline: str) -> float:
+        """The G0 confidence floor for a pipeline ("single" or "multi")."""
+        if self.review_min_confidence is not None:
+            return self.review_min_confidence
+        calibrated = (
+            self.review_prompt == "v3" if pipeline == "single" else self.multi_policy == "v2"
+        )
+        return 0.65 if calibrated else 0.55
 
 
 @lru_cache
