@@ -1,0 +1,33 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='560' height='406' viewBox='0 0 560 406' role='img' aria-label='All 87 PRs (a PR a tool did not review counts as missed)'>
+<title>All 87 PRs (a PR a tool did not review counts as missed)</title>
+<rect width='100%' height='100%' fill='#fcfcfb'/>
+<text x='16' y='26' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='15' font-weight='600' fill='#0b0b0b'>All 87 PRs (a PR a tool did not review counts as missed)</text>
+<rect x='16' y='40' width='10' height='10' rx='2' fill='#2a78d6'/>
+<text x='31' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>precision</text>
+<rect x='116' y='40' width='10' height='10' rx='2' fill='#eb6834'/>
+<text x='131' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>recall</text>
+<rect x='195' y='40' width='10' height='10' rx='2' fill='#1baf7a'/>
+<text x='210' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>F1</text>
+<rect x='246' y='40' width='10' height='10' rx='2' fill='#eda100'/>
+<text x='261' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>clean PRs flagged</text>
+<line x1='64' x2='544' y1='310.0' y2='310.0' stroke='#e4e3df'/>
+<text x='56' y='314.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>0%</text>
+<line x1='64' x2='544' y1='250.0' y2='250.0' stroke='#e4e3df'/>
+<text x='56' y='254.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>25%</text>
+<line x1='64' x2='544' y1='190.0' y2='190.0' stroke='#e4e3df'/>
+<text x='56' y='194.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>50%</text>
+<line x1='64' x2='544' y1='130.0' y2='130.0' stroke='#e4e3df'/>
+<text x='56' y='134.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>75%</text>
+<line x1='64' x2='544' y1='70.0' y2='70.0' stroke='#e4e3df'/>
+<text x='56' y='74.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>100%</text>
+<path d='M78,310 V106.952 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>Ido - precision: 86%</title></path>
+<path d='M94,310 V138.008 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>Ido - recall: 73%</title></path>
+<path d='M110,310 V123.72800000000001 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>Ido - F1: 79%</title></path>
+<path d='M126,310 V278.456 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>Ido - clean PRs flagged: 15%</title></path>
+<text x='110.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 110.0 326)'>Ido</text>
+<path d='M168,310 V108.29599999999999 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>CodeRabbit - precision: 86%</title></path>
+<path d='M184,310 V290.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>CodeRabbit - recall: 10%</title></path>
+<path d='M200,310 V271.016 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>CodeRabbit - F1: 18%</title></path>
+<path d='M216,310 V305.12 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>CodeRabbit - clean PRs flagged: 4%</title></path>
+<text x='200.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 200.0 326)'>CodeRabbit</text>
+</svg>
