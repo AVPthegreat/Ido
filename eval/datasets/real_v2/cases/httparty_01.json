@@ -1,0 +1,57 @@
+{
+  "case_id": "httparty_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "HTTParty does not restrict casts of string values",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/jnunemaker/httparty/commit/53a812426dd32108d6cba4272b493aa03bc8c031 (GHSA-mgx3-27hr-mfgp, CVE-2013-1801); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "jnunemaker/httparty",
+    "commit_url": "https://github.com/jnunemaker/httparty/commit/53a812426dd32108d6cba4272b493aa03bc8c031",
+    "advisory": "GHSA-mgx3-27hr-mfgp",
+    "cve": "CVE-2013-1801",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update parser.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/httparty/parser.rb": "module HTTParty\n  # The default parser used by HTTParty, supports xml, json, html, and\n  # plain text.\n  #\n  # == Custom Parsers\n  #\n  # If you'd like to do your own custom parsing, subclassing HTTParty::Parser\n  # will make that process much easier. There are a few different ways you can\n  # utilize HTTParty::Parser as a superclass.\n  #\n  # @example Intercept the parsing for all formats\n  #   class SimpleParser < HTTParty::Parser\n  #     def parse\n  #       perform_parsing\n  #     end\n  #   end\n  #\n  # @example Add the atom format and parsing method to the default parser\n  #   class AtomParsingIncluded < HTTParty::Parser\n  #     SupportedFormats.merge!(\n  #       {\"application/atom+xml\" => :atom}\n  #     )\n  #\n  #     def atom\n  #       perform_atom_parsing\n  #     end\n  #   end\n  #\n  # @example Only support the atom format\n  #   class ParseOnlyAtom < HTTParty::Parser\n  #     SupportedFormats = {\"application/atom+xml\" => :atom}\n  #\n  #     def atom\n  #       perform_atom_parsing\n  #     end\n  #   end\n  #\n  # @abstract Read the Custom Parsers section for more information.\n  class Parser\n    SupportedFormats = {\n      'text/xml'               => :xml,\n      'application/xml'        => :xml,\n      'application/json'       => :json,\n      'text/json'              => :json,\n      'application/javascript' => :json,\n      'text/javascript'        => :json,\n      'text/html'              => :html,\n      'text/plain'             => :plain\n    }\n\n    # The response body of the request\n    # @return [String]\n    attr_reader :body\n\n    # The intended parsing format for the request\n    # @return [Symbol] e.g. :json\n    attr_reader :format\n\n    # Instantiate the parser and call {#parse}.\n    # @param [String] body the response body\n    # @param [Symbol] format the response format\n    # @return parsed response\n    def self.call(body, format)\n      new(body, format).parse\n    end\n\n    # @return [Hash] the SupportedFormats hash\n    def self.formats\n      const_get(:SupportedFormats)\n    end\n\n    # @param [String] mimetype response MIME type\n    # @return [Symbol]\n    # @return [nil] mime type not supported\n    def self.format_from_mimetype(mimetype)\n      formats[formats.keys.detect {|k| mimetype.include?(k)}]\n    end\n\n    # @return [Array<Symbol>] list of supported formats\n    def self.supported_formats\n      formats.values.uniq\n    end\n\n    # @param [Symbol] format e.g. :json, :xml\n    # @return [Boolean]\n    def self.supports_format?(format)\n      supported_formats.include?(format)\n    end\n\n    def initialize(body, format)\n      @body = body\n      @format = format\n    end\n\n    # @return [Object] the parsed body\n    # @return [nil] when the response body is nil, an empty string, spaces only or \"null\"\n    def parse\n      return nil if body.nil? || body.strip.empty? || body == \"null\"\n      if supports_format?\n        parse_supported_format\n      else\n        body\n      end\n    end\n\n    protected\n\n    def xml\n      MultiXml.parse(body)\n    end\n\n    def json\n      # https://github.com/sferik/rails/commit/5e62670131dfa1718eaf21ff8dd3371395a5f1cc\n      if MultiJson.respond_to?(:adapter)\n        MultiJson.load(body)\n      else\n        MultiJson.decode(body)\n      end\n    end\n\n    def html\n      body\n    end\n\n    def plain\n      body\n    end\n\n    def supports_format?\n      self.class.supports_format?(format)\n    end\n\n    def parse_supported_format\n      send(format)\n    rescue NoMethodError => e\n      raise NotImplementedError, \"#{self.class.name} has not implemented a parsing method for the #{format.inspect} format.\", e.backtrace\n    end\n  end\nend\n"
+  },
+  "head_files": {
+    "lib/httparty/parser.rb": "module HTTParty\n  # The default parser used by HTTParty, supports xml, json, html, yaml, and\n  # plain text.\n  #\n  # == Custom Parsers\n  #\n  # If you'd like to do your own custom parsing, subclassing HTTParty::Parser\n  # will make that process much easier. There are a few different ways you can\n  # utilize HTTParty::Parser as a superclass.\n  #\n  # @example Intercept the parsing for all formats\n  #   class SimpleParser < HTTParty::Parser\n  #     def parse\n  #       perform_parsing\n  #     end\n  #   end\n  #\n  # @example Add the atom format and parsing method to the default parser\n  #   class AtomParsingIncluded < HTTParty::Parser\n  #     SupportedFormats.merge!(\n  #       {\"application/atom+xml\" => :atom}\n  #     )\n  #\n  #     def atom\n  #       perform_atom_parsing\n  #     end\n  #   end\n  #\n  # @example Only support the atom format\n  #   class ParseOnlyAtom < HTTParty::Parser\n  #     SupportedFormats = {\"application/atom+xml\" => :atom}\n  #\n  #     def atom\n  #       perform_atom_parsing\n  #     end\n  #   end\n  #\n  # @abstract Read the Custom Parsers section for more information.\n  class Parser\n    SupportedFormats = {\n      'text/xml'               => :xml,\n      'application/xml'        => :xml,\n      'application/json'       => :json,\n      'text/json'              => :json,\n      'application/javascript' => :json,\n      'text/javascript'        => :json,\n      'text/html'              => :html,\n      'application/x-yaml'     => :yaml,\n      'text/yaml'              => :yaml,\n      'text/plain'             => :plain\n    }\n\n    # The response body of the request\n    # @return [String]\n    attr_reader :body\n\n    # The intended parsing format for the request\n    # @return [Symbol] e.g. :json\n    attr_reader :format\n\n    # Instantiate the parser and call {#parse}.\n    # @param [String] body the response body\n    # @param [Symbol] format the response format\n    # @return parsed response\n    def self.call(body, format)\n      new(body, format).parse\n    end\n\n    # @return [Hash] the SupportedFormats hash\n    def self.formats\n      const_get(:SupportedFormats)\n    end\n\n    # @param [String] mimetype response MIME type\n    # @return [Symbol]\n    # @return [nil] mime type not supported\n    def self.format_from_mimetype(mimetype)\n      formats[formats.keys.detect {|k| mimetype.include?(k)}]\n    end\n\n    # @return [Array<Symbol>] list of supported formats\n    def self.supported_formats\n      formats.values.uniq\n    end\n\n    # @param [Symbol] format e.g. :json, :xml\n    # @return [Boolean]\n    def self.supports_format?(format)\n      supported_formats.include?(format)\n    end\n\n    def initialize(body, format)\n      @body = body\n      @format = format\n    end\n\n    # @return [Object] the parsed body\n    # @return [nil] when the response body is nil, an empty string, spaces only or \"null\"\n    def parse\n      return nil if body.nil? || body.strip.empty? || body == \"null\"\n      if supports_format?\n        parse_supported_format\n      else\n        body\n      end\n    end\n\n    protected\n\n    def xml\n      MultiXml.parse(body)\n    end\n\n    def json\n      # https://github.com/sferik/rails/commit/5e62670131dfa1718eaf21ff8dd3371395a5f1cc\n      if MultiJson.respond_to?(:adapter)\n        MultiJson.load(body)\n      else\n        MultiJson.decode(body)\n      end\n    end\n\n    def yaml\n      YAML.load(body)\n    end\n\n    def html\n      body\n    end\n\n    def plain\n      body\n    end\n\n    def supports_format?\n      self.class.supports_format?(format)\n    end\n\n    def parse_supported_format\n      send(format)\n    rescue NoMethodError => e\n      raise NotImplementedError, \"#{self.class.name} has not implemented a parsing method for the #{format.inspect} format.\", e.backtrace\n    end\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "lib/httparty/parser.rb",
+      "status": "modified",
+      "additions": 7,
+      "deletions": 1,
+      "patch": "@@ -1,5 +1,5 @@\n module HTTParty\n-  # The default parser used by HTTParty, supports xml, json, html, and\n+  # The default parser used by HTTParty, supports xml, json, html, yaml, and\n   # plain text.\n   #\n   # == Custom Parsers\n@@ -45,6 +45,8 @@\n       'application/javascript' => :json,\n       'text/javascript'        => :json,\n       'text/html'              => :html,\n+      'application/x-yaml'     => :yaml,\n+      'text/yaml'              => :yaml,\n       'text/plain'             => :plain\n     }\n \n@@ -118,6 +120,10 @@\n       end\n     end\n \n+    def yaml\n+      YAML.load(body)\n+    end\n+\n     def html\n       body\n     end\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/httparty/parser.rb",
+      "line_start": 48,
+      "line_end": 49,
+      "locations": [
+        {
+          "file_path": "lib/httparty/parser.rb",
+          "line_start": 48,
+          "line_end": 49
+        },
+        {
+          "file_path": "lib/httparty/parser.rb",
+          "line_start": 123,
+          "line_end": 126
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "HTTParty does not restrict casts of string values",
+      "cwe": "CWE-74",
+      "why": "parses yaml responses with YAML.load, allowing arbitrary object instantiation from server content"
+    }
+  ]
+}

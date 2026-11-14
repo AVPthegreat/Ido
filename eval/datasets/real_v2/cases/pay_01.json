@@ -1,0 +1,52 @@
+{
+  "case_id": "pay_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Improper Neutralization of Script-Related HTML Tags in a Web Page (Basic XSS) in",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/pay-rails/pay/commit/5d6283a24062bd272a524ec48415f536a67ad57f (GHSA-cqf3-vpx7-rxhw, CVE-2023-30614); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "pay-rails/pay",
+    "commit_url": "https://github.com/pay-rails/pay/commit/5d6283a24062bd272a524ec48415f536a67ad57f",
+    "advisory": "GHSA-cqf3-vpx7-rxhw",
+    "cve": "CVE-2023-30614",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update payments_controller.rb",
+  "pr_description": "",
+  "base_files": {
+    "app/controllers/pay/payments_controller.rb": "module Pay\n  class PaymentsController < ApplicationController\n    layout \"pay/application\"\n\n    before_action :set_redirect_to\n\n    def show\n      @payment = Payment.from_id(params[:id])\n    end\n\n    private\n\n    # Ensure the back parameter is a valid path\n    # This safely handles XSS or external redirects\n    def set_redirect_to\n      @redirect_to = URI.parse(params[:back].to_s).path || root_path\n    end\n  end\nend\n"
+  },
+  "head_files": {
+    "app/controllers/pay/payments_controller.rb": "module Pay\n  class PaymentsController < ApplicationController\n    layout \"pay/application\"\n\n    def show\n      @redirect_to = params[:back].presence || root_path\n      @payment = Payment.from_id(params[:id])\n    end\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "app/controllers/pay/payments_controller.rb",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 10,
+      "patch": "@@ -2,18 +2,9 @@\n   class PaymentsController < ApplicationController\n     layout \"pay/application\"\n \n-    before_action :set_redirect_to\n-\n     def show\n+      @redirect_to = params[:back].presence || root_path\n       @payment = Payment.from_id(params[:id])\n-    end\n-\n-    private\n-\n-    # Ensure the back parameter is a valid path\n-    # This safely handles XSS or external redirects\n-    def set_redirect_to\n-      @redirect_to = URI.parse(params[:back].to_s).path || root_path\n     end\n   end\n end\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "app/controllers/pay/payments_controller.rb",
+      "line_start": 6,
+      "line_end": 6,
+      "locations": [
+        {
+          "file_path": "app/controllers/pay/payments_controller.rb",
+          "line_start": 6,
+          "line_end": 6
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Improper Neutralization of Script-Related HTML Tags in a Web Page (Basic XSS) in",
+      "cwe": "CWE-79",
+      "why": "uses the raw back param as the redirect link, allowing javascript: XSS and external redirects"
+    }
+  ]
+}

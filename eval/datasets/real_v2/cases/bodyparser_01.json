@@ -1,0 +1,52 @@
+{
+  "case_id": "bodyparser_01",
+  "group": "error-handling",
+  "split": "tuning",
+  "bug_type": "body-parser vulnerable to Denial of Service via trailing bytes after a compresse",
+  "language": "javascript",
+  "provenance": "real-world: https://github.com/expressjs/body-parser/commit/1260c3845f54502a05a87594f09a334786bb34d7 (GHSA-27r3-jxmh-p828, CVE-2026-111181); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "expressjs/body-parser",
+    "commit_url": "https://github.com/expressjs/body-parser/commit/1260c3845f54502a05a87594f09a334786bb34d7",
+    "advisory": "GHSA-27r3-jxmh-p828",
+    "cve": "CVE-2026-111181",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update read.js",
+  "pr_description": "",
+  "base_files": {
+    "lib/read.js": "var createError = require('http-errors')\nvar destroy = require('destroy')\nvar getBody = require('raw-body')\nvar iconv = require('iconv-lite')\nvar onFinished = require('on-finished')\nvar unpipe = require('unpipe')\nvar zlib = require('zlib')\n\n/**\n * Module exports.\n */\n\nmodule.exports = read\n\n/**\n * Read a request into a buffer and parse.\n *\n * @param {object} req\n * @param {object} res\n * @param {function} next\n * @param {function} parse\n * @param {function} debug\n * @param {object} options\n * @private\n */\n\nfunction read (req, res, next, parse, debug, options) {\n  var length\n  var opts = options\n  var stream\n\n  // flag as parsed\n  req._body = true\n\n  // read options\n  var encoding = opts.encoding !== null\n    ? opts.encoding\n    : null\n  var verify = opts.verify\n\n  // assert charset is supported before creating the decompression stream, so a\n  // 415 cannot leave a decoder piped with no error listener\n  if (verify && encoding !== null && !iconv.encodingExists(encoding)) {\n    return next(createError(415, 'unsupported charset \"' + encoding.toUpperCase() + '\"', {\n      charset: encoding.toLowerCase(),\n      type: 'charset.unsupported'\n    }))\n  }\n\n  try {\n    // get the content stream\n    stream = contentstream(req, debug, opts.inflate)\n    length = stream.length\n    stream.length = undefined\n  } catch (err) {\n    return next(err)\n  }\n\n  // set raw-body options\n  opts.length = length\n  opts.encoding = verify\n    ? null\n    : encoding\n\n  // read body\n  debug('read body')\n  getBody(stream, opts, function (error, body) {\n    if (error) {\n      var _error\n\n      if (error.type === 'encoding.unsupported') {\n        // echo back charset\n        _error = createError(415, 'unsupported charset \"' + encoding.toUpperCase() + '\"', {\n          charset: encoding.toLowerCase(),\n          type: 'charset.unsupported'\n        })\n      } else {\n        // set status code on error\n        _error = createError(400, error)\n      }\n\n      // unpipe from stream and destroy\n      if (stream !== req) {\n        unpipe(req)\n        destroy(stream, true)\n      }\n\n      // read off entire request\n      dump(req, function onfinished () {\n        next(createError(400, _error))\n      })\n      return\n    }\n\n    // detach and destroy the decompression stream to avoid\n    // decompression errors on the finished stream\n    if (stream !== req) {\n      // only detach the decompression stream, keep other consumers piped\n      if (typeof req.unpipe === 'function') {\n        req.unpipe(stream)\n      } else {\n        // Node.js 0.8 streams have no unpipe(dest)\n        unpipe(req)\n      }\n      stream.on('error', function () {})\n      destroy(stream, true)\n\n      // consume any remaining bytes so the HTTP request can finish\n      req.resume()\n    }\n\n    // verify\n    if (verify) {\n      try {\n        debug('verify body')\n        verify(req, res, body, encoding)\n      } catch (err) {\n        next(createError(403, err, {\n          body: body,\n          type: err.type || 'entity.verify.failed'\n        }))\n        return\n      }\n    }\n\n    // parse\n    var str = body\n    try {\n      debug('parse body')\n      str = typeof body !== 'string' && encoding !== null\n        ? iconv.decode(body, encoding)\n        : body\n      req.body = parse(str)\n    } catch (err) {\n      next(createError(400, err, {\n        body: str,\n        type: err.type || 'entity.parse.failed'\n      }))\n      return\n    }\n\n    next()\n  })\n}\n\n/**\n * Get the content stream of the request.\n *\n * @param {object} req\n"
+  },
+  "head_files": {
+    "lib/read.js": "var createError = require('http-errors')\nvar destroy = require('destroy')\nvar getBody = require('raw-body')\nvar iconv = require('iconv-lite')\nvar onFinished = require('on-finished')\nvar unpipe = require('unpipe')\nvar zlib = require('zlib')\n\n/**\n * Module exports.\n */\n\nmodule.exports = read\n\n/**\n * Read a request into a buffer and parse.\n *\n * @param {object} req\n * @param {object} res\n * @param {function} next\n * @param {function} parse\n * @param {function} debug\n * @param {object} options\n * @private\n */\n\nfunction read (req, res, next, parse, debug, options) {\n  var length\n  var opts = options\n  var stream\n\n  // flag as parsed\n  req._body = true\n\n  // read options\n  var encoding = opts.encoding !== null\n    ? opts.encoding\n    : null\n  var verify = opts.verify\n\n  try {\n    // get the content stream\n    stream = contentstream(req, debug, opts.inflate)\n    length = stream.length\n    stream.length = undefined\n  } catch (err) {\n    return next(err)\n  }\n\n  // set raw-body options\n  opts.length = length\n  opts.encoding = verify\n    ? null\n    : encoding\n\n  // assert charset is supported\n  if (opts.encoding === null && encoding !== null && !iconv.encodingExists(encoding)) {\n    return next(createError(415, 'unsupported charset \"' + encoding.toUpperCase() + '\"', {\n      charset: encoding.toLowerCase(),\n      type: 'charset.unsupported'\n    }))\n  }\n\n  // read body\n  debug('read body')\n  getBody(stream, opts, function (error, body) {\n    if (error) {\n      var _error\n\n      if (error.type === 'encoding.unsupported') {\n        // echo back charset\n        _error = createError(415, 'unsupported charset \"' + encoding.toUpperCase() + '\"', {\n          charset: encoding.toLowerCase(),\n          type: 'charset.unsupported'\n        })\n      } else {\n        // set status code on error\n        _error = createError(400, error)\n      }\n\n      // unpipe from stream and destroy\n      if (stream !== req) {\n        unpipe(req)\n        destroy(stream, true)\n      }\n\n      // read off entire request\n      dump(req, function onfinished () {\n        next(createError(400, _error))\n      })\n      return\n    }\n\n    // verify\n    if (verify) {\n      try {\n        debug('verify body')\n        verify(req, res, body, encoding)\n      } catch (err) {\n        next(createError(403, err, {\n          body: body,\n          type: err.type || 'entity.verify.failed'\n        }))\n        return\n      }\n    }\n\n    // parse\n    var str = body\n    try {\n      debug('parse body')\n      str = typeof body !== 'string' && encoding !== null\n        ? iconv.decode(body, encoding)\n        : body\n      req.body = parse(str)\n    } catch (err) {\n      next(createError(400, err, {\n        body: str,\n        type: err.type || 'entity.parse.failed'\n      }))\n      return\n    }\n\n    next()\n  })\n}\n\n/**\n * Get the content stream of the request.\n *\n * @param {object} req\n"
+  },
+  "files": [
+    {
+      "filename": "lib/read.js",
+      "status": "modified",
+      "additions": 8,
+      "deletions": 26,
+      "patch": "@@ -38,15 +38,6 @@\n     : null\n   var verify = opts.verify\n \n-  // assert charset is supported before creating the decompression stream, so a\n-  // 415 cannot leave a decoder piped with no error listener\n-  if (verify && encoding !== null && !iconv.encodingExists(encoding)) {\n-    return next(createError(415, 'unsupported charset \"' + encoding.toUpperCase() + '\"', {\n-      charset: encoding.toLowerCase(),\n-      type: 'charset.unsupported'\n-    }))\n-  }\n-\n   try {\n     // get the content stream\n     stream = contentstream(req, debug, opts.inflate)\n@@ -61,6 +52,14 @@\n   opts.encoding = verify\n     ? null\n     : encoding\n+\n+  // assert charset is supported\n+  if (opts.encoding === null && encoding !== null && !iconv.encodingExists(encoding)) {\n+    return next(createError(415, 'unsupported charset \"' + encoding.toUpperCase() + '\"', {\n+      charset: encoding.toLowerCase(),\n+      type: 'charset.unsupported'\n+    }))\n+  }\n \n   // read body\n   debug('read body')\n@@ -90,23 +89,6 @@\n         next(createError(400, _error))\n       })\n       return\n-    }\n-\n-    // detach and destroy the decompression stream to avoid\n-    // decompression errors on the finished stream\n-    if (stream !== req) {\n-      // only detach the decompression stream, keep other consumers piped\n-      if (typeof req.unpipe === 'function') {\n-        req.unpipe(stream)\n-      } else {\n-        // Node.js 0.8 streams have no unpipe(dest)\n-        unpipe(req)\n-      }\n-      stream.on('error', function () {})\n-      destroy(stream, true)\n-\n-      // consume any remaining bytes so the HTTP request can finish\n-      req.resume()\n     }\n \n     // verify\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/read.js",
+      "line_start": 91,
+      "line_end": 92,
+      "locations": [
+        {
+          "file_path": "lib/read.js",
+          "line_start": 91,
+          "line_end": 92
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "body-parser vulnerable to Denial of Service via trailing bytes after a compresse",
+      "cwe": "CWE-248",
+      "why": "after reading leaves the decompression stream piped with no error listener, so trailing bytes raise an uncaught error and crash"
+    }
+  ]
+}

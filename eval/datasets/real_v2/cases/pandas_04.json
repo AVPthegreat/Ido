@@ -1,0 +1,53 @@
+{
+  "case_id": "pandas_04",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "BUG: drop with a bytes or __getitem__-only label (GH#11740)",
+  "language": "python",
+  "provenance": "real-world: https://github.com/pandas-dev/pandas/commit/f3ac88afebf835ad00f96ec1196045c794234f43 (bug-fix PR https://github.com/pandas-dev/pandas/pull/72039); reversed fix (head = the code before the fix); license BSD-3-Clause; excerpt",
+  "source": {
+    "repo": "pandas-dev/pandas",
+    "commit_url": "https://github.com/pandas-dev/pandas/commit/f3ac88afebf835ad00f96ec1196045c794234f43",
+    "advisory": null,
+    "cve": null,
+    "license": "BSD-3-Clause",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/pandas-dev/pandas/pull/72039"
+  },
+  "pr_title": "Update common.py",
+  "pr_description": "",
+  "base_files": {
+    "pandas/core/common.py": "        result = np.asarray(values, dtype=dtype)\n    except ValueError:\n        # Using try/except since it's more performant than checking is_list_like\n        # over each element\n        # error: Argument 1 to \"construct_1d_object_array_from_listlike\"\n        # has incompatible type \"Iterable[Any]\"; expected \"Sized\"\n        return construct_1d_object_array_from_listlike(values)  # type: ignore[arg-type]\n\n    if issubclass(result.dtype.type, str):\n        result = np.asarray(values, dtype=object)\n\n    if result.ndim == 2 or (\n        # nested tuples, GH#43780\n        result.ndim > 2\n        and isinstance(values, (list, tuple))\n        and isinstance(values[0], tuple)\n        and (dtype is None or is_object_dtype(dtype))\n    ):\n        # Avoid building an array of arrays:\n        values = [tuple(x) for x in values]\n        result = construct_1d_object_array_from_listlike(values)\n\n    return result\n\n\ndef index_labels_to_array(\n    labels: np.ndarray | Iterable[Any], dtype: NpDtype | None = None\n) -> np.ndarray:\n    \"\"\"\n    Transform label or iterable of labels to array, for use in Index.\n\n    Parameters\n    ----------\n    dtype : dtype\n        If specified, use as dtype of the resulting array, otherwise infer.\n\n    Returns\n    -------\n    array\n    \"\"\"\n    if isinstance(labels, tuple) or not lib.is_list_like(labels):\n        if dtype is None and not isinstance(labels, tuple):\n            rlabels = asarray_tuplesafe([labels])\n            if rlabels.ndim == 1 and rlabels.dtype != object:\n                return rlabels\n        # don't let numpy unpack a sequence-like label, e.g. an Enum class\n        return construct_1d_object_array_from_listlike([labels])\n    elif not isinstance(labels, (list, np.ndarray)):\n        labels = list(labels)\n\n    return asarray_tuplesafe(labels, dtype=dtype)\n\n\ndef maybe_make_list(obj: Any) -> list[Any] | tuple[Any, ...] | None:\n    if obj is not None and not isinstance(obj, (tuple, list)):\n        return [obj]\n    return obj\n\n\ndef maybe_iterable_to_list(obj: Iterable[T] | T) -> Collection[T] | T:\n    \"\"\"\n    If obj is Iterable but not list-like, consume into list.\n    \"\"\"\n    if isinstance(obj, abc.Iterable) and not isinstance(obj, abc.Sized):\n        return list(obj)\n    obj = cast(\"Collection[T] | T\", obj)\n    return obj\n\n\ndef is_null_slice(obj: object) -> bool:\n    \"\"\"\n    We have a null slice.\n    \"\"\"\n    return (\n        isinstance(obj, slice)\n        and obj.start is None\n        and obj.stop is None\n        and obj.step is None\n    )\n\n\ndef is_empty_slice(obj: object) -> bool:\n    \"\"\"\n    We have an empty slice, e.g. no values are selected.\n    \"\"\"\n    return (\n        isinstance(obj, slice)\n        and obj.start is not None\n        and obj.stop is not None\n        and obj.start == obj.stop\n    )\n"
+  },
+  "head_files": {
+    "pandas/core/common.py": "        result = np.asarray(values, dtype=dtype)\n    except ValueError:\n        # Using try/except since it's more performant than checking is_list_like\n        # over each element\n        # error: Argument 1 to \"construct_1d_object_array_from_listlike\"\n        # has incompatible type \"Iterable[Any]\"; expected \"Sized\"\n        return construct_1d_object_array_from_listlike(values)  # type: ignore[arg-type]\n\n    if issubclass(result.dtype.type, str):\n        result = np.asarray(values, dtype=object)\n\n    if result.ndim == 2 or (\n        # nested tuples, GH#43780\n        result.ndim > 2\n        and isinstance(values, (list, tuple))\n        and isinstance(values[0], tuple)\n        and (dtype is None or is_object_dtype(dtype))\n    ):\n        # Avoid building an array of arrays:\n        values = [tuple(x) for x in values]\n        result = construct_1d_object_array_from_listlike(values)\n\n    return result\n\n\ndef index_labels_to_array(\n    labels: np.ndarray | Iterable[Any], dtype: NpDtype | None = None\n) -> np.ndarray:\n    \"\"\"\n    Transform label or iterable of labels to array, for use in Index.\n\n    Parameters\n    ----------\n    dtype : dtype\n        If specified, use as dtype of the resulting array, otherwise infer.\n\n    Returns\n    -------\n    array\n    \"\"\"\n    if isinstance(labels, (str, tuple)):\n        labels = [labels]\n\n    if not isinstance(labels, (list, np.ndarray)):\n        try:\n            labels = list(labels)\n        except TypeError:  # non-iterable\n            labels = [labels]\n\n    rlabels = asarray_tuplesafe(labels, dtype=dtype)\n\n    return rlabels\n\n\ndef maybe_make_list(obj: Any) -> list[Any] | tuple[Any, ...] | None:\n    if obj is not None and not isinstance(obj, (tuple, list)):\n        return [obj]\n    return obj\n\n\ndef maybe_iterable_to_list(obj: Iterable[T] | T) -> Collection[T] | T:\n    \"\"\"\n    If obj is Iterable but not list-like, consume into list.\n    \"\"\"\n    if isinstance(obj, abc.Iterable) and not isinstance(obj, abc.Sized):\n        return list(obj)\n    obj = cast(\"Collection[T] | T\", obj)\n    return obj\n\n\ndef is_null_slice(obj: object) -> bool:\n    \"\"\"\n    We have a null slice.\n    \"\"\"\n    return (\n        isinstance(obj, slice)\n        and obj.start is None\n        and obj.stop is None\n        and obj.step is None\n    )\n\n\ndef is_empty_slice(obj: object) -> bool:\n    \"\"\"\n    We have an empty slice, e.g. no values are selected.\n    \"\"\"\n    return (\n        isinstance(obj, slice)\n        and obj.start is not None\n        and obj.stop is not None\n        and obj.start == obj.stop\n    )\n"
+  },
+  "files": [
+    {
+      "filename": "pandas/core/common.py",
+      "status": "modified",
+      "additions": 11,
+      "deletions": 10,
+      "patch": "@@ -38,17 +38,18 @@\n     -------\n     array\n     \"\"\"\n-    if isinstance(labels, tuple) or not lib.is_list_like(labels):\n-        if dtype is None and not isinstance(labels, tuple):\n-            rlabels = asarray_tuplesafe([labels])\n-            if rlabels.ndim == 1 and rlabels.dtype != object:\n-                return rlabels\n-        # don't let numpy unpack a sequence-like label, e.g. an Enum class\n-        return construct_1d_object_array_from_listlike([labels])\n-    elif not isinstance(labels, (list, np.ndarray)):\n-        labels = list(labels)\n+    if isinstance(labels, (str, tuple)):\n+        labels = [labels]\n \n-    return asarray_tuplesafe(labels, dtype=dtype)\n+    if not isinstance(labels, (list, np.ndarray)):\n+        try:\n+            labels = list(labels)\n+        except TypeError:  # non-iterable\n+            labels = [labels]\n+\n+    rlabels = asarray_tuplesafe(labels, dtype=dtype)\n+\n+    return rlabels\n \n \n def maybe_make_list(obj: Any) -> list[Any] | tuple[Any, ...] | None:\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "pandas/core/common.py",
+      "line_start": 41,
+      "line_end": 52,
+      "locations": [
+        {
+          "file_path": "pandas/core/common.py",
+          "line_start": 41,
+          "line_end": 52
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "BUG: drop with a bytes or __getitem__-only label (GH#11740)",
+      "cwe": null,
+      "why": "iterates any list()-able label, so a bytes label drops its byte values and a __getitem__-only object drops nothing"
+    }
+  ]
+}

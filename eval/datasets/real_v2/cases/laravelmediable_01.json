@@ -1,0 +1,52 @@
+{
+  "case_id": "laravelmediable_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Laravel-Mediable: path traversal vulnerability in the File::sanitizePath()",
+  "language": "php",
+  "provenance": "real-world: https://github.com/plank/laravel-mediable/commit/6d1e7fb39922fdfb3b2d120e13f4eb2e653ae082 (GHSA-xv8g-76mx-2rxc, CVE-2026-49970); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "plank/laravel-mediable",
+    "commit_url": "https://github.com/plank/laravel-mediable/commit/6d1e7fb39922fdfb3b2d120e13f4eb2e653ae082",
+    "advisory": "GHSA-xv8g-76mx-2rxc",
+    "cve": "CVE-2026-49970",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update File.php",
+  "pr_description": "",
+  "base_files": {
+    "src/Helpers/File.php": "<?php\ndeclare(strict_types=1);\n\nnamespace Plank\\Mediable\\Helpers;\n\nuse Illuminate\\Support\\Facades\\App;\nuse Illuminate\\Support\\Str;\nuse Symfony\\Component\\HttpFoundation\\File\\MimeType\\ExtensionGuesser;\nuse Symfony\\Component\\Mime\\MimeTypes;\n\nclass File\n{\n    /**\n     * Get the directory name of path, trimming unnecessary `.` and `/` characters.\n     * @param  string $path\n     * @return string\n     */\n    public static function cleanDirname(string $path): string\n    {\n        $dirname = pathinfo($path, PATHINFO_DIRNAME);\n        if ($dirname == '.') {\n            return '';\n        }\n\n        return trim($dirname, '/');\n    }\n\n    /**\n     * Remove any disallowed characters from a directory value.\n     * @param  string $path\n     * @return string\n     */\n    public static function sanitizePath(string $path, ?string $language = null): string\n    {\n        $language = $language ?: App::currentLocale();\n        $ascii    = Str::ascii($path, $language);\n        $ascii    = str_replace('\\\\', '/', $ascii);\n        $segments = explode('/', $ascii);\n        $safe     = [];\n        foreach ($segments as $segment) {\n            if ($segment === '..' || $segment === '.' || $segment === '') {\n                continue;\n            }\n            $safe[] = trim(preg_replace('/[^a-zA-Z0-9\\-_%]+/', '-', $segment), '-');\n        }\n        return implode('/', array_filter($safe));\n    }\n\n    /**\n     * Remove any disallowed characters from a filename.\n     * @param  string $file\n     * @return string\n     */\n    public static function sanitizeFileName(string $file, ?string $language = null): string\n    {\n        $language = $language ?: App::currentLocale();\n        return trim(\n            preg_replace(\n                '/[^a-zA-Z0-9\\-_.%]+/',\n                '-',\n                Str::ascii($file, $language)\n            ),\n            '-'\n        );\n    }\n\n    /**\n     * Generate a human-readable byte count string.\n     * @param  int $bytes\n     * @param  int $precision\n     * @return string\n     */\n    public static function readableSize(int $bytes, int $precision = 1): string\n    {\n        static $units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];\n        if ($bytes === 0) {\n            return '0 ' . $units[0];\n        }\n        $exponent = (int)floor(log($bytes, 1024));\n        $value = $bytes / pow(1024, $exponent);\n\n        return round($value, $precision) . ' ' . $units[$exponent];\n    }\n\n    /**\n     * Returns the extension based on the mime type.\n     *\n     * If the mime type is unknown, returns null.\n     *\n     * @param  string $mimeType\n     * @return string|null The guessed extension or null if it cannot be guessed\n     *\n     * @see MimeTypes\n     */\n    public static function guessExtension(string $mimeType): ?string\n    {\n        return MimeTypes::getDefault()->getExtensions($mimeType)[0] ?? null;\n    }\n\n    public static function joinPathComponents(string ...$components): string\n    {\n        $path = '';\n        foreach ($components as $component) {\n            if (empty($component)) {\n                continue;\n            }\n            if (empty($path)) {\n                $path = $component;\n                continue;\n            }\n            $path = rtrim($path, '/') . '/' . ltrim($component, '/');\n        }\n        return $path;\n    }\n"
+  },
+  "head_files": {
+    "src/Helpers/File.php": "<?php\ndeclare(strict_types=1);\n\nnamespace Plank\\Mediable\\Helpers;\n\nuse Illuminate\\Support\\Facades\\App;\nuse Illuminate\\Support\\Str;\nuse Symfony\\Component\\HttpFoundation\\File\\MimeType\\ExtensionGuesser;\nuse Symfony\\Component\\Mime\\MimeTypes;\n\nclass File\n{\n    /**\n     * Get the directory name of path, trimming unnecessary `.` and `/` characters.\n     * @param  string $path\n     * @return string\n     */\n    public static function cleanDirname(string $path): string\n    {\n        $dirname = pathinfo($path, PATHINFO_DIRNAME);\n        if ($dirname == '.') {\n            return '';\n        }\n\n        return trim($dirname, '/');\n    }\n\n    /**\n     * Remove any disallowed characters from a directory value.\n     * @param  string $path\n     * @return string\n     */\n    public static function sanitizePath(string $path, ?string $language = null): string\n    {\n        $language = $language ?: App::currentLocale();\n        return trim(\n            preg_replace(\n                '/[^a-zA-Z0-9-_\\/.%]+/',\n                '-',\n                Str::ascii($path, $language)\n            ),\n            DIRECTORY_SEPARATOR . '-'\n        );\n    }\n\n    /**\n     * Remove any disallowed characters from a filename.\n     * @param  string $file\n     * @return string\n     */\n    public static function sanitizeFileName(string $file, ?string $language = null): string\n    {\n        $language = $language ?: App::currentLocale();\n        return trim(\n            preg_replace(\n                '/[^a-zA-Z0-9\\-_.%]+/',\n                '-',\n                Str::ascii($file, $language)\n            ),\n            '-'\n        );\n    }\n\n    /**\n     * Generate a human-readable byte count string.\n     * @param  int $bytes\n     * @param  int $precision\n     * @return string\n     */\n    public static function readableSize(int $bytes, int $precision = 1): string\n    {\n        static $units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];\n        if ($bytes === 0) {\n            return '0 ' . $units[0];\n        }\n        $exponent = (int)floor(log($bytes, 1024));\n        $value = $bytes / pow(1024, $exponent);\n\n        return round($value, $precision) . ' ' . $units[$exponent];\n    }\n\n    /**\n     * Returns the extension based on the mime type.\n     *\n     * If the mime type is unknown, returns null.\n     *\n     * @param  string $mimeType\n     * @return string|null The guessed extension or null if it cannot be guessed\n     *\n     * @see MimeTypes\n     */\n    public static function guessExtension(string $mimeType): ?string\n    {\n        return MimeTypes::getDefault()->getExtensions($mimeType)[0] ?? null;\n    }\n\n    public static function joinPathComponents(string ...$components): string\n    {\n        $path = '';\n        foreach ($components as $component) {\n            if (empty($component)) {\n                continue;\n            }\n            if (empty($path)) {\n                $path = $component;\n                continue;\n            }\n            $path = rtrim($path, '/') . '/' . ltrim($component, '/');\n        }\n        return $path;\n    }\n"
+  },
+  "files": [
+    {
+      "filename": "src/Helpers/File.php",
+      "status": "modified",
+      "additions": 8,
+      "deletions": 11,
+      "patch": "@@ -33,17 +33,14 @@\n     public static function sanitizePath(string $path, ?string $language = null): string\n     {\n         $language = $language ?: App::currentLocale();\n-        $ascii    = Str::ascii($path, $language);\n-        $ascii    = str_replace('\\\\', '/', $ascii);\n-        $segments = explode('/', $ascii);\n-        $safe     = [];\n-        foreach ($segments as $segment) {\n-            if ($segment === '..' || $segment === '.' || $segment === '') {\n-                continue;\n-            }\n-            $safe[] = trim(preg_replace('/[^a-zA-Z0-9\\-_%]+/', '-', $segment), '-');\n-        }\n-        return implode('/', array_filter($safe));\n+        return trim(\n+            preg_replace(\n+                '/[^a-zA-Z0-9-_\\/.%]+/',\n+                '-',\n+                Str::ascii($path, $language)\n+            ),\n+            DIRECTORY_SEPARATOR . '-'\n+        );\n     }\n \n     /**\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/Helpers/File.php",
+      "line_start": 36,
+      "line_end": 43,
+      "locations": [
+        {
+          "file_path": "src/Helpers/File.php",
+          "line_start": 36,
+          "line_end": 43
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Laravel-Mediable: path traversal vulnerability in the File::sanitizePath()",
+      "cwe": "CWE-22",
+      "why": "keeps '.' and '/' in the sanitized path, so ../ segments survive and allow path traversal"
+    }
+  ]
+}

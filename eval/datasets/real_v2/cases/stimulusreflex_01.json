@@ -1,0 +1,52 @@
+{
+  "case_id": "stimulusreflex_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "StimulusReflex arbitrary method call",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/stimulusreflex/stimulus_reflex/commit/538582d240439aab76066c72335ea92096cd0c7f (GHSA-f78j-4w3g-4q65, CVE-2024-28121); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "stimulusreflex/stimulus_reflex",
+    "commit_url": "https://github.com/stimulusreflex/stimulus_reflex/commit/538582d240439aab76066c72335ea92096cd0c7f",
+    "advisory": "GHSA-f78j-4w3g-4q65",
+    "cve": "CVE-2024-28121",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update reflex_factory.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/stimulus_reflex/reflex_factory.rb": "# frozen_string_literal: true\n\nclass StimulusReflex::ReflexFactory\n  attr_reader :channel, :data\n\n  delegate :reflex_name, :method_name, to: :data\n\n  def initialize(channel, data)\n    @channel = channel\n    @data = StimulusReflex::ReflexData.new(data)\n  end\n\n  def call\n    verify_method_name!\n    reflex_class.new(channel, reflex_data: data)\n  end\n\n  private\n\n  def verify_method_name!\n    return if default_reflex?\n\n    argument_error = ArgumentError.new(\"Reflex method '#{method_name}' is not defined on class '#{reflex_name}' or on any of its ancestors\")\n\n    if reflex_method.nil?\n      raise argument_error\n    end\n\n    if !safe_ancestors.include?(reflex_method.owner)\n      raise argument_error\n    end\n  end\n\n  def reflex_class\n    @reflex_class ||= reflex_name.constantize.tap do |klass|\n      unless klass.ancestors.include?(StimulusReflex::Reflex)\n        raise ArgumentError.new(\"#{reflex_name} is not a StimulusReflex::Reflex\")\n      end\n    end\n  end\n\n  def reflex_method\n    if reflex_class.public_instance_methods.include?(method_name.to_sym)\n      reflex_class.public_instance_method(method_name)\n    end\n  end\n\n  def default_reflex?\n    method_name == \"default_reflex\" && reflex_method.owner == ::StimulusReflex::Reflex\n  end\n\n  def safe_ancestors\n    # We want to include every class and module up to the `StimulusReflex::Reflex` class,\n    # but not the StimulusReflex::Reflex itself\n    reflex_class_index = reflex_class.ancestors.index(StimulusReflex::Reflex) - 1\n\n    reflex_class.ancestors.to(reflex_class_index)\n  end\nend\n"
+  },
+  "head_files": {
+    "lib/stimulus_reflex/reflex_factory.rb": "# frozen_string_literal: true\n\nclass StimulusReflex::ReflexFactory\n  attr_reader :channel, :data\n\n  delegate :reflex_name, to: :data\n\n  def initialize(channel, data)\n    @channel = channel\n    @data = StimulusReflex::ReflexData.new(data)\n  end\n\n  def call\n    reflex_class.new(channel, reflex_data: data)\n  end\n\n  private\n\n  def reflex_class\n    reflex_name.constantize.tap do |klass|\n      unless klass.ancestors.include?(StimulusReflex::Reflex)\n        raise ArgumentError.new(\"#{reflex_name} is not a StimulusReflex::Reflex\")\n      end\n    end\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "lib/stimulus_reflex/reflex_factory.rb",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 35,
+      "patch": "@@ -3,7 +3,7 @@\n class StimulusReflex::ReflexFactory\n   attr_reader :channel, :data\n \n-  delegate :reflex_name, :method_name, to: :data\n+  delegate :reflex_name, to: :data\n \n   def initialize(channel, data)\n     @channel = channel\n@@ -11,49 +11,16 @@\n   end\n \n   def call\n-    verify_method_name!\n     reflex_class.new(channel, reflex_data: data)\n   end\n \n   private\n \n-  def verify_method_name!\n-    return if default_reflex?\n-\n-    argument_error = ArgumentError.new(\"Reflex method '#{method_name}' is not defined on class '#{reflex_name}' or on any of its ancestors\")\n-\n-    if reflex_method.nil?\n-      raise argument_error\n-    end\n-\n-    if !safe_ancestors.include?(reflex_method.owner)\n-      raise argument_error\n-    end\n-  end\n-\n   def reflex_class\n-    @reflex_class ||= reflex_name.constantize.tap do |klass|\n+    reflex_name.constantize.tap do |klass|\n       unless klass.ancestors.include?(StimulusReflex::Reflex)\n         raise ArgumentError.new(\"#{reflex_name} is not a StimulusReflex::Reflex\")\n       end\n     end\n   end\n-\n-  def reflex_method\n-    if reflex_class.public_instance_methods.include?(method_name.to_sym)\n-      reflex_class.public_instance_method(method_name)\n-    end\n-  end\n-\n-  def default_reflex?\n-    method_name == \"default_reflex\" && reflex_method.owner == ::StimulusReflex::Reflex\n-  end\n-\n-  def safe_ancestors\n-    # We want to include every class and module up to the `StimulusReflex::Reflex` class,\n-    # but not the StimulusReflex::Reflex itself\n-    reflex_class_index = reflex_class.ancestors.index(StimulusReflex::Reflex) - 1\n-\n-    reflex_class.ancestors.to(reflex_class_index)\n-  end\n end\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/stimulus_reflex/reflex_factory.rb",
+      "line_start": 13,
+      "line_end": 14,
+      "locations": [
+        {
+          "file_path": "lib/stimulus_reflex/reflex_factory.rb",
+          "line_start": 13,
+          "line_end": 14
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "StimulusReflex arbitrary method call",
+      "cwe": "CWE-470",
+      "why": "instantiates the reflex without verifying the requested method is defined on the reflex class, allowing arbitrary public method calls"
+    }
+  ]
+}

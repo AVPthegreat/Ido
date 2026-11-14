@@ -1,0 +1,53 @@
+{
+  "case_id": "etcd_01",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "etcdserver: watch stream got closed if one watch request is not permitted",
+  "language": "go",
+  "provenance": "real-world: https://github.com/etcd-io/etcd/commit/22e1baddcbc9e1eee7489409e5c80b0d21b4f663 (bug-fix PR https://github.com/etcd-io/etcd/pull/11754); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "etcd-io/etcd",
+    "commit_url": "https://github.com/etcd-io/etcd/commit/22e1baddcbc9e1eee7489409e5c80b0d21b4f663",
+    "advisory": null,
+    "cve": null,
+    "license": "Apache-2.0",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/etcd-io/etcd/pull/11754"
+  },
+  "pr_title": "Update watch.go",
+  "pr_description": "",
+  "base_files": {
+    "etcdserver/api/v3rpc/watch.go": "func (sws *serverWatchStream) recvLoop() error {\n\tfor {\n\t\treq, err := sws.gRPCStream.Recv()\n\t\tif err == io.EOF {\n\t\t\treturn nil\n\t\t}\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\n\t\tswitch uv := req.RequestUnion.(type) {\n\t\tcase *pb.WatchRequest_CreateRequest:\n\t\t\tif uv.CreateRequest == nil {\n\t\t\t\tbreak\n\t\t\t}\n\n\t\t\tcreq := uv.CreateRequest\n\t\t\tif len(creq.Key) == 0 {\n\t\t\t\t// \\x00 is the smallest key\n\t\t\t\tcreq.Key = []byte{0}\n\t\t\t}\n\t\t\tif len(creq.RangeEnd) == 0 {\n\t\t\t\t// force nil since watchstream.Watch distinguishes\n\t\t\t\t// between nil and []byte{} for single key / >=\n\t\t\t\tcreq.RangeEnd = nil\n\t\t\t}\n\t\t\tif len(creq.RangeEnd) == 1 && creq.RangeEnd[0] == 0 {\n\t\t\t\t// support  >= key queries\n\t\t\t\tcreq.RangeEnd = []byte{}\n\t\t\t}\n\n\t\t\tif !sws.isWatchPermitted(creq) {\n\t\t\t\twr := &pb.WatchResponse{\n\t\t\t\t\tHeader:       sws.newResponseHeader(sws.watchStream.Rev()),\n\t\t\t\t\tWatchId:      creq.WatchId,\n\t\t\t\t\tCanceled:     true,\n\t\t\t\t\tCreated:      true,\n\t\t\t\t\tCancelReason: rpctypes.ErrGRPCPermissionDenied.Error(),\n\t\t\t\t}\n\n\t\t\t\tselect {\n\t\t\t\tcase sws.ctrlStream <- wr:\n\t\t\t\t\tcontinue\n\t\t\t\tcase <-sws.closec:\n\t\t\t\t\treturn nil\n\t\t\t\t}\n\t\t\t}\n\n\t\t\tfilters := FiltersFromRequest(creq)\n\n\t\t\twsrev := sws.watchStream.Rev()\n\t\t\trev := creq.StartRevision\n\t\t\tif rev == 0 {\n\t\t\t\trev = wsrev + 1\n\t\t\t}\n\t\t\tid, err := sws.watchStream.Watch(mvcc.WatchID(creq.WatchId), creq.Key, creq.RangeEnd, rev, filters...)\n\t\t\tif err == nil {\n\t\t\t\tsws.mu.Lock()\n\t\t\t\tif creq.ProgressNotify {\n\t\t\t\t\tsws.progress[id] = true\n\t\t\t\t}\n\t\t\t\tif creq.PrevKv {\n\t\t\t\t\tsws.prevKV[id] = true\n\t\t\t\t}\n\t\t\t\tif creq.Fragment {\n\t\t\t\t\tsws.fragment[id] = true\n\t\t\t\t}\n\t\t\t\tsws.mu.Unlock()\n\t\t\t}\n\t\t\twr := &pb.WatchResponse{\n\t\t\t\tHeader:   sws.newResponseHeader(wsrev),\n\t\t\t\tWatchId:  int64(id),\n\t\t\t\tCreated:  true,\n\t\t\t\tCanceled: err != nil,\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\twr.CancelReason = err.Error()\n\t\t\t}\n\t\t\tselect {\n\t\t\tcase sws.ctrlStream <- wr:\n\t\t\tcase <-sws.closec:\n\t\t\t\treturn nil\n\t\t\t}\n\n\t\tcase *pb.WatchRequest_CancelRequest:\n\t\t\tif uv.CancelRequest != nil {\n\t\t\t\tid := uv.CancelRequest.WatchId\n\t\t\t\terr := sws.watchStream.Cancel(mvcc.WatchID(id))\n\t\t\t\tif err == nil {\n\t\t\t\t\tsws.ctrlStream <- &pb.WatchResponse{\n\t\t\t\t\t\tHeader:   sws.newResponseHeader(sws.watchStream.Rev()),\n\t\t\t\t\t\tWatchId:  id,\n\t\t\t\t\t\tCanceled: true,\n\t\t\t\t\t}\n\t\t\t\t\tsws.mu.Lock()\n\t\t\t\t\tdelete(sws.progress, mvcc.WatchID(id))\n\t\t\t\t\tdelete(sws.prevKV, mvcc.WatchID(id))\n\t\t\t\t\tdelete(sws.fragment, mvcc.WatchID(id))\n\t\t\t\t\tsws.mu.Unlock()\n\t\t\t\t}\n\t\t\t}\n\t\tcase *pb.WatchRequest_ProgressRequest:\n\t\t\tif uv.ProgressRequest != nil {\n\t\t\t\tsws.ctrlStream <- &pb.WatchResponse{\n\t\t\t\t\tHeader:  sws.newResponseHeader(sws.watchStream.Rev()),\n\t\t\t\t\tWatchId: -1, // response is not associated with any WatchId and will be broadcast to all watch channels\n\t\t\t\t}\n\t\t\t}\n\t\tdefault:\n\t\t\t// we probably should not shutdown the entire stream when\n\t\t\t// receive an valid command.\n\t\t\t// so just do nothing instead.\n\t\t\tcontinue\n\t\t}\n\t}\n"
+  },
+  "head_files": {
+    "etcdserver/api/v3rpc/watch.go": "func (sws *serverWatchStream) recvLoop() error {\n\tfor {\n\t\treq, err := sws.gRPCStream.Recv()\n\t\tif err == io.EOF {\n\t\t\treturn nil\n\t\t}\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\n\t\tswitch uv := req.RequestUnion.(type) {\n\t\tcase *pb.WatchRequest_CreateRequest:\n\t\t\tif uv.CreateRequest == nil {\n\t\t\t\tbreak\n\t\t\t}\n\n\t\t\tcreq := uv.CreateRequest\n\t\t\tif len(creq.Key) == 0 {\n\t\t\t\t// \\x00 is the smallest key\n\t\t\t\tcreq.Key = []byte{0}\n\t\t\t}\n\t\t\tif len(creq.RangeEnd) == 0 {\n\t\t\t\t// force nil since watchstream.Watch distinguishes\n\t\t\t\t// between nil and []byte{} for single key / >=\n\t\t\t\tcreq.RangeEnd = nil\n\t\t\t}\n\t\t\tif len(creq.RangeEnd) == 1 && creq.RangeEnd[0] == 0 {\n\t\t\t\t// support  >= key queries\n\t\t\t\tcreq.RangeEnd = []byte{}\n\t\t\t}\n\n\t\t\tif !sws.isWatchPermitted(creq) {\n\t\t\t\twr := &pb.WatchResponse{\n\t\t\t\t\tHeader:       sws.newResponseHeader(sws.watchStream.Rev()),\n\t\t\t\t\tWatchId:      creq.WatchId,\n\t\t\t\t\tCanceled:     true,\n\t\t\t\t\tCreated:      true,\n\t\t\t\t\tCancelReason: rpctypes.ErrGRPCPermissionDenied.Error(),\n\t\t\t\t}\n\n\t\t\t\tselect {\n\t\t\t\tcase sws.ctrlStream <- wr:\n\t\t\t\tcase <-sws.closec:\n\t\t\t\t}\n\t\t\t\treturn nil\n\t\t\t}\n\n\t\t\tfilters := FiltersFromRequest(creq)\n\n\t\t\twsrev := sws.watchStream.Rev()\n\t\t\trev := creq.StartRevision\n\t\t\tif rev == 0 {\n\t\t\t\trev = wsrev + 1\n\t\t\t}\n\t\t\tid, err := sws.watchStream.Watch(mvcc.WatchID(creq.WatchId), creq.Key, creq.RangeEnd, rev, filters...)\n\t\t\tif err == nil {\n\t\t\t\tsws.mu.Lock()\n\t\t\t\tif creq.ProgressNotify {\n\t\t\t\t\tsws.progress[id] = true\n\t\t\t\t}\n\t\t\t\tif creq.PrevKv {\n\t\t\t\t\tsws.prevKV[id] = true\n\t\t\t\t}\n\t\t\t\tif creq.Fragment {\n\t\t\t\t\tsws.fragment[id] = true\n\t\t\t\t}\n\t\t\t\tsws.mu.Unlock()\n\t\t\t}\n\t\t\twr := &pb.WatchResponse{\n\t\t\t\tHeader:   sws.newResponseHeader(wsrev),\n\t\t\t\tWatchId:  int64(id),\n\t\t\t\tCreated:  true,\n\t\t\t\tCanceled: err != nil,\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\twr.CancelReason = err.Error()\n\t\t\t}\n\t\t\tselect {\n\t\t\tcase sws.ctrlStream <- wr:\n\t\t\tcase <-sws.closec:\n\t\t\t\treturn nil\n\t\t\t}\n\n\t\tcase *pb.WatchRequest_CancelRequest:\n\t\t\tif uv.CancelRequest != nil {\n\t\t\t\tid := uv.CancelRequest.WatchId\n\t\t\t\terr := sws.watchStream.Cancel(mvcc.WatchID(id))\n\t\t\t\tif err == nil {\n\t\t\t\t\tsws.ctrlStream <- &pb.WatchResponse{\n\t\t\t\t\t\tHeader:   sws.newResponseHeader(sws.watchStream.Rev()),\n\t\t\t\t\t\tWatchId:  id,\n\t\t\t\t\t\tCanceled: true,\n\t\t\t\t\t}\n\t\t\t\t\tsws.mu.Lock()\n\t\t\t\t\tdelete(sws.progress, mvcc.WatchID(id))\n\t\t\t\t\tdelete(sws.prevKV, mvcc.WatchID(id))\n\t\t\t\t\tdelete(sws.fragment, mvcc.WatchID(id))\n\t\t\t\t\tsws.mu.Unlock()\n\t\t\t\t}\n\t\t\t}\n\t\tcase *pb.WatchRequest_ProgressRequest:\n\t\t\tif uv.ProgressRequest != nil {\n\t\t\t\tsws.ctrlStream <- &pb.WatchResponse{\n\t\t\t\t\tHeader:  sws.newResponseHeader(sws.watchStream.Rev()),\n\t\t\t\t\tWatchId: -1, // response is not associated with any WatchId and will be broadcast to all watch channels\n\t\t\t\t}\n\t\t\t}\n\t\tdefault:\n\t\t\t// we probably should not shutdown the entire stream when\n\t\t\t// receive an valid command.\n\t\t\t// so just do nothing instead.\n\t\t\tcontinue\n\t\t}\n\t}\n"
+  },
+  "files": [
+    {
+      "filename": "etcdserver/api/v3rpc/watch.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 2,
+      "patch": "@@ -40,10 +40,9 @@\n \n \t\t\t\tselect {\n \t\t\t\tcase sws.ctrlStream <- wr:\n-\t\t\t\t\tcontinue\n \t\t\t\tcase <-sws.closec:\n-\t\t\t\t\treturn nil\n \t\t\t\t}\n+\t\t\t\treturn nil\n \t\t\t}\n \n \t\t\tfilters := FiltersFromRequest(creq)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "etcdserver/api/v3rpc/watch.go",
+      "line_start": 42,
+      "line_end": 45,
+      "locations": [
+        {
+          "file_path": "etcdserver/api/v3rpc/watch.go",
+          "line_start": 42,
+          "line_end": 45
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "etcdserver: watch stream got closed if one watch request is not permitted",
+      "cwe": null,
+      "why": "after a permission-denied watch response the receive loop returns instead of continuing, closing the stream so later watch requests on it hang"
+    }
+  ]
+}

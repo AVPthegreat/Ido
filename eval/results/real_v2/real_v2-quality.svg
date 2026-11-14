@@ -1,0 +1,62 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='808' height='406' viewBox='0 0 808 406' role='img' aria-label='Precision, recall, F1, false alarms on real-world PRs (real_v2, 407 cases)'>
+<title>Precision, recall, F1, false alarms on real-world PRs (real_v2, 407 cases)</title>
+<rect width='100%' height='100%' fill='#fcfcfb'/>
+<text x='16' y='26' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='15' font-weight='600' fill='#0b0b0b'>Precision, recall, F1, false alarms on real-world PRs (real_v2, 407 cases)</text>
+<rect x='16' y='40' width='10' height='10' rx='2' fill='#2a78d6'/>
+<text x='31' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>precision</text>
+<rect x='116' y='40' width='10' height='10' rx='2' fill='#eb6834'/>
+<text x='131' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>recall</text>
+<rect x='195' y='40' width='10' height='10' rx='2' fill='#1baf7a'/>
+<text x='210' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>F1</text>
+<rect x='246' y='40' width='10' height='10' rx='2' fill='#eda100'/>
+<text x='261' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>clean PRs flagged (FPR)</text>
+<line x1='64' x2='792' y1='310.0' y2='310.0' stroke='#e4e3df'/>
+<text x='56' y='314.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>0%</text>
+<line x1='64' x2='792' y1='250.0' y2='250.0' stroke='#e4e3df'/>
+<text x='56' y='254.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>25%</text>
+<line x1='64' x2='792' y1='190.0' y2='190.0' stroke='#e4e3df'/>
+<text x='56' y='194.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>50%</text>
+<line x1='64' x2='792' y1='130.0' y2='130.0' stroke='#e4e3df'/>
+<text x='56' y='134.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>75%</text>
+<line x1='64' x2='792' y1='70.0' y2='70.0' stroke='#e4e3df'/>
+<text x='56' y='74.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>100%</text>
+<path d='M94,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>static - recall: 0%</title></path>
+<path d='M110,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>static - F1: 0%</title></path>
+<path d='M126,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>static - clean PRs flagged (FPR): 0%</title></path>
+<text x='110.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 110.0 326)'>static</text>
+<path d='M168,310 V126.464 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>single Sonnet - precision: 78%</title></path>
+<path d='M184,310 V122.792 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>single Sonnet - recall: 80%</title></path>
+<path d='M200,310 V124.63999999999999 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>single Sonnet - F1: 79%</title></path>
+<path d='M216,310 V290.48 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>single Sonnet - clean PRs flagged (FPR): 10%</title></path>
+<text x='200.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 200.0 326)'>single Sonnet</text>
+<path d='M258,310 V128.504 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>single Haiku - precision: 77%</title></path>
+<path d='M274,310 V134.6 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>single Haiku - recall: 75%</title></path>
+<path d='M290,310 V131.6 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>single Haiku - F1: 76%</title></path>
+<path d='M306,310 V278.696 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>single Haiku - clean PRs flagged (FPR): 15%</title></path>
+<text x='290.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 290.0 326)'>single Haiku</text>
+<path d='M348,310 V131.768 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>single Haiku r2 - precision: 76%</title></path>
+<path d='M364,310 V137.744 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>single Haiku r2 - recall: 73%</title></path>
+<path d='M380,310 V134.816 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>single Haiku r2 - F1: 75%</title></path>
+<path d='M396,310 V283.4 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>single Haiku r2 - clean PRs flagged (FPR): 13%</title></path>
+<text x='380.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 380.0 326)'>single Haiku r2</text>
+<path d='M438,310 V123.584 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>multi - precision: 79%</title></path>
+<path d='M454,310 V123.584 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>multi - recall: 79%</title></path>
+<path d='M470,310 V123.584 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>multi - F1: 79%</title></path>
+<path d='M486,310 V283.4 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>multi - clean PRs flagged (FPR): 13%</title></path>
+<text x='470.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 470.0 326)'>multi</text>
+<path d='M528,310 V127.232 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>multi r2 - precision: 78%</title></path>
+<path d='M544,310 V140.096 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>multi r2 - recall: 72%</title></path>
+<path d='M560,310 V133.904 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>multi r2 - F1: 75%</title></path>
+<path d='M576,310 V290.48 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>multi r2 - clean PRs flagged (FPR): 10%</title></path>
+<text x='560.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 560.0 326)'>multi r2</text>
+<path d='M618,310 V123.17599999999999 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>multi all-Haiku - precision: 80%</title></path>
+<path d='M634,310 V136.952 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>multi all-Haiku - recall: 74%</title></path>
+<path d='M650,310 V130.328 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>multi all-Haiku - F1: 77%</title></path>
+<path d='M666,310 V281.048 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>multi all-Haiku - clean PRs flagged (FPR): 14%</title></path>
+<text x='650.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 650.0 326)'>multi all-Haiku</text>
+<path d='M708,310 V208.784 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>PR-Agent - precision: 44%</title></path>
+<path d='M724,310 V78.72800000000001 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>PR-Agent - recall: 98%</title></path>
+<path d='M740,310 V168.584 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>PR-Agent - F1: 61%</title></path>
+<path d='M756,310 V135.17600000000002 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>PR-Agent - clean PRs flagged (FPR): 75%</title></path>
+<text x='740.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 740.0 326)'>PR-Agent</text>
+</svg>

@@ -1,0 +1,52 @@
+{
+  "case_id": "sipgo_01",
+  "group": "resource",
+  "split": "heldout",
+  "bug_type": "SIPGO: DoS via unvalidated Content-Length in the stream parser",
+  "language": "go",
+  "provenance": "real-world: https://github.com/emiago/sipgo/commit/a7be60a07f48c06b3cdd5a7d35eb820b3df5736c (GHSA-pg59-5vwg-4jxq, CVE-2026-58268); reversed fix (head = the code before the fix); license BSD-2-Clause; excerpt",
+  "source": {
+    "repo": "emiago/sipgo",
+    "commit_url": "https://github.com/emiago/sipgo/commit/a7be60a07f48c06b3cdd5a7d35eb820b3df5736c",
+    "advisory": "GHSA-pg59-5vwg-4jxq",
+    "cve": "CVE-2026-58268",
+    "license": "BSD-2-Clause",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update parser_stream.go",
+  "pr_description": "",
+  "base_files": {
+    "sip/parser_stream.go": "func (p *ParserStream) parseSingle() error {\n\tif p.buf == nil {\n\t\treturn io.ErrUnexpectedEOF\n\t}\n\tvar (\n\t\tn   int\n\t\terr error\n\t)\n\tswitch p.state {\n\tcase stateStartLine:\n\t\tvar msg Message\n\t\tmsg, n, err = p.p.parseStartLine(p.buf.Bytes(), true)\n\t\tp.advance(n)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tp.state = stateHeader\n\t\tp.msg = msg\n\t\tfallthrough\n\tcase stateHeader:\n\t\tfor {\n\t\t\tp.headerBuf, n, err = p.p.parseNextHeader(p.headerBuf[:0], p.buf.Bytes())\n\t\t\tp.advance(n)\n\t\t\tfor _, h := range p.headerBuf {\n\t\t\t\tswitch h := h.(type) {\n\t\t\t\tcase *ContentLengthHeader:\n\t\t\t\t\tp.contentLength = h\n\t\t\t\t}\n\t\t\t\tp.msg.AppendHeader(h)\n\t\t\t}\n\t\t\tif err == errParseNoMoreHeaders {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t}\n\t\tif p.contentLength == nil {\n\t\t\t// RFC 3261 - 7.5.\n\t\t\t// The Content-Length header field value is used to locate the end of\n\t\t\t// each SIP message in a stream. It will always be present when SIP\n\t\t\t// messages are sent over stream-oriented transports.\n\t\t\treturn ErrParseReadBodyIncomplete\n\t\t}\n\t\tcontentLength := int(*p.contentLength)\n\t\tif contentLength == 0 {\n\t\t\tp.state = -1\n\t\t\treturn nil\n\t\t}\n\t\t// avoid huge allocation if it will exceed message size\n\t\tif (p.totalRead + contentLength) > p.p.MaxMessageLength {\n\t\t\treturn ErrMessageTooLarge\n\t\t}\n\t\tbody := make([]byte, contentLength)\n\t\tp.msg.SetBody(body)\n\t\tp.state = stateContent\n\t\tfallthrough\n\tcase stateContent:\n\t\tbody := p.msg.Body()\n\t\tcontentLength := len(body)\n\n\t\tn = copy(body[p.contentOff:], p.buf.Bytes())\n\t\tp.advance(n)\n\t\tp.contentOff += n\n\n\t\tif p.contentOff < contentLength {\n\t\t\treturn io.ErrUnexpectedEOF\n\t\t}\n\t\tp.state = -1\n\t\treturn nil\n\tdefault:\n\t\treturn fmt.Errorf(\"Parser is in unknown state\")\n\t}\n}\n"
+  },
+  "head_files": {
+    "sip/parser_stream.go": "func (p *ParserStream) parseSingle() error {\n\tif p.buf == nil {\n\t\treturn io.ErrUnexpectedEOF\n\t}\n\tvar (\n\t\tn   int\n\t\terr error\n\t)\n\tswitch p.state {\n\tcase stateStartLine:\n\t\tvar msg Message\n\t\tmsg, n, err = p.p.parseStartLine(p.buf.Bytes(), true)\n\t\tp.advance(n)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tp.state = stateHeader\n\t\tp.msg = msg\n\t\tfallthrough\n\tcase stateHeader:\n\t\tfor {\n\t\t\tp.headerBuf, n, err = p.p.parseNextHeader(p.headerBuf[:0], p.buf.Bytes())\n\t\t\tp.advance(n)\n\t\t\tfor _, h := range p.headerBuf {\n\t\t\t\tswitch h := h.(type) {\n\t\t\t\tcase *ContentLengthHeader:\n\t\t\t\t\tp.contentLength = h\n\t\t\t\t}\n\t\t\t\tp.msg.AppendHeader(h)\n\t\t\t}\n\t\t\tif err == errParseNoMoreHeaders {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t}\n\t\tif p.contentLength == nil {\n\t\t\t// RFC 3261 - 7.5.\n\t\t\t// The Content-Length header field value is used to locate the end of\n\t\t\t// each SIP message in a stream. It will always be present when SIP\n\t\t\t// messages are sent over stream-oriented transports.\n\t\t\treturn ErrParseReadBodyIncomplete\n\t\t}\n\t\tcontentLength := int(*p.contentLength)\n\t\tif contentLength == 0 {\n\t\t\tp.state = -1\n\t\t\treturn nil\n\t\t}\n\t\tbody := make([]byte, contentLength)\n\t\tp.msg.SetBody(body)\n\t\tp.state = stateContent\n\t\tfallthrough\n\tcase stateContent:\n\t\tbody := p.msg.Body()\n\t\tcontentLength := len(body)\n\n\t\tn = copy(body[p.contentOff:], p.buf.Bytes())\n\t\tp.advance(n)\n\t\tp.contentOff += n\n\n\t\tif p.contentOff < contentLength {\n\t\t\treturn io.ErrUnexpectedEOF\n\t\t}\n\t\tp.state = -1\n\t\treturn nil\n\tdefault:\n\t\treturn fmt.Errorf(\"Parser is in unknown state\")\n\t}\n}\n"
+  },
+  "files": [
+    {
+      "filename": "sip/parser_stream.go",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 4,
+      "patch": "@@ -47,10 +47,6 @@\n \t\t\tp.state = -1\n \t\t\treturn nil\n \t\t}\n-\t\t// avoid huge allocation if it will exceed message size\n-\t\tif (p.totalRead + contentLength) > p.p.MaxMessageLength {\n-\t\t\treturn ErrMessageTooLarge\n-\t\t}\n \t\tbody := make([]byte, contentLength)\n \t\tp.msg.SetBody(body)\n \t\tp.state = stateContent\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "sip/parser_stream.go",
+      "line_start": 50,
+      "line_end": 50,
+      "locations": [
+        {
+          "file_path": "sip/parser_stream.go",
+          "line_start": 50,
+          "line_end": 50
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "SIPGO: DoS via unvalidated Content-Length in the stream parser",
+      "cwe": "CWE-789",
+      "why": "allocates a body buffer of the attacker-supplied Content-Length without checking it against MaxMessageLength"
+    }
+  ]
+}

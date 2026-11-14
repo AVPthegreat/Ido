@@ -1,0 +1,52 @@
+{
+  "case_id": "safemode_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "safemode gem allows context-dependent attackers to obtain sensitive information ",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/svenfuchs/safemode/commit/0f764a1720a3a68fd2842e21377c8bfad6d7126f (GHSA-c92m-rrrc-q5wf, CVE-2016-3693); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "svenfuchs/safemode",
+    "commit_url": "https://github.com/svenfuchs/safemode/commit/0f764a1720a3a68fd2842e21377c8bfad6d7126f",
+    "advisory": "GHSA-c92m-rrrc-q5wf",
+    "cve": "CVE-2016-3693",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update blankslate.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/safemode/blankslate.rb": "module Safemode\n  class Blankslate\n    @@allow_instance_methods = ['class', 'methods', 'respond_to?', 'respond_to_missing?', 'to_s', 'instance_variable_get']\n    @@allow_class_methods    = ['methods', 'new', 'name', '<', 'ancestors', '=='] # < needed in Rails Object#subclasses_of\n\n    silently { undef_methods(*instance_methods.map(&:to_s) - @@allow_instance_methods) }\n    class << self\n      silently { undef_methods(*instance_methods.map(&:to_s) - @@allow_class_methods) }\n\n      def method_added(name) end # ActiveSupport needs this\n\n      def inherited(subclass)\n        subclass.init_allowed_methods(@allowed_methods)\n      end\n\n      def init_allowed_methods(allowed_methods)\n        @allowed_methods = allowed_methods\n      end\n\n      def allowed_methods\n        @allowed_methods ||= []\n      end\n\n      def allow(*names)\n        @allowed_methods = allowed_methods + names.map{|name| name.to_s}\n        @allowed_methods.uniq!\n      end\n\n      def allowed?(name)\n        allowed_methods.include? name.to_s\n      end\n    end\n  end\nend\n"
+  },
+  "head_files": {
+    "lib/safemode/blankslate.rb": "module Safemode\n  class Blankslate\n    @@allow_instance_methods = ['class', 'inspect', 'methods', 'respond_to?', 'respond_to_missing?', 'to_s', 'instance_variable_get']\n    @@allow_class_methods    = ['methods', 'new', 'name', 'inspect', '<', 'ancestors', '=='] # < needed in Rails Object#subclasses_of\n\n    silently { undef_methods(*instance_methods.map(&:to_s) - @@allow_instance_methods) }\n    class << self\n      silently { undef_methods(*instance_methods.map(&:to_s) - @@allow_class_methods) }\n\n      def method_added(name) end # ActiveSupport needs this\n\n      def inherited(subclass)\n        subclass.init_allowed_methods(@allowed_methods)\n      end\n\n      def init_allowed_methods(allowed_methods)\n        @allowed_methods = allowed_methods\n      end\n\n      def allowed_methods\n        @allowed_methods ||= []\n      end\n\n      def allow(*names)\n        @allowed_methods = allowed_methods + names.map{|name| name.to_s}\n        @allowed_methods.uniq!\n      end\n\n      def allowed?(name)\n        allowed_methods.include? name.to_s\n      end\n    end\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "lib/safemode/blankslate.rb",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "patch": "@@ -1,7 +1,7 @@\n module Safemode\n   class Blankslate\n-    @@allow_instance_methods = ['class', 'methods', 'respond_to?', 'respond_to_missing?', 'to_s', 'instance_variable_get']\n-    @@allow_class_methods    = ['methods', 'new', 'name', '<', 'ancestors', '=='] # < needed in Rails Object#subclasses_of\n+    @@allow_instance_methods = ['class', 'inspect', 'methods', 'respond_to?', 'respond_to_missing?', 'to_s', 'instance_variable_get']\n+    @@allow_class_methods    = ['methods', 'new', 'name', 'inspect', '<', 'ancestors', '=='] # < needed in Rails Object#subclasses_of\n \n     silently { undef_methods(*instance_methods.map(&:to_s) - @@allow_instance_methods) }\n     class << self\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/safemode/blankslate.rb",
+      "line_start": 3,
+      "line_end": 4,
+      "locations": [
+        {
+          "file_path": "lib/safemode/blankslate.rb",
+          "line_start": 3,
+          "line_end": 4
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "safemode gem allows context-dependent attackers to obtain sensitive information ",
+      "cwe": "CWE-200",
+      "why": "allows inspect on sandboxed objects, leaking internal state from templates"
+    }
+  ]
+}

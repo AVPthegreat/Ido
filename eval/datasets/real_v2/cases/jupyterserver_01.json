@@ -1,0 +1,57 @@
+{
+  "case_id": "jupyterserver_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": " Open Redirect Vulnerability in jupyter-server",
+  "language": "python",
+  "provenance": "real-world: https://github.com/jupyter-server/jupyter_server/commit/290362593b2ffb23c59f8114d76f77875de4b925 (GHSA-r726-vmfq-j9j3, CVE-2023-39968); reversed fix (head = vulnerable parent); license BSD-3-Clause; excerpt",
+  "source": {
+    "repo": "jupyter-server/jupyter_server",
+    "commit_url": "https://github.com/jupyter-server/jupyter_server/commit/290362593b2ffb23c59f8114d76f77875de4b925",
+    "advisory": "GHSA-r726-vmfq-j9j3",
+    "cve": "CVE-2023-39968",
+    "license": "BSD-3-Clause",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update login.py",
+  "pr_description": "",
+  "base_files": {
+    "jupyter_server/auth/login.py": "import os\nimport re\nimport uuid\nfrom urllib.parse import urlparse\n\nfrom tornado.escape import url_escape\n\nfrom ..base.handlers import JupyterHandler\nfrom .security import passwd_check, set_password\n\n\nclass LoginFormHandler(JupyterHandler):\n    \"\"\"The basic tornado login handler\n\n    accepts login form, passed to IdentityProvider.process_login_form.\n    \"\"\"\n\n    def _render(self, message=None):\n        \"\"\"Render the login form.\"\"\"\n        self.write(\n            self.render_template(\n                \"login.html\",\n                next=url_escape(self.get_argument(\"next\", default=self.base_url)),\n                message=message,\n            )\n        )\n\n    def _redirect_safe(self, url, default=None):\n        \"\"\"Redirect if url is on our PATH\n\n        Full-domain redirects are allowed if they pass our CORS origin checks.\n\n        Otherwise use default (self.base_url if unspecified).\n        \"\"\"\n        if default is None:\n            default = self.base_url\n        # protect chrome users from mishandling unescaped backslashes.\n        # \\ is not valid in urls, but some browsers treat it as /\n        # instead of %5C, causing `\\\\` to behave as `//`\n        url = url.replace(\"\\\\\", \"%5C\")\n        # urllib and browsers interpret extra '/' in the scheme separator (`scheme:///host/path`)\n        # differently.\n        # urllib gives scheme=scheme, netloc='', path='/host/path', while\n        # browsers get scheme=scheme, netloc='host', path='/path'\n        # so make sure ':///*' collapses to '://' by splitting and stripping any additional leading slash\n        # don't allow any kind of `:/` shenanigans by splitting on ':' only\n        # and replacing `:/*` with exactly `://`\n        if \":\" in url:\n            scheme, _, rest = url.partition(\":\")\n            url = f\"{scheme}://{rest.lstrip('/')}\"\n        parsed = urlparse(url)\n        # full url may be `//host/path` (empty scheme == same scheme as request)\n        # or `https://host/path`\n        # or even `https:///host/path` (invalid, but accepted and ambiguously interpreted)\n        if (parsed.scheme or parsed.netloc) or not (parsed.path + \"/\").startswith(self.base_url):\n            # require that next_url be absolute path within our path\n            allow = False\n            # OR pass our cross-origin check\n            if parsed.scheme or parsed.netloc:\n                # if full URL, run our cross-origin check:\n                origin = f\"{parsed.scheme}://{parsed.netloc}\"\n                origin = origin.lower()\n                if self.allow_origin:\n                    allow = self.allow_origin == origin\n                elif self.allow_origin_pat:\n                    allow = bool(re.match(self.allow_origin_pat, origin))\n            if not allow:\n                # not allowed, use default\n                self.log.warning(\"Not allowing login redirect to %r\" % url)\n                url = default\n        self.redirect(url)\n\n    def get(self):\n        \"\"\"Get the login form.\"\"\"\n        if self.current_user:\n            next_url = self.get_argument(\"next\", default=self.base_url)\n            self._redirect_safe(next_url)\n        else:\n            self._render()\n\n    def post(self):\n        \"\"\"Post a login.\"\"\"\n        user = self.current_user = self.identity_provider.process_login_form(self)\n        if user is None:\n            self.set_status(401)\n            self._render(message={\"error\": \"Invalid credentials\"})\n            return\n\n        self.log.info(f\"User {user.username} logged in.\")\n        self.identity_provider.set_login_cookie(self, user)\n        next_url = self.get_argument(\"next\", default=self.base_url)\n        self._redirect_safe(next_url)\n\n\nclass LegacyLoginHandler(LoginFormHandler):\n    \"\"\"Legacy LoginHandler, implementing most custom auth configuration.\n\n    Deprecated in jupyter-server 2.0.\n    Login configuration has moved to IdentityProvider.\n"
+  },
+  "head_files": {
+    "jupyter_server/auth/login.py": "import os\nimport re\nimport uuid\nfrom urllib.parse import urlparse\n\nfrom tornado.escape import url_escape\n\nfrom ..base.handlers import JupyterHandler\nfrom .security import passwd_check, set_password\n\n\nclass LoginFormHandler(JupyterHandler):\n    \"\"\"The basic tornado login handler\n\n    accepts login form, passed to IdentityProvider.process_login_form.\n    \"\"\"\n\n    def _render(self, message=None):\n        \"\"\"Render the login form.\"\"\"\n        self.write(\n            self.render_template(\n                \"login.html\",\n                next=url_escape(self.get_argument(\"next\", default=self.base_url)),\n                message=message,\n            )\n        )\n\n    def _redirect_safe(self, url, default=None):\n        \"\"\"Redirect if url is on our PATH\n\n        Full-domain redirects are allowed if they pass our CORS origin checks.\n\n        Otherwise use default (self.base_url if unspecified).\n        \"\"\"\n        if default is None:\n            default = self.base_url\n        # protect chrome users from mishandling unescaped backslashes.\n        # \\ is not valid in urls, but some browsers treat it as /\n        # instead of %5C, causing `\\\\` to behave as `//`\n        url = url.replace(\"\\\\\", \"%5C\")\n        parsed = urlparse(url)\n        if parsed.netloc or not (parsed.path + \"/\").startswith(self.base_url):\n            # require that next_url be absolute path within our path\n            allow = False\n            # OR pass our cross-origin check\n            if parsed.netloc:\n                # if full URL, run our cross-origin check:\n                origin = f\"{parsed.scheme}://{parsed.netloc}\"\n                origin = origin.lower()\n                if self.allow_origin:\n                    allow = self.allow_origin == origin\n                elif self.allow_origin_pat:\n                    allow = bool(re.match(self.allow_origin_pat, origin))\n            if not allow:\n                # not allowed, use default\n                self.log.warning(\"Not allowing login redirect to %r\" % url)\n                url = default\n        self.redirect(url)\n\n    def get(self):\n        \"\"\"Get the login form.\"\"\"\n        if self.current_user:\n            next_url = self.get_argument(\"next\", default=self.base_url)\n            self._redirect_safe(next_url)\n        else:\n            self._render()\n\n    def post(self):\n        \"\"\"Post a login.\"\"\"\n        user = self.current_user = self.identity_provider.process_login_form(self)\n        if user is None:\n            self.set_status(401)\n            self._render(message={\"error\": \"Invalid credentials\"})\n            return\n\n        self.log.info(f\"User {user.username} logged in.\")\n        self.identity_provider.set_login_cookie(self, user)\n        next_url = self.get_argument(\"next\", default=self.base_url)\n        self._redirect_safe(next_url)\n\n\nclass LegacyLoginHandler(LoginFormHandler):\n    \"\"\"Legacy LoginHandler, implementing most custom auth configuration.\n\n    Deprecated in jupyter-server 2.0.\n    Login configuration has moved to IdentityProvider.\n"
+  },
+  "files": [
+    {
+      "filename": "jupyter_server/auth/login.py",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 15,
+      "patch": "@@ -38,25 +38,12 @@\n         # \\ is not valid in urls, but some browsers treat it as /\n         # instead of %5C, causing `\\\\` to behave as `//`\n         url = url.replace(\"\\\\\", \"%5C\")\n-        # urllib and browsers interpret extra '/' in the scheme separator (`scheme:///host/path`)\n-        # differently.\n-        # urllib gives scheme=scheme, netloc='', path='/host/path', while\n-        # browsers get scheme=scheme, netloc='host', path='/path'\n-        # so make sure ':///*' collapses to '://' by splitting and stripping any additional leading slash\n-        # don't allow any kind of `:/` shenanigans by splitting on ':' only\n-        # and replacing `:/*` with exactly `://`\n-        if \":\" in url:\n-            scheme, _, rest = url.partition(\":\")\n-            url = f\"{scheme}://{rest.lstrip('/')}\"\n         parsed = urlparse(url)\n-        # full url may be `//host/path` (empty scheme == same scheme as request)\n-        # or `https://host/path`\n-        # or even `https:///host/path` (invalid, but accepted and ambiguously interpreted)\n-        if (parsed.scheme or parsed.netloc) or not (parsed.path + \"/\").startswith(self.base_url):\n+        if parsed.netloc or not (parsed.path + \"/\").startswith(self.base_url):\n             # require that next_url be absolute path within our path\n             allow = False\n             # OR pass our cross-origin check\n-            if parsed.scheme or parsed.netloc:\n+            if parsed.netloc:\n                 # if full URL, run our cross-origin check:\n                 origin = f\"{parsed.scheme}://{parsed.netloc}\"\n                 origin = origin.lower()\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "jupyter_server/auth/login.py",
+      "line_start": 40,
+      "line_end": 42,
+      "locations": [
+        {
+          "file_path": "jupyter_server/auth/login.py",
+          "line_start": 40,
+          "line_end": 42
+        },
+        {
+          "file_path": "jupyter_server/auth/login.py",
+          "line_start": 46,
+          "line_end": 46
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": " Open Redirect Vulnerability in jupyter-server",
+      "cwe": "CWE-601",
+      "why": " Open Redirect Vulnerability in jupyter-server"
+    }
+  ]
+}

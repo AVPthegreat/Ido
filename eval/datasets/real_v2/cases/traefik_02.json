@@ -1,0 +1,52 @@
+{
+  "case_id": "traefik_02",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Traefik entrypoint header-name sanitization bypassed via request trailers",
+  "language": "go",
+  "provenance": "real-world: https://github.com/traefik/traefik/commit/55bbda4f65e0f9c533c870983a767a7081126db7 (GHSA-v67p-phpq-fc8x, CVE-2026-88004); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "traefik/traefik",
+    "commit_url": "https://github.com/traefik/traefik/commit/55bbda4f65e0f9c533c870983a767a7081126db7",
+    "advisory": "GHSA-v67p-phpq-fc8x",
+    "cve": "CVE-2026-88004",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update proxy.go",
+  "pr_description": "",
+  "base_files": {
+    "pkg/proxy/httputil/proxy.go": "func rewriteRequestBuilder(target *url.URL, passHostHeader bool, preservePath bool) func(*httputil.ProxyRequest) {\n\treturn func(pr *httputil.ProxyRequest) {\n\t\tcopyForwardedHeader(pr.Out.Header, pr.In.Header)\n\t\tif !ShouldNotAppendXFF(pr.In.Context()) {\n\t\t\tif clientIP, _, err := net.SplitHostPort(pr.In.RemoteAddr); err == nil {\n\t\t\t\t// If we aren't the first proxy retain prior\n\t\t\t\t// X-Forwarded-For information as a comma+space\n\t\t\t\t// separated list and fold multiple headers into one.\n\t\t\t\tprior, ok := pr.Out.Header[\"X-Forwarded-For\"]\n\t\t\t\tomit := ok && prior == nil // Issue 38079: nil now means don't populate the header\n\t\t\t\tif len(prior) > 0 {\n\t\t\t\t\tclientIP = strings.Join(prior, \", \") + \", \" + clientIP\n\t\t\t\t}\n\t\t\t\tif !omit {\n\t\t\t\t\tpr.Out.Header.Set(\"X-Forwarded-For\", clientIP)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\n\t\tpr.Out.URL.Scheme = target.Scheme\n\t\tpr.Out.URL.Host = target.Host\n\n\t\tu := pr.Out.URL\n\t\tif pr.Out.RequestURI != \"\" {\n\t\t\tparsedURL, err := url.ParseRequestURI(pr.Out.RequestURI)\n\t\t\tif err == nil {\n\t\t\t\tu = parsedURL\n\t\t\t}\n\t\t}\n\n\t\tpr.Out.URL.Path = u.Path\n\t\tpr.Out.URL.RawPath = u.RawPath\n\n\t\tif preservePath {\n\t\t\tpr.Out.URL.Path, pr.Out.URL.RawPath = JoinURLPath(target, u)\n\t\t}\n\n\t\t// If a plugin/middleware adds semicolons in query params, they should be urlEncoded.\n\t\tpr.Out.URL.RawQuery = strings.ReplaceAll(u.RawQuery, \";\", \"&\")\n\t\tpr.Out.RequestURI = \"\" // Outgoing request should not have RequestURI\n\t\t// URL.RequestURI gives Opaque precedence over the path, an opaque outgoing URL would discard the path set above.\n\t\tpr.Out.URL.Opaque = \"\"\n\n\t\t// Forward the declared request trailer names, but never their values: they arrive\n\t\t// after the header section, once routing and security decisions are made, and would\n\t\t// otherwise reach the backend under a name sanitized in the header section.\n\t\t// Discarding them is allowed by https://www.rfc-editor.org/rfc/rfc9112#section-7.1.2,\n\t\t// and the names are kept as the hint of what was dropped described in\n\t\t// https://www.rfc-editor.org/rfc/rfc9110#section-6.6.2\n\t\t// Emptying the outgoing map is what makes this hold whatever the middleware chain did\n\t\t// to the incoming request, as the transport only writes pr.Out.Trailer.\n\t\t// Response trailers are unaffected.\n\t\tfor name := range pr.Out.Trailer {\n\t\t\tpr.Out.Trailer[name] = nil\n\t\t}\n\n\t\tpr.Out.Proto = \"HTTP/1.1\"\n\t\tpr.Out.ProtoMajor = 1\n\t\tpr.Out.ProtoMinor = 1\n\n\t\t// Adding the \"Connection: close\" header to the request ensures that we are not reusing the connection for\n\t\t// subsequent requests in case the backend does not support CONNECT and returns a 2xx response.\n\t\tif pr.Out.Method == http.MethodConnect {\n\t\t\tpr.Out.Close = true\n\t\t}\n\n\t\t// Do not pass client Host header unless option PassHostHeader is set.\n\t\tif !passHostHeader {\n\t\t\tpr.Out.Host = pr.Out.URL.Host\n\t\t}\n\n\t\tif isWebSocketUpgrade(pr.Out) {\n\t\t\tcleanWebSocketHeaders(pr.Out)\n\t\t}\n\t}\n}\n\n// copyForwardedHeader copies header that are removed by the reverseProxy when a rewriteRequest is used.\nfunc copyForwardedHeader(dst, src http.Header) {\n\tprior, ok := src[\"X-Forwarded-For\"]\n\tif ok {\n\t\tdst[\"X-Forwarded-For\"] = prior\n\t}\n\tprior, ok = src[\"Forwarded\"]\n\tif ok {\n\t\tdst[\"Forwarded\"] = prior\n\t}\n\tprior, ok = src[\"X-Forwarded-Host\"]\n\tif ok {\n\t\tdst[\"X-Forwarded-Host\"] = prior\n\t}\n\tprior, ok = src[\"X-Forwarded-Proto\"]\n\tif ok {\n\t\tdst[\"X-Forwarded-Proto\"] = prior\n\t}\n"
+  },
+  "head_files": {
+    "pkg/proxy/httputil/proxy.go": "func rewriteRequestBuilder(target *url.URL, passHostHeader bool, preservePath bool) func(*httputil.ProxyRequest) {\n\treturn func(pr *httputil.ProxyRequest) {\n\t\tcopyForwardedHeader(pr.Out.Header, pr.In.Header)\n\t\tif !ShouldNotAppendXFF(pr.In.Context()) {\n\t\t\tif clientIP, _, err := net.SplitHostPort(pr.In.RemoteAddr); err == nil {\n\t\t\t\t// If we aren't the first proxy retain prior\n\t\t\t\t// X-Forwarded-For information as a comma+space\n\t\t\t\t// separated list and fold multiple headers into one.\n\t\t\t\tprior, ok := pr.Out.Header[\"X-Forwarded-For\"]\n\t\t\t\tomit := ok && prior == nil // Issue 38079: nil now means don't populate the header\n\t\t\t\tif len(prior) > 0 {\n\t\t\t\t\tclientIP = strings.Join(prior, \", \") + \", \" + clientIP\n\t\t\t\t}\n\t\t\t\tif !omit {\n\t\t\t\t\tpr.Out.Header.Set(\"X-Forwarded-For\", clientIP)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\n\t\tpr.Out.URL.Scheme = target.Scheme\n\t\tpr.Out.URL.Host = target.Host\n\n\t\tu := pr.Out.URL\n\t\tif pr.Out.RequestURI != \"\" {\n\t\t\tparsedURL, err := url.ParseRequestURI(pr.Out.RequestURI)\n\t\t\tif err == nil {\n\t\t\t\tu = parsedURL\n\t\t\t}\n\t\t}\n\n\t\tpr.Out.URL.Path = u.Path\n\t\tpr.Out.URL.RawPath = u.RawPath\n\n\t\tif preservePath {\n\t\t\tpr.Out.URL.Path, pr.Out.URL.RawPath = JoinURLPath(target, u)\n\t\t}\n\n\t\t// If a plugin/middleware adds semicolons in query params, they should be urlEncoded.\n\t\tpr.Out.URL.RawQuery = strings.ReplaceAll(u.RawQuery, \";\", \"&\")\n\t\tpr.Out.RequestURI = \"\" // Outgoing request should not have RequestURI\n\t\t// URL.RequestURI gives Opaque precedence over the path, an opaque outgoing URL would discard the path set above.\n\t\tpr.Out.URL.Opaque = \"\"\n\n\t\tpr.Out.Proto = \"HTTP/1.1\"\n\t\tpr.Out.ProtoMajor = 1\n\t\tpr.Out.ProtoMinor = 1\n\n\t\t// Adding the \"Connection: close\" header to the request ensures that we are not reusing the connection for\n\t\t// subsequent requests in case the backend does not support CONNECT and returns a 2xx response.\n\t\tif pr.Out.Method == http.MethodConnect {\n\t\t\tpr.Out.Close = true\n\t\t}\n\n\t\t// Do not pass client Host header unless option PassHostHeader is set.\n\t\tif !passHostHeader {\n\t\t\tpr.Out.Host = pr.Out.URL.Host\n\t\t}\n\n\t\tif isWebSocketUpgrade(pr.Out) {\n\t\t\tcleanWebSocketHeaders(pr.Out)\n\t\t}\n\t}\n}\n\n// copyForwardedHeader copies header that are removed by the reverseProxy when a rewriteRequest is used.\nfunc copyForwardedHeader(dst, src http.Header) {\n\tprior, ok := src[\"X-Forwarded-For\"]\n\tif ok {\n\t\tdst[\"X-Forwarded-For\"] = prior\n\t}\n\tprior, ok = src[\"Forwarded\"]\n\tif ok {\n\t\tdst[\"Forwarded\"] = prior\n\t}\n\tprior, ok = src[\"X-Forwarded-Host\"]\n\tif ok {\n\t\tdst[\"X-Forwarded-Host\"] = prior\n\t}\n\tprior, ok = src[\"X-Forwarded-Proto\"]\n\tif ok {\n\t\tdst[\"X-Forwarded-Proto\"] = prior\n\t}\n"
+  },
+  "files": [
+    {
+      "filename": "pkg/proxy/httputil/proxy.go",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 13,
+      "patch": "@@ -41,19 +41,6 @@\n \t\t// URL.RequestURI gives Opaque precedence over the path, an opaque outgoing URL would discard the path set above.\n \t\tpr.Out.URL.Opaque = \"\"\n \n-\t\t// Forward the declared request trailer names, but never their values: they arrive\n-\t\t// after the header section, once routing and security decisions are made, and would\n-\t\t// otherwise reach the backend under a name sanitized in the header section.\n-\t\t// Discarding them is allowed by https://www.rfc-editor.org/rfc/rfc9112#section-7.1.2,\n-\t\t// and the names are kept as the hint of what was dropped described in\n-\t\t// https://www.rfc-editor.org/rfc/rfc9110#section-6.6.2\n-\t\t// Emptying the outgoing map is what makes this hold whatever the middleware chain did\n-\t\t// to the incoming request, as the transport only writes pr.Out.Trailer.\n-\t\t// Response trailers are unaffected.\n-\t\tfor name := range pr.Out.Trailer {\n-\t\t\tpr.Out.Trailer[name] = nil\n-\t\t}\n-\n \t\tpr.Out.Proto = \"HTTP/1.1\"\n \t\tpr.Out.ProtoMajor = 1\n \t\tpr.Out.ProtoMinor = 1\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "pkg/proxy/httputil/proxy.go",
+      "line_start": 42,
+      "line_end": 43,
+      "locations": [
+        {
+          "file_path": "pkg/proxy/httputil/proxy.go",
+          "line_start": 42,
+          "line_end": 43
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Traefik entrypoint header-name sanitization bypassed via request trailers",
+      "cwe": "CWE-436,CWE-807",
+      "why": "forwards request trailer values to the backend, bypassing the entrypoint header-name sanitization done on the header section"
+    }
+  ]
+}

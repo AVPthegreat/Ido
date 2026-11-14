@@ -1,0 +1,58 @@
+{
+  "case_id": "traefik_04",
+  "group": "resource",
+  "split": "heldout",
+  "bug_type": "Keep the OCSP staple cache janitor alive",
+  "language": "go",
+  "provenance": "real-world: https://github.com/traefik/traefik/commit/ed7bd614bb4e5763f7404150d0a0b3078c950d68 (bug-fix PR https://github.com/traefik/traefik/pull/14257); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "traefik/traefik",
+    "commit_url": "https://github.com/traefik/traefik/commit/ed7bd614bb4e5763f7404150d0a0b3078c950d68",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/traefik/traefik/pull/14257"
+  },
+  "pr_title": "Update ocsp.go",
+  "pr_description": "",
+  "base_files": {
+    "pkg/tls/ocsp.go": "package tls\n\nimport (\n\t\"bytes\"\n\t\"context\"\n\t\"crypto/x509\"\n\t\"errors\"\n\t\"fmt\"\n\t\"io\"\n\t\"net/http\"\n\t\"time\"\n\n\t\"github.com/patrickmn/go-cache\"\n\t\"github.com/rs/zerolog/log\"\n\t\"golang.org/x/crypto/ocsp\"\n)\n\nconst defaultCacheDuration = 24 * time.Hour\n\ntype ocspEntry struct {\n\tleaf       *x509.Certificate\n\tissuer     *x509.Certificate\n\tresponders []string\n\tnextUpdate time.Time\n\tstaple     []byte\n}\n\n// ocspStapler retrieves staples from OCSP responders and store them in an in-memory cache.\n// It also updates the staples on a regular basis and before they expire.\ntype ocspStapler struct {\n\tclient *http.Client\n\t// cache must hold the pointer returned by cache.New:\n\t// go-cache stops its janitor goroutine with a finalizer set on that pointer,\n\t// so a copy of the value lets the janitor be stopped while the cache is still in use,\n\t// and expired staples are then never removed from memory.\n\tcache              *cache.Cache\n\tforceStapleUpdates chan struct{}\n\tresponderOverrides map[string]string\n}\n\n// newOCSPStapler creates a new ocspStapler cache.\nfunc newOCSPStapler(responderOverrides map[string]string) *ocspStapler {\n\treturn &ocspStapler{\n\t\tclient:             &http.Client{Timeout: 10 * time.Second},\n\t\tcache:              cache.New(defaultCacheDuration, 5*time.Minute),\n\t\tforceStapleUpdates: make(chan struct{}, 1),\n\t\tresponderOverrides: responderOverrides,\n\t}\n}\n\n// Run updates the OCSP staples every hours.\nfunc (o *ocspStapler) Run(ctx context.Context) {\n\tticker := time.NewTicker(time.Hour)\n\tdefer ticker.Stop()\n\n\tfor {\n\t\tselect {\n\t\tcase <-ctx.Done():\n\t\t\treturn\n\n\t\tcase <-o.forceStapleUpdates:\n\t\t\to.updateStaples(ctx)\n\n\t\tcase <-ticker.C:\n\t\t\to.updateStaples(ctx)\n\t\t}\n\t}\n}\n\n// ForceStapleUpdates triggers staple updates in the background instead of waiting for the Run routine to update them.\nfunc (o *ocspStapler) ForceStapleUpdates() {\n\tselect {\n\tcase o.forceStapleUpdates <- struct{}{}:\n\tdefault:\n\t}\n}\n\n// GetStaple retrieves the OCSP staple for the corresponding to the given key (public certificate hash).\nfunc (o *ocspStapler) GetStaple(key string) ([]byte, bool) {\n\tif item, ok := o.cache.Get(key); ok && item != nil {\n\t\tif entry, ok := item.(*ocspEntry); ok {\n\t\t\treturn entry.staple, true\n\t\t}\n\t}\n\treturn nil, false\n"
+  },
+  "head_files": {
+    "pkg/tls/ocsp.go": "package tls\n\nimport (\n\t\"bytes\"\n\t\"context\"\n\t\"crypto/x509\"\n\t\"errors\"\n\t\"fmt\"\n\t\"io\"\n\t\"net/http\"\n\t\"time\"\n\n\t\"github.com/patrickmn/go-cache\"\n\t\"github.com/rs/zerolog/log\"\n\t\"golang.org/x/crypto/ocsp\"\n)\n\nconst defaultCacheDuration = 24 * time.Hour\n\ntype ocspEntry struct {\n\tleaf       *x509.Certificate\n\tissuer     *x509.Certificate\n\tresponders []string\n\tnextUpdate time.Time\n\tstaple     []byte\n}\n\n// ocspStapler retrieves staples from OCSP responders and store them in an in-memory cache.\n// It also updates the staples on a regular basis and before they expire.\ntype ocspStapler struct {\n\tclient             *http.Client\n\tcache              cache.Cache\n\tforceStapleUpdates chan struct{}\n\tresponderOverrides map[string]string\n}\n\n// newOCSPStapler creates a new ocspStapler cache.\nfunc newOCSPStapler(responderOverrides map[string]string) *ocspStapler {\n\treturn &ocspStapler{\n\t\tclient:             &http.Client{Timeout: 10 * time.Second},\n\t\tcache:              *cache.New(defaultCacheDuration, 5*time.Minute),\n\t\tforceStapleUpdates: make(chan struct{}, 1),\n\t\tresponderOverrides: responderOverrides,\n\t}\n}\n\n// Run updates the OCSP staples every hours.\nfunc (o *ocspStapler) Run(ctx context.Context) {\n\tticker := time.NewTicker(time.Hour)\n\tdefer ticker.Stop()\n\n\tfor {\n\t\tselect {\n\t\tcase <-ctx.Done():\n\t\t\treturn\n\n\t\tcase <-o.forceStapleUpdates:\n\t\t\to.updateStaples(ctx)\n\n\t\tcase <-ticker.C:\n\t\t\to.updateStaples(ctx)\n\t\t}\n\t}\n}\n\n// ForceStapleUpdates triggers staple updates in the background instead of waiting for the Run routine to update them.\nfunc (o *ocspStapler) ForceStapleUpdates() {\n\tselect {\n\tcase o.forceStapleUpdates <- struct{}{}:\n\tdefault:\n\t}\n}\n\n// GetStaple retrieves the OCSP staple for the corresponding to the given key (public certificate hash).\nfunc (o *ocspStapler) GetStaple(key string) ([]byte, bool) {\n\tif item, ok := o.cache.Get(key); ok && item != nil {\n\t\tif entry, ok := item.(*ocspEntry); ok {\n\t\t\treturn entry.staple, true\n\t\t}\n\t}\n\treturn nil, false\n"
+  },
+  "files": [
+    {
+      "filename": "pkg/tls/ocsp.go",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 7,
+      "patch": "@@ -28,12 +28,8 @@\n // ocspStapler retrieves staples from OCSP responders and store them in an in-memory cache.\n // It also updates the staples on a regular basis and before they expire.\n type ocspStapler struct {\n-\tclient *http.Client\n-\t// cache must hold the pointer returned by cache.New:\n-\t// go-cache stops its janitor goroutine with a finalizer set on that pointer,\n-\t// so a copy of the value lets the janitor be stopped while the cache is still in use,\n-\t// and expired staples are then never removed from memory.\n-\tcache              *cache.Cache\n+\tclient             *http.Client\n+\tcache              cache.Cache\n \tforceStapleUpdates chan struct{}\n \tresponderOverrides map[string]string\n }\n@@ -42,7 +38,7 @@\n func newOCSPStapler(responderOverrides map[string]string) *ocspStapler {\n \treturn &ocspStapler{\n \t\tclient:             &http.Client{Timeout: 10 * time.Second},\n-\t\tcache:              cache.New(defaultCacheDuration, 5*time.Minute),\n+\t\tcache:              *cache.New(defaultCacheDuration, 5*time.Minute),\n \t\tforceStapleUpdates: make(chan struct{}, 1),\n \t\tresponderOverrides: responderOverrides,\n \t}\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "pkg/tls/ocsp.go",
+      "line_start": 32,
+      "line_end": 32,
+      "locations": [
+        {
+          "file_path": "pkg/tls/ocsp.go",
+          "line_start": 32,
+          "line_end": 32
+        },
+        {
+          "file_path": "pkg/tls/ocsp.go",
+          "line_start": 41,
+          "line_end": 41
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Keep the OCSP staple cache janitor alive",
+      "cwe": null,
+      "why": "stores a copy of the go-cache value, so the finalizer on the original pointer stops the janitor and expired staples are never evicted"
+    }
+  ]
+}

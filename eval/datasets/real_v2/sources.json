@@ -1,0 +1,6453 @@
+[
+ {
+  "key": "b000",
+  "kind": "logic",
+  "commit": "prometheus/prometheus@a1779478f358c7367bb6a1206d59515dda48bd06",
+  "files": [
+   "tsdb/head_append.go",
+   "tsdb/head_append_v2.go"
+  ],
+  "why": "passes each sample's start timestamp into chunks even when ST storage is off, so chunks differ before and after WAL replay",
+  "pr": "https://github.com/prometheus/prometheus/pull/20073",
+  "summary": "tsdb: don't store start timestamps in chunks without st-storage",
+  "gh_labels": [
+   "kind/bug",
+   "component/tsdb"
+  ],
+  "labels": [
+   {
+    "file": "tsdb/head_append_v2.go",
+    "lines": [
+     [
+      41,
+      41
+     ],
+     [
+      75,
+      75
+     ],
+     [
+      110,
+      110
+     ]
+    ],
+    "narrowed": "dropped context lines 40-41 in head_append.go where the helper was removed"
+   }
+  ]
+ },
+ {
+  "key": "b001",
+  "kind": "logic",
+  "commit": "prometheus/prometheus@c45b13bbdd96b47a5441000fb454dce42894349d",
+  "files": [
+   "tsdb/head_read.go"
+  ],
+  "why": "stopIterator only overrides Next, so the inherited Seek of the wrapped chunk iterator can move past stopAfter and expose samples the querier must not see (isolation broken)",
+  "pr": "https://github.com/prometheus/prometheus/pull/19854",
+  "summary": "tsdb: respect isolation when seeking in head chunks",
+  "gh_labels": [
+   "kind/bug",
+   "component/tsdb"
+  ],
+  "labels": [
+   {
+    "file": "tsdb/head_read.go",
+    "lines": [
+     [
+      43,
+      48
+     ]
+    ],
+    "narrowed": "dropped struct field and constructor lines; the missing Seek override belongs after Next"
+   }
+  ]
+ },
+ {
+  "key": "b002",
+  "kind": "logic",
+  "commit": "prometheus/prometheus@2b93ca8fcc067047236ff87855dd39ebab0c3978",
+  "files": [
+   "promql/parser/parse.go"
+  ],
+  "why": "accepts info(v, {}) with an empty data label selector instead of rejecting it, and it then prints as an unparseable query",
+  "pr": "https://github.com/prometheus/prometheus/pull/19820",
+  "summary": "promql/parser: reject info() with an empty data label selector",
+  "gh_labels": [
+   "kind/bug",
+   "component/promql"
+  ],
+  "labels": [
+   {
+    "file": "promql/parser/parse.go",
+    "lines": [
+     [
+      120,
+      122
+     ]
+    ],
+    "narrowed": "the >> line is only a comment; labelled the branch where the empty-matcher check is missing"
+   }
+  ]
+ },
+ {
+  "key": "b003",
+  "kind": "error-handling",
+  "commit": "prometheus/prometheus@9d6d1b4d50e4a2945a5085d5073b600050fc6de2",
+  "files": [
+   "storage/remote/read_handler.go",
+   "web/web.go"
+  ],
+  "why": "calls http.Error after protobuf frames were already streamed, appending plain text to a 200 response instead of aborting",
+  "pr": "https://github.com/prometheus/prometheus/pull/19749",
+  "summary": "storage/remote: abort failed streamed read responses",
+  "gh_labels": [
+   "kind/bug",
+   "component/remote storage"
+  ],
+  "labels": [
+   {
+    "file": "storage/remote/read_handler.go",
+    "lines": [
+     [
+      198,
+      199
+     ],
+     [
+      248,
+      249
+     ]
+    ],
+    "narrowed": "dropped import lines and the web.go logging-only hunk"
+   }
+  ]
+ },
+ {
+  "key": "b015",
+  "kind": "concurrency",
+  "commit": "grafana/loki@a3f754f98f7d375c591bdb15532c5b45c02e5577",
+  "files": [
+   "pkg/storage/stores/shipper/indexshipper/tsdb/head_manager.go"
+  ],
+  "why": "Append decides series creation and writes the WAL record without a dedicated lock, so concurrent appends can write WAL records out of order",
+  "pr": "https://github.com/grafana/loki/pull/25124",
+  "summary": "fix(ingester): Concurrent WAL `Append()` calls could lead to inconsitent record order and irrecoverable WAL state [k328]",
+  "gh_labels": [
+   "backport",
+   "type/bug"
+  ],
+  "labels": [
+   {
+    "file": "pkg/storage/stores/shipper/indexshipper/tsdb/head_manager.go",
+    "lines": [
+     [
+      246,
+      249
+     ]
+    ],
+    "narrowed": "removed struct-field lines 40-41; kept the Append body where the lock is missing"
+   }
+  ]
+ },
+ {
+  "key": "b016",
+  "kind": "concurrency",
+  "commit": "grafana/loki@d30bc73526087de3268f02e6bcb4d79a2e261763",
+  "files": [
+   "pkg/storage/stores/shipper/indexshipper/tsdb/head_manager.go"
+  ],
+  "why": "only holds the read lock across the in-memory append and WAL write, so concurrent Appends can write WAL records out of order",
+  "pr": "https://github.com/grafana/loki/pull/25119",
+  "summary": "fix(ingester): Concurrent WAL `Append()` calls could lead to inconsitent record order and irrecoverable WAL state",
+  "gh_labels": [
+   "type/bug",
+   "backport release-3.7.x",
+   "backport k328"
+  ]
+ },
+ {
+  "key": "b017",
+  "kind": "logic",
+  "commit": "grafana/loki@4538b29bc6f38d3f415f389ea1ec466441dac3f4",
+  "files": [
+   "pkg/storage/stores/composite_store.go"
+  ],
+  "why": "returns a nil ShardsResponse when no schema period matches, and the shard resolver dereferences it and panics",
+  "pr": "https://github.com/grafana/loki/pull/25062",
+  "summary": "fix(store): Fix shardresolver nil deref for queries outside of schema ranges [k327]",
+  "gh_labels": [
+   "backport",
+   "type/bug"
+  ]
+ },
+ {
+  "key": "b018",
+  "kind": "concurrency",
+  "commit": "etcd-io/etcd@29292aa7bdafaf65cb5e054591fe0ff07b36f5ee",
+  "files": [
+   "server/storage/mvcc/watchable_store.go"
+  ],
+  "why": "releases the bolt read lock before kvsToEvents copies the values, so a re-mmap can free the memory and crash with SIGSEGV",
+  "pr": "https://github.com/etcd-io/etcd/pull/13505",
+  "summary": "fix watchablestore runlock bug",
+  "gh_labels": [
+   "type/bug",
+   "priority/important-soon"
+  ]
+ },
+ {
+  "key": "b021",
+  "kind": "logic",
+  "commit": "etcd-io/etcd@6c81b20ec8de0e3304708cf81a0713f1f0079083",
+  "files": [
+   "etcdserver/api/rafthttp/http.go"
+  ],
+  "why": "sets the outgoing connection's peerID to the handler's id instead of the remote 'from' peer",
+  "pr": "https://github.com/etcd-io/etcd/pull/12179",
+  "summary": "rafthttp: fix streamHandle outgoingConn peerID",
+  "gh_labels": [
+   "type/bug"
+  ]
+ },
+ {
+  "key": "b022",
+  "kind": "concurrency",
+  "commit": "etcd-io/etcd@51de68ddacf815a0c81b98c642074e94ca661ceb",
+  "files": [
+   "etcdserver/api/v3rpc/maintenance.go"
+  ],
+  "why": "allocates the send buffer once and reuses it while srv.Send may still hold the previous slice, corrupting the snapshot",
+  "pr": "https://github.com/etcd-io/etcd/pull/12129",
+  "summary": "12126: snapshot: corrupted in Embedded server",
+  "gh_labels": [
+   "type/bug"
+  ],
+  "labels": [
+   {
+    "file": "etcdserver/api/v3rpc/maintenance.go",
+    "lines": [
+     [
+      44,
+      44
+     ],
+     [
+      55,
+      56
+     ]
+    ],
+    "narrowed": "dropped comment lines 41-43"
+   }
+  ]
+ },
+ {
+  "key": "b023",
+  "kind": "logic",
+  "commit": "etcd-io/etcd@22e1baddcbc9e1eee7489409e5c80b0d21b4f663",
+  "files": [
+   "etcdserver/api/v3rpc/watch.go"
+  ],
+  "why": "after a permission-denied watch response the receive loop returns instead of continuing, closing the stream so later watch requests on it hang",
+  "pr": "https://github.com/etcd-io/etcd/pull/11754",
+  "summary": "etcdserver: watch stream got closed if one watch request is not permitted",
+  "gh_labels": [
+   "type/bug"
+  ]
+ },
+ {
+  "key": "b024",
+  "kind": "resource",
+  "commit": "traefik/traefik@ed7bd614bb4e5763f7404150d0a0b3078c950d68",
+  "files": [
+   "pkg/tls/ocsp.go"
+  ],
+  "why": "stores a copy of the go-cache value, so the finalizer on the original pointer stops the janitor and expired staples are never evicted",
+  "pr": "https://github.com/traefik/traefik/pull/14257",
+  "summary": "Keep the OCSP staple cache janitor alive",
+  "gh_labels": [
+   "area/acme",
+   "kind/bug/fix",
+   "size/S",
+   "area/tls"
+  ],
+  "labels": [
+   {
+    "file": "pkg/tls/ocsp.go",
+    "lines": [
+     [
+      32,
+      32
+     ],
+     [
+      41,
+      41
+     ]
+    ],
+    "narrowed": "dropped line 31 (client field, alignment only)"
+   }
+  ]
+ },
+ {
+  "key": "b025",
+  "kind": "security",
+  "commit": "traefik/traefik@244b3532300971752ce34a8e9df2e60ac21bf981",
+  "files": [
+   "pkg/server/service/roundtripper.go"
+  ],
+  "why": "sends NTLM/Negotiate Proxy-Authorization requests through the shared pool, so an authenticated connection can be reused by another client",
+  "pr": "https://github.com/traefik/traefik/pull/14203",
+  "summary": "Support connection-bound authentication schemes in Proxy-Authorization",
+  "gh_labels": [
+   "kind/bug/fix",
+   "size/S",
+   "area/authentication"
+  ]
+ },
+ {
+  "key": "b028",
+  "kind": "security",
+  "commit": "traefik/traefik@67e4feb9bdeca926d69d116cae536cc516684226",
+  "files": [
+   "pkg/server/server_entrypoint_tcp.go"
+  ],
+  "why": "does not strip path parameters from '..;', '.;' and ';' segments before cleaning, so routing differs from backends that strip them",
+  "pr": "https://github.com/traefik/traefik/pull/14188",
+  "summary": "Resolve dot-segments and empty segments with path parameters",
+  "gh_labels": [
+   "kind/bug/fix",
+   "size/M",
+   "area/server"
+  ]
+ },
+ {
+  "key": "b030",
+  "kind": "logic",
+  "commit": "go-gitea/gitea@f9d31d2f119a66fb401c4a68b6f43290bce398ef",
+  "files": [
+   "routers/api/v1/repo/issue_lock.go"
+  ],
+  "why": "uses ctx.ContextUser (the repo owner) as the doer of lock/unlock instead of the signed-in user",
+  "pr": "https://github.com/go-gitea/gitea/pull/40298",
+  "summary": "fix(api): lock and unlock issues as the signed-in user, not the repository owner (#40291)",
+  "gh_labels": [
+   "type/bug",
+   "lgtm/done",
+   "topic/api"
+  ]
+ },
+ {
+  "key": "b035",
+  "kind": "logic",
+  "commit": "go-gitea/gitea@d0e8294f468a7b77c8166c65cc5e0022a34b73c3",
+  "files": [
+   "modules/util/slice.go",
+   "routers/api/packages/chef/chef.go"
+  ],
+  "why": "passes a nil dependencies map through, so cookbooks without dependencies are served as null and Chef clients crash",
+  "pr": "https://github.com/go-gitea/gitea/pull/40242",
+  "summary": "fix(packages): return empty Chef dependencies instead of null (#40237)",
+  "gh_labels": [
+   "type/bug",
+   "lgtm/done",
+   "topic/packages"
+  ],
+  "labels": [
+   {
+    "file": "routers/api/packages/chef/chef.go",
+    "lines": [
+     [
+      41,
+      41
+     ],
+     [
+      220,
+      220
+     ]
+    ],
+    "narrowed": "dropped slice.go context line where the helper was removed"
+   }
+  ]
+ },
+ {
+  "key": "b037",
+  "kind": "error-handling",
+  "commit": "netty/netty@75c32d53f7cdbd79ea5f0061a8b7727b0c6f554c",
+  "files": [
+   "codec-http/src/main/java/io/netty/handler/codec/http/HttpObjectAggregator.java"
+  ],
+  "why": "calls getContentLength on an unvalidated Content-Length in the 100-continue path, throwing NumberFormatException on invalid values",
+  "pr": "https://github.com/netty/netty/pull/15794",
+  "summary": "Handle invalid content length in continue request",
+  "gh_labels": [
+   "defect",
+   "found by fuzzing"
+  ],
+  "labels": [
+   {
+    "file": "codec-http/src/main/java/io/netty/handler/codec/http/HttpObjectAggregator.java",
+    "lines": [
+     [
+      83,
+      83
+     ]
+    ],
+    "narrowed": "dropped the static-modifier signature line"
+   }
+  ]
+ },
+ {
+  "key": "b038",
+  "kind": "error-handling",
+  "commit": "netty/netty@81ff81af420aed53a8264e49af42657ab6639ea6",
+  "files": [
+   "codec-http2/src/main/java/io/netty/handler/codec/http2/DefaultHttp2FrameReader.java"
+  ],
+  "why": "checks padding against the frame payloadLength right after reading the pad byte (off by the pad length byte) and drops the check from lengthWithoutTrailingPadding, so bad padding throws IndexOutOfBoundsException instead of a PROTOCOL_ERROR",
+  "pr": "https://github.com/netty/netty/pull/15793",
+  "summary": "Correct HTTP/2 padding length check",
+  "gh_labels": [
+   "defect",
+   "found by fuzzing"
+  ],
+  "labels": [
+   {
+    "file": "codec-http2/src/main/java/io/netty/handler/codec/http2/DefaultHttp2FrameReader.java",
+    "lines": [
+     [
+      342,
+      347
+     ],
+     [
+      353,
+      356
+     ]
+    ],
+    "narrowed": "dropped the three call sites; the wrong check lives in the helpers"
+   }
+  ]
+ },
+ {
+  "key": "b042",
+  "kind": "logic",
+  "commit": "spring-projects/spring-boot@af1aa21a7215b97deab9ae5e247a92662a7b034b",
+  "files": [
+   "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/reactive/ReactiveWebServerFactoryCustomizer.java"
+  ],
+  "why": "sets environment to null in the constructor, so forwarded headers are not deduced from the cloud platform for reactive servers",
+  "pr": "https://github.com/spring-projects/spring-boot/pull/52806",
+  "summary": "Reactive web servers no longer use forwarded headers on a cloud platform after #52800",
+  "gh_labels": [
+   "type: bug"
+  ]
+ },
+ {
+  "key": "b043",
+  "kind": "concurrency",
+  "commit": "spring-projects/spring-boot@f458ae90c8a6a7fee377242a2e60d5429fd61521",
+  "files": [
+   "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java"
+  ],
+  "why": "creates a new Connection and closes the existing one inside compute, so a jar still in use by another thread is closed ('Zip file closed') under concurrent class loading",
+  "pr": "https://github.com/spring-projects/spring-boot/pull/52803",
+  "summary": "Class loading fails with 'Zip file closed' can still be thrown under concurrent access",
+  "gh_labels": [
+   "type: bug"
+  ]
+ },
+ {
+  "key": "b045",
+  "kind": "logic",
+  "commit": "spring-projects/spring-boot@aff28f4f77acc49c3f7d1bf4725d841a21ddf6e1",
+  "files": [
+   "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java"
+  ],
+  "why": "checks every element of the absolute path for '..', so a source directory referenced via '..' is treated as hidden and yields no properties",
+  "pr": "https://github.com/spring-projects/spring-boot/pull/52666",
+  "summary": "Config tree imports referencing parent directories contain no data",
+  "gh_labels": [
+   "type: bug"
+  ],
+  "labels": [
+   {
+    "file": "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+    "lines": [
+     [
+      179,
+      179
+     ],
+     [
+      199,
+      199
+     ],
+     [
+      202,
+      204
+     ]
+    ],
+    "narrowed": "dropped lowercase-name refactor lines and helper boilerplate"
+   }
+  ]
+ },
+ {
+  "key": "b053",
+  "kind": "resource",
+  "commit": "spring-projects/spring-framework@9397e6aedbca3f025c009dae2b7f0346272705aa",
+  "files": [
+   "spring-web/src/main/java/org/springframework/http/codec/protobuf/ProtobufDecoder.java"
+  ],
+  "why": "releases the partial buffer only with doOnTerminate, so a cancel leaks the pooled buffer",
+  "pr": "https://github.com/spring-projects/spring-framework/pull/37543",
+  "summary": "Fix buffer leak in ProtobufDecoder on cancel",
+  "gh_labels": [
+   "in: web",
+   "type: bug"
+  ]
+ },
+ {
+  "key": "b054",
+  "kind": "logic",
+  "commit": "apache/dubbo@605410407c718ea6635be3fb577ceec36f528bff",
+  "files": [
+   "dubbo-rpc/dubbo-rpc-triple/src/main/java/org/apache/dubbo/rpc/protocol/tri/h12/grpc/GrpcHttp2ServerTransportListener.java"
+  ],
+  "why": "creates a temporary GrpcStreamingDecoder for method discovery, losing buffered bytes of the next message when handing off",
+  "pr": "https://github.com/apache/dubbo/pull/16416",
+  "summary": "Fix Triple gRPC decoder handoff",
+  "gh_labels": [
+   "type/bug",
+   "status/wait for another approve"
+  ]
+ },
+ {
+  "key": "b055",
+  "kind": "logic",
+  "commit": "apache/dubbo@3a3043227f5571d25eb2889de5bca22f2914843b",
+  "files": [
+   "dubbo-cluster/src/main/java/org/apache/dubbo/rpc/cluster/router/state/BitList.java"
+  ],
+  "why": "BitList.and keeps (and adds) tail invokers that are not in the target list, so filtered-out invokers leak back into the route result",
+  "pr": "https://github.com/apache/dubbo/pull/16395",
+  "summary": "Fix condition route leaking tail invokers",
+  "gh_labels": [
+   "type/bug",
+   "status/wait for another approve"
+  ]
+ },
+ {
+  "key": "b056",
+  "kind": "concurrency",
+  "commit": "apache/dubbo@a65275ef8e52d02a1bdae867861be77c2424dc89",
+  "files": [
+   "dubbo-registry/dubbo-registry-api/src/main/java/org/apache/dubbo/registry/client/ServiceDiscoveryRegistry.java"
+  ],
+  "why": "pulls instances before registering the push listener, so a push arriving in between is lost",
+  "pr": "https://github.com/apache/dubbo/pull/16393",
+  "summary": "Fix instance push loss during initial subscribe in ServiceDiscoveryRegistry",
+  "gh_labels": [
+   "type/bug",
+   "status/wait for another approve"
+  ],
+  "labels": [
+   {
+    "file": "dubbo-registry/dubbo-registry-api/src/main/java/org/apache/dubbo/registry/client/ServiceDiscoveryRegistry.java",
+    "lines": [
+     [
+      120,
+      128
+     ],
+     [
+      142,
+      143
+     ]
+    ],
+    "narrowed": "kept the early pull and the late listener registration; dropped blank and unchanged context"
+   }
+  ]
+ },
+ {
+  "key": "b057",
+  "kind": "resource",
+  "commit": "apache/dubbo@eb1d8abaebdc2ce1e15d6236cf9f9179d34e9082",
+  "files": [
+   "dubbo-remoting/dubbo-remoting-http12/src/main/java/org/apache/dubbo/remoting/http12/message/LengthFieldStreamingDecoder.java"
+  ],
+  "why": "returns without closing input streams that arrive after the decoder is closing/closed, leaking the ByteBuf",
+  "pr": "https://github.com/apache/dubbo/pull/16391",
+  "summary": "[ISSUE #16389] Close late input after streaming decoder shutdown",
+  "gh_labels": [
+   "type/bug",
+   "status/wait for another approve"
+  ]
+ },
+ {
+  "key": "b059",
+  "kind": "logic",
+  "commit": "apache/dubbo@b75adde95997f6fdd195e8dd8ed5986ceefcd7de",
+  "files": [
+   "dubbo-common/src/main/java/org/apache/dubbo/common/utils/StringUtils.java"
+  ],
+  "why": "toBoolean(\"off\") returns TRUE",
+  "pr": "https://github.com/apache/dubbo/pull/16348",
+  "summary": "Fix StringUtils.toBoolean to return false for \"off\"",
+  "gh_labels": [
+   "type/bug",
+   "status/wait for another approve"
+  ]
+ },
+ {
+  "key": "b061",
+  "kind": "logic",
+  "commit": "alibaba/nacos@0b38433cd7b4e7284fcf5dfd8a0bd2b93d62907d",
+  "files": [
+   "istio/src/main/java/com/alibaba/nacos/istio/common/NacosResourceManager.java"
+  ],
+  "why": "builds ResourceSnapshot in the constructor before field-injected IstioConfig is set, causing a NullPointerException",
+  "pr": "https://github.com/alibaba/nacos/pull/16015",
+  "summary": "[ISSUE #16011] Fix Istio configuration on the first MCP stream",
+  "gh_labels": [
+   "kind/bug",
+   "area/Istio"
+  ]
+ },
+ {
+  "key": "b062",
+  "kind": "logic",
+  "commit": "alibaba/nacos@a67763d3288b7f2f7c84e44c14bf9526f7761d0c",
+  "files": [
+   "ai-registry-adaptor/src/main/java/com/alibaba/nacos/airegistry/service/NacosMcpRegistryService.java"
+  ],
+  "why": "builds remote URLs from a null protocol/path ('null://host:3001null'), calls equals on a possibly null front protocol, and never sets the official status",
+  "pr": "https://github.com/alibaba/nacos/pull/16013",
+  "summary": "[ISSUE #16004] Fix null protocol/path URL and missing official status in MCP registry /v0 responses",
+  "gh_labels": [
+   "kind/bug",
+   "area/MCP"
+  ]
+ },
+ {
+  "key": "b063",
+  "kind": "concurrency",
+  "commit": "alibaba/nacos@9f1bcfffa992193822609a2a62d4c4c0f9bad84a",
+  "files": [
+   "client/src/main/java/com/alibaba/nacos/client/naming/cache/ServiceInfoHolder.java"
+  ],
+  "why": "reads the old cache entry with get() then put(), so a concurrent update makes the diff use a stale baseline",
+  "pr": "https://github.com/alibaba/nacos/pull/15972",
+  "summary": "[ISSUE #15964] Fix naming cache diff baseline under concurrent updates",
+  "gh_labels": [
+   "kind/bug",
+   "area/Naming",
+   "area/Client"
+  ]
+ },
+ {
+  "key": "b065",
+  "kind": "error-handling",
+  "commit": "alibaba/nacos@08d4efe883981675829b9d1bb62a92aebab1340c",
+  "files": [
+   "client/src/main/java/com/alibaba/nacos/client/naming/remote/gprc/redo/RedoScheduledTask.java"
+  ],
+  "why": "catches only Exception, so an Error thrown by the redo task escapes run() and silently cancels the periodic redo task forever",
+  "pr": "https://github.com/alibaba/nacos/pull/15941",
+  "summary": "[ISSUE #15930] Fix redo scheduled task silently cancelled when Error thrown",
+  "gh_labels": [
+   "kind/bug",
+   "area/Naming",
+   "area/Client"
+  ]
+ },
+ {
+  "key": "b066",
+  "kind": "logic",
+  "commit": "alibaba/nacos@1511b5a85f744acb0ad54e8213b1f4d82674799c",
+  "files": [
+   "console/src/main/java/com/alibaba/nacos/console/handler/impl/remote/ConsoleMaintainerClientAuthPlugin.java"
+  ],
+  "why": "for identity-only requests forwards the user's identity instead of the server identity, so independent Console gets 403s",
+  "pr": "https://github.com/alibaba/nacos/pull/15908",
+  "summary": "[ISSUE #15883] Fix identity-only authorization for independent Console",
+  "gh_labels": [
+   "kind/bug",
+   "area/Nacos console"
+  ],
+  "labels": [
+   {
+    "file": "console/src/main/java/com/alibaba/nacos/console/handler/impl/remote/ConsoleMaintainerClientAuthPlugin.java",
+    "lines": [
+     [
+      56,
+      66
+     ]
+    ],
+    "narrowed": "removed import lines 28-29"
+   }
+  ]
+ },
+ {
+  "key": "b067",
+  "kind": "security",
+  "commit": "symfony/symfony@dc43801246a8c1e6d9c0370498fc31945e52682f",
+  "files": [
+   "src/Symfony/Component/Security/Http/Authenticator/AccessTokenAuthenticator.php"
+  ],
+  "why": "without a sender constraint accepts a DPoP-bound token (cnf.jkt) presented as a plain bearer token",
+  "pr": "https://github.com/symfony/symfony/pull/68144",
+  "summary": "[Security] Refuse DPoP-bound access tokens presented as bearer tokens",
+  "gh_labels": [
+   "Security",
+   "Bug",
+   "Status: Needs Review"
+  ],
+  "labels": [
+   {
+    "file": "src/Symfony/Component/Security/Http/Authenticator/AccessTokenAuthenticator.php",
+    "lines": [
+     [
+      73,
+      73
+     ],
+     [
+      77,
+      77
+     ]
+    ],
+    "narrowed": "dropped comment lines 75-76 and blank line 74"
+   }
+  ]
+ },
+ {
+  "key": "b068",
+  "kind": "security",
+  "commit": "symfony/symfony@420598f4e69f01774190884336df3cfc0a6dca9f",
+  "files": [
+   "src/Symfony/Component/Routing/RouteCompiler.php"
+  ],
+  "why": "only rejects host/path parameters literally named _firewall; mapping a parameter to _firewall or using _firewall_context still lets the URL or Host header choose the firewall",
+  "pr": "https://github.com/symfony/symfony/pull/68143",
+  "summary": "[Routing] Reject route parameters named or mapped to \"_firewall\" and \"_firewall_context\"",
+  "gh_labels": [
+   "Bug",
+   "Routing",
+   "Status: Needs Review"
+  ],
+  "labels": [
+   {
+    "file": "src/Symfony/Component/Routing/RouteCompiler.php",
+    "lines": [
+     [
+      57,
+      60
+     ],
+     [
+      84,
+      87
+     ]
+    ],
+    "narrowed": "dropped the constant/docblock context and the removed helper's surrounding lines"
+   }
+  ]
+ },
+ {
+  "key": "b069",
+  "kind": "logic",
+  "commit": "symfony/symfony@46e7a2198cba2c1e3652bc5ea9518c61983bafd7",
+  "files": [
+   "src/Symfony/Bridge/Doctrine/Validator/Constraints/UniqueEntityValidator.php"
+  ],
+  "why": "when fields is a mapping, puts the default error path on the entity field instead of the validated object's property",
+  "pr": "https://github.com/symfony/symfony/pull/68142",
+  "summary": "[DoctrineBridge] Fix UniqueEntity default error path when fields is a mapping",
+  "gh_labels": [
+   "Bug",
+   "Status: Needs Review",
+   "DoctrineBridge"
+  ]
+ },
+ {
+  "key": "b072",
+  "kind": "logic",
+  "commit": "symfony/symfony@5791e9b18a80a16e67d00bec425d4e0a81ef6fbd",
+  "files": [
+   "src/Symfony/Component/JsonSchema/SchemaGenerator.php"
+  ],
+  "why": "nested objects created for a serialized path stay open (no additionalProperties:false) and the path ignores serialization groups",
+  "pr": "https://github.com/symfony/symfony/pull/68133",
+  "summary": "[JsonSchema] Fix the schema of properties that have a serialized path",
+  "gh_labels": [
+   "Bug",
+   "Status: Needs Review",
+   "JsonSchema"
+  ],
+  "labels": [
+   {
+    "file": "src/Symfony/Component/JsonSchema/SchemaGenerator.php",
+    "lines": [
+     [
+      121,
+      122
+     ],
+     [
+      175,
+      175
+     ],
+     [
+      231,
+      232
+     ]
+    ],
+    "narrowed": "removed signature-only lines 169 and 226"
+   }
+  ]
+ },
+ {
+  "key": "b073",
+  "kind": "logic",
+  "commit": "composer/composer@0e9a50512e202107cafdcde57c58a8740dac8cc7",
+  "files": [
+   "src/Composer/Package/BasePackage.php"
+  ],
+  "why": "returns pretty version only for dev packages without git/hg source, and never falls back to the dist reference when the source ref is missing",
+  "pr": "https://github.com/composer/composer/pull/12562",
+  "summary": "Fix display of dist refs for dev versions when source is missing",
+  "gh_labels": [
+   "Bug"
+  ]
+ },
+ {
+  "key": "b074",
+  "kind": "logic",
+  "commit": "composer/composer@0300bca7ef4e6050418758161ff423196567d2d9",
+  "files": [
+   "src/Composer/InstalledVersions.php",
+   "src/Composer/Repository/FilesystemRepository.php"
+  ],
+  "why": "after reloading installed versions in memory, never points InstalledVersions' self dir at the vendor dir, so installed.php is loaded again and packages show twice at runtime",
+  "pr": "https://github.com/composer/composer/pull/12361",
+  "summary": "Fix InstalledVersions showing duplicates at Composer runtime during installation",
+  "gh_labels": [
+   "Bug"
+  ],
+  "labels": [
+   {
+    "file": "src/Composer/Repository/FilesystemRepository.php",
+    "lines": [
+     [
+      121,
+      122
+     ]
+    ],
+    "narrowed": "dropped docblock/property context lines 28-29 and 325-326"
+   },
+   {
+    "file": "src/Composer/InstalledVersions.php",
+    "lines": [
+     [
+      339,
+      339
+     ]
+    ],
+    "narrowed": "dropped docblock/property context lines 28-29 and 325-326"
+   }
+  ]
+ },
+ {
+  "key": "b078",
+  "kind": "logic",
+  "commit": "composer/composer@c0dece23e55b0b0f58b6db1437ca6a5e467d6210",
+  "files": [
+   "src/Composer/Repository/Vcs/GitHubDriver.php"
+  ],
+  "why": "applies basename() to thanks_dev funding values, stripping the required u/gh/ prefix",
+  "pr": "https://github.com/composer/composer/pull/12271",
+  "summary": "GitHubDriverTest::testFundingFormat(): expand the tests + fix bug",
+  "gh_labels": [
+   "Bug"
+  ]
+ },
+ {
+  "key": "b079",
+  "kind": "logic",
+  "commit": "laravel/framework@21d4d8a49dbf3fbbc660123f0ae2052e96a4ad49",
+  "files": [
+   "src/Illuminate/Database/Concerns/BuildsQueries.php"
+  ],
+  "why": "uses an aliased expression's original column as a plain column name in the union cursor where clause, so it gets quoted as an identifier and the second page query fails",
+  "pr": "https://github.com/laravel/framework/pull/62433",
+  "summary": "[13.x] Fix union cursor pagination when ordering by an aliased expression",
+  "gh_labels": []
+ },
+ {
+  "key": "b082",
+  "kind": "logic",
+  "commit": "laravel/framework@933d33818f3a7b59c469abc174b9f9adba9d0784",
+  "files": [
+   "src/Illuminate/Validation/Concerns/ValidatesAttributes.php"
+  ],
+  "why": "uses < 1 so a preg_match failure (false) counts as no match and not_regex passes",
+  "pr": "https://github.com/laravel/framework/pull/62428",
+  "summary": "[12.x] Fix not_regex passing when the pattern match fails",
+  "gh_labels": []
+ },
+ {
+  "key": "b084",
+  "kind": "security",
+  "commit": "laravel/framework@6b58a9f885ae8b1da98fef65459e07dbeed635bf",
+  "files": [
+   "src/Illuminate/Foundation/resources/exceptions/renderer/components/request-url.blade.php"
+  ],
+  "why": "echoes the request URL inside a JS string literal with HTML escaping only, allowing script injection in the debug page",
+  "pr": "https://github.com/laravel/framework/pull/62418",
+  "summary": "[12.x] Fix XSS in debug page's \"copy request URL\"",
+  "gh_labels": []
+ },
+ {
+  "key": "b086",
+  "kind": "quality",
+  "commit": "phpstan/phpstan-src@be1a850617337229e5d79bbed3bc4d8a32f5cf3e",
+  "files": [
+   "src/Fixable/Patcher.php"
+  ],
+  "why": "keeps a reference to the runs and always uses array_splice, so applying many fixes to one file copies the runs per group and is quadratic",
+  "pr": "https://github.com/phpstan/phpstan-src/pull/7001",
+  "summary": "Apply thousands of fixes in time linear in their number",
+  "gh_labels": []
+ },
+ {
+  "key": "b092",
+  "kind": "error-handling",
+  "commit": "nextcloud/server@5563f8ee867235066f7656799a3c2392dad58c6c",
+  "files": [
+   "lib/private/AppFramework/Http/Attributes/FederationRateLimit.php"
+  ],
+  "why": "calls Server::get(TrustedServers) unguarded, which throws when the federation app is disabled",
+  "pr": "https://github.com/nextcloud/server/pull/66495",
+  "summary": "[stable35] fix(federation): Fix federation without trusted servers functionality",
+  "gh_labels": [
+   "bug",
+   "3. to review",
+   "feature: federation",
+   "regression"
+  ]
+ },
+ {
+  "key": "b093",
+  "kind": "error-handling",
+  "commit": "nextcloud/server@d0a50d8e349f3ba5d162f7cd99e1775c2e8e7988",
+  "files": [
+   "lib/private/AppFramework/Http/Attributes/FederationRateLimit.php"
+  ],
+  "why": "fetches TrustedServers without catching QueryNotFoundException, so federation crashes when the federation app is disabled",
+  "pr": "https://github.com/nextcloud/server/pull/66494",
+  "summary": "[stable34] fix(federation): Fix federation without trusted servers functionality",
+  "gh_labels": [
+   "bug",
+   "3. to review",
+   "feature: federation",
+   "regression"
+  ],
+  "labels": [
+   {
+    "file": "lib/private/AppFramework/Http/Attributes/FederationRateLimit.php",
+    "lines": [
+     [
+      34,
+      34
+     ]
+    ],
+    "narrowed": "dropped import lines"
+   }
+  ]
+ },
+ {
+  "key": "b094",
+  "kind": "error-handling",
+  "commit": "nextcloud/server@2d32414157437e1cf5c2e0d9d6dc64bcf1fad5d3",
+  "files": [
+   "lib/private/AppFramework/Http/Attributes/FederationRateLimit.php"
+  ],
+  "why": "gets TrustedServers unconditionally, so it throws when the federation app is disabled instead of falling back to null",
+  "pr": "https://github.com/nextcloud/server/pull/66493",
+  "summary": "[stable33] fix(federation): Fix federation without trusted servers functionality",
+  "gh_labels": [
+   "bug",
+   "3. to review",
+   "feature: federation",
+   "regression"
+  ],
+  "labels": [
+   {
+    "file": "lib/private/AppFramework/Http/Attributes/FederationRateLimit.php",
+    "lines": [
+     [
+      34,
+      34
+     ]
+    ],
+    "narrowed": "removed import lines 12-13"
+   }
+  ]
+ },
+ {
+  "key": "b095",
+  "kind": "logic",
+  "commit": "nextcloud/server@128c56b9ad72f5b8b01677faa8348e670102f9ed",
+  "files": [
+   "lib/private/TaskProcessing/Manager.php"
+  ],
+  "why": "passes an unnormalized (string) file id to getFirstNodeById without validating it is an integer",
+  "pr": "https://github.com/nextcloud/server/pull/66485",
+  "summary": "[stable35] fix(TaskProcessing): Normalize file ID before getting node",
+  "gh_labels": [
+   "bug",
+   "3. to review",
+   "feature: TaskProcessing"
+  ],
+  "labels": [
+   {
+    "file": "lib/private/TaskProcessing/Manager.php",
+    "lines": [
+     [
+      121,
+      121
+     ],
+     [
+      123,
+      123
+     ]
+    ],
+    "narrowed": "dropped unchanged context line 122"
+   }
+  ]
+ },
+ {
+  "key": "b097",
+  "kind": "logic",
+  "commit": "rubocop/rubocop@99c8b1773df63a6fa7cce969f60a04026e0002ee",
+  "files": [
+   "lib/rubocop/cop/layout/closing_parenthesis_indentation.rb"
+  ],
+  "why": "only checks pair children of a hash, so kwsplat arguments are ignored in the alignment check",
+  "pr": "https://github.com/rubocop/rubocop/pull/11484",
+  "summary": "Fix `Layout/ClosingParenthesisIndentation` for keyword splat arguments",
+  "gh_labels": [
+   "bug"
+  ]
+ },
+ {
+  "key": "b100",
+  "kind": "logic",
+  "commit": "rubocop/rubocop@344861d94eff6521e4713cf2a08eb9215a07b8a5",
+  "files": [
+   "lib/rubocop/cop/mixin/integer_node.rb",
+   "lib/rubocop/cop/style/numeric_literals.rb"
+  ],
+  "why": "splits only on '.', so a literal with an exponent passes '12345e6' to Integer() and auto-correct crashes",
+  "pr": "https://github.com/rubocop/rubocop/pull/6804",
+  "summary": "Fix auto-correction of `Style/NumericLiterals` on numeric literal with exponent",
+  "gh_labels": [
+   "bug"
+  ],
+  "labels": [
+   {
+    "file": "lib/rubocop/cop/mixin/integer_node.rb",
+    "lines": [
+     [
+      10,
+      10
+     ]
+    ],
+    "narrowed": "removed the MSG/constant area and the float formatting tail"
+   },
+   {
+    "file": "lib/rubocop/cop/style/numeric_literals.rb",
+    "lines": [
+     [
+      78,
+      79
+     ]
+    ],
+    "narrowed": "removed the MSG/constant area and the float formatting tail"
+   }
+  ]
+ },
+ {
+  "key": "b102",
+  "kind": "logic",
+  "commit": "rubocop/rubocop@dc69686abf10d9f38ed3a39037fab76ae8874138",
+  "files": [
+   "lib/rubocop/cop/correctors/lambda_literal_to_method_corrector.rb"
+  ],
+  "why": "passes a negative size to remove_preceding when there is no space before the block brace (->a{), raising a range error during auto-correction",
+  "pr": "https://github.com/rubocop/rubocop/pull/6801",
+  "summary": "Fix auto-correction for `Style/Lambda` with no-space argument",
+  "gh_labels": [
+   "bug"
+  ],
+  "labels": [
+   {
+    "file": "lib/rubocop/cop/correctors/lambda_literal_to_method_corrector.rb",
+    "lines": [
+     [
+      72,
+      75
+     ]
+    ],
+    "narrowed": "dropped line 34, which is a logically equivalent rewrite"
+   }
+  ]
+ },
+ {
+  "key": "b104",
+  "kind": "logic",
+  "commit": "rails/rails@ebb46f9ee90023441ee3f81a966d3186c7fdf3ed",
+  "files": [
+   "activerecord/lib/active_record/associations/preloader/through_association.rb"
+  ],
+  "why": "sorts by preload_index[rhs], which is nil for records missing from the index (e.g. new ones), raising ArgumentError",
+  "pr": "https://github.com/rails/rails/pull/59771",
+  "summary": "Fix `ArgumentError` preloading an ordered nested through association with a new record",
+  "gh_labels": [
+   "activerecord"
+  ]
+ },
+ {
+  "key": "b106",
+  "kind": "logic",
+  "commit": "rails/rails@224f5b1563cc9a7da0fe69ff1ce92bb0c1c74a48",
+  "files": [
+   "activemodel/lib/active_model/type/integer.rb"
+  ],
+  "why": "casting window uses _limit (4) * 4 = 16 bytes, so 19-digit 64-bit integer strings are silently truncated",
+  "pr": "https://github.com/rails/rails/pull/59702",
+  "summary": "Fix `:integer` attributes silently truncating 64-bit integer strings",
+  "gh_labels": [
+   "activemodel"
+  ]
+ },
+ {
+  "key": "b109",
+  "kind": "logic",
+  "commit": "sidekiq/sidekiq@6b9e4821ea72bcc067645028e8a1ce0a4fc55818",
+  "files": [
+   "lib/sidekiq/job_logger.rb",
+   "lib/sidekiq/processor.rb"
+  ],
+  "why": "JobRetry::Skip from an interrupted iterable job falls into rescue Exception, so it is counted as a failure and logged as fail",
+  "pr": "https://github.com/sidekiq/sidekiq/pull/7104",
+  "summary": "Fix interrupted iterable jobs counted as failures",
+  "gh_labels": [],
+  "labels": [
+   {
+    "file": "lib/sidekiq/processor.rb",
+    "lines": [
+     [
+      120,
+      121
+     ]
+    ],
+    "narrowed": "dropped the frozen_string_literal/require lines"
+   },
+   {
+    "file": "lib/sidekiq/job_logger.rb",
+    "lines": [
+     [
+      18,
+      19
+     ]
+    ],
+    "narrowed": "dropped the frozen_string_literal/require lines"
+   }
+  ]
+ },
+ {
+  "key": "b126",
+  "kind": "logic",
+  "commit": "Shopify/liquid@f6ffc37cf21bedfe737f0abd3df923c9ba94a0df",
+  "files": [
+   "lib/liquid/lexer.rb"
+  ],
+  "why": "always tokenizes 'contains' as a comparison, even after a dot as a property name (a.contains.b)",
+  "pr": "https://github.com/Shopify/liquid/pull/1840",
+  "summary": "fix lexer parsing ID 'contains' as comparison",
+  "gh_labels": [],
+  "labels": [
+   {
+    "file": "lib/liquid/lexer.rb",
+    "lines": [
+     [
+      211,
+      211
+     ]
+    ],
+    "narrowed": "dropped the unused CONTAINS constant line"
+   }
+  ]
+ },
+ {
+  "key": "b127",
+  "kind": "concurrency",
+  "commit": "puma/puma@24c0702b550839121d680d62e1c38fb976ce5dde",
+  "files": [
+   "lib/puma/server.rb"
+  ],
+  "why": "uses blocking syswrite from signal handlers, so IO#close in handle_servers' ensure can hang forever",
+  "pr": "https://github.com/puma/puma/pull/4098",
+  "summary": "Fix IO#close hang when notify_safely runs in a signal handler",
+  "gh_labels": [
+   "bug"
+  ]
+ },
+ {
+  "key": "b128",
+  "kind": "logic",
+  "commit": "puma/puma@aef89221e4d729c3133c723844382331ba3bbbd9",
+  "files": [
+   "lib/puma/launcher.rb"
+  ],
+  "why": "fires after_stopped hooks before draining in-flight requests, so cleanup runs while requests still run",
+  "pr": "https://github.com/puma/puma/pull/4001",
+  "summary": "Run after_stopped hooks after request draining",
+  "gh_labels": [
+   "bug"
+  ]
+ },
+ {
+  "key": "b133",
+  "kind": "logic",
+  "commit": "pandas-dev/pandas@ba101c736db7af78248a666387ba2b59754fe8b7",
+  "files": [
+   "pandas/core/indexes/multi.py"
+  ],
+  "why": "take_nd with NaN fill promotes an integer level to float64, so MultiIndex iteration returns floats and loses precision for large ints",
+  "pr": "https://github.com/pandas-dev/pandas/pull/72082",
+  "summary": "BUG: MultiIndex iteration casts int level to float with missing values (GH#24375)",
+  "gh_labels": [
+   "Bug",
+   "MultiIndex"
+  ]
+ },
+ {
+  "key": "b136",
+  "kind": "logic",
+  "commit": "pandas-dev/pandas@f3ac88afebf835ad00f96ec1196045c794234f43",
+  "files": [
+   "pandas/core/common.py"
+  ],
+  "why": "iterates any list()-able label, so a bytes label drops its byte values and a __getitem__-only object drops nothing",
+  "pr": "https://github.com/pandas-dev/pandas/pull/72039",
+  "summary": "BUG: drop with a bytes or __getitem__-only label (GH#11740)",
+  "gh_labels": [
+   "Bug",
+   "Indexing"
+  ]
+ },
+ {
+  "key": "b137",
+  "kind": "logic",
+  "commit": "pandas-dev/pandas@9cbc26357f2908746190a8fad40123fb205b90ca",
+  "files": [
+   "pandas/io/html.py"
+  ],
+  "why": "treats the to_html index-names header row as another column level when index_col is given, giving wrong columns and an unnamed index",
+  "pr": "https://github.com/pandas-dev/pandas/pull/72036",
+  "summary": "BUG: read_html reads to_html's index-names row as a column level (GH#8897)",
+  "gh_labels": [
+   "Bug",
+   "IO HTML"
+  ],
+  "labels": [
+   {
+    "file": "pandas/io/html.py",
+    "lines": [
+     [
+      46,
+      47
+     ],
+     [
+      54,
+      55
+     ]
+    ],
+    "narrowed": "dropped context lines where the helper was removed"
+   }
+  ]
+ },
+ {
+  "key": "b138",
+  "kind": "error-handling",
+  "commit": "pandas-dev/pandas@327a750b75093d944f69902925e3e3ba711e39d1",
+  "files": [
+   "pandas/core/indexing.py"
+  ],
+  "why": "when the setitem that added a row raises, the new row and upcast columns are left behind instead of being rolled back",
+  "pr": "https://github.com/pandas-dev/pandas/pull/72028",
+  "summary": "BUG: failed .loc/.at setitem with a new row leaves the row behind (GH#15490)",
+  "gh_labels": [
+   "Bug",
+   "Indexing"
+  ]
+ },
+ {
+  "key": "b141",
+  "kind": "logic",
+  "commit": "encode/httpx@89599a9541af14bcf906fc4ed58ccbdf403802ba",
+  "files": [
+   "httpx/_config.py"
+  ],
+  "why": "with verify=False returns the context early, so client certificates are never loaded",
+  "pr": "https://github.com/encode/httpx/pull/3442",
+  "summary": "Fix `verify=False`, `cert=...` case.",
+  "gh_labels": [
+   "bug"
+  ]
+ },
+ {
+  "key": "b149",
+  "kind": "logic",
+  "commit": "celery/celery@973bb1875f24e33d08ecbc0abd07b477ab7e7693",
+  "files": [
+   "celery/result.py"
+  ],
+  "why": "when cls.app is a property, app becomes the property object (truthy), so the current_app fallback never runs and app.backend fails",
+  "pr": "https://github.com/celery/celery/pull/4431",
+  "summary": "Fix current_app fallback in GroupResult.restore()",
+  "gh_labels": [
+   "Component: Canvas",
+   "Issue Type: Bug Report"
+  ]
+ },
+ {
+  "key": "b151",
+  "kind": "logic",
+  "commit": "celery/celery@b47d12dd2dcf7c16875eaa44eaa63b140353024c",
+  "files": [
+   "celery/schedules.py"
+  ],
+  "why": "always passes use_center to ephem methods that do not accept it, raising TypeError",
+  "pr": "https://github.com/celery/celery/pull/4103",
+  "summary": "Fixed exception caused by next_transit receiving an unexpected argument.",
+  "gh_labels": [
+   "Issue Type: Bug Report"
+  ]
+ },
+ {
+  "key": "b152",
+  "kind": "logic",
+  "commit": "celery/celery@fe2c47d4e62c36d3b78b57ad41518fbf6748a708",
+  "files": [
+   "celery/canvas.py"
+  ],
+  "why": "sets task_id on the header task instead of the resulting chain, so a chord with one header task gets the wrong id and raises ValueError",
+  "pr": "https://github.com/celery/celery/pull/3608",
+  "summary": "ValueError for chord with single task in header",
+  "gh_labels": [
+   "Issue Type: Bug Report"
+  ]
+ },
+ {
+  "key": "b153",
+  "kind": "logic",
+  "commit": "pallets/click@8c73ff134480f436faa0d041bd19aaf949aac22c",
+  "files": [
+   "src/click/core.py"
+  ],
+  "why": "shows an env var hint for empty envvar and prints a list repr for sequences",
+  "pr": "https://github.com/pallets/click/pull/3884",
+  "summary": "Fix `show_envvar` output for a sequence or an empty `envvar`",
+  "gh_labels": [
+   "help output"
+  ]
+ },
+ {
+  "key": "b154",
+  "kind": "logic",
+  "commit": "pallets/click@4295457ddc7b5ca9a733d59ca40d9651b02b9b1d",
+  "files": [
+   "src/click/_utils.py"
+  ],
+  "why": "Sentinel enum lacks __copy__/__deepcopy__/__reduce_ex__, so deepcopy and pickle of parameters fail",
+  "pr": "https://github.com/pallets/click/pull/3805",
+  "summary": "Fix `copy`, `deepcopy` and `pickle` of `Sentinel` members",
+  "gh_labels": [
+   "typing"
+  ]
+ },
+ {
+  "key": "b155",
+  "kind": "error-handling",
+  "commit": "pallets/click@fc5c7f45da0a4443f60ba2d322fe4bf829977739",
+  "files": [
+   "src/click/_termui_impl.py"
+  ],
+  "why": "on an exception while paging the temp file is not closed before unlink, so on Windows a PermissionError replaces the original exception",
+  "pr": "https://github.com/pallets/click/pull/3764",
+  "summary": "Fix error reporting on Windows when an error is raised in the pager ",
+  "gh_labels": [
+   "windows",
+   "prompt"
+  ]
+ },
+ {
+  "key": "b161",
+  "kind": "logic",
+  "commit": "expressjs/express@9a34acf03cb818ff3f8bc40e44176e277a25cbb9",
+  "files": [
+   "lib/response.js"
+  ],
+  "why": "skips the body-length calculation when Transfer-Encoding is set, so the automatic ETag (which needs the length) is not generated",
+  "pr": "https://github.com/expressjs/express/pull/7459",
+  "summary": "fix(res.send): preserve ETag generation with Transfer-Encoding",
+  "gh_labels": [
+   "5.x"
+  ]
+ },
+ {
+  "key": "b165",
+  "kind": "logic",
+  "commit": "webpack/webpack@362e612f666e3747b0125e17d8889cfcf1e18f7d",
+  "files": [
+   "lib/Compilation.js"
+  ],
+  "why": "flattens chunk ids of async blocks without recording block boundaries, so moved chunks still compare equal and stale cache entries are reused",
+  "pr": "https://github.com/webpack/webpack/pull/23316",
+  "summary": "fix(cache): preserve async block boundaries in chunk references",
+  "gh_labels": []
+ },
+ {
+  "key": "b166",
+  "kind": "logic",
+  "commit": "webpack/webpack@45c9da57c381374af7768b76a5dc72d0225da908",
+  "files": [
+   "lib/graph/buildChunkGraph.js"
+  ],
+  "why": "keys the block-modules mem cache only by activity states, so a dependency retargeted to another module reuses a stale cache",
+  "pr": "https://github.com/webpack/webpack/pull/23313",
+  "summary": "fix(cache): invalidate chunk graph caches when dependency targets change",
+  "gh_labels": [],
+  "labels": [
+   {
+    "file": "lib/graph/buildChunkGraph.js",
+    "lines": [
+     [
+      379,
+      383
+     ]
+    ],
+    "narrowed": "removed import and constant lines and the comment"
+   }
+  ]
+ },
+ {
+  "key": "b167",
+  "kind": "logic",
+  "commit": "webpack/webpack@50cbafce87751c569178238dfb0f9da0035d802a",
+  "files": [
+   "lib/asset/AssetModulesPlugin.js"
+  ],
+  "why": "validates asset/resource and asset/inline with options merged from module.generator.asset, rejecting valid configs",
+  "pr": "https://github.com/webpack/webpack/pull/23286",
+  "summary": "fix: accept module.generator.asset options asset/inline or asset/resource ignore",
+  "gh_labels": [],
+  "labels": [
+   {
+    "file": "lib/asset/AssetModulesPlugin.js",
+    "lines": [
+     [
+      123,
+      123
+     ],
+     [
+      135,
+      135
+     ]
+    ],
+    "narrowed": "dropped unchanged case/validate context lines"
+   }
+  ]
+ },
+ {
+  "key": "b168",
+  "kind": "logic",
+  "commit": "webpack/webpack@666050679f952581a52853e682dc915e2f75840a",
+  "files": [
+   "lib/fs/fs.js",
+   "lib/node/NodeWatchFileSystem.js"
+  ],
+  "why": "purges only the changed directory's exact entry, leaving cached listings of subdirectories, so files added in a subdirectory of a recursive context are missed in watch mode",
+  "pr": "https://github.com/webpack/webpack/pull/23285",
+  "summary": "fix(watch): pick up files added in a subdirectory of a recursive context",
+  "gh_labels": [
+   "area: runtime",
+   "area: types",
+   "area: watch",
+   "regression"
+  ]
+ },
+ {
+  "key": "b170",
+  "kind": "concurrency",
+  "commit": "webpack/webpack@f8994960b2b48ce7dd121cb84c39bfab6e4f113e",
+  "files": [
+   "lib/watch/Watching.js"
+  ],
+  "why": "lets a rebuild start while async done taps are still running, since invalidation only checks running",
+  "pr": "https://github.com/webpack/webpack/pull/23272",
+  "summary": "fix: wait for async done taps before a rebuild invalidated during them",
+  "gh_labels": []
+ },
+ {
+  "key": "b172",
+  "kind": "logic",
+  "commit": "mochajs/mocha@8421974e8d252e2ef11602d15bed178e4f5f4534",
+  "files": [
+   "browser-entry.js",
+   "lib/cli/watch-run.js"
+  ],
+  "why": "exports Object.assign(mocha, global), copying every browser global (including deprecated getters) onto mocha",
+  "pr": "https://github.com/mochajs/mocha/pull/4746",
+  "summary": "Stop using all global vars in browser entry",
+  "gh_labels": [
+   "type: bug",
+   "area: browser",
+   "semver-patch"
+  ],
+  "labels": [
+   {
+    "file": "browser-entry.js",
+    "lines": [
+     [
+      44,
+      44
+     ]
+    ],
+    "narrowed": "removed comment lines 41-43"
+   }
+  ]
+ },
+ {
+  "key": "b175",
+  "kind": "error-handling",
+  "commit": "mochajs/mocha@68308215a3483504cf3614915c26ff890990846c",
+  "files": [
+   "lib/esm-utils.js"
+  ],
+  "why": "falls back to require() and throws ERR_REQUIRE_ESM, hiding the original ERR_MODULE_NOT_FOUND",
+  "pr": "https://github.com/mochajs/mocha/pull/4687",
+  "summary": "ESM swallowing MODULE_NOT_FOUND errors in case of type:module",
+  "gh_labels": [
+   "type: bug",
+   "semver-patch",
+   "area: node.js"
+  ]
+ },
+ {
+  "key": "b176",
+  "kind": "logic",
+  "commit": "mochajs/mocha@21cda3e0892f840bb2e86b24958959a85bb5bc64",
+  "files": [
+   "lib/esm-utils.js"
+  ],
+  "why": "does not fall back to require() on ERR_UNSUPPORTED_DIR_IMPORT, so -r <dir> fails",
+  "pr": "https://github.com/mochajs/mocha/pull/4668",
+  "summary": "Fixes #4665. make \"-r <dir>\" work with new import-first loading",
+  "gh_labels": [
+   "type: bug",
+   "semver-patch",
+   "area: node.js"
+  ]
+ },
+ {
+  "key": "b179",
+  "kind": "concurrency",
+  "commit": "nodejs/undici@55bf29469dc86deb6e6e5522fba934e9d7cb4adb",
+  "files": [
+   "lib/dispatcher/pool-base.js",
+   "lib/dispatcher/pool.js"
+  ],
+  "why": "an h2 protocol probe is only released on its drain event, so with MAX_CONCURRENT_STREAMS=1 queued requests wait on the busy probe instead of opening another connection",
+  "pr": "https://github.com/nodejs/undici/pull/6170",
+  "summary": "fix(pool): release saturated h2 protocol probes after SETTINGS",
+  "gh_labels": [],
+  "labels": [
+   {
+    "file": "lib/dispatcher/pool.js",
+    "lines": [
+     [
+      119,
+      124
+     ]
+    ],
+    "narrowed": "kept only the probe release; dropped the import line and the unrelated dispatcher-selection error handling and create flag"
+   }
+  ]
+ },
+ {
+  "key": "b180",
+  "kind": "logic",
+  "commit": "nodejs/undici@1b7b18e59f6c1e9d59af188bb0488890166a0c84",
+  "files": [
+   "lib/dispatcher/client-h2.js"
+  ],
+  "why": "caches stream.id at bind time, which can be undefined for pending streams, so accepted responses are rejected on GOAWAY",
+  "pr": "https://github.com/nodejs/undici/pull/6090",
+  "summary": "fix(h2): preserve accepted streams with deferred ids",
+  "gh_labels": [],
+  "labels": [
+   {
+    "file": "lib/dispatcher/client-h2.js",
+    "lines": [
+     [
+      130,
+      130
+     ],
+     [
+      149,
+      149
+     ]
+    ],
+    "narrowed": "removed the symbol declaration 41 and the reset line 139"
+   }
+  ]
+ },
+ {
+  "key": "b182",
+  "kind": "logic",
+  "commit": "nodejs/undici@f4e4e4507a1fe5407093cb3d58ca240882897a3e",
+  "files": [
+   "lib/mock/mock-utils.js"
+  ],
+  "why": "strips trailing slashes from the end of the whole string, so ignoreTrailingSlash has no effect when a query string follows",
+  "pr": "https://github.com/nodejs/undici/pull/6031",
+  "summary": "fix(mock): ignore the trailing slash before a query string",
+  "gh_labels": []
+ },
+ {
+  "key": "b183",
+  "kind": "logic",
+  "commit": "typescript-eslint/typescript-eslint@2b1f967c3fc54c924f96c6eaa3350ae9531f7069",
+  "files": [
+   "packages/eslint-plugin/src/rules/no-deprecated.ts"
+  ],
+  "why": "follows alias chains without tracking visited symbols, so a circular re-export loops forever",
+  "pr": "https://github.com/typescript-eslint/typescript-eslint/pull/13117",
+  "summary": "fix(eslint-plugin): [no-deprecated] stop on circular alias chains",
+  "gh_labels": [
+   "bug",
+   "package: eslint-plugin",
+   "1 approval"
+  ]
+ },
+ {
+  "key": "b184",
+  "kind": "logic",
+  "commit": "typescript-eslint/typescript-eslint@9cce16772a1d13cf3fd2cb1fd710486bf0491e7e",
+  "files": [
+   "packages/eslint-plugin/src/rules/no-unnecessary-type-assertion.ts"
+  ],
+  "why": "reports number-to-numeric-enum assertions as unnecessary although removing them breaks compilation",
+  "pr": "https://github.com/typescript-eslint/typescript-eslint/pull/13104",
+  "summary": "fix(eslint-plugin): [no-unnecessary-type-assertion] don't report number to enum assertions",
+  "gh_labels": [
+   "bug",
+   "package: eslint-plugin",
+   "1 approval"
+  ],
+  "labels": [
+   {
+    "file": "packages/eslint-plugin/src/rules/no-unnecessary-type-assertion.ts",
+    "lines": [
+     [
+      120,
+      121
+     ]
+    ],
+    "narrowed": "removed 175-176 (end of an unrelated helper)"
+   }
+  ]
+ },
+ {
+  "key": "b186",
+  "kind": "logic",
+  "commit": "typescript-eslint/typescript-eslint@594fe286ec518c6899a9b89141cf3220bcfb9f72",
+  "files": [
+   "packages/eslint-plugin/src/rules/no-unnecessary-condition.ts"
+  ],
+  "why": "does not treat unresolved conditional types as possibly anything, so the rule reports false positives on them",
+  "pr": "https://github.com/typescript-eslint/typescript-eslint/pull/13062",
+  "summary": "fix(eslint-plugin): [no-unnecessary-condition] false positives on unresolved conditional types",
+  "gh_labels": [
+   "bug",
+   "package: eslint-plugin",
+   "1 approval"
+  ]
+ },
+ {
+  "key": "b187",
+  "kind": "logic",
+  "commit": "typescript-eslint/typescript-eslint@e7d57dd6ea0945ae71ba9f68d04270caecda1735",
+  "files": [
+   "packages/eslint-plugin/src/rules/require-array-sort-compare.ts"
+  ],
+  "why": "uses an array-only check, so sort() on tuples is not reported",
+  "pr": "https://github.com/typescript-eslint/typescript-eslint/pull/13058",
+  "summary": "fix(eslint-plugin): [require-array-sort-compare] check tuples",
+  "gh_labels": [
+   "bug",
+   "package: eslint-plugin",
+   "1 approval"
+  ],
+  "labels": [
+   {
+    "file": "packages/eslint-plugin/src/rules/require-array-sort-compare.ts",
+    "lines": [
+     [
+      90,
+      90
+     ]
+    ],
+    "narrowed": "removed import lines and the closing line"
+   }
+  ]
+ },
+ {
+  "key": "b191",
+  "kind": "logic",
+  "commit": "vitejs/vite@28e1710790ac5ef65ed5e84cbb20438bc3218f01",
+  "files": [
+   "packages/create-vite/src/index.ts"
+  ],
+  "why": "sets typescript ~6.0.3 after devDepsEntries was built, so Object.fromEntries writes TypeScript 7 back",
+  "pr": "https://github.com/vitejs/vite/pull/23931",
+  "summary": "fix(create-vite): keep TypeScript 6 when using ESLint",
+  "gh_labels": [
+   "p3-minor-bug",
+   "feat: create-vite"
+  ],
+  "labels": [
+   {
+    "file": "packages/create-vite/src/index.ts",
+    "lines": [
+     [
+      41,
+      41
+     ],
+     [
+      55,
+      55
+     ]
+    ],
+    "narrowed": "removed comments 53-54"
+   }
+  ]
+ },
+ {
+  "key": "b192",
+  "kind": "logic",
+  "commit": "vitejs/vite@90bc034a97e7eccd0f3cbc69904fffa625a4c34d",
+  "files": [
+   "packages/vite/src/node/config.ts"
+  ],
+  "why": "ignores top-level input for SSR build with build.ssr: true",
+  "pr": "https://github.com/vitejs/vite/pull/23898",
+  "summary": "fix: use top-level `input` for SSR build when `build.ssr: true`",
+  "gh_labels": [
+   "p3-minor-bug"
+  ]
+ },
+ {
+  "key": "b193",
+  "kind": "logic",
+  "commit": "vitejs/vite@197daf6c4c7bfdaa005bebcc41dd2ff22fa3a5b6",
+  "files": [
+   "packages/vite/src/node/server/middlewares/indexHtml.ts"
+  ],
+  "why": "the fallback page declares no charset, so browsers may decode the non-ASCII inline HMR runtime with a legacy encoding and corrupt the script",
+  "pr": "https://github.com/vitejs/vite/pull/23846",
+  "summary": "fix(bundled-dev): declare utf-8 charset in fallback page",
+  "gh_labels": [
+   "p3-minor-bug",
+   "feat: bundled-dev"
+  ]
+ },
+ {
+  "key": "b195",
+  "kind": "logic",
+  "commit": "microsoft/playwright@0ad21f1d34e40a51649a97e14da787172d68d073",
+  "files": [
+   "packages/playwright-core/src/tools/backend/files.ts"
+  ],
+  "why": "emits setFiles(undefined) when the file chooser is cancelled without paths",
+  "pr": "https://github.com/microsoft/playwright/pull/44104",
+  "summary": "fix(mcp): do not generate setFiles(undefined) when file chooser is cancelled",
+  "gh_labels": []
+ },
+ {
+  "key": "b196",
+  "kind": "error-handling",
+  "commit": "microsoft/playwright@188c63e7c7141ba828d4e76140ec6cbdd1c17c37",
+  "files": [
+   "packages/playwright-core/src/tools/backend/runCode.ts"
+  ],
+  "why": "does not validate that code or filename is given, so empty arguments evaluate undefined and throw an internal TypeError instead of an input error",
+  "pr": "https://github.com/microsoft/playwright/pull/44087",
+  "summary": "fix(mcp): validate run-code input",
+  "gh_labels": []
+ },
+ {
+  "key": "b199",
+  "kind": "quality",
+  "commit": "microsoft/playwright@b443881b4358468a285614a2d66b2a853092a0bd",
+  "files": [
+   "packages/playwright-core/src/server/trace/recorder/tracing.ts"
+  ],
+  "why": "acks dropped frames immediately while throttling, so the browser keeps sending frames at full rate and wastes CPU",
+  "pr": "https://github.com/microsoft/playwright/pull/44068",
+  "summary": "fix(tracing): hold dropped screencast frames while throttling",
+  "gh_labels": []
+ },
+ {
+  "key": "b201",
+  "kind": "logic",
+  "commit": "trpc/trpc@73ca0ca569f186c02e1a465a1f64c416b40eccb4",
+  "files": [
+   "www/src/pages.ts",
+   "www/src/reload-once.ts"
+  ],
+  "why": "returns {} for a non-text ?q=, so the router keeps the URL's raw value and query.trim crashes",
+  "pr": "https://github.com/trpc/trpc/pull/8040",
+  "summary": "fix(www): a ?q= that isn't text, and demos whose chunk a deploy replaced",
+  "gh_labels": [],
+  "labels": [
+   {
+    "file": "www/src/pages.ts",
+    "lines": [
+     [
+      43,
+      43
+     ]
+    ],
+    "narrowed": "dropped reload-once.ts hunk (separate unrelated change)"
+   }
+  ]
+ },
+ {
+  "key": "b202",
+  "kind": "logic",
+  "commit": "trpc/trpc@424e878cfc56c03a26a56fc18b02fe5725cade1b",
+  "files": [
+   "packages/client/src/links/localLink.ts"
+  ],
+  "why": "awaits the procedure without racing the abort signal, so an aborted query/mutation stays pending and later resolves as success",
+  "pr": "https://github.com/trpc/trpc/pull/8026",
+  "summary": "fix(client): respect abort signals in ordinary localLink calls",
+  "gh_labels": []
+ },
+ {
+  "key": "b204",
+  "kind": "concurrency",
+  "commit": "trpc/trpc@63d5b48297b080c245b63258157c0c753b470feb",
+  "files": [
+   "packages/server/src/adapters/ws.ts"
+  ],
+  "why": "admits and replies on subscriptions after the socket enters CLOSING, starting work and sending on a closing socket",
+  "pr": "https://github.com/trpc/trpc/pull/7976",
+  "summary": "fix(server): guard subscriptions on closing websockets",
+  "gh_labels": []
+ },
+ {
+  "key": "b205",
+  "kind": "error-handling",
+  "commit": "trpc/trpc@411501f77061bf19f9ec1aaa2222963f7b702793",
+  "files": [
+   "packages/server/src/unstable-core-do-not-import/http/contentType.ts"
+  ],
+  "why": "calls req.json() on an empty POST body, which throws 'Unexpected end of JSON input' for optional-input mutations sent with no body",
+  "pr": "https://github.com/trpc/trpc/pull/7964",
+  "summary": "fix(server): accept an empty POST body as undefined input",
+  "gh_labels": []
+ },
+ {
+  "key": "s000",
+  "kind": "resource",
+  "commit": "emiago/sipgo@a7be60a07f48c06b3cdd5a7d35eb820b3df5736c",
+  "files": [
+   "sip/parser_stream.go"
+  ],
+  "why": "allocates a body buffer of the attacker-supplied Content-Length without checking it against MaxMessageLength",
+  "ghsa": "GHSA-pg59-5vwg-4jxq",
+  "cve": "CVE-2026-58268",
+  "pkg": "github.com/emiago/sipgo",
+  "eco": "go",
+  "cwes": [
+   "CWE-789"
+  ],
+  "summary": "SIPGO: DoS via unvalidated Content-Length in the stream parser",
+  "labels": [
+   {
+    "file": "sip/parser_stream.go",
+    "lines": [
+     [
+      50,
+      50
+     ]
+    ],
+    "narrowed": "kept only the make() line where the size check is missing"
+   }
+  ]
+ },
+ {
+  "key": "s002",
+  "kind": "security",
+  "commit": "oras-project/oras-go@adab2f25ea95ef4e6e41f50db9266a6701399422",
+  "files": [
+   "content/file/utils.go"
+  ],
+  "why": "extracts tar entries without re-checking symlink-resolved containment and writes through an existing symlink, so a symlink chain writes outside the store root",
+  "ghsa": "GHSA-m37j-52j7-pjw7",
+  "cve": "CVE-2026-85731",
+  "pkg": "oras.land/oras-go/v2",
+  "eco": "go",
+  "cwes": [
+   "CWE-22",
+   "CWE-59"
+  ],
+  "summary": "oras-go: Arbitrary file write outside file.Store root via symlink-chain bypass in tar extraction (pushDir)",
+  "labels": [
+   {
+    "file": "content/file/utils.go",
+    "lines": [
+     [
+      39,
+      40
+     ],
+     [
+      147,
+      147
+     ]
+    ],
+    "narrowed": "dropped comment line 41 and the function signature 146; kept the spot where the containment check is missing and the OpenFile that follows symlinks"
+   }
+  ]
+ },
+ {
+  "key": "s003",
+  "kind": "security",
+  "commit": "nuclio/nuclio@4c78040c759068e927f3ed7c6507543c15d4ae56",
+  "files": [
+   "pkg/processor/build/runtime/java/types.go"
+  ],
+  "why": "renders user-supplied repository strings verbatim into build.gradle without validation, allowing Groovy code injection",
+  "ghsa": "GHSA-3v79-m2cg-89ww",
+  "cve": "CVE-2026-52833",
+  "pkg": "github.com/nuclio/nuclio",
+  "eco": "go",
+  "cwes": [
+   "CWE-94"
+  ],
+  "summary": "Nuclio: Unsanitized runtimeAttributes.repositories injected into Groovy build.gradle leads to build-time RCE",
+  "labels": [
+   {
+    "file": "pkg/processor/build/runtime/java/types.go",
+    "lines": [
+     [
+      61,
+      62
+     ]
+    ],
+    "narrowed": "removed import lines and blank lines around the deleted regex"
+   }
+  ]
+ },
+ {
+  "key": "s006",
+  "kind": "quality",
+  "commit": "qax-os/excelize@01a9ff32fb3c1f873cf01205e1b8a3285b0e1d23",
+  "files": [
+   "rows.go"
+  ],
+  "why": "accepts any row number from the r attribute with no TotalRows limit, so a huge row number makes the row iterator loop for days",
+  "ghsa": "GHSA-jw42-f3rr-4cc3",
+  "cve": "CVE-2026-107212",
+  "pkg": "github.com/xuri/excelize/v2",
+  "eco": "go",
+  "cwes": [
+   "CWE-770"
+  ],
+  "summary": "Excelize: Unbounded row number in Rows.Columns makes GetRows and the Rows iterator loop for days"
+ },
+ {
+  "key": "s007",
+  "kind": "security",
+  "commit": "kubeflow/pipelines@186dd1f3b0403af841c9b4ea7ab94f405339ef6c",
+  "files": [
+   "backend/src/apiserver/server/pipeline_server.go"
+  ],
+  "why": "skips authorization for every verb on shared (empty-namespace) pipelines, so any user can delete or update them",
+  "ghsa": "GHSA-ghgh-57qv-h687",
+  "cve": "CVE-2026-88984",
+  "pkg": "github.com/kubeflow/pipelines",
+  "eco": "go",
+  "cwes": [
+   "CWE-285",
+   "CWE-863"
+  ],
+  "summary": "Kubeflow Pipelines: RBAC bypass on shared pipelines allows any authenticated user to delete or modify global pipelines"
+ },
+ {
+  "key": "s009",
+  "kind": "security",
+  "commit": "sipeed/picoclaw@01d694b9985a66c3d7119fc9f74ce8ed4f0f21b5",
+  "files": [
+   "pkg/tools/shell.go"
+  ],
+  "why": "the command deny-list misses substitution, pipes to sh, eval, sudo etc., so injected shell commands run",
+  "ghsa": "GHSA-cv2p-68f4-f4pw",
+  "cve": "CVE-2026-36045",
+  "pkg": "github.com/sipeed/picoclaw",
+  "eco": "go",
+  "cwes": [
+   "CWE-78"
+  ],
+  "summary": "picoclaw is vulnerable to OS command injection via the ExecTool component"
+ },
+ {
+  "key": "s011",
+  "kind": "resource",
+  "commit": "vouch/vouch-proxy@fa18ce30ba50a4863a436acad044c22965329c4f",
+  "files": [
+   "pkg/cookie/cookie.go"
+  ],
+  "why": "trusts the part count from the cookie name and allocates a slice of that size without an upper bound, and indexes parts without bounds checks",
+  "ghsa": "GHSA-qqff-5854-px68",
+  "cve": "CVE-2026-55149",
+  "pkg": "github.com/vouch/vouch-proxy",
+  "eco": "go",
+  "cwes": [
+   "CWE-789"
+  ],
+  "summary": "vouch-proxy has an Unbounded Multipart Cookie Allocation DoS",
+  "labels": [
+   {
+    "file": "pkg/cookie/cookie.go",
+    "lines": [
+     [
+      128,
+      130
+     ],
+     [
+      134,
+      136
+     ]
+    ],
+    "narrowed": "removed the setCookie refactor hunks and the constant declaration"
+   }
+  ]
+ },
+ {
+  "key": "s014",
+  "kind": "security",
+  "commit": "lxc/incus@2e01078366e2653712719dec82318e51c6d21b28",
+  "files": [
+   "cmd/incusd/storage_volumes.go"
+  ],
+  "why": "custom volume copy never checks the caller may view the source volume in another project",
+  "ghsa": "GHSA-64f3-v33m-w89f",
+  "cve": "CVE-2026-55621",
+  "pkg": "github.com/lxc/incus/v7",
+  "eco": "go",
+  "cwes": [
+   "CWE-284"
+  ],
+  "summary": "Incus has a project restriction bypass for custom volume copy across projects"
+ },
+ {
+  "key": "s015",
+  "kind": "logic",
+  "commit": "getkin/kin-openapi@f5441d67f855ed34d975b3b85665764644ab1459",
+  "files": [
+   "openapi3filter/req_resp_decoder.go"
+  ],
+  "why": "dereferences schema.Value without checking schema for nil, so a header declared with content panics",
+  "ghsa": "GHSA-74vm-87hj-r66f",
+  "cve": "CVE-2026-100349",
+  "pkg": "github.com/getkin/kin-openapi",
+  "eco": "go",
+  "cwes": [
+   "CWE-476"
+  ],
+  "summary": "kin-openapi openapi3filter: nil-pointer panic in ValidateResponse on a response header declared with content"
+ },
+ {
+  "key": "s016",
+  "kind": "security",
+  "commit": "lin-snow/Ech0@a7e8b8e84bd1e3db090dfb720f2c6c433356b442",
+  "files": [
+   "internal/service/auth/auth.go"
+  ],
+  "why": "compares only scheme and host of the redirect URI, so any path on an allowed host passes and can leak the exchange code",
+  "ghsa": "GHSA-p64j-f4x9-wq66",
+  "cve": null,
+  "pkg": "github.com/lin-snow/Ech0",
+  "eco": "go",
+  "cwes": [
+   "CWE-601",
+   "CWE-1173"
+  ],
+  "summary": "Ech0's OAuth redirect URI validation ignores path component, enables exchange-code theft",
+  "labels": [
+   {
+    "file": "internal/service/auth/auth.go",
+    "lines": [
+     [
+      389,
+      397
+     ]
+    ],
+    "narrowed": "removed the early-validation hunks (defense in depth) and kept the core comparison"
+   }
+  ]
+ },
+ {
+  "key": "s017",
+  "kind": "security",
+  "commit": "forgekeep/nebula-mesh@f3c54530e388dd21763e548923426e60a8e93ff0",
+  "files": [
+   "internal/api/webhooks.go"
+  ],
+  "why": "lets any operator set allow_private on create and update, disabling webhook SSRF protection without the admin role",
+  "ghsa": "GHSA-7rx3-5wx3-5v76",
+  "cve": null,
+  "pkg": "github.com/forgekeep/nebula-mesh",
+  "eco": "go",
+  "cwes": [
+   "CWE-862",
+   "CWE-918"
+  ],
+  "summary": "Nebula-mesh allows non-admin operators to disable webhook SSRF protection via `allow_private`"
+ },
+ {
+  "key": "s021",
+  "kind": "logic",
+  "commit": "pterodactyl/wings@8e49c7c0eda815d3ada171831876a1c14c493026",
+  "files": [
+   "sftp/server.go"
+  ],
+  "why": "slices req.Payload[4:] without checking length, so a short payload panics and crashes the server",
+  "ghsa": "GHSA-ghrq-5wpp-hxx5",
+  "cve": "CVE-2026-52856",
+  "pkg": "github.com/pterodactyl/wings",
+  "eco": "go",
+  "cwes": [
+   "CWE-20",
+   "CWE-129",
+   "CWE-248",
+   "CWE-400",
+   "CWE-617",
+   "CWE-755"
+  ],
+  "summary": "Wings: Maliciously crafted packet during SFTP connection handshake causes denial of service"
+ },
+ {
+  "key": "s023",
+  "kind": "logic",
+  "commit": "TomWright/dasel@95f8dd3af12958bf6ca2a737b3ec0267280f86ed",
+  "files": [
+   "selector/lexer/tokenize.go"
+  ],
+  "why": "the regex scan loops until it sees '/' with no end-of-input check, so an unterminated r/ literal loops forever",
+  "ghsa": "GHSA-m6xr-fvfg-5g64",
+  "cve": "CVE-2026-46378",
+  "pkg": "github.com/tomwright/dasel/v3",
+  "eco": "go",
+  "cwes": [
+   "CWE-835"
+  ],
+  "summary": "Dasel: Denial of service in dasel selector lexer due to infinite loop on unterminated regex literal",
+  "labels": [
+   {
+    "file": "selector/lexer/tokenize.go",
+    "lines": [
+     [
+      127,
+      129
+     ]
+    ],
+    "narrowed": "kept the unbounded loop; dropped signature/return plumbing lines"
+   }
+  ]
+ },
+ {
+  "key": "s025",
+  "kind": "security",
+  "commit": "klauspost/compress@539243b8823ee8f03e49969823d57c348c917536",
+  "files": [
+   "s2/cmd/_s2sx/_unpack/main.go"
+  ],
+  "why": "does not check symlink/hardlink targets and uses a non-separator-aware HasPrefix, allowing writes outside the destination",
+  "ghsa": "GHSA-259r-337f-4rfw",
+  "cve": "CVE-2026-63209",
+  "pkg": "github.com/klauspost/compress",
+  "eco": "go",
+  "cwes": [
+   "CWE-190",
+   "CWE-787"
+  ],
+  "summary": "Compress/s2: Integer Overflow or Wraparound and Out-of-bounds Write in compress",
+  "labels": [
+   {
+    "file": "s2/cmd/_s2sx/_unpack/main.go",
+    "lines": [
+     [
+      69,
+      70
+     ],
+     [
+      79,
+      80
+     ],
+     [
+      95,
+      100
+     ]
+    ],
+    "narrowed": "removed the trailing closing brace line"
+   }
+  ]
+ },
+ {
+  "key": "s026",
+  "kind": "resource",
+  "commit": "ffuf/ffuf@fb0da86c60443b0dddbc9a86e91e3a6487dff79b",
+  "files": [
+   "pkg/runner/simple.go"
+  ],
+  "why": "reads the whole decompressed body with io.ReadAll and no size limit, so a decompression bomb exhausts memory",
+  "ghsa": "GHSA-jcvh-xf52-2cwm",
+  "cve": "CVE-2026-73232",
+  "pkg": "github.com/ffuf/ffuf/v2",
+  "eco": "go",
+  "cwes": [
+   "CWE-409"
+  ],
+  "summary": "ffuf denial of service (OOM) via HTTP response decompression bomb",
+  "labels": [
+   {
+    "file": "pkg/runner/simple.go",
+    "lines": [
+     [
+      99,
+      100
+     ]
+    ],
+    "narrowed": "dropped the reader-selection refactor lines; the bug is the unbounded ReadAll"
+   }
+  ]
+ },
+ {
+  "key": "s027",
+  "kind": "security",
+  "commit": "esm-dev/esm.sh@468b6b2a4b4dfec334cf6b33b01fcd4e5cd93bed",
+  "files": [
+   "web/handler.go"
+  ],
+  "why": "joins the raw URL path to the app dir without rejecting non-local paths, allowing ../ file reads",
+  "ghsa": "GHSA-g3c2-rjq2-c763",
+  "cve": "CVE-2026-102657",
+  "pkg": "github.com/esm-dev/esm.sh/web",
+  "eco": "go",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "esm.sh: web.NewHandler allows arbitrary file read via encoded dot-segment path traversal"
+ },
+ {
+  "key": "s030",
+  "kind": "logic",
+  "commit": "kyverno/kyverno@76c8fdbe87328722e099e1fd44c3f21c9f7809cb",
+  "files": [
+   "pkg/engine/mutate/mutation.go"
+  ],
+  "why": "type-asserts patchesJson6902 to string without the ok form, so a missing or non-string value panics the controller",
+  "ghsa": "GHSA-fpjq-c37h-cqcv",
+  "cve": "CVE-2026-41485",
+  "pkg": "github.com/kyverno/kyverno",
+  "eco": "go",
+  "cwes": [
+   "CWE-617"
+  ],
+  "summary": "Kyverno Controller Denial of Service via forEach Mutation Panic"
+ },
+ {
+  "key": "s031",
+  "kind": "security",
+  "commit": "gotenberg/gotenberg@405f1069c026bb08f319fb5a44e5c67c33208318",
+  "files": [
+   "pkg/modules/exiftool/exiftool.go"
+  ],
+  "why": "passes metadata keys to ExifTool without rejecting newlines/control characters, allowing stdin argument injection",
+  "ghsa": "GHSA-q7r4-hc83-hf2q",
+  "cve": "CVE-2026-40281",
+  "pkg": "github.com/gotenberg/gotenberg/v8",
+  "eco": "go",
+  "cwes": [
+   "CWE-88"
+  ],
+  "summary": "Gotenberg has ExifTool stdin argument injection via metadata value newlines (bypass of key sanitization fix)",
+  "labels": [
+   {
+    "file": "pkg/modules/exiftool/exiftool.go",
+    "lines": [
+     [
+      255,
+      256
+     ]
+    ],
+    "narrowed": "removed the import and regex-declaration hunks"
+   }
+  ]
+ },
+ {
+  "key": "s032",
+  "kind": "security",
+  "commit": "openclaw/crabbox@eaae40ae4ce009e60633f16f7f19600c74557f6f",
+  "files": [
+   "internal/cli/repo.go"
+  ],
+  "why": "a bare '*' pattern gives an empty prefix that matches every env var name, exposing all variables",
+  "ghsa": "GHSA-fm77-94qm-4894",
+  "cve": "CVE-2026-8634",
+  "pkg": "github.com/openclaw/crabbox",
+  "eco": "go",
+  "cwes": [
+   "CWE-94"
+  ],
+  "summary": "Crabbox: environment variable exposure vulnerability"
+ },
+ {
+  "key": "s033",
+  "kind": "resource",
+  "commit": "axllent/mailpit@6bcb6337838b542d53c348e38c7977f569b6db35",
+  "files": [
+   "server/apiv1/thumbnails.go"
+  ],
+  "why": "decodes attachment images without checking declared dimensions, so a small compressed image allocates a huge raster",
+  "ghsa": "GHSA-75mr-qw9x-3r39",
+  "cve": "CVE-2026-67446",
+  "pkg": "github.com/axllent/mailpit",
+  "eco": "go",
+  "cwes": [
+   "CWE-400",
+   "CWE-770"
+  ],
+  "summary": "Mailpit: Thumbnail generation decodes unbounded image dimensions before scaling",
+  "labels": [
+   {
+    "file": "server/apiv1/thumbnails.go",
+    "lines": [
+     [
+      62,
+      63
+     ]
+    ],
+    "narrowed": "dropped the const block lines 22-23; kept the spot before decode where the pixel check is missing"
+   }
+  ]
+ },
+ {
+  "key": "s034",
+  "kind": "security",
+  "commit": "perses/perses@75e5471040ccb5674ea8d25c2aa16c80ccb70b2a",
+  "files": [
+   "internal/api/toolbox/list.go"
+  ],
+  "why": "uses the project query parameter without validating it as an ID, allowing path traversal into the file store",
+  "ghsa": "GHSA-vr5f-w35q-98jp",
+  "cve": "CVE-2026-63445",
+  "pkg": "github.com/perses/perses",
+  "eco": "go",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "Perses's unvalidated project parameter enables filesystem path traversal",
+  "labels": [
+   {
+    "file": "internal/api/toolbox/list.go",
+    "lines": [
+     [
+      47,
+      48
+     ]
+    ],
+    "narrowed": "removed import-only lines"
+   }
+  ]
+ },
+ {
+  "key": "s035",
+  "kind": "logic",
+  "commit": "gomarkdown/markdown@61af6e1e69710c5ca13cfbaaaa1bc11bc763a8a9",
+  "files": [
+   "parser/parser.go"
+  ],
+  "why": "slices url[:nPath] before checking the length, panicking on URLs shorter than a path prefix",
+  "ghsa": "GHSA-cv23-7vc5-jfh7",
+  "cve": "CVE-2026-102941",
+  "pkg": "github.com/gomarkdown/markdown",
+  "eco": "go",
+  "cwes": [
+   "CWE-125"
+  ],
+  "summary": "gomarkdown/markdown IsSafeURL panics on short URLs"
+ },
+ {
+  "key": "s038",
+  "kind": "security",
+  "commit": "traefik/traefik@55bbda4f65e0f9c533c870983a767a7081126db7",
+  "files": [
+   "pkg/proxy/httputil/proxy.go"
+  ],
+  "why": "forwards request trailer values to the backend, bypassing the entrypoint header-name sanitization done on the header section",
+  "ghsa": "GHSA-v67p-phpq-fc8x",
+  "cve": "CVE-2026-88004",
+  "pkg": "github.com/traefik/traefik/v3",
+  "eco": "go",
+  "cwes": [
+   "CWE-436",
+   "CWE-807"
+  ],
+  "summary": "Traefik entrypoint header-name sanitization bypassed via request trailers"
+ },
+ {
+  "key": "s040",
+  "kind": "quality",
+  "commit": "lucasdillmann/nginx-ignition@0c988fc1277c7d291725e8373313f8486fa1b31a",
+  "files": [
+   "api/common/server/i18n.go"
+  ],
+  "why": "parses an arbitrarily long Accept-Language header with no cap on tag count, enabling CPU amplification",
+  "ghsa": "GHSA-jr34-h97m-9hpx",
+  "cve": "CVE-2026-61629",
+  "pkg": "github.com/lucasdillmann/nginx-ignition",
+  "eco": "go",
+  "cwes": [
+   "CWE-770"
+  ],
+  "summary": "nginx ignition has  ParseAcceptLanguage `_` separator bypass that enables ~75x CPU amplification via Accept-Language header in i18nMiddleware",
+  "labels": [
+   {
+    "file": "api/common/server/i18n.go",
+    "lines": [
+     [
+      16,
+      17
+     ]
+    ],
+    "narrowed": "removed import and constant-declaration lines"
+   }
+  ]
+ },
+ {
+  "key": "s041",
+  "kind": "logic",
+  "commit": "osrg/gobgp@9ce8936672ebc07df524da77fa4c6ae26d92be6d",
+  "files": [
+   "pkg/packet/bgp/bgp.go"
+  ],
+  "why": "subtracts attribute/withdrawn lengths from uint16 remaining lengths without bounds checks, so they underflow",
+  "ghsa": "GHSA-pw7p-7fqv-hpj8",
+  "cve": "CVE-2026-37462",
+  "pkg": "github.com/osrg/gobgp/v4",
+  "eco": "go",
+  "cwes": [
+   "CWE-190"
+  ],
+  "summary": "GoBGP: Integer underflow in the BGPUpdate.DecodeFromBytes function"
+ },
+ {
+  "key": "s042",
+  "kind": "logic",
+  "commit": "qax-os/excelize@6258dcebc4e2a2aed985c38a08098dfd908521d1",
+  "files": [
+   "pivotTable.go"
+  ],
+  "why": "indexes order[] with pivot field and data field indexes from the file without bounds checks, so a crafted file panics",
+  "ghsa": "GHSA-mx22-3794-2vpv",
+  "cve": "CVE-2026-107211",
+  "pkg": "github.com/xuri/excelize/v2",
+  "eco": "go",
+  "cwes": [
+   "CWE-129"
+  ],
+  "summary": "Excelize: Unchecked pivot-cache field index in extractPivotTableFields causes unrecoverable panic"
+ },
+ {
+  "key": "s043",
+  "kind": "security",
+  "commit": "sentriz/gonic@6dd71e6a3c966867ef8c900d359a7df75789f410",
+  "files": [
+   "server/ctrlsubsonic/handlers_playlist.go"
+  ],
+  "why": "reads and deletes playlists without checking they belong to the requesting user (IDOR)",
+  "ghsa": "GHSA-hmgp-w9jm-vp95",
+  "cve": "CVE-2026-49338",
+  "pkg": "go.senan.xyz/gonic",
+  "eco": "go",
+  "cwes": [
+   "CWE-285",
+   "CWE-639"
+  ],
+  "summary": "Subsonic API: any authenticated user can delete or read any other user's playlist (IDOR)"
+ },
+ {
+  "key": "s044",
+  "kind": "resource",
+  "commit": "etcd-io/etcd@2e07efce9745004eb4773cffaada9b5cdf77cff2",
+  "files": [
+   "client/pkg/transport/listener_tls.go"
+  ],
+  "why": "performs the TLS handshake with no deadline, so stalled clients pin handshake goroutines forever",
+  "ghsa": "GHSA-6vch-q96h-7gc3",
+  "cve": "CVE-2026-73500",
+  "pkg": "go.etcd.io/etcd/v3",
+  "eco": "go",
+  "cwes": [
+   "CWE-770"
+  ],
+  "summary": "etcd: `tlsListener.acceptLoop` spawns unbounded handshake goroutines with no deadline",
+  "labels": [
+   {
+    "file": "client/pkg/transport/listener_tls.go",
+    "lines": [
+     [
+      145,
+      146
+     ]
+    ],
+    "narrowed": "removed import hunk and the deadline-reset spot"
+   }
+  ]
+ },
+ {
+  "key": "s045",
+  "kind": "logic",
+  "commit": "github/github-mcp-server@c88d2ecdd3bb07f7bdd75296e3ee676febf14f58",
+  "files": [
+   "pkg/github/server.go"
+  ],
+  "why": "dereferences req.Params.Ref without nil checks, so a request missing ref panics",
+  "ghsa": "GHSA-w4q6-qw23-4rg7",
+  "cve": "CVE-2026-47427",
+  "pkg": "github.com/github/github-mcp-server",
+  "eco": "go",
+  "cwes": [
+   "CWE-476"
+  ],
+  "summary": "GitHub MCP Server has Nil Pointer Dereference DoS in completion/complete Handler"
+ },
+ {
+  "key": "s046",
+  "kind": "resource",
+  "commit": "mattermost/mattermost-plugin-github@9b41b1fd43c408f4be53026ee337bbeaa74ad47c",
+  "files": [
+   "server/plugin/webhook.go"
+  ],
+  "why": "reads the whole webhook body with io.ReadAll and no size limit, so a huge request exhausts memory",
+  "ghsa": "GHSA-jmvr-r5hm-fxfr",
+  "cve": "CVE-2026-5308",
+  "pkg": "github.com/mattermost/mattermost-server",
+  "eco": "go",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "Mattermost doesn't enforce request body size limits on plugin HTTP endpoints",
+  "labels": [
+   {
+    "file": "server/plugin/webhook.go",
+    "lines": [
+     [
+      204,
+      207
+     ]
+    ],
+    "narrowed": "dropped import lines 11-12 and blank line 201"
+   }
+  ]
+ },
+ {
+  "key": "s048",
+  "kind": "security",
+  "commit": "goshs-labs/goshs@7cf911a26ace737e1a55b7dc073e307a25f7fd1d",
+  "files": [
+   "httpserver/updown.go"
+  ],
+  "why": "bulk zip download collects paths without applying the .goshs ACL auth and block list, exposing protected files",
+  "ghsa": "GHSA-rmxw-pq4x-3fvh",
+  "cve": "CVE-2026-54719",
+  "pkg": "github.com/patrickhener/goshs",
+  "eco": "go",
+  "cwes": [
+   "CWE-862",
+   "CWE-863"
+  ],
+  "summary": "goshs: File-based .goshs ACL authorization bypass via the ?bulk zip-download route (unauthenticated read; residual of GHSA-wvhv-qcqf-f3cx)",
+  "labels": [
+   {
+    "file": "httpserver/updown.go",
+    "lines": [
+     [
+      236,
+      237
+     ]
+    ],
+    "narrowed": "removed import hunk"
+   }
+  ]
+ },
+ {
+  "key": "s049",
+  "kind": "security",
+  "commit": "project-zot/zot@7bb211bcd4352b90f3e99752607fbd1f050bf7ca",
+  "files": [
+   "pkg/api/authn.go"
+  ],
+  "why": "maps DELETE (and any non-GET method) to push scope, so push-only tokens can delete",
+  "ghsa": "GHSA-qg67-7m6v-qg25",
+  "cve": "CVE-2026-61833",
+  "pkg": "zotregistry.dev/zot/v2",
+  "eco": "go",
+  "cwes": [
+   "CWE-285"
+  ],
+  "summary": "zot: Bearer authentication maps DELETE to push scope, allowing unauthorized deletion"
+ },
+ {
+  "key": "s050",
+  "kind": "security",
+  "commit": "etcd-io/etcd@6643f80602461a6095c9b294b6512fd9719bef41",
+  "files": [
+   "server/etcdserver/api/v3rpc/watch.go"
+  ],
+  "why": "normalizes RangeEnd (\\x00 to empty) before the permission check, so an open-ended range watch is checked as a single key and bypasses auth",
+  "ghsa": "GHSA-xg4h-6gfc-h4m8",
+  "cve": "CVE-2026-73499",
+  "pkg": "go.etcd.io/etcd/v3",
+  "eco": "go",
+  "cwes": [
+   "CWE-863"
+  ],
+  "summary": "etcd: Watch API authorization bypass via open-ended range requests",
+  "labels": [
+   {
+    "file": "server/etcdserver/api/v3rpc/watch.go",
+    "lines": [
+     [
+      41,
+      48
+     ]
+    ],
+    "narrowed": "dropped lines 49, 97 and 98 (closing braces where the block used to be)"
+   }
+  ]
+ },
+ {
+  "key": "s051",
+  "kind": "security",
+  "commit": "argoproj/argo-workflows@bdd40908580f727c590c8743836e338b04fe4a87",
+  "files": [
+   "workflow/artifacts/logging/driver.go"
+  ],
+  "why": "logs the whole artifact driver struct, which contains repository credentials",
+  "ghsa": "GHSA-7vf8-2cr6-54mf",
+  "cve": "CVE-2026-42295",
+  "pkg": "github.com/argoproj/argo-workflows/v4",
+  "eco": "go",
+  "cwes": [
+   "CWE-522"
+  ],
+  "summary": "Argo vulnerable to exposure of artifact repository credentials",
+  "labels": [
+   {
+    "file": "workflow/artifacts/logging/driver.go",
+    "lines": [
+     [
+      24,
+      24
+     ],
+     [
+      38,
+      38
+     ],
+     [
+      52,
+      52
+     ],
+     [
+      66,
+      66
+     ],
+     [
+      72,
+      72
+     ],
+     [
+      86,
+      86
+     ]
+    ],
+    "narrowed": "removed the return-line refactor in Delete"
+   }
+  ]
+ },
+ {
+  "key": "s052",
+  "kind": "security",
+  "commit": "spinnaker/spinnaker@bbc30c9b9034a056e95f012fa1b34e9fd703cae7",
+  "files": [
+   "rosco/rosco-manifests/src/main/java/com/netflix/spinnaker/rosco/manifests/kustomize/KustomizationFileReader.java"
+  ],
+  "why": "parses untrusted kustomization YAML with a typed SnakeYAML Constructor, allowing arbitrary object instantiation",
+  "ghsa": "GHSA-p68j-q7hf-3qcp",
+  "cve": "CVE-2026-55175",
+  "pkg": "io.spinnaker.rosco:rosco-manifests",
+  "eco": "maven",
+  "cwes": [
+   "CWE-502"
+  ],
+  "summary": "Spinnaker: Improper yaml processing on kustomize bake operations",
+  "labels": [
+   {
+    "file": "rosco/rosco-manifests/src/main/java/com/netflix/spinnaker/rosco/manifests/kustomize/KustomizationFileReader.java",
+    "lines": [
+     [
+      92,
+      95
+     ]
+    ],
+    "narrowed": "removed import and field hunks"
+   }
+  ]
+ },
+ {
+  "key": "s055",
+  "kind": "security",
+  "commit": "apache/tomcat@8639b20f045c88f356b887204f52e897399f0de7",
+  "files": [
+   "java/org/apache/coyote/http2/Stream.java"
+  ],
+  "why": "does not require an authority/host for HTTP/2 non-CONNECT requests, so requests without :authority skip strict SNI validation",
+  "ghsa": "GHSA-f525-44xv-f2qj",
+  "cve": "CVE-2026-65637",
+  "pkg": "org.apache.tomcat:tomcat-coyote",
+  "eco": "maven",
+  "cwes": [
+   "CWE-20"
+  ],
+  "summary": "Apache Tomcat - HTTP/2 no-authority bypass of strict SNI validation"
+ },
+ {
+  "key": "s056",
+  "kind": "resource",
+  "commit": "spring-projects/spring-hateoas@b0a408f4b372b5287e23ec00260808958953496c",
+  "files": [
+   "src/main/java/org/springframework/hateoas/StringLinkRelation.java"
+  ],
+  "why": "caches every relation string in an unbounded ConcurrentHashMap, so attacker-chosen relations exhaust the heap",
+  "ghsa": "GHSA-439x-6767-44cv",
+  "cve": "CVE-2026-41007",
+  "pkg": "org.springframework.hateoas:spring-hateoas",
+  "eco": "maven",
+  "cwes": [
+   "CWE-770"
+  ],
+  "summary": "Spring HATEOAS heap exhaustion through unbounded internal caching",
+  "labels": [
+   {
+    "file": "src/main/java/org/springframework/hateoas/StringLinkRelation.java",
+    "lines": [
+     [
+      37,
+      37
+     ],
+     [
+      52,
+      52
+     ]
+    ],
+    "narrowed": "removed import lines"
+   }
+  ]
+ },
+ {
+  "key": "s057",
+  "kind": "resource",
+  "commit": "jetty/jetty.project@8259eabbc70ae7fc2d525f1e95b43fbdfd2ad097",
+  "files": [
+   "jetty-server/src/main/java/org/eclipse/jetty/server/HttpConnection.java"
+  ],
+  "why": "does not release the request buffer when fill returns 0/-1 or throws, so 100-Continue requests leak buffers until OOM",
+  "ghsa": "GHSA-9299-c6m4-mjhc",
+  "cve": "CVE-2024-7708",
+  "pkg": "org.eclipse.jetty:jetty-server",
+  "eco": "maven",
+  "cwes": [
+   "CWE-400",
+   "CWE-401"
+  ],
+  "summary": "Eclipse Jetty: DoS attack triggering OutOfMemory with 100-Continue requests"
+ },
+ {
+  "key": "s058",
+  "kind": "resource",
+  "commit": "hapifhir/org.hl7.fhir.core@fbb94216e0ad21ded75be77e5e20242ba194e83f",
+  "files": [
+   "org.hl7.fhir.r5/src/main/java/org/hl7/fhir/r5/elementmodel/SHCParser.java"
+  ],
+  "why": "inflates the DEFLATE payload with no output size limit, so a zip bomb exhausts memory",
+  "ghsa": "GHSA-3w98-rrpr-fprr",
+  "cve": "CVE-2026-81875",
+  "pkg": "ca.uhn.hapi.fhir:org.hl7.fhir.r5",
+  "eco": "maven",
+  "cwes": [
+   "CWE-20",
+   "CWE-400",
+   "CWE-409"
+  ],
+  "summary": "HAPI FHIR: SHCParser unbounded DEFLATE decompression causes denial of service",
+  "labels": [
+   {
+    "file": "org.hl7.fhir.r5/src/main/java/org/hl7/fhir/r5/elementmodel/SHCParser.java",
+    "lines": [
+     [
+      265,
+      272
+     ]
+    ],
+    "narrowed": "removed the res/resJwt variable-rename hunk"
+   }
+  ]
+ },
+ {
+  "key": "s059",
+  "kind": "resource",
+  "commit": "omnifaces/omnifaces@a52b92461cf39d983f51ce8724fe7e6b944073e4",
+  "files": [
+   "src/main/java/org/omnifaces/resourcehandler/SourceMapResourceHandler.java"
+  ],
+  "why": "caches every requested resource name in SOURCE_MAPS via computeIfAbsent, so arbitrary names grow the cache without bound",
+  "ghsa": "GHSA-fp43-vj7g-pg92",
+  "cve": "CVE-2026-102695",
+  "pkg": "org.omnifaces:omnifaces",
+  "eco": "maven",
+  "cwes": [
+   "CWE-79",
+   "CWE-345",
+   "CWE-770",
+   "CWE-862"
+  ],
+  "summary": "OmniFaces: Forged combined-resource IDs and related output/push boundaries"
+ },
+ {
+  "key": "s060",
+  "kind": "security",
+  "commit": "minio/minio-java@f7a98d06b25e5464bdd4811b044e25ff9101d37f",
+  "files": [
+   "api/src/main/java/io/minio/Xml.java"
+  ],
+  "why": "creates Persister without a no-op filter, so ${...} placeholders in XML values are substituted from system properties/env",
+  "ghsa": "GHSA-h7rh-xfpj-hpcm",
+  "cve": "CVE-2025-59952",
+  "pkg": "io.minio:minio",
+  "eco": "maven",
+  "cwes": [
+   "CWE-20",
+   "CWE-91"
+  ],
+  "summary": "MinIO Java Client XML Tag Value Substitution Vulnerability",
+  "labels": [
+   {
+    "file": "api/src/main/java/io/minio/Xml.java",
+    "lines": [
+     [
+      37,
+      37
+     ],
+     [
+      52,
+      52
+     ],
+     [
+      65,
+      65
+     ],
+     [
+      78,
+      78
+     ]
+    ],
+    "narrowed": "removed import and class header lines"
+   }
+  ]
+ },
+ {
+  "key": "s061",
+  "kind": "resource",
+  "commit": "apache/httpcomponents-core@d96a00fec9b2e19f8005e35681df5f6cd6e21a9e",
+  "files": [
+   "httpcore5/src/main/java/org/apache/hc/core5/http/config/Http1Config.java"
+  ],
+  "why": "defaults max header count and max line length to unlimited, allowing memory exhaustion via huge headers",
+  "ghsa": "GHSA-hf6x-8p5f-cgmf",
+  "cve": "CVE-2026-54399",
+  "pkg": "org.apache.httpcomponents.core5:httpcore5",
+  "eco": "maven",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "Apache HttpComponents Core HTTP/1 header parsing can cause memory-exhaustion denial of service"
+ },
+ {
+  "key": "s064",
+  "kind": "security",
+  "commit": "opensagres/xdocreport@3b35d105e5ae2006bcaa2b07563188efc466711d",
+  "files": [
+   "template/fr.opensagres.xdocreport.template.freemarker/src/main/java/fr/opensagres/xdocreport/template/freemarker/FreemarkerTemplateEngine.java"
+  ],
+  "why": "leaves FreeMarker's ?new builtin resolver at default, so templates can instantiate dangerous classes (SSTI)",
+  "ghsa": "GHSA-r8w2-w357-9pjv",
+  "cve": "CVE-2025-64087",
+  "pkg": "fr.opensagres.xdocreport:fr.opensagres.xdocreport.template.freemarker",
+  "eco": "maven",
+  "cwes": [
+   "CWE-1336"
+  ],
+  "summary": "XDocReport affected by a Server-Side Template Injection (SSTI) vulnerability"
+ },
+ {
+  "key": "s065",
+  "kind": "resource",
+  "commit": "apache/struts@831568929cfba700f790f6ebe6e335f9f33fb468",
+  "files": [
+   "core/src/main/java/org/apache/struts2/dispatcher/multipart/JakartaMultiPartRequest.java"
+  ],
+  "why": "cleanUp only deletes items in the files map, so temp files of other parsed items are never removed and fill the disk",
+  "ghsa": "GHSA-rg58-xhh7-mqjw",
+  "cve": "CVE-2025-66675",
+  "pkg": "org.apache.struts:struts2-core",
+  "eco": "maven",
+  "cwes": [
+   "CWE-459"
+  ],
+  "summary": "Apache Struts has a Denial of Service vulnerability",
+  "labels": [
+   {
+    "file": "core/src/main/java/org/apache/struts2/dispatcher/multipart/JakartaMultiPartRequest.java",
+    "lines": [
+     [
+      101,
+      102
+     ],
+     [
+      356,
+      365
+     ]
+    ],
+    "narrowed": "removed the import line, the field-declaration context and the createNewFile logging change"
+   }
+  ]
+ },
+ {
+  "key": "s068",
+  "kind": "logic",
+  "commit": "hapifhir/org.hl7.fhir.core@edd5d8c139e669e39270785f08be7b63aefef24c",
+  "files": [
+   "org.hl7.fhir.r5/src/main/java/org/hl7/fhir/r5/elementmodel/SHCParser.java"
+  ],
+  "why": "loops on inflate() returning 0 without checking needsInput/needsDictionary, causing an infinite loop on malformed DEFLATE data",
+  "ghsa": "GHSA-gq9c-wmrm-5hvr",
+  "cve": "CVE-2026-81876",
+  "pkg": "ca.uhn.hapi.fhir:org.hl7.fhir.r5",
+  "eco": "maven",
+  "cwes": [
+   "CWE-20",
+   "CWE-400",
+   "CWE-835"
+  ],
+  "summary": "HAPI FHIR: SHCParser DEFLATE infinite loop causes denial of service"
+ },
+ {
+  "key": "s069",
+  "kind": "security",
+  "commit": "apache/thrift@a30c552bd0808b7e19f35ad30212ba7a9aee8c66",
+  "files": [
+   "lib/java/src/main/java/org/apache/thrift/transport/TSSLTransportFactory.java"
+  ],
+  "why": "client SSL socket has no endpoint identification algorithm, so the server hostname is never verified",
+  "ghsa": "GHSA-gf47-qgg5-9g9q",
+  "cve": "CVE-2026-41603",
+  "pkg": "org.apache.thrift:libthrift",
+  "eco": "maven",
+  "cwes": [
+   "CWE-295",
+   "CWE-297"
+  ],
+  "summary": "Apache Thrift has an issue with Java TSSLTransportFactory hostname verification",
+  "labels": [
+   {
+    "file": "lib/java/src/main/java/org/apache/thrift/transport/TSSLTransportFactory.java",
+    "lines": [
+     [
+      345,
+      346
+     ]
+    ],
+    "narrowed": "removed import lines"
+   }
+  ]
+ },
+ {
+  "key": "s070",
+  "kind": "error-handling",
+  "commit": "moquette-io/moquette@26498631e92d50440b4e3ed42fa546253cc4090c",
+  "files": [
+   "broker/src/main/java/io/moquette/broker/scheduler/ScheduledExpirationService.java"
+  ],
+  "why": "passes the expiration action unwrapped to a fixed-delay scheduler, so one throwing entity stops all future expirations",
+  "ghsa": "GHSA-5f42-97gr-vfhq",
+  "cve": "CVE-2026-85724",
+  "pkg": "io.moquette:moquette-broker",
+  "eco": "maven",
+  "cwes": [
+   "CWE-155",
+   "CWE-863"
+  ],
+  "summary": "Moquette: Pattern-ACL wildcard injection (cross-tenant authorization bypass) plus a remote-unauthenticated DoS cluster, a Will-message authorization bypass, and a cross-session durable-corruption bug",
+  "labels": [
+   {
+    "file": "broker/src/main/java/io/moquette/broker/scheduler/ScheduledExpirationService.java",
+    "lines": [
+     [
+      34,
+      34
+     ]
+    ],
+    "narrowed": "dropped line 41, which is only a visibility change"
+   }
+  ]
+ },
+ {
+  "key": "s071",
+  "kind": "security",
+  "commit": "bitcoinj/bitcoinj@b575a682acf614b9ff95cacbdeb48f86c3ababe0",
+  "files": [
+   "core/src/main/java/org/bitcoinj/script/ScriptExecution.java"
+  ],
+  "why": "never checks that the provided pubkey hashes to the hash in scriptPubKey, so any key with a valid signature passes",
+  "ghsa": "GHSA-hfcf-v2f8-x9pc",
+  "cve": "CVE-2026-44714",
+  "pkg": "org.bitcoinj:bitcoinj-core",
+  "eco": "maven",
+  "cwes": [
+   "CWE-347"
+  ],
+  "summary": "bitcoinj has a ScriptExecution P2PKH/P2WPKH Verification Bypass",
+  "labels": [
+   {
+    "file": "core/src/main/java/org/bitcoinj/script/ScriptExecution.java",
+    "lines": [
+     [
+      121,
+      121
+     ],
+     [
+      137,
+      138
+     ]
+    ],
+    "narrowed": "removed import/comment/refactor-only lines; kept the lines where the check is missing or wrong"
+   }
+  ]
+ },
+ {
+  "key": "s072",
+  "kind": "security",
+  "commit": "xwiki/xwiki-rendering@c73fa3ccd4ac59057e48e5d4325f659e78e8f86d",
+  "files": [
+   "xwiki-rendering-transformations/xwiki-rendering-transformation-macro/src/main/java/org/xwiki/rendering/internal/macro/DefaultMacroContentParser.java"
+  ],
+  "why": "creates the nested macro transformation context without inheriting the restricted flag, so nested macros escape restricted mode (RCE)",
+  "ghsa": "GHSA-32mf-57h2-64x9",
+  "cve": "CVE-2025-53836",
+  "pkg": "org.xwiki.rendering:xwiki-rendering-transformation-macro",
+  "eco": "maven",
+  "cwes": [
+   "CWE-94",
+   "CWE-863"
+  ],
+  "summary": "XWiki Rendering is vulnerable to RCE attacks when processing nested macros"
+ },
+ {
+  "key": "s073",
+  "kind": "resource",
+  "commit": "spring-projects/spring-data-commons@96e9475b963218bb702959524187342671f6b080",
+  "files": [
+   "src/main/java/org/springframework/data/mapping/context/PersistentPropertyPathFactory.java"
+  ],
+  "why": "caches property paths keyed by user-supplied strings in an unbounded ConcurrentHashMap",
+  "ghsa": "GHSA-88fw-v6x4-3f58",
+  "cve": "CVE-2026-41695",
+  "pkg": "org.springframework.data:spring-data-commons",
+  "eco": "maven",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "Spring Data: Unbounded property-path cache keyed by externally-supplied path string",
+  "labels": [
+   {
+    "file": "src/main/java/org/springframework/data/mapping/context/PersistentPropertyPathFactory.java",
+    "lines": [
+     [
+      53,
+      53
+     ],
+     [
+      175,
+      176
+     ]
+    ],
+    "narrowed": "removed import lines and the delegating wrapper method"
+   }
+  ]
+ },
+ {
+  "key": "s074",
+  "kind": "security",
+  "commit": "geotools/geotools@d821c4d321dd91c22e31fcd5b1ce676645da5176",
+  "files": [
+   "modules/plugin/jdbc/jdbc-postgis/src/main/java/org/geotools/data/postgis/FilterToSqlHelper.java"
+  ],
+  "why": "formats the filter value into the JSON path literal without escaping, allowing SQL/jsonpath injection",
+  "ghsa": "GHSA-mqjf-5f49-2fjh",
+  "cve": "CVE-2026-76904",
+  "pkg": "org.geotools.jdbc:gt-jdbc-postgis",
+  "eco": "maven",
+  "cwes": [
+   "CWE-89"
+  ],
+  "summary": "GeoTools has unauthenticated SQL injection in the jsonArrayContains filter function against PostGIS layers"
+ },
+ {
+  "key": "s075",
+  "kind": "security",
+  "commit": "codehaus-plexus/plexus-utils@6d780b3378829318ba5c2d29547e0012d5b29642",
+  "files": [
+   "src/main/java/org/codehaus/plexus/util/Expand.java"
+  ],
+  "why": "checks containment with non-canonical absolute paths and a separator-less startsWith, allowing ../ and sibling-directory traversal",
+  "ghsa": "GHSA-6fmv-xxpf-w3cw",
+  "cve": "CVE-2025-67030",
+  "pkg": "org.codehaus.plexus:plexus-utils",
+  "eco": "maven",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "Plexus-Utils has a Directory Traversal vulnerability in its extractFile method "
+ },
+ {
+  "key": "s078",
+  "kind": "security",
+  "commit": "robo-code/robocode@26b6ba8ed5b2a11a646ce2d5da8d42cd53574b1f",
+  "files": [
+   "robocode.core/src/main/java/net/sf/robocode/cachecleaner/CacheCleaner.java"
+  ],
+  "why": "recursively deletes files without checking they stay under the base directory (and NPEs on null listFiles), allowing traversal deletion",
+  "ghsa": "GHSA-j8r2-47rx-qhw4",
+  "cve": "CVE-2025-14306",
+  "pkg": "net.sf.robocode:robocode.core",
+  "eco": "maven",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "Robocode vulnerable to Directory Traversal in recursivelyDelete Method",
+  "labels": [
+   {
+    "file": "robocode.core/src/main/java/net/sf/robocode/cachecleaner/CacheCleaner.java",
+    "lines": [
+     [
+      41,
+      47
+     ]
+    ],
+    "narrowed": "dropped the delete/closing-brace lines 48-55"
+   }
+  ]
+ },
+ {
+  "key": "s080",
+  "kind": "security",
+  "commit": "apache/thrift@0919c3d5506151514e283a63e1fe1ce83e2449d8",
+  "files": [
+   "lib/java/src/main/java/org/apache/thrift/transport/TSSLTransportFactory.java"
+  ],
+  "why": "creates the client SSL socket without endpoint identification, so the server hostname is never verified",
+  "ghsa": "GHSA-7pwc-h2j2-rjgj",
+  "cve": "CVE-2026-43869",
+  "pkg": "org.apache.thrift:libthrift",
+  "eco": "maven",
+  "cwes": [
+   "CWE-297"
+  ],
+  "summary": "Apache Thrift has an Improper Validation of Certificate with Host Mismatch Vulnerability",
+  "labels": [
+   {
+    "file": "lib/java/src/main/java/org/apache/thrift/transport/TSSLTransportFactory.java",
+    "lines": [
+     [
+      345,
+      346
+     ]
+    ],
+    "narrowed": "removed import lines"
+   }
+  ]
+ },
+ {
+  "key": "s082",
+  "kind": "security",
+  "commit": "spring-projects/spring-ws@eb8d66c0995d1e1dd5bfcfb657c8c9de21266d97",
+  "files": [
+   "spring-xml/src/main/java/org/springframework/xml/xpath/Jaxp13XPathTemplate.java"
+  ],
+  "why": "evaluates XPath directly on SAX/InputSource input with the default parser, which resolves external entities (XXE)",
+  "ghsa": "GHSA-2mpf-m756-hxjm",
+  "cve": "CVE-2026-40998",
+  "pkg": "org.springframework.ws:spring-xml",
+  "eco": "maven",
+  "cwes": [
+   "CWE-611"
+  ],
+  "summary": "Spring Web Services: Jaxp13 XPath XXE via StreamSource and SAXSource",
+  "labels": [
+   {
+    "file": "spring-xml/src/main/java/org/springframework/xml/xpath/Jaxp13XPathTemplate.java",
+    "lines": [
+     [
+      191,
+      192
+     ],
+     [
+      224,
+      224
+     ]
+    ],
+    "narrowed": "removed import lines"
+   }
+  ]
+ },
+ {
+  "key": "s084",
+  "kind": "security",
+  "commit": "xwiki/xwiki-rendering@92bc8095ed3acce15ab200c8525e1623b4898be5",
+  "files": [
+   "xwiki-rendering-xml/src/main/java/org/xwiki/rendering/renderer/printer/XHTMLWikiPrinter.java"
+  ],
+  "why": "prints raw content unescaped, so {{/html}} can close the html macro and inject wiki/script syntax",
+  "ghsa": "GHSA-26vp-8gxg-v4pg",
+  "cve": "CVE-2025-53837",
+  "pkg": "org.xwiki.rendering:xwiki-rendering-xml",
+  "eco": "maven",
+  "cwes": [
+   "CWE-95"
+  ],
+  "summary": "org.xwiki.rendering:xwiki-rendering-xml has an Eval Injection issue"
+ },
+ {
+  "key": "s086",
+  "kind": "security",
+  "commit": "apache/iotdb@3fdfe2e6ca99e3b65b3455c5aeb45cdb2302efab",
+  "files": [
+   "iotdb-core/datanode/src/main/java/org/apache/iotdb/db/pipe/receiver/protocol/legacy/IoTDBLegacyPipeReceiverAgent.java"
+  ],
+  "why": "accepts a pipe name containing path separators in the handshake, allowing path traversal",
+  "ghsa": "GHSA-h548-jhj8-q85h",
+  "cve": "CVE-2025-64152",
+  "pkg": "org.apache.iotdb:iotdb-server",
+  "eco": "maven",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "Apache IoTDB has a Path Traversal vulnerability",
+  "labels": [
+   {
+    "file": "iotdb-core/datanode/src/main/java/org/apache/iotdb/db/pipe/receiver/protocol/legacy/IoTDBLegacyPipeReceiverAgent.java",
+    "lines": [
+     [
+      47,
+      48
+     ]
+    ],
+    "narrowed": "removed the spot where the helper method was deleted"
+   }
+  ]
+ },
+ {
+  "key": "s087",
+  "kind": "resource",
+  "commit": "apache/httpcomponents-core@1ea1239bbbe3442a8382a87279c0a8119a7e358e",
+  "files": [
+   "httpcore5-h2/src/main/java/org/apache/hc/core5/http2/impl/nio/AbstractH2StreamMultiplexer.java"
+  ],
+  "why": "uses the default (unlimited) header list size until SETTINGS is acked instead of the local limit",
+  "ghsa": "GHSA-v3jc-474w-2wm6",
+  "cve": "CVE-2026-54428",
+  "pkg": "org.apache.httpcomponents.core5:httpcore5-h2",
+  "eco": "maven",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "Apache HttpComponents Core: HPackDecoder Unlimited Header List Size Before SETTINGS ACK",
+  "labels": [
+   {
+    "file": "httpcore5-h2/src/main/java/org/apache/hc/core5/http2/impl/nio/AbstractH2StreamMultiplexer.java",
+    "lines": [
+     [
+      74,
+      74
+     ]
+    ],
+    "narrowed": "removed blank line"
+   }
+  ]
+ },
+ {
+  "key": "s088",
+  "kind": "security",
+  "commit": "valtimo-platform/valtimo-backend-libraries@45eb60b0b2df5964fb9917295d0dceb1fff8dd85",
+  "files": [
+   "core/src/main/java/com/ritense/valtimo/autoconfigure/CamundaContextConfiguration.java"
+  ],
+  "why": "no longer registers the scripting class whitelist plugin, so process scripts can access arbitrary Java classes",
+  "ghsa": "GHSA-w48j-pp7j-fj55",
+  "cve": "CVE-2025-58059",
+  "pkg": "com.ritense.valtimo:core",
+  "eco": "maven",
+  "cwes": [
+   "CWE-78",
+   "CWE-200"
+  ],
+  "summary": "Valtimo scripting engine can be used to gain access to sensitive data or resources",
+  "labels": [
+   {
+    "file": "core/src/main/java/com/ritense/valtimo/autoconfigure/CamundaContextConfiguration.java",
+    "lines": [
+     [
+      42,
+      43
+     ]
+    ],
+    "narrowed": "dropped import lines and the moved @ConditionalOnProperty/annotation lines"
+   }
+  ]
+ },
+ {
+  "key": "s090",
+  "kind": "security",
+  "commit": "spring-cloud/spring-cloud-gateway@84009f2ee421e2191f8cc32ce3a84e7fc09e305e",
+  "files": [
+   "spring-cloud-gateway-server/src/main/java/org/springframework/cloud/gateway/config/AbstractSslConfigurer.java"
+  ],
+  "why": "inverted condition returns null whenever an SSL bundle name is set, silently ignoring the configured bundle",
+  "ghsa": "GHSA-hwqh-2684-54fc",
+  "cve": "CVE-2026-22750",
+  "pkg": "org.springframework.cloud:spring-cloud-gateway",
+  "eco": "maven",
+  "cwes": [
+   "CWE-15"
+  ],
+  "summary": "Spring Cloud Gateway's SSL bundle configuration silently bypassed",
+  "labels": [
+   {
+    "file": "spring-cloud-gateway-server/src/main/java/org/springframework/cloud/gateway/config/AbstractSslConfigurer.java",
+    "lines": [
+     [
+      41,
+      43
+     ]
+    ],
+    "narrowed": "kept only the wrong guard"
+   }
+  ]
+ },
+ {
+  "key": "s095",
+  "kind": "security",
+  "commit": "jenkinsci/coverage-plugin@1dfe888b02499d39185397862cf2790efc03e955",
+  "files": [
+   "plugin/src/main/java/io/jenkins/plugins/coverage/metrics/steps/CoverageBuildAction.java"
+  ],
+  "why": "accepts the action id without validation in the constructor and readResolve, so a crafted id is rendered into pages (stored XSS)",
+  "ghsa": "GHSA-v3f3-rf6r-43x5",
+  "cve": "CVE-2025-67641",
+  "pkg": "io.jenkins.plugins:coverage",
+  "eco": "maven",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "Jenkins Coverage Plugin has a stored cross-site scripting (XSS) vulnerability",
+  "labels": [
+   {
+    "file": "plugin/src/main/java/io/jenkins/plugins/coverage/metrics/steps/CoverageBuildAction.java",
+    "lines": [
+     [
+      210,
+      211
+     ],
+     [
+      240,
+      241
+     ]
+    ],
+    "narrowed": "dropped import and constant declaration hunks"
+   }
+  ]
+ },
+ {
+  "key": "s097",
+  "kind": "logic",
+  "commit": "bytedeco/javacv@cd1977800b827beadf3c53c4032e57172845e0b4",
+  "files": [
+   "src/main/java/org/bytedeco/javacv/IPCameraFrameGrabber.java"
+  ],
+  "why": "trusts the camera's Content-Length and doubles an int capacity that overflows, looping forever",
+  "ghsa": "GHSA-rxjv-24xq-76wc",
+  "cve": "CVE-2026-102834",
+  "pkg": "org.bytedeco:javacv",
+  "eco": "maven",
+  "cwes": [
+   "CWE-190"
+  ],
+  "summary": "JavaCV: Integer Overflow in IPCameraFrameGrabber Causes Infinite-Loop DoS",
+  "labels": [
+   {
+    "file": "src/main/java/org/bytedeco/javacv/IPCameraFrameGrabber.java",
+    "lines": [
+     [
+      204,
+      205
+     ],
+     [
+      229,
+      229
+     ]
+    ],
+    "narrowed": "removed the constant declaration and the cast-only line"
+   }
+  ]
+ },
+ {
+  "key": "s098",
+  "kind": "security",
+  "commit": "chinabugotech/hutool@3d0d8dea4bc2fac2e9b45dc67244195f30e42e4b",
+  "files": [
+   "hutool-extra/src/main/java/cn/hutool/extra/expression/engine/qlexpress/QLExpressEngine.java"
+  ],
+  "why": "creates the QLExpress runner without forbidding high-risk methods (e.g. JNDI lookup), allowing RCE via expressions",
+  "ghsa": "GHSA-gcfh-36x4-mgj6",
+  "cve": "CVE-2025-56769",
+  "pkg": "cn.hutool:hutool-extra",
+  "eco": "maven",
+  "cwes": [
+   "CWE-917"
+  ],
+  "summary": "Hutool allows remote code execution (RCE) via the QLExpressEngine class"
+ },
+ {
+  "key": "s099",
+  "kind": "security",
+  "commit": "spring-projects/spring-ai@2b20cfc8f478444f942d4be7a867d254441ff991",
+  "files": [
+   "spring-ai-vector-store/src/main/java/org/springframework/ai/vectorstore/filter/converter/AbstractFilterExpressionConverter.java"
+  ],
+  "why": "does not escape tab, newline, CR and ideographic space in filter values, allowing filter query injection",
+  "ghsa": "GHSA-cmwh-w62w-r2mf",
+  "cve": "CVE-2026-47835",
+  "pkg": "org.springframework.ai:spring-ai-opensearch-store",
+  "eco": "maven",
+  "cwes": [
+   "CWE-943"
+  ],
+  "summary": "Spring AI vector store metadata filtering to handle special characters in Elasticsearch, OpenSearch, and GemFire Vector Stores"
+ },
+ {
+  "key": "s102",
+  "kind": "security",
+  "commit": "apache/ignite@5c42c7a303937844179ad470edb35c1ad1cee6ab",
+  "files": [
+   "modules/core/src/main/java/org/apache/ignite/internal/processors/rest/handlers/log/GridLogCommandHandler.java"
+  ],
+  "why": "checks the raw path prefix against IGNITE_HOME without normalizing, so '../' paths read files outside it",
+  "ghsa": "GHSA-v45h-mqf4-6939",
+  "cve": "CVE-2025-48977",
+  "pkg": "org.apache.ignite:ignite-core",
+  "eco": "maven",
+  "cwes": [
+   "CWE-23"
+  ],
+  "summary": "Apache Ignite REST API Has a Relative Path Traversal Vulnerability",
+  "labels": [
+   {
+    "file": "modules/core/src/main/java/org/apache/ignite/internal/processors/rest/handlers/log/GridLogCommandHandler.java",
+    "lines": [
+     [
+      123,
+      123
+     ]
+    ],
+    "narrowed": "removed import, javadoc, static modifier and catch-type changes"
+   }
+  ]
+ },
+ {
+  "key": "s103",
+  "kind": "security",
+  "commit": "OWASP/java-html-sanitizer@4149cf02ba84db13e8e9d7ee1b01b3f47238e072",
+  "files": [
+   "owasp-java-html-sanitizer/src/main/java/org/owasp/html/ElementAndAttributePolicyBasedSanitizerPolicy.java"
+  ],
+  "why": "tag detection does not trim leading whitespace, so '< script>' style tags slip past the sanitizer",
+  "ghsa": "GHSA-g9gq-3pfx-2gw2",
+  "cve": "CVE-2025-66021",
+  "pkg": "com.googlecode.owasp-java-html-sanitizer:owasp-java-html-sanitizer",
+  "eco": "maven",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "OWASP Java HTML Sanitizer is vulnerable to XSS via noscript tag and improper style tag sanitization "
+ },
+ {
+  "key": "s105",
+  "kind": "security",
+  "commit": "laravel/reverb@9ec26f8ffbb701f84920dd0bb9781a1797591f1a",
+  "files": [
+   "src/Protocols/Pusher/PusherPubSubIncomingMessageHandler.php"
+  ],
+  "why": "unserializes Redis pub/sub data without allowed_classes, allowing object injection",
+  "ghsa": "GHSA-m27r-m6rx-mhm4",
+  "cve": "CVE-2026-23524",
+  "pkg": "laravel/reverb",
+  "eco": "composer",
+  "cwes": [
+   "CWE-502"
+  ],
+  "summary": "Laravel Redis Horizontal Scaling Insecure Deserialization",
+  "labels": [
+   {
+    "file": "src/Protocols/Pusher/PusherPubSubIncomingMessageHandler.php",
+    "lines": [
+     [
+      21,
+      21
+     ],
+     [
+      34,
+      34
+     ]
+    ],
+    "narrowed": "removed use-statement lines"
+   }
+  ]
+ },
+ {
+  "key": "s106",
+  "kind": "resource",
+  "commit": "phpseclib/phpseclib@964d78101a70305df33f442f5490f0adb3b7e77f",
+  "files": [
+   "phpseclib/Math/BinaryField.php"
+  ],
+  "why": "builds a string of size m from an unbounded field degree, enabling memory/CPU exhaustion",
+  "ghsa": "GHSA-2f25-pfq3-c7h8",
+  "cve": "CVE-2023-49316",
+  "pkg": "phpseclib/phpseclib",
+  "eco": "composer",
+  "cwes": [
+   "CWE-400",
+   "CWE-834"
+  ],
+  "summary": "Phpseclib needs guardrails on large binaryfield integers"
+ },
+ {
+  "key": "s107",
+  "kind": "security",
+  "commit": "shopware/shopware@3966b05590e29432b8485ba47b4fcd14dd0b8475",
+  "files": [
+   "src/Core/Framework/Adapter/Twig/SecurityExtension.php"
+  ],
+  "why": "array callables like ['Class','method'] skip the allowed-function check, so arbitrary static methods can be called from Twig",
+  "ghsa": "GHSA-7cw6-7h3h-v8pf",
+  "cve": "CVE-2026-23498",
+  "pkg": "shopware/shopware",
+  "eco": "composer",
+  "cwes": [
+   "CWE-94"
+  ],
+  "summary": "Shopware Has Improper Control of Generation of Code in Twig rendered views"
+ },
+ {
+  "key": "s109",
+  "kind": "security",
+  "commit": "codeigniter4/CodeIgniter4@20ebcf4694d96d3c97fbc3938e360730e4f54618",
+  "files": [
+   "system/HTTP/Files/UploadedFile.php"
+  ],
+  "why": "uses the client-provided filename unsanitized when moving the upload, allowing path traversal",
+  "ghsa": "GHSA-hhmc-q9hp-r662",
+  "cve": "CVE-2026-63222",
+  "pkg": "codeigniter4/framework",
+  "eco": "composer",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "CodeIgniter: Path traversal in UploadedFile::move() when using client-provided filenames"
+ },
+ {
+  "key": "s110",
+  "kind": "security",
+  "commit": "codeigniter4/CodeIgniter4@b6e9a4fa1dca2df3d3f261bdf61532df8c6420aa",
+  "files": [
+   "system/Validation/StrictRules/FileRules.php"
+  ],
+  "why": "is_image and mime_in check only the detected MIME type, not the client extension, so a .php file with image content passes",
+  "ghsa": "GHSA-mmj4-63m4-r6h5",
+  "cve": "CVE-2026-63223",
+  "pkg": "codeigniter4/framework",
+  "eco": "composer",
+  "cwes": [
+   "CWE-434"
+  ],
+  "summary": "CodeIgniter: Uploaded file extension validation bypass in `is_image` and `mime_in` rules",
+  "labels": [
+   {
+    "file": "system/Validation/StrictRules/FileRules.php",
+    "lines": [
+     [
+      152,
+      153
+     ],
+     [
+      182,
+      183
+     ]
+    ],
+    "narrowed": "removed import and helper-removal hunks"
+   }
+  ]
+ },
+ {
+  "key": "s111",
+  "kind": "security",
+  "commit": "verbb/formie@ff81a895fa91a2e4efb8d4714501ba2d92df0b76",
+  "files": [
+   "src/controllers/SentNotificationsController.php"
+  ],
+  "why": "loads any sent notification by id with no canView check, exposing submission data",
+  "ghsa": "GHSA-9rg8-2wvr-fgjh",
+  "cve": "CVE-2026-76089",
+  "pkg": "verbb/formie",
+  "eco": "composer",
+  "cwes": [
+   "CWE-200",
+   "CWE-639",
+   "CWE-862"
+  ],
+  "summary": "Formie: Missing authorization on sent notification resend modal exposes submission PII"
+ },
+ {
+  "key": "s113",
+  "kind": "resource",
+  "commit": "reactphp/http@2558622d0b76227c60c61eac8a61572cb6638e8c",
+  "files": [
+   "src/Io/ClientRequestStream.php"
+  ],
+  "why": "buffers response headers until the end marker with no size limit, so a server can exhaust client memory",
+  "ghsa": "GHSA-g4f2-2pf3-2pwj",
+  "cve": "CVE-2026-104827",
+  "pkg": "react/http",
+  "eco": "composer",
+  "cwes": [
+   "CWE-770"
+  ],
+  "summary": "react/http: Unbounded HTTP Client Response Header Buffering Leads to Memory Exhaustion DoS",
+  "labels": [
+   {
+    "file": "src/Io/ClientRequestStream.php",
+    "lines": [
+     [
+      165,
+      166
+     ]
+    ],
+    "narrowed": "removed constant-declaration context"
+   }
+  ]
+ },
+ {
+  "key": "s114",
+  "kind": "security",
+  "commit": "poweradmin/poweradmin@12651facf49a6d9ebeb38f01e65f4aa5bfbc4da0",
+  "files": [
+   "lib/Domain/Service/DnsRecord.php"
+  ],
+  "why": "trusts the caller-supplied zone id for the ownership check instead of deriving it from the record id (IDOR)",
+  "ghsa": "GHSA-rm67-g9ch-vxff",
+  "cve": null,
+  "pkg": "poweradmin/poweradmin",
+  "eco": "composer",
+  "cwes": [
+   "CWE-284",
+   "CWE-639"
+  ],
+  "summary": "Poweradmin: Broken access control (IDOR): any zone owner can modify DNS records in zones they do not own",
+  "labels": [
+   {
+    "file": "lib/Domain/Service/DnsRecord.php",
+    "lines": [
+     [
+      120,
+      121
+     ]
+    ],
+    "narrowed": "removed the fetch() return tweak"
+   }
+  ]
+ },
+ {
+  "key": "s115",
+  "kind": "security",
+  "commit": "simplesamlphp/xml-security@fdc12449e959c610943f9fd428e95e3832d74c25",
+  "files": [
+   "src/Backend/OpenSSL.php"
+  ],
+  "why": "does not check the GCM auth tag length, so a short/empty tag weakens or bypasses authentication",
+  "ghsa": "GHSA-r353-4845-pr5p",
+  "cve": "CVE-2026-32600",
+  "pkg": "simplesamlphp/xml-security",
+  "eco": "composer",
+  "cwes": [
+   "CWE-354"
+  ],
+  "summary": "simplesamlphp/xml-security: Missing AES-GCM Authentication Tag Validation on Encrypted Nodes Allows for Unauthorized Decryption"
+ },
+ {
+  "key": "s117",
+  "kind": "security",
+  "commit": "getgrav/grav-plugin-form@48bacc4187e1cff815000e526d5ca2878484867f",
+  "files": [
+   "classes/Form.php"
+  ],
+  "why": "uses the POST-supplied filename without basename or extension blocking, letting anonymous uploads overwrite page files",
+  "ghsa": "GHSA-w4rc-p66m-x6qq",
+  "cve": "CVE-2026-42845",
+  "pkg": "getgrav/grav-plugin-form",
+  "eco": "composer",
+  "cwes": [
+   "CWE-20",
+   "CWE-73"
+  ],
+  "summary": "Grav Form Plugin has an Anonymous Page Content Overwrite via Form File Upload filename Override"
+ },
+ {
+  "key": "s118",
+  "kind": "security",
+  "commit": "mantisbt/mantisbt@bdd0e364f62759de272dfd4c89b4f51d27be9daa",
+  "files": [
+   "print_all_bug_page_word.php"
+  ],
+  "why": "outputs the path and attachment alt text without HTML escaping, enabling stored XSS",
+  "ghsa": "GHSA-h2wf-967x-gxvw",
+  "cve": "CVE-2026-62944",
+  "pkg": "mantisbt/mantisbt",
+  "eco": "composer",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "MantisBT: Stored XSS in print_all_bug_page_word.php",
+  "labels": [
+   {
+    "file": "print_all_bug_page_word.php",
+    "lines": [
+     [
+      41,
+      41
+     ],
+     [
+      50,
+      59
+     ]
+    ],
+    "narrowed": "removed the <br /> formatting lines"
+   }
+  ]
+ },
+ {
+  "key": "s119",
+  "kind": "security",
+  "commit": "thorsten/phpMyFAQ@410208b90f1d01534812ac5203d3e8d9c7bd591f",
+  "files": [
+   "phpmyfaq/index.php"
+  ],
+  "why": "accepts a 2FA token for any user id without a prior password step bound to that user, bypassing the password",
+  "ghsa": "GHSA-8gpw-xvpf-hvx5",
+  "cve": "CVE-2026-56737",
+  "pkg": "thorsten/phpmyfaq",
+  "eco": "composer",
+  "cwes": [
+   "CWE-287"
+  ],
+  "summary": "phpMyFAQ's two-factor authentication login bypasses the password factor",
+  "labels": [
+   {
+    "file": "phpmyfaq/index.php",
+    "lines": [
+     [
+      41,
+      42
+     ],
+     [
+      88,
+      89
+     ]
+    ],
+    "narrowed": ""
+   }
+  ]
+ },
+ {
+  "key": "s120",
+  "kind": "security",
+  "commit": "plank/laravel-mediable@6d1e7fb39922fdfb3b2d120e13f4eb2e653ae082",
+  "files": [
+   "src/Helpers/File.php"
+  ],
+  "why": "keeps '.' and '/' in the sanitized path, so ../ segments survive and allow path traversal",
+  "ghsa": "GHSA-xv8g-76mx-2rxc",
+  "cve": "CVE-2026-49970",
+  "pkg": "plank/laravel-mediable",
+  "eco": "composer",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "Laravel-Mediable: path traversal vulnerability in the File::sanitizePath()"
+ },
+ {
+  "key": "s121",
+  "kind": "security",
+  "commit": "cakephp/cakephp@3f4d13ea4280067f3381ecf935a8bef5b7cdcc2e",
+  "files": [
+   "src/Database/FunctionsBuilder.php"
+  ],
+  "why": "inserts cast type, extract part and date_add unit as raw SQL literals without validation, allowing SQL injection",
+  "ghsa": "GHSA-vjqc-q4mp-2rvf",
+  "cve": "CVE-2026-79752",
+  "pkg": "cakephp/database",
+  "eco": "composer",
+  "cwes": [
+   "CWE-89"
+  ],
+  "summary": "CakePHP: Multiple methods in FunctionsBuilder vulnerable to SQL injection",
+  "labels": [
+   {
+    "file": "src/Database/FunctionsBuilder.php",
+    "lines": [
+     [
+      154,
+      154
+     ],
+     [
+      196,
+      197
+     ],
+     [
+      216,
+      217
+     ]
+    ],
+    "narrowed": "removed docblock-only hunks and the deleted helper's closing lines"
+   }
+  ]
+ },
+ {
+  "key": "s123",
+  "kind": "security",
+  "commit": "Icinga/ipl-web@f387e92504d7a03bb857d1aee9b7410e06dd065d",
+  "files": [
+   "src/Compat/CompatController.php"
+  ],
+  "why": "sends multipart responses without the multipart Content-Type, so the browser renders them as HTML (reflected XSS)",
+  "ghsa": "GHSA-55wf-5m3q-6jjf",
+  "cve": "CVE-2026-42224",
+  "pkg": "ipl/web",
+  "eco": "composer",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "ipl/web is vulnerable to reflected XSS by malformed search requests"
+ },
+ {
+  "key": "s124",
+  "kind": "security",
+  "commit": "pontedilana/php-weasyprint@d1aa487722b5a3cab9b222b85fdb5608a5a550c3",
+  "files": [
+   "src/AbstractGenerator.php"
+  ],
+  "why": "blocks only lowercase 'phar://', so 'PHAR://' reaches file functions and triggers deserialization",
+  "ghsa": "GHSA-2fmj-p74r-3wjm",
+  "cve": "CVE-2026-49286",
+  "pkg": "pontedilana/php-weasyprint",
+  "eco": "composer",
+  "cwes": [
+   "CWE-502"
+  ],
+  "summary": "PhpWeasyPrint vulnerable to PHAR deserialization via output filename (CVE-2023-28115 case-insensitive bypass)",
+  "labels": [
+   {
+    "file": "src/AbstractGenerator.php",
+    "lines": [
+     [
+      240,
+      241
+     ]
+    ],
+    "narrowed": "removed the constant and closing-brace lines"
+   }
+  ]
+ },
+ {
+  "key": "s125",
+  "kind": "security",
+  "commit": "laravel/framework@47781ee0cc09940c2d706623160e14d7c6eb6b36",
+  "files": [
+   "src/Illuminate/Auth/TokenGuard.php"
+  ],
+  "why": "accepts non-string tokens/credentials (e.g. arrays), letting crafted input bypass token authentication",
+  "ghsa": "GHSA-f9x3-7vq9-cph6",
+  "cve": "CVE-2026-114509",
+  "pkg": "laravel/framework",
+  "eco": "composer",
+  "cwes": [
+   "CWE-287",
+   "CWE-1287"
+  ],
+  "summary": "Laravel TokenGuard authentication bypass through non-string API credentials"
+ },
+ {
+  "key": "s127",
+  "kind": "security",
+  "commit": "craftcms/webhooks@88344991a68b07145567c46dfd0ae3328c521f62",
+  "files": [
+   "src/Plugin.php"
+  ],
+  "why": "renders admin-controlled webhook templates with renderString instead of the sandbox, allowing SSTI/RCE",
+  "ghsa": "GHSA-8wg7-wm29-2rvg",
+  "cve": "CVE-2026-32261",
+  "pkg": "craftcms/webhooks",
+  "eco": "composer",
+  "cwes": [
+   "CWE-1336"
+  ],
+  "summary": "RCE via SSTI for users with permissions to access the Craft CMS Webhooks plugin"
+ },
+ {
+  "key": "s128",
+  "kind": "quality",
+  "commit": "thephpleague/commonmark@5f63680a5e29dd57f9c6be9743b0e90493d3c2d0",
+  "files": [
+   "src/Extension/Table/TableStartParser.php"
+  ],
+  "why": "scans the whole growing paragraph for '|' on every line, which is quadratic",
+  "ghsa": "GHSA-3q6v-r5mr-hxv8",
+  "cve": null,
+  "pkg": "league/commonmark",
+  "eco": "composer",
+  "cwes": [
+   "CWE-400",
+   "CWE-407"
+  ],
+  "summary": "league/commonmark: Quadratic-time denial of service in the GitHub Flavored Markdown Table extension block-start scan",
+  "labels": [
+   {
+    "file": "src/Extension/Table/TableStartParser.php",
+    "lines": [
+     [
+      36,
+      36
+     ]
+    ],
+    "narrowed": "removed the moved last-line computation"
+   }
+  ]
+ },
+ {
+  "key": "s129",
+  "kind": "security",
+  "commit": "robrichards/xmlseclibs@03062be78178cbb5e8f605cd255dc32a14981f92",
+  "files": [
+   "src/XMLSecurityKey.php"
+  ],
+  "why": "does not check the AES-GCM tag length, so a truncated tag lets openssl accept forged ciphertext",
+  "ghsa": "GHSA-4v26-v6cg-g6f9",
+  "cve": "CVE-2026-32313",
+  "pkg": "robrichards/xmlseclibs",
+  "eco": "composer",
+  "cwes": [
+   "CWE-354"
+  ],
+  "summary": "xmlseclibs: Missing AES-GCM Authentication Tag Validation on Encrypted Nodes Allows for Unauthorized Decryption"
+ },
+ {
+  "key": "s130",
+  "kind": "quality",
+  "commit": "webonyx/graphql-php@996adcfce33442f6fc01214777bc8620cc142d85",
+  "files": [
+   "src/Validator/Rules/OverlappingFieldsCanBeMerged.php"
+  ],
+  "why": "compares field pairs with no upper bound, so crafted inline fragments make validation quadratic",
+  "ghsa": "GHSA-fc86-6rv6-2jpm",
+  "cve": null,
+  "pkg": "webonyx/graphql-php",
+  "eco": "composer",
+  "cwes": [
+   "CWE-407"
+  ],
+  "summary": "webonyx/graphql-php has quadratic validation cost in OverlappingFieldsCanBeMerged via inline fragments",
+  "labels": [
+   {
+    "file": "src/Validator/Rules/OverlappingFieldsCanBeMerged.php",
+    "lines": [
+     [
+      52,
+      56
+     ],
+     [
+      401,
+      402
+     ]
+    ],
+    "narrowed": "removed property/constant declaration context lines"
+   }
+  ]
+ },
+ {
+  "key": "s134",
+  "kind": "quality",
+  "commit": "reactphp/http@b6d4688790adf3797071fcf88a3fc4225f30486a",
+  "files": [
+   "src/Io/ChunkedDecoder.php"
+  ],
+  "why": "on the end chunk with an incomplete trailer substr()s with false and the CRLF check uses > 2, so malformed chunked bodies spin the CPU",
+  "ghsa": "GHSA-x424-64qh-5j54",
+  "cve": "CVE-2026-84997",
+  "pkg": "react/http",
+  "eco": "composer",
+  "cwes": [
+   "CWE-835"
+  ],
+  "summary": "react/http: A malformed HTTP chunked body can lead to a denial-of-service and peg the CPU",
+  "labels": [
+   {
+    "file": "src/Io/ChunkedDecoder.php",
+    "lines": [
+     [
+      120,
+      121
+     ],
+     [
+      125,
+      125
+     ]
+    ],
+    "narrowed": "dropped comment line 126"
+   }
+  ]
+ },
+ {
+  "key": "s136",
+  "kind": "security",
+  "commit": "getgrav/grav-plugin-api@26f529c7d438c73343e82311fb095caeaf1a6116",
+  "files": [
+   "classes/Api/Controllers/UsersController.php"
+  ],
+  "why": "lets a self-edit update the access and state fields, so a user can grant itself super admin",
+  "ghsa": "GHSA-r945-h4vm-h736",
+  "cve": "CVE-2026-42843",
+  "pkg": "getgrav/grav-plugin-api",
+  "eco": "composer",
+  "cwes": [
+   "CWE-863"
+  ],
+  "summary": "Grav API Privilege Escalation to Super Admin",
+  "labels": [
+   {
+    "file": "classes/Api/Controllers/UsersController.php",
+    "lines": [
+     [
+      138,
+      139
+     ]
+    ],
+    "narrowed": "kept the allowed-fields line, dropped the isSelf context"
+   }
+  ]
+ },
+ {
+  "key": "s138",
+  "kind": "quality",
+  "commit": "phpseclib/phpseclib@e32531001b4d62c66c3d824ccef54ffad835eb59",
+  "files": [
+   "phpseclib/File/ASN1.php"
+  ],
+  "why": "decodes OIDs of any length, so huge OIDs cause CPU exhaustion",
+  "ghsa": "GHSA-f2qx-66wf-wvvx",
+  "cve": "CVE-2024-27355",
+  "pkg": "phpseclib/phpseclib",
+  "eco": "composer",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "phpseclib guardrails needed on OID length"
+ },
+ {
+  "key": "s139",
+  "kind": "logic",
+  "commit": "symfony/symfony@2a8bf9c58d862b0c76a35ce288d1ba6a27223aad",
+  "files": [
+   "src/Symfony/Component/Yaml/Parser.php"
+  ],
+  "why": "recurses into nested inline structures with no nesting-depth limit, so a deeply nested YAML document overflows the stack",
+  "ghsa": "GHSA-2v3c-qxhr-7vpv",
+  "cve": "CVE-2026-109413",
+  "pkg": "symfony/symfony",
+  "eco": "composer",
+  "cwes": [
+   "CWE-674"
+  ],
+  "summary": "Symfony: Unbounded Recursion in the YAML Inline Lexer Lets a Single Document Crash the Process"
+ },
+ {
+  "key": "s142",
+  "kind": "logic",
+  "commit": "protocolbuffers/protobuf@60e93d2d104f2af9cd345b1c6f3891d91430244a",
+  "files": [
+   "php/src/Google/Protobuf/Internal/CodedInputStream.php"
+  ],
+  "why": "does not reject a negative size read from the wire before reading raw bytes",
+  "ghsa": "GHSA-p2gh-cfq4-4wjc",
+  "cve": "CVE-2026-6409",
+  "pkg": "google/protobuf",
+  "eco": "composer",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "Protobuf: Denial of Service issue through malicious messages containing negative varints or deep recursion"
+ },
+ {
+  "key": "s143",
+  "kind": "security",
+  "commit": "AzuraCast/AzuraCast@d6b8422fc2c36269df9d1adec89dfbba58828915",
+  "files": [
+   "backend/src/Radio/Backend/Liquidsoap/ConfigWriter.php"
+  ],
+  "why": "relay password is only filtered by cleanUpString and wrapped in double quotes, so Liquidsoap code can be injected",
+  "ghsa": "GHSA-q4ph-8x8g-95f8",
+  "cve": null,
+  "pkg": "azuracast/azuracast",
+  "eco": "composer",
+  "cwes": [
+   "CWE-94"
+  ],
+  "summary": "AzuraCast Vulnerable to Liquidsoap Code Injection via Incomplete cleanUpString-to-toRawString Migration in Remote Relay Password Field",
+  "labels": [
+   {
+    "file": "backend/src/Radio/Backend/Liquidsoap/ConfigWriter.php",
+    "lines": [
+     [
+      121,
+      121
+     ],
+     [
+      128,
+      128
+     ]
+    ],
+    "narrowed": "removed the helper definition body and blank lines"
+   }
+  ]
+ },
+ {
+  "key": "s147",
+  "kind": "security",
+  "commit": "cakephp/authentication@ee24bd48b9c3ef693dc9965de8f0cc8020a7052c",
+  "files": [
+   "src/AuthenticationService.php"
+  ],
+  "why": "parses the redirect without normalizing backslashes, so '\\\\evil.com' passes as a local path (open redirect)",
+  "ghsa": "GHSA-hhpq-7wg4-36jm",
+  "cve": "CVE-2026-55590",
+  "pkg": "cakephp/authentication",
+  "eco": "composer",
+  "cwes": [
+   "CWE-601"
+  ],
+  "summary": "CakePHP Authentication: Open redirect weakness via backslash bypass"
+ },
+ {
+  "key": "s148",
+  "kind": "security",
+  "commit": "smarty-php/smarty@3c9f77a2e06ce319ae0092496af32cc8f3adc52e",
+  "files": [
+   "src/Resource/StreamPlugin.php"
+  ],
+  "why": "opens the stream: resource path without checking the nested wrapper against the security policy, so php://filter etc. are allowed",
+  "ghsa": "GHSA-rjhh-76wf-8xmw",
+  "cve": "CVE-2026-62996",
+  "pkg": "smarty/smarty",
+  "eco": "composer",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "Smarty Security stream restriction bypass through stream: resource"
+ },
+ {
+  "key": "s149",
+  "kind": "security",
+  "commit": "mantisbt/mantisbt@de2f71fd88746e963386c214c3ae65a3c4c851b7",
+  "files": [
+   "api/soap/mc_issue_api.php"
+  ],
+  "why": "passes caller-supplied note_type/note_attr straight to bugnote_add, allowing injection of TIME_TRACKING and REMINDER notes",
+  "ghsa": "GHSA-4vpf-w7qv-5h3q",
+  "cve": "CVE-2026-52883",
+  "pkg": "mantisbt/mantisbt",
+  "eco": "composer",
+  "cwes": [
+   "CWE-20"
+  ],
+  "summary": "MantisBT: Injection of TIME_TRACKING and REMINDER Notes via REST and SOAP APIs"
+ },
+ {
+  "key": "s153",
+  "kind": "resource",
+  "commit": "rack/rack@2eaa5b1026a03a43b6537b1a0b233707ba887702",
+  "files": [
+   "lib/rack/multipart/parser.rb"
+  ],
+  "why": "only compacts the scan buffer when a body chunk was emitted, so the buffer grows without bound while scanning",
+  "ghsa": "GHSA-5v64-555j-wjxm",
+  "cve": "CVE-2026-125111",
+  "pkg": "rack",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "Rack: Multipart parsing allows DoS via unbounded scan buffer growth"
+ },
+ {
+  "key": "s154",
+  "kind": "security",
+  "commit": "samg/diffy@478f392082b66d38f54a02b4bb9c41be32fd6593",
+  "files": [
+   "lib/diffy/diff.rb"
+  ],
+  "why": "on Windows builds a shell command with paths in double quotes and runs it via backticks, so quotes in names inject commands",
+  "ghsa": "GHSA-5ww9-9qp2-x524",
+  "cve": "CVE-2022-33127",
+  "pkg": "diffy",
+  "eco": "rubygems",
+  "cwes": [],
+  "summary": "Improper handling of double quotes in file name in Diffy in Windows environment",
+  "labels": [
+   {
+    "file": "lib/diffy/diff.rb",
+    "lines": [
+     [
+      54,
+      55
+     ]
+    ],
+    "narrowed": "kept the command build and execution lines"
+   }
+  ]
+ },
+ {
+  "key": "s155",
+  "kind": "security",
+  "commit": "pay-rails/pay@5d6283a24062bd272a524ec48415f536a67ad57f",
+  "files": [
+   "app/controllers/pay/payments_controller.rb"
+  ],
+  "why": "uses the raw back param as the redirect link, allowing javascript: XSS and external redirects",
+  "ghsa": "GHSA-cqf3-vpx7-rxhw",
+  "cve": "CVE-2023-30614",
+  "pkg": "pay",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "Improper Neutralization of Script-Related HTML Tags in a Web Page (Basic XSS) in Pay",
+  "labels": [
+   {
+    "file": "app/controllers/pay/payments_controller.rb",
+    "lines": [
+     [
+      6,
+      6
+     ]
+    ],
+    "narrowed": "removed blank and end lines"
+   }
+  ]
+ },
+ {
+  "key": "s156",
+  "kind": "security",
+  "commit": "phlex-ruby/phlex@aa50c604cdee1d0ce7ef068a4c66cbd5d43f96a1",
+  "files": [
+   "lib/phlex/sgml.rb"
+  ],
+  "why": "checks javascript: hrefs and event attribute names case-sensitively, so JavaScript: or ONCLICK bypass the filter (XSS)",
+  "ghsa": "GHSA-242p-4v39-2v8g",
+  "cve": "CVE-2024-28199",
+  "pkg": "phlex",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "Cross-site Scripting (XSS) possible with maliciously formed HTML attribute names and values in Phlex",
+  "labels": [
+   {
+    "file": "lib/phlex/sgml.rb",
+    "lines": [
+     [
+      121,
+      127
+     ],
+     [
+      145,
+      147
+     ]
+    ],
+    "narrowed": "dropped the blank line 128"
+   }
+  ]
+ },
+ {
+  "key": "s157",
+  "kind": "error-handling",
+  "commit": "faye/websocket-driver-ruby@7d6fd87759a2fdc83590d3b49ffa661dc53fa128",
+  "files": [
+   "lib/websocket/http/request.rb"
+  ],
+  "why": "parses the Host header with URI.parse without rescuing InvalidURIError, so a malformed Host crashes the driver",
+  "ghsa": "GHSA-2x63-gw47-w4mm",
+  "cve": "CVE-2026-61666",
+  "pkg": "websocket-driver",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-248"
+  ],
+  "summary": "websocket-driver-ruby: Denial of service via malformed Host header"
+ },
+ {
+  "key": "s158",
+  "kind": "security",
+  "commit": "ruby/webrick@f5faca9222541591e1a7c3c97552ebb0c92733c7",
+  "files": [
+   "lib/webrick/httprequest.rb"
+  ],
+  "why": "accepts requests with both Transfer-Encoding and Content-Length, enabling request smuggling",
+  "ghsa": "GHSA-6f62-3596-g6w7",
+  "cve": "CVE-2024-47220",
+  "pkg": "webrick",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-444"
+  ],
+  "summary": "HTTP Request Smuggling in ruby webrick"
+ },
+ {
+  "key": "s159",
+  "kind": "security",
+  "commit": "svenfuchs/safemode@0f764a1720a3a68fd2842e21377c8bfad6d7126f",
+  "files": [
+   "lib/safemode/blankslate.rb"
+  ],
+  "why": "allows inspect on sandboxed objects, leaking internal state from templates",
+  "ghsa": "GHSA-c92m-rrrc-q5wf",
+  "cve": "CVE-2016-3693",
+  "pkg": "safemode",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-200"
+  ],
+  "summary": "safemode gem allows context-dependent attackers to obtain sensitive information via the inspect method"
+ },
+ {
+  "key": "s160",
+  "kind": "security",
+  "commit": "minimagick/minimagick@4cd5081e58810d3394d27a67219e8e4e0445d851",
+  "files": [
+   "lib/mini_magick/image.rb"
+  ],
+  "why": "passes the user-supplied path or URL to Kernel.open, so a value starting with | runs a shell command",
+  "ghsa": "GHSA-r7j3-vvh2-xrpj",
+  "cve": "CVE-2019-13574",
+  "pkg": "mini_magick",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-78"
+  ],
+  "summary": "OS Command Injection in MiniMagick",
+  "labels": [
+   {
+    "file": "lib/mini_magick/image.rb",
+    "lines": [
+     [
+      85,
+      86
+     ]
+    ],
+    "narrowed": "dropped the extension-detection lines 76-84"
+   }
+  ]
+ },
+ {
+  "key": "s161",
+  "kind": "security",
+  "commit": "spree/spree@af0d1a2d582a60d179de65b7d3ea024cb26426a8",
+  "files": [
+   "spree/api/app/controllers/spree/api/v3/store/carts_controller.rb"
+  ],
+  "why": "associates a guest cart by ID without authorizing or requiring the cart token, so any user can claim another's cart",
+  "ghsa": "GHSA-4825-p4xm-pcf2",
+  "cve": "CVE-2026-94462",
+  "pkg": "spree_api",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-639"
+  ],
+  "summary": "Spree: Broken Access Control in `PATCH /api/v3/store/carts/:id/associate` (IDOR)",
+  "labels": [
+   {
+    "file": "spree/api/app/controllers/spree/api/v3/store/carts_controller.rb",
+    "lines": [
+     [
+      89,
+      90
+     ]
+    ],
+    "narrowed": "removed comment lines and the helper's surrounding context"
+   }
+  ]
+ },
+ {
+  "key": "s162",
+  "kind": "security",
+  "commit": "spree/spree_auth_devise@50bf2444a851f10dff926eb4ea3674976d9d279d",
+  "files": [
+   "lib/controllers/frontend/spree/users_controller.rb"
+  ],
+  "why": "prepends load_object before CSRF verification, so the user is loaded before the forged request's session is nulled",
+  "ghsa": "GHSA-6mqr-q86q-6gwr",
+  "cve": null,
+  "pkg": "spree_auth_devise",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-352"
+  ],
+  "summary": "Duplicate Advisory: Authentication Bypass by CSRF Weakness",
+  "labels": [
+   {
+    "file": "lib/controllers/frontend/spree/users_controller.rb",
+    "lines": [
+     [
+      3,
+      3
+     ]
+    ],
+    "narrowed": "kept the prepend_before_action line; other lines just remove the per-action calls"
+   }
+  ]
+ },
+ {
+  "key": "s163",
+  "kind": "security",
+  "commit": "dejan/espeak-ruby@5251744b13bdd9fb0c72c612226e72d330bac143",
+  "files": [
+   "lib/espeak/speech.rb"
+  ],
+  "why": "builds shell command strings from user text and filename with a weak sanitizer, so $() or ; run commands",
+  "ghsa": "GHSA-4jm3-pfpf-h54p",
+  "cve": "CVE-2016-10193",
+  "pkg": "espeak-ruby",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-284"
+  ],
+  "summary": "espeak-ruby allows arbitrary command execution",
+  "labels": [
+   {
+    "file": "lib/espeak/speech.rb",
+    "lines": [
+     [
+      24,
+      24
+     ],
+     [
+      31,
+      31
+     ],
+     [
+      38,
+      38
+     ],
+     [
+      46,
+      46
+     ],
+     [
+      54,
+      54
+     ],
+     [
+      76,
+      76
+     ],
+     [
+      84,
+      84
+     ]
+    ],
+    "narrowed": "removed require, comment and blank lines"
+   }
+  ]
+ },
+ {
+  "key": "s165",
+  "kind": "security",
+  "commit": "alexreisner/geocoder@dcdc3d8675411edce3965941a2ca7c441ca48613",
+  "files": [
+   "lib/geocoder/sql.rb"
+  ],
+  "why": "interpolates bounding-box coordinates into SQL without converting to float, allowing SQL injection",
+  "ghsa": "GHSA-864j-6qpp-cmrr",
+  "cve": "CVE-2020-7981",
+  "pkg": "geocoder",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-89"
+  ],
+  "summary": "SQL Injection in Geocoder",
+  "labels": [
+   {
+    "file": "lib/geocoder/sql.rb",
+    "lines": [
+     [
+      47,
+      47
+     ],
+     [
+      50,
+      51
+     ],
+     [
+      53,
+      53
+     ]
+    ],
+    "narrowed": "removed comment and unchanged if line"
+   }
+  ]
+ },
+ {
+  "key": "s166",
+  "kind": "security",
+  "commit": "jirutka/asciidoctor-include-ext@c7ea001a597c7033575342c51483dab7b87ae155",
+  "files": [
+   "lib/asciidoctor/include_ext/include_processor.rb"
+  ],
+  "why": "treats any uri-ish target as a URI and passes it to URI.open/Kernel#open, allowing '|cmd' command injection",
+  "ghsa": "GHSA-v222-6mr4-qj29",
+  "cve": "CVE-2022-24803",
+  "pkg": "asciidoctor-include-ext",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-78"
+  ],
+  "summary": "Command Injection vulnerability in asciidoctor-include-ext",
+  "labels": [
+   {
+    "file": "lib/asciidoctor/include_ext/include_processor.rb",
+    "lines": [
+     [
+      89,
+      89
+     ],
+     [
+      97,
+      97
+     ],
+     [
+      145,
+      147
+     ]
+    ],
+    "narrowed": "removed import, rename-only and doc lines"
+   }
+  ]
+ },
+ {
+  "key": "s167",
+  "kind": "logic",
+  "commit": "ruby-concurrency/concurrent-ruby@6e37e0644b83b182971dc540d2e4bee38df61386",
+  "files": [
+   "lib/concurrent-ruby/concurrent/atomic_reference/numeric_cas_wrapper.rb"
+  ],
+  "why": "compares with ==, and NaN never equals itself, so CAS always fails and update loops forever",
+  "ghsa": "GHSA-h8w8-99g7-qmvj",
+  "cve": "CVE-2026-54904",
+  "pkg": "concurrent-ruby",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-835"
+  ],
+  "summary": "Concurrent Ruby : `AtomicReference#update` livelocks when the stored value is `Float::NAN`",
+  "labels": [
+   {
+    "file": "lib/concurrent-ruby/concurrent/atomic_reference/numeric_cas_wrapper.rb",
+    "lines": [
+     [
+      17,
+      17
+     ]
+    ],
+    "narrowed": "removed context lines"
+   }
+  ]
+ },
+ {
+  "key": "s169",
+  "kind": "security",
+  "commit": "autolab/Autolab@301689ab5c5e39d13bab47b71eaf8998d04bcc9b",
+  "files": [
+   "app/controllers/users_controller.rb"
+  ],
+  "why": "skips authentication for all actions and has no admin level on update_password_for_user, so anyone can reset passwords",
+  "ghsa": "GHSA-v46j-h43h-rwrm",
+  "cve": "CVE-2024-49376",
+  "pkg": "Autolab",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-287",
+   "CWE-863"
+  ],
+  "summary": "Autolab Misconfigured Reset Password Permissions"
+ },
+ {
+  "key": "s170",
+  "kind": "security",
+  "commit": "hopsoft/turbo_boost-commands@337cda7d9222f1f449905454a7374222017a7477",
+  "files": [
+   "lib/turbo_boost/commands/runner.rb"
+  ],
+  "why": "validates the command method with respond_to?, allowing invocation of any inherited public method",
+  "ghsa": "GHSA-mp76-7w5v-pr75",
+  "cve": "CVE-2024-28181",
+  "pkg": "turbo_boost-commands",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-74"
+  ],
+  "summary": "TurboBoost Commands vulnerable to arbitrary method invocation"
+ },
+ {
+  "key": "s171",
+  "kind": "security",
+  "commit": "jnunemaker/httparty@53a812426dd32108d6cba4272b493aa03bc8c031",
+  "files": [
+   "lib/httparty/parser.rb"
+  ],
+  "why": "parses yaml responses with YAML.load, allowing arbitrary object instantiation from server content",
+  "ghsa": "GHSA-mgx3-27hr-mfgp",
+  "cve": "CVE-2013-1801",
+  "pkg": "httparty",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-74"
+  ],
+  "summary": "HTTParty does not restrict casts of string values"
+ },
+ {
+  "key": "s173",
+  "kind": "security",
+  "commit": "savonrb/savon@8f22eb543e7436f6247172c9be47e22792d375e9",
+  "files": [
+   "lib/savon/model.rb"
+  ],
+  "why": "builds Ruby source with the WSDL operation name and module_evals it, so a crafted operation name runs code",
+  "ghsa": "GHSA-mx5j-mp4f-g8jg",
+  "cve": "CVE-2026-53510",
+  "pkg": "savon",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-94"
+  ],
+  "summary": "Savon::Model evaluates WSDL operation names as Ruby source"
+ },
+ {
+  "key": "s177",
+  "kind": "security",
+  "commit": "janko/image_processing@038e4574e8f4f4b636a62394e09983c71980dada",
+  "files": [
+   "lib/image_processing/chainable.rb"
+  ],
+  "why": "uses send, so operation names can call private methods like system/eval",
+  "ghsa": "GHSA-cxf7-qrc5-9446",
+  "cve": "CVE-2022-24720",
+  "pkg": "image_processing",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-20",
+   "CWE-78"
+  ],
+  "summary": "Remote shell execution vulnerability in image_processing"
+ },
+ {
+  "key": "s178",
+  "kind": "security",
+  "commit": "nedap/mysql-binuuid-rails@9ae920951b46ff0163b16c55d744e89acb1036d4",
+  "files": [
+   "lib/mysql-binuuid/type.rb"
+  ],
+  "why": "serializes any value as a UUID without validating it is hex, so crafted strings reach SQL unescaped",
+  "ghsa": "GHSA-6j63-35hj-vmcg",
+  "cve": "CVE-2018-18476",
+  "pkg": "mysql-binuuid-rails",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-89"
+  ],
+  "summary": "mysql-bunuuid-rails vulnerable to SQL injection",
+  "labels": [
+   {
+    "file": "lib/mysql-binuuid/type.rb",
+    "lines": [
+     [
+      29,
+      30
+     ]
+    ],
+    "narrowed": "dropped class-declaration reshuffle lines 2-4 and the removed helper spot 75-76"
+   }
+  ]
+ },
+ {
+  "key": "s179",
+  "kind": "resource",
+  "commit": "rack/rack-contrib@0eec2a9836329051c6742549e65a94a4c24fe6f7",
+  "files": [
+   "lib/rack/contrib/profiler.rb"
+  ],
+  "why": "runs the request profiler_runs times from the query string with no maximum, allowing DoS",
+  "ghsa": "GHSA-8c8q-2xw3-j869",
+  "cve": "CVE-2024-35231",
+  "pkg": "rack-contrib",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-770"
+  ],
+  "summary": "rack-contrib vulnerable to Denial of Service due to the unconstrained value of the incoming \"profiler_runs\" parameter",
+  "labels": [
+   {
+    "file": "lib/rack/contrib/profiler.rb",
+    "lines": [
+     [
+      69,
+      71
+     ]
+    ],
+    "narrowed": "removed constructor context lines"
+   }
+  ]
+ },
+ {
+  "key": "s182",
+  "kind": "security",
+  "commit": "auth0/omniauth-auth0@fd3a14f4ccdfbc515d1121d6378ff88bf55a7a7a",
+  "files": [
+   "lib/omniauth/auth0/jwt_validator.rb"
+  ],
+  "why": "verify_signature only picks the key and algorithm and never calls JWT.decode, so the token signature is not checked",
+  "ghsa": "GHSA-58r4-h6v8-jcvm",
+  "cve": "CVE-2020-15240",
+  "pkg": "omniauth-auth0",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-287",
+   "CWE-347"
+  ],
+  "summary": "Regression in JWT Signature Validation",
+  "labels": [
+   {
+    "file": "lib/omniauth/auth0/jwt_validator.rb",
+    "lines": [
+     [
+      36,
+      42
+     ]
+    ],
+    "narrowed": "dropped the 'private' line and the error-message typo at line 100"
+   }
+  ]
+ },
+ {
+  "key": "s184",
+  "kind": "security",
+  "commit": "rsantamaria/papercrop@b4ecd95debaf0a8712bd1d34def83f41fc6b3579",
+  "files": [
+   "lib/paperclip_processors/cropper.rb"
+  ],
+  "why": "interpolates unvalidated crop values into ImageMagick arguments",
+  "ghsa": "GHSA-m44r-gv6q-9j9r",
+  "cve": "CVE-2015-2784",
+  "pkg": "papercrop",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-20"
+  ],
+  "summary": "papercrop does not properly handle crop input"
+ },
+ {
+  "key": "s187",
+  "kind": "security",
+  "commit": "stimulusreflex/stimulus_reflex@538582d240439aab76066c72335ea92096cd0c7f",
+  "files": [
+   "lib/stimulus_reflex/reflex_factory.rb"
+  ],
+  "why": "instantiates the reflex without verifying the requested method is defined on the reflex class, allowing arbitrary public method calls",
+  "ghsa": "GHSA-f78j-4w3g-4q65",
+  "cve": "CVE-2024-28121",
+  "pkg": "stimulus_reflex",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-470"
+  ],
+  "summary": "StimulusReflex arbitrary method call",
+  "labels": [
+   {
+    "file": "lib/stimulus_reflex/reflex_factory.rb",
+    "lines": [
+     [
+      13,
+      14
+     ]
+    ],
+    "narrowed": "removed delegate/private context lines"
+   }
+  ]
+ },
+ {
+  "key": "s189",
+  "kind": "security",
+  "commit": "oauth-xx/oauth-ruby@eb5b00a91d4ef0899082fdba929c34ccad6d4ccb",
+  "files": [
+   "lib/oauth/consumer.rb"
+  ],
+  "why": "falls back to VERIFY_NONE when no CA file is found, disabling certificate checks",
+  "ghsa": "GHSA-7359-3c6r-hfc2",
+  "cve": "CVE-2016-11086",
+  "pkg": "oauth",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-295"
+  ],
+  "summary": "Improper Certificate Validation in oauth ruby gem",
+  "labels": [
+   {
+    "file": "lib/oauth/consumer.rb",
+    "lines": [
+     [
+      346,
+      351
+     ]
+    ],
+    "narrowed": "removed the CA_FILES discovery hunk"
+   }
+  ]
+ },
+ {
+  "key": "s191",
+  "kind": "security",
+  "commit": "rubyzip/rubyzip@ce4208fdecc2ad079b05d3c49d70fe6ed1d07016",
+  "files": [
+   "lib/zip/entry.rb"
+  ],
+  "why": "extracts entries without rejecting ../ path components, allowing directory traversal",
+  "ghsa": "GHSA-gcqq-w6gr-h9j9",
+  "cve": "CVE-2017-5946",
+  "pkg": "rubyzip",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "Directory traversal vulnerability in RubyZip"
+ },
+ {
+  "key": "s192",
+  "kind": "security",
+  "commit": "activeadmin/activeadmin@697be2b183491beadc8f0b7d8b5bfb44f2387909",
+  "files": [
+   "lib/active_admin/csv_builder.rb"
+  ],
+  "why": "writes CSV cells without neutralizing leading = + - @ characters (CSV injection)",
+  "ghsa": "GHSA-rqxc-9p8h-xqgq",
+  "cve": null,
+  "pkg": "activeadmin",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-1236"
+  ],
+  "summary": "Duplicate Advisory: ActiveAdmin vulnerable to CSV injection",
+  "labels": [
+   {
+    "file": "lib/active_admin/csv_builder.rb",
+    "lines": [
+     [
+      53,
+      53
+     ],
+     [
+      72,
+      72
+     ]
+    ],
+    "narrowed": "removed spots where helper/module were deleted"
+   }
+  ]
+ },
+ {
+  "key": "s193",
+  "kind": "security",
+  "commit": "rails/actionpack-page_caching@127da70a559bed4fc573fdb4a6d498a7d5815ce2",
+  "files": [
+   "lib/action_controller/caching/pages.rb"
+  ],
+  "why": "joins the request path to the cache dir without checking it stays inside, allowing ../ file writes",
+  "ghsa": "GHSA-mg5p-95m9-rmfp",
+  "cve": "CVE-2020-8159",
+  "pkg": "actionpack-page_caching",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-22"
+  ],
+  "summary": "Arbitrary file write in actionpack-page_caching gem",
+  "labels": [
+   {
+    "file": "lib/action_controller/caching/pages.rb",
+    "lines": [
+     [
+      151,
+      151
+     ]
+    ],
+    "narrowed": "kept the path build; dropped method headers and blank lines"
+   }
+  ]
+ },
+ {
+  "key": "s194",
+  "kind": "security",
+  "commit": "shardlab/discordrb@91e13043ffa89227c3fcdc3408f06da237d28c95",
+  "files": [
+   "lib/discordrb/voice/encoder.rb"
+  ],
+  "why": "builds an ffmpeg shell string with the file name and options interpolated and passes it to IO.popen, allowing command injection",
+  "ghsa": "GHSA-8832-4mm5-x2r6",
+  "cve": "CVE-2023-28102",
+  "pkg": "discordrb",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-78"
+  ],
+  "summary": "discordrb OS Command Injection vulnerability",
+  "labels": [
+   {
+    "file": "lib/discordrb/voice/encoder.rb",
+    "lines": [
+     [
+      69,
+      69
+     ],
+     [
+      79,
+      79
+     ]
+    ],
+    "narrowed": "dropped the helper definition lines 85-86"
+   }
+  ]
+ },
+ {
+  "key": "s195",
+  "kind": "security",
+  "commit": "ruby-git/ruby-git@291ca0946bec7164b90ad5c572ac147f512c7159",
+  "files": [
+   "lib/git/lib.rb"
+  ],
+  "why": "puts remote and ref before options without a -- separator, so a value starting with - is parsed as a git option",
+  "ghsa": "GHSA-69p6-wvmq-27gg",
+  "cve": "CVE-2022-25648",
+  "pkg": "git",
+  "eco": "rubygems",
+  "cwes": [
+   "CWE-88"
+  ],
+  "summary": "Command injection in ruby-git"
+ },
+ {
+  "key": "s197",
+  "kind": "resource",
+  "commit": "python-pillow/Pillow@f7a31ea75e460e108c37126da1f47812f21f6b09",
+  "files": [
+   "src/PIL/PdfParser.py"
+  ],
+  "why": "decompresses FlateDecode streams with no output limit, so a decompression bomb exhausts memory",
+  "ghsa": "GHSA-jjj6-mw9f-p565",
+  "cve": "CVE-2026-59200",
+  "pkg": "pillow",
+  "eco": "pip",
+  "cwes": [
+   "CWE-400",
+   "CWE-770"
+  ],
+  "summary": "Pillow: Decompression Bomb DoS via PdfParser.PdfStream.decode()",
+  "labels": [
+   {
+    "file": "src/PIL/PdfParser.py",
+    "lines": [
+     [
+      329,
+      333
+     ]
+    ],
+    "narrowed": "removed signature and import lines"
+   }
+  ]
+ },
+ {
+  "key": "s198",
+  "kind": "quality",
+  "commit": "lepture/mistune@a6d43215132fe4f3d93f8d7e90ba83b16a0838b2",
+  "files": [
+   "mistune/inline_parser.py"
+  ],
+  "why": "emphasis regex has nested quantifiers that backtrack catastrophically on crafted input (ReDoS)",
+  "ghsa": "GHSA-fw3v-x4f2-v673",
+  "cve": "CVE-2022-34749",
+  "pkg": "mistune",
+  "eco": "pip",
+  "cwes": [
+   "CWE-1333"
+  ],
+  "summary": "Mistune vulnerable to catastrophic backtracking"
+ },
+ {
+  "key": "s199",
+  "kind": "security",
+  "commit": "zopefoundation/RestrictedPython@d701cc36cccac36b21fa200f1f2d1945a9a215e6",
+  "files": [
+   "src/RestrictedPython/Utilities.py"
+  ],
+  "why": "lets AttributeError carry the real module as e.obj, leaking it out of the sandbox",
+  "ghsa": "GHSA-5rfv-66g4-jr8h",
+  "cve": "CVE-2024-47532",
+  "pkg": "RestrictedPython",
+  "eco": "pip",
+  "cwes": [
+   "CWE-200"
+  ],
+  "summary": "RestrictedPython information leakage via `AttributeError.obj` and the `string` module"
+ },
+ {
+  "key": "s200",
+  "kind": "quality",
+  "commit": "wagtail/wagtail@3c941136f79c48446e3858df46e5b668d7f83797",
+  "files": [
+   "wagtail/search/utils.py"
+  ],
+  "why": "filter regex lacks a \\b anchor, causing quadratic backtracking on long word inputs (ReDoS)",
+  "ghsa": "GHSA-jmp3-39vp-fwg8",
+  "cve": "CVE-2024-39317",
+  "pkg": "wagtail",
+  "eco": "pip",
+  "cwes": [
+   "CWE-1333"
+  ],
+  "summary": "Wagtail regular expression denial-of-service via search query parsing",
+  "labels": [
+   {
+    "file": "wagtail/search/utils.py",
+    "lines": [
+     [
+      55,
+      55
+     ]
+    ],
+    "narrowed": "kept the regex definition; removed formatting/strip changes"
+   }
+  ]
+ },
+ {
+  "key": "s203",
+  "kind": "logic",
+  "commit": "twisted/twisted@e11cd82bdd79b3ebbb0e8635cbb9c76df2b5af09",
+  "files": [
+   "twisted/names/dns.py"
+  ],
+  "why": "follows DNS compression pointers without tracking visited offsets, so a pointer loop never terminates",
+  "ghsa": "GHSA-grgv-6hw6-v9g4",
+  "cve": "CVE-2026-42304",
+  "pkg": "twisted",
+  "eco": "pip",
+  "cwes": [
+   "CWE-400",
+   "CWE-407"
+  ],
+  "summary": "Twisted has a Denial of Service (DoS) in twisted.names via Crafted DNS Compression Pointer Chains",
+  "labels": [
+   {
+    "file": "twisted/names/dns.py",
+    "lines": [
+     [
+      51,
+      52
+     ],
+     [
+      62,
+      63
+     ]
+    ],
+    "narrowed": "removed docstring lines"
+   }
+  ]
+ },
+ {
+  "key": "s204",
+  "kind": "resource",
+  "commit": "encode/django-rest-framework@3c2634599b26a9f789b03045118dbc276117611a",
+  "files": [
+   "rest_framework/parsers.py"
+  ],
+  "why": "decodes the body with any codec named in Content-Type, including bytes-to-bytes decompression codecs (decompression bomb)",
+  "ghsa": "GHSA-3547-9m27-7rxg",
+  "cve": "CVE-2026-114136",
+  "pkg": "djangorestframework",
+  "eco": "pip",
+  "cwes": [
+   "CWE-409",
+   "CWE-770"
+  ],
+  "summary": "Django REST framework: JSONParser applies an attacker-named codec to the request stream",
+  "labels": [
+   {
+    "file": "rest_framework/parsers.py",
+    "lines": [
+     [
+      62,
+      62
+     ],
+     [
+      84,
+      84
+     ],
+     [
+      104,
+      104
+     ]
+    ],
+    "narrowed": "removed the helper-removal spot"
+   }
+  ]
+ },
+ {
+  "key": "s206",
+  "kind": "quality",
+  "commit": "sqlalchemy/mako@925760291d6efec64fda6e9dd1fd9cfbd5be068c",
+  "files": [
+   "mako/lexer.py"
+  ],
+  "why": "tag attribute regex uses \".*?\" alternatives that backtrack catastrophically on crafted tags (ReDoS)",
+  "ghsa": "GHSA-v973-fxgf-6xhp",
+  "cve": "CVE-2022-40023",
+  "pkg": "mako",
+  "eco": "pip",
+  "cwes": [
+   "CWE-1333"
+  ],
+  "summary": "mako is vulnerable to Regular Expression Denial of Service",
+  "labels": [
+   {
+    "file": "mako/lexer.py",
+    "lines": [
+     [
+      127,
+      127
+     ]
+    ],
+    "narrowed": "dropped the restructuring lines 121-122 and 134"
+   }
+  ]
+ },
+ {
+  "key": "s209",
+  "kind": "logic",
+  "commit": "samuelcolvin/pydantic@7e83fdd2563ffac081db7ecdf1affa65ef38c468",
+  "files": [
+   "pydantic/datetime_parse.py"
+  ],
+  "why": "divides by 1000 in a loop with no upper bound check, so infinity never terminates",
+  "ghsa": "GHSA-5jqp-qgf6-3pvh",
+  "cve": "CVE-2021-29510",
+  "pkg": "pydantic",
+  "eco": "pip",
+  "cwes": [
+   "CWE-835"
+  ],
+  "summary": "Use of \"infinity\" as an input to datetime and date fields causes infinite loop in pydantic"
+ },
+ {
+  "key": "s210",
+  "kind": "security",
+  "commit": "jupyter/notebook@979e0bd15e794ceb00cc63737fcd5fd9addc4a99",
+  "files": [
+   "notebook/auth/login.py"
+  ],
+  "why": "only checks netloc, so URLs with a scheme but no netloc pass as local and redirect off-site",
+  "ghsa": "GHSA-rcx2-m7jp-p9wj",
+  "cve": "CVE-2019-10856",
+  "pkg": "notebook",
+  "eco": "pip",
+  "cwes": [
+   "CWE-601"
+  ],
+  "summary": "Jupyter Notebook open redirect vulnerability",
+  "labels": [
+   {
+    "file": "notebook/auth/login.py",
+    "lines": [
+     [
+      47,
+      47
+     ],
+     [
+      51,
+      51
+     ]
+    ],
+    "narrowed": "removed import lines and the same-origin branch"
+   }
+  ]
+ },
+ {
+  "key": "s217",
+  "kind": "resource",
+  "commit": "pallets/quart@5e78c4169b8eb66b91ead3e62d44721b9e1644ee",
+  "files": [
+   "src/quart/formparser.py"
+  ],
+  "why": "buffers non-file form fields with no max_form_memory_size check, so a huge field exhausts memory",
+  "ghsa": "GHSA-q34m-jh98-gwm2",
+  "cve": "CVE-2024-49767",
+  "pkg": "werkzeug",
+  "eco": "pip",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "Werkzeug possible resource exhaustion when parsing file data in forms",
+  "labels": [
+   {
+    "file": "src/quart/formparser.py",
+    "lines": [
+     [
+      175,
+      176
+     ],
+     [
+      181,
+      189
+     ]
+    ],
+    "narrowed": "dropped import lines 17-18"
+   }
+  ]
+ },
+ {
+  "key": "s224",
+  "kind": "resource",
+  "commit": "expressjs/multer@739919097dde3921ec31b930e4b9025036fa74ee",
+  "files": [
+   "lib/make-middleware.js"
+  ],
+  "why": "after an error the fileFilter callback still processes the file and never resumes the stream, leaving uploads uncleaned",
+  "ghsa": "GHSA-xf7r-hgr6-v32p",
+  "cve": "CVE-2026-3304",
+  "pkg": "multer",
+  "eco": "npm",
+  "cwes": [
+   "CWE-459"
+  ],
+  "summary": "Multer vulnerable to Denial of Service via incomplete cleanup"
+ },
+ {
+  "key": "s225",
+  "kind": "quality",
+  "commit": "salesforce/tough-cookie@f1ed420a6a92ea7a5418df6e39e676556bc0c71d",
+  "files": [
+   "lib/cookie.js"
+  ],
+  "why": "cookie pair regex uses unbounded \\s* before '=', allowing catastrophic backtracking (ReDoS)",
+  "ghsa": "GHSA-g7q5-pjjr-gqvp",
+  "cve": "CVE-2017-15010",
+  "pkg": "tough-cookie",
+  "eco": "npm",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "Regular Expression Denial of Service in tough-cookie"
+ },
+ {
+  "key": "s229",
+  "kind": "resource",
+  "commit": "socketio/socket.io@719f9ebab0772ffb882bd614b387e585c1aa75d4",
+  "files": [
+   "index.js"
+  ],
+  "why": "accepts any attachment count from the packet with no maximum, so a client makes the server wait for unbounded attachments",
+  "ghsa": "GHSA-677m-j7p3-52f9",
+  "cve": "CVE-2026-33151",
+  "pkg": "socket.io-parser",
+  "eco": "npm",
+  "cwes": [
+   "CWE-754"
+  ],
+  "summary": "socket.io allows an unbounded number of binary attachments",
+  "labels": [
+   {
+    "file": "index.js",
+    "lines": [
+     [
+      118,
+      118
+     ]
+    ],
+    "narrowed": "dropped the constructor/signature changes and trailing hunk; kept where the count is taken without a limit"
+   }
+  ]
+ },
+ {
+  "key": "s234",
+  "kind": "quality",
+  "commit": "socketio/socket.io-parser@dcb942d24db97162ad16a67c2a0cf30875342d55",
+  "files": [
+   "index.js"
+  ],
+  "why": "builds strings by char-by-char concatenation and loops without a length bound, so crafted packets exhaust CPU/memory",
+  "ghsa": "GHSA-xfhh-g9f5-x4m4",
+  "cve": "CVE-2020-36049",
+  "pkg": "socket.io-parser",
+  "eco": "npm",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "Resource exhaustion in socket.io-parser"
+ },
+ {
+  "key": "s236",
+  "kind": "error-handling",
+  "commit": "expressjs/body-parser@1260c3845f54502a05a87594f09a334786bb34d7",
+  "files": [
+   "lib/read.js"
+  ],
+  "why": "after reading leaves the decompression stream piped with no error listener, so trailing bytes raise an uncaught error and crash",
+  "ghsa": "GHSA-27r3-jxmh-p828",
+  "cve": "CVE-2026-111181",
+  "pkg": "body-parser",
+  "eco": "npm",
+  "cwes": [
+   "CWE-248"
+  ],
+  "summary": "body-parser vulnerable to Denial of Service via trailing bytes after a compressed request body",
+  "labels": [
+   {
+    "file": "lib/read.js",
+    "lines": [
+     [
+      91,
+      92
+     ]
+    ],
+    "narrowed": "removed the charset-check move, which is secondary"
+   }
+  ]
+ },
+ {
+  "key": "s237",
+  "kind": "quality",
+  "commit": "expressjs/body-parser@b2695c4450f06ba3b0ccf48d872a229bb41c9bce",
+  "files": [
+   "lib/types/urlencoded.js"
+  ],
+  "why": "parses extended urlencoded bodies with unlimited depth, so deeply nested keys exhaust CPU",
+  "ghsa": "GHSA-qwcr-r2fm-qrc7",
+  "cve": "CVE-2024-45590",
+  "pkg": "body-parser",
+  "eco": "npm",
+  "cwes": [
+   "CWE-405"
+  ],
+  "summary": "body-parser vulnerable to denial of service when url encoding is enabled",
+  "labels": [
+   {
+    "file": "lib/types/urlencoded.js",
+    "lines": [
+     [
+      142,
+      147
+     ]
+    ],
+    "narrowed": "kept the parse call; removed option plumbing lines"
+   }
+  ]
+ },
+ {
+  "key": "s238",
+  "kind": "error-handling",
+  "commit": "expressjs/multer@2c8505f207d923dd8de13a9f93a4563e59933665",
+  "files": [
+   "lib/make-middleware.js"
+  ],
+  "why": "registers no error handler on the request stream and does not drain it on abort, so a malformed request crashes the process",
+  "ghsa": "GHSA-4pg4-qvpc-4q3h",
+  "cve": "CVE-2025-47944",
+  "pkg": "multer",
+  "eco": "npm",
+  "cwes": [
+   "CWE-248"
+  ],
+  "summary": "Multer vulnerable to Denial of Service from maliciously crafted requests",
+  "labels": [
+   {
+    "file": "lib/make-middleware.js",
+    "lines": [
+     [
+      23,
+      24
+     ],
+     [
+      44,
+      44
+     ]
+    ],
+    "narrowed": "dropped import/blank lines 9-10"
+   }
+  ]
+ },
+ {
+  "key": "s240",
+  "kind": "quality",
+  "commit": "faisalman/ua-parser-js@809439e20e273ce0d25c1d04e111dcf6011eb566",
+  "files": [
+   "src/ua-parser.js"
+  ],
+  "why": "Barnes & Noble regex (V?.*)\\s+build backtracks catastrophically (ReDoS)",
+  "ghsa": "GHSA-78cj-fxph-m83p",
+  "cve": "CVE-2021-27292",
+  "pkg": "ua-parser-js",
+  "eco": "npm",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "Regular Expression Denial of Service (ReDoS) in ua-parser-js",
+  "labels": [
+   {
+    "file": "src/ua-parser.js",
+    "lines": [
+     [
+      121,
+      121
+     ]
+    ],
+    "narrowed": "removed the trailing-comma change"
+   }
+  ]
+ },
+ {
+  "key": "s242",
+  "kind": "security",
+  "commit": "vitejs/vite@eeec23bbc9d476c54a3a6d36e78455867185a7cb",
+  "files": [
+   "packages/vite/src/node/server/index.ts"
+  ],
+  "why": "matches server.fs.deny case-sensitively, so on case-insensitive filesystems a different-case path bypasses deny",
+  "ghsa": "GHSA-c24v-8rfc-w8vw",
+  "cve": "CVE-2024-23331",
+  "pkg": "vite",
+  "eco": "npm",
+  "cwes": [
+   "CWE-178",
+   "CWE-200",
+   "CWE-284"
+  ],
+  "summary": "Vite dev server option `server.fs.deny` can be bypassed when hosted on case-insensitive filesystem"
+ },
+ {
+  "key": "s243",
+  "kind": "resource",
+  "commit": "socketio/socket.io@7c6ef571a00656718e9e05e3b948fd1758b2a7b4",
+  "files": [
+   "packages/socket.io-parser/lib/index.ts"
+  ],
+  "why": "accepts binary packets declaring zero attachments, leaving a reconstructor around and letting clients exhaust memory",
+  "ghsa": "GHSA-2m8v-j782-fhvr",
+  "cve": "CVE-2026-69185",
+  "pkg": "socket.io-parser",
+  "eco": "npm",
+  "cwes": [
+   "CWE-20",
+   "CWE-754"
+  ],
+  "summary": "Socket.IO: Zero-attachment Memory Exhaustion",
+  "labels": [
+   {
+    "file": "packages/socket.io-parser/lib/index.ts",
+    "lines": [
+     [
+      43,
+      45
+     ],
+     [
+      96,
+      96
+     ]
+    ],
+    "narrowed": "removed comment and blank lines"
+   }
+  ]
+ },
+ {
+  "key": "s245",
+  "kind": "security",
+  "commit": "vercel/next.js@a15b974ed707d63ad4da5b74c1441f5b7b120e93",
+  "files": [
+   "packages/next/src/server/base-server.ts"
+  ],
+  "why": "short-circuits segment prefetch requests with 204 even when PPR is off, so a cacheable empty response poisons the cache",
+  "ghsa": "GHSA-67rr-84xm-4c7r",
+  "cve": "CVE-2025-49826",
+  "pkg": "next",
+  "eco": "npm",
+  "cwes": [
+   "CWE-444"
+  ],
+  "summary": "Next.JS vulnerability can lead to DoS via cache poisoning ",
+  "labels": [
+   {
+    "file": "packages/next/src/server/base-server.ts",
+    "lines": [
+     [
+      121,
+      121
+     ]
+    ],
+    "narrowed": "removed the header block that only moved"
+   }
+  ]
+ },
+ {
+  "key": "s247",
+  "kind": "error-handling",
+  "commit": "chimurai/http-proxy-middleware@788b21e4aff38332d6319557d4a5b1b13b1f9a22",
+  "files": [
+   "src/http-proxy-middleware.ts"
+  ],
+  "why": "calls matchPathFilter without catching errors, so a malformed URL throws and crashes the process",
+  "ghsa": "GHSA-c7qv-q95q-8v27",
+  "cve": "CVE-2024-21536",
+  "pkg": "http-proxy-middleware",
+  "eco": "npm",
+  "cwes": [
+   "CWE-400"
+  ],
+  "summary": "Denial of service in http-proxy-middleware",
+  "labels": [
+   {
+    "file": "src/http-proxy-middleware.ts",
+    "lines": [
+     [
+      112,
+      112
+     ]
+    ],
+    "narrowed": "removed logger import/field lines"
+   }
+  ]
+ },
+ {
+  "key": "s248",
+  "kind": "resource",
+  "commit": "socketio/socket.io@b25738c416c4e32fbff62ee182afa8f6d0dacf78",
+  "files": [
+   "packages/socket.io-parser/lib/index.ts"
+  ],
+  "why": "accepts any attachment count from the packet with no upper bound, so a client can force unbounded buffering",
+  "ghsa": "GHSA-677m-j7p3-52f9",
+  "cve": "CVE-2026-33151",
+  "pkg": "socket.io-parser",
+  "eco": "npm",
+  "cwes": [
+   "CWE-754"
+  ],
+  "summary": "socket.io allows an unbounded number of binary attachments",
+  "labels": [
+   {
+    "file": "packages/socket.io-parser/lib/index.ts",
+    "lines": [
+     [
+      130,
+      130
+     ]
+    ],
+    "narrowed": "removed constructor/options refactor lines"
+   }
+  ]
+ },
+ {
+  "key": "s249",
+  "kind": "error-handling",
+  "commit": "chimurai/http-proxy-middleware@1bdccbeec243850f1d2bb50ea0ff2151e725d67e",
+  "files": [
+   "src/handlers/fix-request-body.ts"
+  ],
+  "why": "does not skip when bodyParser failed (readableLength non-zero), so the body is rewritten anyway",
+  "ghsa": "GHSA-9gqv-wp59-fq42",
+  "cve": "CVE-2025-32997",
+  "pkg": "http-proxy-middleware",
+  "eco": "npm",
+  "cwes": [
+   "CWE-754"
+  ],
+  "summary": "http-proxy-middleware allows fixRequestBody to proceed even if bodyParser has failed",
+  "labels": [
+   {
+    "file": "src/handlers/fix-request-body.ts",
+    "lines": [
+     [
+      23,
+      24
+     ]
+    ],
+    "narrowed": "removed added helper and upgrade-check code unrelated to the missing check"
+   }
+  ]
+ },
+ {
+  "key": "s250",
+  "kind": "security",
+  "commit": "cure53/DOMPurify@fca0a938b4261ddc9c0293a289935a9029c049f5",
+  "files": [
+   "src/purify.ts"
+  ],
+  "why": "attribute check omits </textarea, so a closing textarea tag in an attribute escapes and yields XSS",
+  "ghsa": "GHSA-v2wj-7wpq-c8vv",
+  "cve": "CVE-2026-0540",
+  "pkg": "dompurify",
+  "eco": "npm",
+  "cwes": [
+   "CWE-79"
+  ],
+  "summary": "DOMPurify contains a Cross-site Scripting vulnerability"
+ },
+ {
+  "key": "s251",
+  "kind": "logic",
+  "commit": "socketio/socket.io-parser@3b78117bf6ba7e99d7a5cfc1ba54d0477554a7f3",
+  "files": [
+   "lib/index.ts"
+  ],
+  "why": "accepts EVENT packets whose first element is not a string or number, which later crashes event handling",
+  "ghsa": "GHSA-cqmj-92xf-r6r9",
+  "cve": "CVE-2023-32695",
+  "pkg": "socket.io-parser",
+  "eco": "npm",
+  "cwes": [
+   "CWE-20",
+   "CWE-754"
+  ],
+  "summary": "Insufficient validation when decoding a Socket.IO packet"
+ },
+ {
+  "key": "c000",
+  "kind": "clean",
+  "commit": "prometheus/prometheus@1e227c985bf727258ca2d8d5826cd12f48b16888",
+  "files": [
+   "tsdb/agent/db_append_v2.go",
+   "tsdb/head_append_v2.go"
+  ],
+  "msg": "tsdb, agent: give the start-timestamp zero sample its start timestamp (#20074)",
+  "what": "Sets the start timestamp on the ST zero sample in agent and head appenders"
+ },
+ {
+  "key": "c004",
+  "kind": "clean",
+  "commit": "gin-gonic/gin@915e4c90d28ec4cffc6eb146e208ab5a65eac772",
+  "files": [
+   "utils.go"
+  ],
+  "msg": "refactor(context): replace hardcoded localhost IPs with constants (#4481)",
+  "what": "Adds localhost IP constants to replace hardcoded strings"
+ },
+ {
+  "key": "c005",
+  "kind": "clean",
+  "commit": "gin-gonic/gin@2a1a14ff37a26ca6a76763ecc33727c23d9284e9",
+  "files": [
+   "routergroup.go"
+  ],
+  "msg": "feat(router): add QUERY method shortcut for RFC 10008 (#4830)",
+  "what": "Adds a QUERY method shortcut to RouterGroup"
+ },
+ {
+  "key": "c006",
+  "kind": "clean",
+  "commit": "spf13/cobra@ad460ea8f249db69c943a365fb84f3a59042d54e",
+  "files": [
+   "args.go"
+  ],
+  "msg": "Add cobra unique args validator (#2397)",
+  "what": "Adds NoDuplicateArgs positional-args validator"
+ },
+ {
+  "key": "c007",
+  "kind": "clean",
+  "commit": "prometheus/prometheus@244f5f2fdaaf5351c97ce68d8872036ae8f3d73b",
+  "files": [
+   "storage/remote/otlptranslator/prometheusremotewrite/histograms.go"
+  ],
+  "msg": "otlptranslator: copy native histogram zero threshold from OTel",
+  "what": "Copies native histogram zero threshold from the OTel data point"
+ },
+ {
+  "key": "c014",
+  "kind": "clean",
+  "commit": "gin-gonic/gin@6d880724cc553ccc902a88f7f871fd7ea0b44790",
+  "files": [
+   "test_helpers.go"
+  ],
+  "msg": "refactor(test): use the built-in max/min to simplify the code (#4576)",
+  "what": "Uses built-in min for test backoff cap"
+ },
+ {
+  "key": "c015",
+  "kind": "clean",
+  "commit": "gohugoio/hugo@e6a470cba44532e83c5a7564e8ed47b53015b865",
+  "files": [
+   "tpl/resources/resources.go"
+  ],
+  "msg": "tpl/resources: Accept []any of resources in Concat",
+  "what": "Accepts []any of resources in resources.Concat"
+ },
+ {
+  "key": "c016",
+  "kind": "clean",
+  "commit": "hashicorp/consul@85cae40655a5ac7c4c0bbdcd4433535efc4654de",
+  "files": [
+   "agent/proxycfg/manager.go"
+  ],
+  "msg": "Dns feature gate (#23935)",
+  "what": "Restricts proxy state listing to catalog-sourced API gateways and connect proxies"
+ },
+ {
+  "key": "c017",
+  "kind": "clean",
+  "commit": "gohugoio/hugo@895f583702161450b88ca4e5facf5fd9b241a764",
+  "files": [
+   "tpl/transform/transform.go"
+  ],
+  "msg": "tpl/transform: Make emojify and plainify preserve template.HTML input type",
+  "what": "Makes emojify/plainify preserve template.HTML input type"
+ },
+ {
+  "key": "c022",
+  "kind": "clean",
+  "commit": "google/gson@698ba9ebfdbf629ca4ccc393d9cecd69c1e7115f",
+  "files": [
+   "gson/src/main/java/com/google/gson/internal/bind/TypeAdapterRuntimeTypeWrapper.java"
+  ],
+  "msg": "use the runtime type for a wildcard element type (#3112)",
+  "what": "Uses runtime type for wildcard element types in Gson"
+ },
+ {
+  "key": "c026",
+  "kind": "clean",
+  "commit": "apache/commons-lang@043e6a3f9d6d22a7b1a67ce8104382eac0b0e92a",
+  "files": [
+   "src/main/java/org/apache/commons/lang3/time/DurationFormatUtils.java"
+  ],
+  "msg": "Make the private instance variable",
+  "what": "Makes Token.optionalIndex final"
+ },
+ {
+  "key": "c027",
+  "kind": "clean",
+  "commit": "FasterXML/jackson-databind@55cb6b4e2554d056431e2d8c76e46f1cb789329e",
+  "files": [
+   "src/main/java/tools/jackson/databind/ser/AnyGetterWriter.java",
+   "src/main/java/tools/jackson/databind/ser/BeanSerializerFactory.java"
+  ],
+  "msg": "Build `AnyGetterWriter` inclusion checker at construction, not in `resolve()` (#6424)",
+  "what": "Builds AnyGetterWriter inclusion checker at construction"
+ },
+ {
+  "key": "c034",
+  "kind": "clean",
+  "commit": "spring-projects/spring-boot@5a6a2581908359b9c28c52b93adb2fee5d9f1952",
+  "files": [
+   "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java"
+  ],
+  "msg": "Apply TransactionManagerCustomizers consistently for Pulsar",
+  "what": "Applies TransactionManagerCustomizers to the Pulsar transaction manager"
+ },
+ {
+  "key": "c035",
+  "kind": "clean",
+  "commit": "google/gson@15ca7360379cf3c1502b59981569050489f2d73e",
+  "files": [
+   "gson/src/main/java/com/google/gson/JsonPrimitive.java"
+  ],
+  "msg": "Improve readability by using Double and Long hashCode functions instead of inlining (#3046)",
+  "what": "Uses Long/Double.hashCode in JsonPrimitive hashing"
+ },
+ {
+  "key": "c042",
+  "kind": "clean",
+  "commit": "composer/composer@ca767c11b7b3c8b128d8c3d4a8e9dff3d99450c1",
+  "files": [
+   "src/Composer/Repository/FilesystemRepository.php"
+  ],
+  "msg": "Generate installed PHP arrays into a shared buffer (#13198)",
+  "what": "Builds installed PHP array dump into a shared buffer"
+ },
+ {
+  "key": "c047",
+  "kind": "clean",
+  "commit": "composer/composer@be4c6f2f00c3317b74b28254bb270271e8e9d58f",
+  "files": [
+   "src/Composer/Package/Package.php"
+  ],
+  "msg": "Skip dot-segment matching for target directories without dots (#13222)",
+  "what": "Skips dot-segment regex for target dirs without dots"
+ },
+ {
+  "key": "c048",
+  "kind": "clean",
+  "commit": "composer/composer@c3055b05df3894e880c17e8104806087facc2844",
+  "files": [
+   "src/Composer/Util/PackageSorter.php"
+  ],
+  "msg": "Use packed records while sorting packages by dependency weight (#13197)",
+  "what": "Uses packed arrays while sorting packages by weight"
+ },
+ {
+  "key": "c050",
+  "kind": "clean",
+  "commit": "laravel/framework@d48449f1eb6859a716f117a71cce7153efc8105c",
+  "files": [
+   "src/Illuminate/Queue/InteractsWithQueue.php"
+  ],
+  "msg": "wip (#62435)",
+  "what": "Adds releaseUsingBackoff to InteractsWithQueue"
+ },
+ {
+  "key": "c051",
+  "kind": "clean",
+  "commit": "guzzle/guzzle@14f2244a0af0a556707983d39fd22977d59a91f6",
+  "files": [
+   "src/Handler/CurlMultiHandler.php"
+  ],
+  "msg": "Sleep in slices while waiting for long delayed transfers (#3943)",
+  "what": "Sleeps via Clock::sleep in slices for delayed transfers"
+ },
+ {
+  "key": "c052",
+  "kind": "clean",
+  "commit": "guzzle/guzzle@3ebb9d748b48b7c4ff1b760dc6aaaf47be7bc3d7",
+  "files": [
+   "src/Cookie/CookieJar.php"
+  ],
+  "msg": "Bound cookie admission and output",
+  "what": "Bounds cookie admission count/length and Cookie header output"
+ },
+ {
+  "key": "c055",
+  "kind": "clean",
+  "commit": "nextcloud/server@17e3aa725fbf9fb128ba470711dd65138abe6a1c",
+  "files": [
+   "lib/public/AppFramework/Db/QBMapper.php"
+  ],
+  "msg": "feat(db): add conflict tolerant inserts to query builder and QBMapper",
+  "what": "Adds insertIgnoreConflict to QBMapper"
+ },
+ {
+  "key": "c058",
+  "kind": "clean",
+  "commit": "sidekiq/sidekiq@7dc2496a1de32043d02cfa409fc1df90ef115846",
+  "files": [
+   "lib/sidekiq/config.rb"
+  ],
+  "msg": "Raise when config.redis= runs after the Redis pool was created (#7115)",
+  "what": "Raises when config.redis= runs after the pool was created"
+ },
+ {
+  "key": "c064",
+  "kind": "clean",
+  "commit": "Shopify/liquid@529800f46ba452c9baedda83b29cfa0240d0ac57",
+  "files": [
+   "lib/liquid/context.rb"
+  ],
+  "msg": "Let environment `self` shadow `SelfDrop`",
+  "what": "Lets environment self shadow SelfDrop"
+ },
+ {
+  "key": "c065",
+  "kind": "clean",
+  "commit": "rails/rails@01e64d5e4f36bc2f24dd81a3dc98d3f7ca923327",
+  "files": [
+   "activesupport/lib/active_support/encrypted_file.rb"
+  ],
+  "msg": "Don't show the encryption key in EncryptedFile#inspect",
+  "what": "Hides encryption key from EncryptedFile#inspect"
+ },
+ {
+  "key": "c066",
+  "kind": "clean",
+  "commit": "sidekiq/sidekiq@c809c57ca233d81a80bd8dbe05d8a876945540e2",
+  "files": [
+   "lib/sidekiq/tui.rb"
+  ],
+  "msg": "Convert help screen hotkeys to table (#7051)",
+  "what": "Renders TUI help hotkeys as a striped table"
+ },
+ {
+  "key": "c067",
+  "kind": "clean",
+  "commit": "Shopify/liquid@c99036046eba682c9ce50afe37ba639279df84f0",
+  "files": [
+   "lib/liquid/tags/decrement.rb",
+   "lib/liquid/tags/increment.rb"
+  ],
+  "msg": "Add strict2_parse to increment and decrement tags",
+  "what": "Adds strict2_parse to increment/decrement tags"
+ },
+ {
+  "key": "c070",
+  "kind": "clean",
+  "commit": "Shopify/liquid@0d5c15a03e847b139ab8a696486d6e657390a424",
+  "files": [
+   "lib/liquid/tags/assign.rb",
+   "lib/liquid/tags/capture.rb"
+  ],
+  "msg": "Add strict2_parse to assign and capture tags",
+  "what": "Adds strict2_parse to assign and capture tags"
+ },
+ {
+  "key": "c072",
+  "kind": "clean",
+  "commit": "sidekiq/sidekiq@e36f9ef8d579a65eaac9fa874ef901864c5ee155",
+  "files": [
+   "lib/sidekiq/job_util.rb"
+  ],
+  "msg": "Reject non-finite Floats in strict argument checking (#7091)",
+  "what": "Rejects non-finite Floats in strict argument checking"
+ },
+ {
+  "key": "c073",
+  "kind": "clean",
+  "commit": "jekyll/jekyll@f07d4f77bc61f2b024d101f84847f9cb050aea5f",
+  "files": [
+   "lib/jekyll/publisher.rb"
+  ],
+  "msg": "Allow configuring future metadata for individual collections (#9925)",
+  "what": "Allows per-collection future metadata in Publisher"
+ },
+ {
+  "key": "c077",
+  "kind": "clean",
+  "commit": "encode/httpx@66225539796d819b5114ead2fd5e4d61865ab708",
+  "files": [
+   "httpx/_models.py"
+  ],
+  "msg": "Cleanup `Request` method parameter. (#3378)",
+  "what": "Restricts Request method parameter to str"
+ },
+ {
+  "key": "c079",
+  "kind": "clean",
+  "commit": "pallets/click@271effb3d96da5575eb527216ce3552bd7628fab",
+  "files": [
+   "src/click/core.py"
+  ],
+  "msg": "Add `Option.get_help_spec` to return the option's help left part",
+  "what": "Adds Option.get_help_spec and reuses it in get_help_record"
+ },
+ {
+  "key": "c080",
+  "kind": "clean",
+  "commit": "pallets/click@90a2973f85fffc4d8a20effb2bcdff3f394c5e62",
+  "files": [
+   "src/click/testing.py"
+  ],
+  "msg": "Add `context_settings` parameter to `CliRunner.invoke`",
+  "what": "Adds context_settings parameter to CliRunner.invoke"
+ },
+ {
+  "key": "c084",
+  "kind": "clean",
+  "commit": "webpack/webpack@88a36b5debf12de9e68014f9ea7d898d5056f379",
+  "files": [
+   "lib/javascript/syntax.js"
+  ],
+  "msg": "feat(javascript): expose the scope analysis as webpack.javascript.syntax.scopes (#23296)",
+  "what": "Exposes scope analysis as webpack.javascript.syntax.scopes"
+ },
+ {
+  "key": "c089",
+  "kind": "clean",
+  "commit": "expressjs/express@ae6dd37680e3a00618d6c8a3e522f0ee4eeba1a4",
+  "files": [
+   "lib/request.js"
+  ],
+  "msg": "feat: allow conditional revalidation for QUERY requests (#7366)",
+  "what": "Allows conditional revalidation for QUERY requests"
+ },
+ {
+  "key": "c090",
+  "kind": "clean",
+  "commit": "mochajs/mocha@f57f4b19b4a451f0b29c10fe721889be012dd35e",
+  "files": [
+   "lib/cli/node-flags.cjs",
+   "lib/cli/run.cjs"
+  ],
+  "msg": "feat: disable timeouts whenever the Node.js inspector is active (#6397)",
+  "what": "Disables mocha timeouts when inspector is active"
+ },
+ {
+  "key": "c096",
+  "kind": "clean",
+  "commit": "trpc/trpc@6ea3d9873854564198c077df20a1db2f01bc2ae3",
+  "files": [
+   "packages/client/src/internals/TRPCUntypedClient.ts"
+  ],
+  "msg": "refactor(client): drop subscribe() runtime guards the types already rule out (#7946)",
+  "what": "Drops subscribe() runtime guards in favor of types"
+ },
+ {
+  "key": "c097",
+  "kind": "clean",
+  "commit": "vitejs/vite@2155e125cac5792785a485759ecc0e8af18f0438",
+  "files": [
+   "packages/vite/src/node/plugins/importAnalysisBuild.ts"
+  ],
+  "msg": "feat(build): support retrying failed CSS preloads (#23710)",
+  "what": "Supports retrying failed CSS preloads"
+ },
+ {
+  "key": "c098",
+  "kind": "clean",
+  "commit": "trpc/trpc@c0290afa9dfd27663104290314886552b791244b",
+  "files": [
+   "www/src/components/sponsors/pack.ts"
+  ],
+  "msg": "feat(www): a \"You?\" bubble in the sponsor cloud (#7885)",
+  "what": "Makes sponsor bubble packing generic for a 'You?' bubble"
+ },
+ {
+  "key": "d000",
+  "kind": "clean",
+  "commit": "go-chi/chi@142fada90f83e2f41f29552110d342de09f96781",
+  "files": [
+   "_examples/router-walk/main.go",
+   "tree.go"
+  ],
+  "msg": "Use strings.ReplaceAll where applicable (#1046)",
+  "what": "Use strings.ReplaceAll instead of Replace(..., -1)"
+ },
+ {
+  "key": "d001",
+  "kind": "clean",
+  "commit": "prometheus/prometheus@0b1983060510028164ab063444a0b64c0ca4b69d",
+  "files": [
+   "rules/alerting.go"
+  ],
+  "msg": "perf(rules): remove redundant alert fingerprint tracking (#19705)",
+  "what": "Drop redundant resultFPs map; check alerts map for stale active alerts"
+ },
+ {
+  "key": "d002",
+  "kind": "clean",
+  "commit": "spf13/cobra@ab5cadcc1bbe224b329726fc5f8b99d6f93e9805",
+  "files": [
+   "command.go"
+  ],
+  "msg": "Allow to reset the templates to the default (#2229)",
+  "what": "Empty string resets usage/help/version templates to default"
+ },
+ {
+  "key": "d015",
+  "kind": "clean",
+  "commit": "google/gson@7a43fb487838026fa76fe2421cf85704d533c8c3",
+  "files": [
+   "gson/src/main/java/com/google/gson/internal/bind/JdkOptionalTypeAdapters.java"
+  ],
+  "msg": "Address review comments",
+  "what": "Use hasNext() loops in Optional adapters, drop unused import"
+ },
+ {
+  "key": "d018",
+  "kind": "clean",
+  "commit": "google/guice@2b37f020862e45be58f246a63c2f97fdaff0d433",
+  "files": [
+   "core/src/com/google/inject/internal/aop/AnonymousClassDefiner.java",
+   "core/src/com/google/inject/internal/aop/UnsafeClassDefiner.java"
+  ],
+  "msg": "Allow AnonymousClassDefiner class initializer complete normally if running on JDK >=17 with Unsafe.defineAnonymousClass removed.",
+  "what": "Let AnonymousClassDefiner init succeed on JDK17+ and fall back via HAS_ERROR"
+ },
+ {
+  "key": "d020",
+  "kind": "clean",
+  "commit": "spring-projects/spring-boot@f6ceb79c6cd835c50cd29228628f5eb7f1419ab7",
+  "files": [
+   "core/spring-boot/src/main/java/org/springframework/boot/context/config/SystemEnvironmentConfigDataResource.java"
+  ],
+  "msg": "Use system environment charset when importing 'env:...' content",
+  "what": "Encode env: config content with default charset instead of UTF-8"
+ },
+ {
+  "key": "d023",
+  "kind": "clean",
+  "commit": "elastic/elasticsearch@14ca50df4a8163c05372e471761f8111b1b525c6",
+  "files": [
+   "x-pack/plugin/stateless/src/main/java/org/elasticsearch/xpack/stateless/allocation/AbstractEstimatedHeapAllocationDecider.java"
+  ],
+  "msg": "Use default heap estimate for shards without metrics yet (#165471)",
+  "what": "Use default heap estimate for shards without metrics in allocation decider"
+ },
+ {
+  "key": "d024",
+  "kind": "clean",
+  "commit": "google/gson@4b46b6ce6c175d0742a6f9f813219053fb5e36c3",
+  "files": [
+   "gson/src/main/java/com/google/gson/internal/LazilyParsedNumber.java"
+  ],
+  "msg": "Make `LazilyParsedNumber` implement `Comparable`. (#3076)",
+  "what": "Make LazilyParsedNumber Comparable"
+ },
+ {
+  "key": "d027",
+  "kind": "clean",
+  "commit": "google/gson@b09fc6837059d32814d201b6352f88d5d3a6d656",
+  "files": [
+   "gson/src/main/java/com/google/gson/internal/bind/JdkOptionalTypeAdapters.java"
+  ],
+  "msg": "Address review comment",
+  "what": "Restructure Optional adapter factory to fall through with null adapter"
+ },
+ {
+  "key": "d028",
+  "kind": "clean",
+  "commit": "apache/commons-io@e94225c62e47be1eba33d75f06e1f39bc0a66f10",
+  "files": [
+   "src/main/java/org/apache/commons/io/filefilter/NotFileFilter.java"
+  ],
+  "msg": "Add NotFileFilter.getFileFilter()",
+  "what": "Add NotFileFilter.getFileFilter() accessor"
+ },
+ {
+  "key": "d030",
+  "kind": "clean",
+  "commit": "composer/composer@d172853060e4d5ffd374ce2e8e6c93657dff3f41",
+  "files": [
+   "src/Composer/Package/BasePackage.php"
+  ],
+  "msg": "Reduce overhead when building package name patterns (#13194)",
+  "what": "Avoid sprintf/array_map overhead building package name regexps"
+ },
+ {
+  "key": "d032",
+  "kind": "clean",
+  "commit": "laravel/framework@86c0362a41fb377772d7a10434315297b0dcd03f",
+  "files": [
+   "src/Illuminate/Support/Stringable.php"
+  ],
+  "msg": "Add blank checks to Stringable (#62415)",
+  "what": "Add Stringable isBlank/isNotBlank"
+ },
+ {
+  "key": "d037",
+  "kind": "clean",
+  "commit": "slimphp/Slim@6ae654bb767c8d20f197688500065cfb99de6961",
+  "files": [
+   "Slim/Handlers/Strategies/RequestResponseNamedArgs.php"
+  ],
+  "msg": "Add support for PHP 8.4",
+  "what": "Remove PHP<8 check constructor from RequestResponseNamedArgs"
+ },
+ {
+  "key": "d038",
+  "kind": "clean",
+  "commit": "guzzle/guzzle@3236dc48e80dc43af94ddf6fc6461ac0c01c4999",
+  "files": [
+   "src/Cookie/CookieJar.php"
+  ],
+  "msg": "Replace same-value cookies whose expiry or flags change (#3990)",
+  "what": "Replace same-value cookies when expiry or flags change"
+ },
+ {
+  "key": "d039",
+  "kind": "clean",
+  "commit": "nextcloud/server@f318e23a175e4e1b36dd31b94ea9a1866d28f5a0",
+  "files": [
+   "lib/unstable/Actor/Principal.php"
+  ],
+  "msg": "refactor(actor): allow to set source for more types",
+  "what": "Allow source on bot/system principals"
+ },
+ {
+  "key": "d046",
+  "kind": "clean",
+  "commit": "rack/rack@263c86766dd900e5f89c954715a15e21e695e00e",
+  "files": [
+   "lib/rack/multipart/parser.rb"
+  ],
+  "msg": "Add Content-Length size check in Rack::Multipart::Parser",
+  "what": "Add total-size limit to multipart parser"
+ },
+ {
+  "key": "d048",
+  "kind": "clean",
+  "commit": "hanami/hanami@4fd8dd659cec38ae1b2962487af916eb1c982bbc",
+  "files": [
+   "lib/hanami/slice.rb",
+   "lib/hanami/slice_configurable.rb"
+  ],
+  "msg": "Add `Slice.with_slices` method (#1604)",
+  "what": "Add Slice.with_slices and use it in slice_for"
+ },
+ {
+  "key": "d049",
+  "kind": "clean",
+  "commit": "hanami/hanami@20f100a2f15a6198d64b6e81b9931cff980918d3",
+  "files": [
+   "lib/hanami/config/logger.rb"
+  ],
+  "msg": "Update default log filters (#1657)",
+  "what": "Change default log filters to substring-based list"
+ },
+ {
+  "key": "d064",
+  "kind": "clean",
+  "commit": "aio-libs/aiohttp@a2c6c92ccbe2e11735abea5fa1d901a09b5a3662",
+  "files": [
+   "aiohttp/_websocket/reader_py.py",
+   "aiohttp/web_ws.py"
+  ],
+  "msg": "Add set_max_msg_size to WebSocketResponse (#14176)",
+  "what": "Add set_max_msg_size to WebSocketResponse and reader"
+ },
+ {
+  "key": "d065",
+  "kind": "clean",
+  "commit": "psf/requests@5691f596134c2feb121e595c77a0178921fcce61",
+  "files": [
+   "src/requests/_types.py"
+  ],
+  "msg": "Update JsonType containers to read-based collections (#7436)",
+  "what": "Widen JsonType to Sequence/Mapping"
+ },
+ {
+  "key": "d066",
+  "kind": "clean",
+  "commit": "tornadoweb/tornado@0f757390d6740b5e59301a317c7263fe01b88794",
+  "files": [
+   "tornado/web.py"
+  ],
+  "msg": "Allow spaces in set_cookie() values (tornado/web.py)",
+  "what": "Remove legacy control-char check in set_cookie"
+ },
+ {
+  "key": "d069",
+  "kind": "clean",
+  "commit": "scrapy/scrapy@171ccbedb734c988fd86708fd5e0803029b6c730",
+  "files": [
+   "scrapy/utils/spider.py"
+  ],
+  "msg": "Deprecate passing coros to iterate_spider_output(). (#8394)",
+  "what": "Deprecate passing coroutines to iterate_spider_output"
+ },
+ {
+  "key": "d072",
+  "kind": "clean",
+  "commit": "pydantic/pydantic@5a97398b92fa508a5db40ce70b2307be2a676946",
+  "files": [
+   "pydantic/plugin/_loader.py"
+  ],
+  "msg": "Use entry points API in the plugin loader (#14213)",
+  "what": "Use entry_points(group=) in plugin loader"
+ },
+ {
+  "key": "d075",
+  "kind": "clean",
+  "commit": "scrapy/scrapy@1bdb3488f86dfe5689ff364242ae8ebaa7d5175e",
+  "files": [
+   "scrapy/pipelines/files.py"
+  ],
+  "msg": "Allow empty port or creds in FTPFilesStore. (#8490)",
+  "what": "Allow empty port/credentials in FTPFilesStore"
+ },
+ {
+  "key": "d081",
+  "kind": "clean",
+  "commit": "angular/angular-cli@7882ed0d93fba1fb147e655286cdc05a5b700cbd",
+  "files": [
+   "packages/angular/cli/src/command-builder/utilities/schematic-workflow.ts"
+  ],
+  "msg": "refactor(@angular/cli): use ArrayBufferLike.byteLength for dry run event content",
+  "what": "Use byteLength for dry run event content size"
+ },
+ {
+  "key": "d082",
+  "kind": "clean",
+  "commit": "angular/angular-cli@8b28a552b27742ed2935e8de8d44c378ddfa3b1e",
+  "files": [
+   "packages/angular/ssr/src/utils/url.ts"
+  ],
+  "msg": "refactor(@angular/ssr): remove unused constructUrl helper",
+  "what": "Remove unused constructUrl helper"
+ },
+ {
+  "key": "d083",
+  "kind": "clean",
+  "commit": "vitejs/vite@39d63b8479c6314caab9b78a05d3aaaf36a86b2c",
+  "files": [
+   "packages/vite/src/node/preview.ts"
+  ],
+  "msg": "feat(preview): serve wasm compressed (#24051)",
+  "what": "Compress wasm in preview server"
+ },
+ {
+  "key": "d084",
+  "kind": "clean",
+  "commit": "colinhacks/zod@62e6624bc72c4882968ac4ea2c4281b1a99a7ad4",
+  "files": [
+   "packages/zod/src/v4/classic/schemas.ts"
+  ],
+  "msg": "feat(v4): add .validate() and .validateAsync() to Zod Classic (#6547)",
+  "what": "Add validate/validateAsync to Zod Classic"
+ },
+ {
+  "key": "d085",
+  "kind": "clean",
+  "commit": "vitejs/vite@e4babd7262256a3c5c383109eb7f7d489760faf5",
+  "files": [
+   "packages/vite/src/node/server/index.ts",
+   "packages/vite/src/node/server/middlewares/transform.ts"
+  ],
+  "msg": "feat: add `server.fs.strict: 'extended'` (#23972)",
+  "what": "Add server.fs.strict 'extended' mode"
+ },
+ {
+  "key": "d088",
+  "kind": "clean",
+  "commit": "microsoft/TypeScript-Website@5e2b8285e01edffd888aa97002d082f6975f7bc1",
+  "files": [
+   "packages/typescript-vfs/src/index.ts"
+  ],
+  "msg": "Update for TS 6.0 (#3502)",
+  "what": "Add TS 6.0 lib files and conditional compiler options"
+ },
+ {
+  "key": "d089",
+  "kind": "clean",
+  "commit": "vitejs/vite@db8b1190abbb7e30aad0055f97dde02d7ed504c7",
+  "files": [
+   "packages/vite/src/node/plugins/css.ts"
+  ],
+  "msg": "perf(css): import sass once instead of per file (#24041)",
+  "what": "Import sass once per worker instead of per file"
+ },
+ {
+  "key": "d090",
+  "kind": "clean",
+  "commit": "angular/angular-cli@a103f87972d0fd07fb631400dadd5ba86e0e9b74",
+  "files": [
+   "packages/angular_devkit/schematics_cli/bin/schematics.ts"
+  ],
+  "msg": "refactor(@angular-devkit/schematics-cli): use ArrayBufferLike.byteLength for dry run event content",
+  "what": "Use byteLength for dry run event content size in schematics CLI"
+ },
+ {
+  "key": "d092",
+  "kind": "clean",
+  "commit": "Automattic/mongoose@3d6f9613ab7c86fa84474b4a88792542fd31221f",
+  "files": [
+   "lib/helpers/schema/cleanPositionalOperators.js"
+  ],
+  "msg": "perf(cleanPositionalOperators): consolidate 2 replace() into 1 and skip if no $ re: #16615",
+  "what": "Merge two regex replaces and skip when no $"
+ },
+ {
+  "key": "d093",
+  "kind": "clean",
+  "commit": "Automattic/mongoose@d15dc0461411ebfa2a51507fa7dd974721902c6c",
+  "files": [
+   "lib/query.js"
+  ],
+  "msg": "Simplify query update validation and BSON handling to match _findOneAndReplace",
+  "what": "Move replace validation/toBSON inside try block"
+ },
+ {
+  "key": "d094",
+  "kind": "clean",
+  "commit": "fastify/fastify@d1dd8902ad972703b81a6f0e8395bb10dfd80b5f",
+  "files": [
+   "lib/content-type-parser.js"
+  ],
+  "msg": "perf: reduce content-type parser overhead (#7012)",
+  "what": "Cache custom parser lookups and avoid AsyncResource.bind"
+ },
+ {
+  "key": "d099",
+  "kind": "clean",
+  "commit": "fastify/fastify@4a3e325483a06d5fb7773c6804407752a4507c1b",
+  "files": [
+   "lib/request.js"
+  ],
+  "msg": "perf: read the merged headers once in the trust proxy getters (#7039)",
+  "what": "Read merged headers once in trust proxy getters"
+ },
+ {
+  "key": "d101",
+  "kind": "clean",
+  "commit": "sequelize/sequelize@b1679df865957d9c6ffd706822942835d21b94f9",
+  "files": [
+   "packages/mssql/src/query.js"
+  ],
+  "msg": "feat(mssql): add useUnicodeStrings dialect option (#18548)",
+  "what": "Add useUnicodeStrings mssql dialect option"
+ }
+]

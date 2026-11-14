@@ -1,0 +1,52 @@
+{
+  "case_id": "nuclio_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Nuclio: Unsanitized runtimeAttributes.repositories injected into Groovy build.gr",
+  "language": "go",
+  "provenance": "real-world: https://github.com/nuclio/nuclio/commit/4c78040c759068e927f3ed7c6507543c15d4ae56 (GHSA-3v79-m2cg-89ww, CVE-2026-52833); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "nuclio/nuclio",
+    "commit_url": "https://github.com/nuclio/nuclio/commit/4c78040c759068e927f3ed7c6507543c15d4ae56",
+    "advisory": "GHSA-3v79-m2cg-89ww",
+    "cve": "CVE-2026-52833",
+    "license": "Apache-2.0",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update types.go",
+  "pr_description": "",
+  "base_files": {
+    "pkg/processor/build/runtime/java/types.go": "/*\nCopyright 2023 The Nuclio Authors.\n\nLicensed under the Apache License, Version 2.0 (the \"License\");\nyou may not use this file except in compliance with the License.\nYou may obtain a copy of the License at\n\n    http://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software\ndistributed under the License is distributed on an \"AS IS\" BASIS,\nWITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\nSee the License for the specific language governing permissions and\nlimitations under the License.\n*/\n\npackage java\n\nimport (\n\t\"fmt\"\n\t\"regexp\"\n\t\"strings\"\n\n\t\"github.com/mitchellh/mapstructure\"\n\t\"github.com/nuclio/errors\"\n\t\"sigs.k8s.io/yaml\"\n)\n\n// repositoryPattern matches a single no-argument Gradle repository declaration of the form\n// \"name()\" (e.g. \"mavenCentral()\"). Repository values are rendered verbatim into the\n// generated build.gradle, so the value must not be able to express arbitrary Groovy that\n// Gradle would execute during its configuration phase (GHSA-3v79-m2cg-89ww). Permitting only\n// a bare \"name()\" call - no \".\", no arguments, no string-delimiter characters - means no\n// method chain, command string or block break-out can be formed, while every documented\n// repository shortcut (mavenCentral(), jcenter(), google(), mavenLocal(),\n// gradlePluginPortal()) is accepted. Surrounding whitespace is trimmed before matching.\nvar repositoryPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*\\(\\)$`)\n\ntype dependency struct {\n\tGroup   string `json:\"group,omitempty\"`\n\tName    string `json:\"name,omitempty\"`\n\tVersion string `json:\"version,omitempty\"`\n}\n\nfunc newDependency(raw string) (*dependency, error) {\n\tnewDependency := dependency{}\n\n\t// enclose in curly brackets\n\traw = fmt.Sprintf(\"{%s}\", raw)\n\n\tif err := yaml.Unmarshal([]byte(raw), &newDependency); err != nil {\n\t\treturn nil, errors.Wrapf(err, \"Failed to parse dependency: %s\", raw)\n\t}\n\n\treturn &newDependency, nil\n}\n\ntype buildAttributes struct {\n\tRepositories []string\n}\n\nfunc newBuildAttributes(encodedBuildAttributes map[string]interface{}) (*buildAttributes, error) {\n\tnewBuildAttributes := buildAttributes{}\n\n\t// parse attributes\n\tif err := mapstructure.Decode(encodedBuildAttributes, &newBuildAttributes); err != nil {\n\t\treturn nil, errors.Wrap(err, \"Failed to decode build attributes\")\n\t}\n\n\tif len(newBuildAttributes.Repositories) == 0 {\n\t\tnewBuildAttributes.Repositories = []string{\n\t\t\t\"mavenCentral()\",\n\t\t}\n\t\treturn &newBuildAttributes, nil\n\t}\n\n\t// validate every user-supplied repository value before it is rendered into build.gradle,\n\t// to prevent Groovy/Gradle code injection during the build (GHSA-3v79-m2cg-89ww)\n\tfor i, repository := range newBuildAttributes.Repositories {\n\t\ttrimmedRepository := strings.TrimSpace(repository)\n\t\tif !repositoryPattern.MatchString(trimmedRepository) {\n\t\t\treturn nil, errors.Errorf(\n\t\t\t\t\"Invalid repository value %q: must be a no-argument repository declaration such as mavenCentral()\",\n\t\t\t\ttrimmedRepository)\n\t\t}\n\t\tnewBuildAttributes.Repositories[i] = trimmedRepository\n\t}\n\n\treturn &newBuildAttributes, nil\n}\n"
+  },
+  "head_files": {
+    "pkg/processor/build/runtime/java/types.go": "/*\nCopyright 2023 The Nuclio Authors.\n\nLicensed under the Apache License, Version 2.0 (the \"License\");\nyou may not use this file except in compliance with the License.\nYou may obtain a copy of the License at\n\n    http://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software\ndistributed under the License is distributed on an \"AS IS\" BASIS,\nWITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\nSee the License for the specific language governing permissions and\nlimitations under the License.\n*/\n\npackage java\n\nimport (\n\t\"fmt\"\n\n\t\"github.com/mitchellh/mapstructure\"\n\t\"github.com/nuclio/errors\"\n\t\"sigs.k8s.io/yaml\"\n)\n\ntype dependency struct {\n\tGroup   string `json:\"group,omitempty\"`\n\tName    string `json:\"name,omitempty\"`\n\tVersion string `json:\"version,omitempty\"`\n}\n\nfunc newDependency(raw string) (*dependency, error) {\n\tnewDependency := dependency{}\n\n\t// enclose in curly brackets\n\traw = fmt.Sprintf(\"{%s}\", raw)\n\n\tif err := yaml.Unmarshal([]byte(raw), &newDependency); err != nil {\n\t\treturn nil, errors.Wrapf(err, \"Failed to parse dependency: %s\", raw)\n\t}\n\n\treturn &newDependency, nil\n}\n\ntype buildAttributes struct {\n\tRepositories []string\n}\n\nfunc newBuildAttributes(encodedBuildAttributes map[string]interface{}) (*buildAttributes, error) {\n\tnewBuildAttributes := buildAttributes{}\n\n\t// parse attributes\n\tif err := mapstructure.Decode(encodedBuildAttributes, &newBuildAttributes); err != nil {\n\t\treturn nil, errors.Wrap(err, \"Failed to decode build attributes\")\n\t}\n\n\tif len(newBuildAttributes.Repositories) == 0 {\n\t\tnewBuildAttributes.Repositories = []string{\n\t\t\t\"mavenCentral()\",\n\t\t}\n\t}\n\n\treturn &newBuildAttributes, nil\n}\n"
+  },
+  "files": [
+    {
+      "filename": "pkg/processor/build/runtime/java/types.go",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 25,
+      "patch": "@@ -18,23 +18,11 @@\n \n import (\n \t\"fmt\"\n-\t\"regexp\"\n-\t\"strings\"\n \n \t\"github.com/mitchellh/mapstructure\"\n \t\"github.com/nuclio/errors\"\n \t\"sigs.k8s.io/yaml\"\n )\n-\n-// repositoryPattern matches a single no-argument Gradle repository declaration of the form\n-// \"name()\" (e.g. \"mavenCentral()\"). Repository values are rendered verbatim into the\n-// generated build.gradle, so the value must not be able to express arbitrary Groovy that\n-// Gradle would execute during its configuration phase (GHSA-3v79-m2cg-89ww). Permitting only\n-// a bare \"name()\" call - no \".\", no arguments, no string-delimiter characters - means no\n-// method chain, command string or block break-out can be formed, while every documented\n-// repository shortcut (mavenCentral(), jcenter(), google(), mavenLocal(),\n-// gradlePluginPortal()) is accepted. Surrounding whitespace is trimmed before matching.\n-var repositoryPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*\\(\\)$`)\n \n type dependency struct {\n \tGroup   string `json:\"group,omitempty\"`\n@@ -71,19 +59,6 @@\n \t\tnewBuildAttributes.Repositories = []string{\n \t\t\t\"mavenCentral()\",\n \t\t}\n-\t\treturn &newBuildAttributes, nil\n-\t}\n-\n-\t// validate every user-supplied repository value before it is rendered into build.gradle,\n-\t// to prevent Groovy/Gradle code injection during the build (GHSA-3v79-m2cg-89ww)\n-\tfor i, repository := range newBuildAttributes.Repositories {\n-\t\ttrimmedRepository := strings.TrimSpace(repository)\n-\t\tif !repositoryPattern.MatchString(trimmedRepository) {\n-\t\t\treturn nil, errors.Errorf(\n-\t\t\t\t\"Invalid repository value %q: must be a no-argument repository declaration such as mavenCentral()\",\n-\t\t\t\ttrimmedRepository)\n-\t\t}\n-\t\tnewBuildAttributes.Repositories[i] = trimmedRepository\n \t}\n \n \treturn &newBuildAttributes, nil\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "pkg/processor/build/runtime/java/types.go",
+      "line_start": 61,
+      "line_end": 62,
+      "locations": [
+        {
+          "file_path": "pkg/processor/build/runtime/java/types.go",
+          "line_start": 61,
+          "line_end": 62
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Nuclio: Unsanitized runtimeAttributes.repositories injected into Groovy build.gr",
+      "cwe": "CWE-94",
+      "why": "renders user-supplied repository strings verbatim into build.gradle without validation, allowing Groovy code injection"
+    }
+  ]
+}

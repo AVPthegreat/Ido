@@ -1,0 +1,52 @@
+{
+  "case_id": "robocode_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Robocode vulnerable to Directory Traversal in recursivelyDelete Method",
+  "language": "java",
+  "provenance": "real-world: https://github.com/robo-code/robocode/commit/26b6ba8ed5b2a11a646ce2d5da8d42cd53574b1f (GHSA-j8r2-47rx-qhw4, CVE-2025-14306); reversed fix (head = the code before the fix); license NOASSERTION; excerpt",
+  "source": {
+    "repo": "robo-code/robocode",
+    "commit_url": "https://github.com/robo-code/robocode/commit/26b6ba8ed5b2a11a646ce2d5da8d42cd53574b1f",
+    "advisory": "GHSA-j8r2-47rx-qhw4",
+    "cve": "CVE-2025-14306",
+    "license": "NOASSERTION",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update CacheCleaner.java",
+  "pr_description": "",
+  "base_files": {
+    "robocode.core/src/main/java/net/sf/robocode/cachecleaner/CacheCleaner.java": "\n/**\n * Cache cleaner used for cleaning the /robot directory of Robocode, especially\n * for RoboRumble\n *\n * @author AaronR\n * @author Flemming N. Larsen (minor optimizations)\n */\npublic final class CacheCleaner {\n\tprivate CacheCleaner() {}\n\n\tpublic static void main(String[] args) {\n\t\tclean();\n\t}\n\n\tpublic static void clean() {\n\t\tFile roborumbleTempFile = new File(\"roborumble/temp\");\n\n\t\tdeleteFile(roborumbleTempFile.getPath());\n\t\tdeleteFile(FileUtil.getRobotsDataDir().getPath());\n\t\tdeleteFile(FileUtil.getRobotDatabaseFile().getPath());\n\n\t\tFileUtil.createDir(roborumbleTempFile);\n\n\t\tfinal IRepositoryManager repositoryManager = Container.getComponent(IRepositoryManager.class);\n\n\t\trepositoryManager.reload(true);\n\n\t\tLogger.logMessage(\"Cleaning done.\");\n\t}\n\n\tprivate static void deleteFile(String filename) {\n\t\tLogger.logMessage(\"Deleting \" + filename + \"...\");\n\t\ttry {\n\t\t\trecursivelyDelete(new File(filename));\n\t\t} catch (IOException ex) {\n\t\t\tLogger.logError(ex.getMessage());\n\t\t}\n\t}\n\n\tprivate static void recursivelyDelete(File file, File base) throws IOException {\n\t    if (!file.exists()) {\n\t        return;\n\t    }\n\t    \n\t    // Security check to prevent directory traversal attacks\n\t    if (!(file.getCanonicalFile().toPath().startsWith(base.getCanonicalFile().toPath()))) {\n\t        throw new IOException(\"Security violation: Attempting to delete a file outside the allowed base directory: \"\n\t                + file.getCanonicalPath());\n\t    }\n\t\n\t    if (file.isDirectory()) {\n\t        final File[] files = file.listFiles();\n\t        \n\t        // Null check for file listing\n\t        if (files != null) {\n\t            for (File f : files) {\n\t                recursivelyDelete(f, base);\n\t            }\n\t        }\n\t    }\n\t    \n\t    if (!file.delete()) {\n\t        throw new IOException(\"Failed deleting file: \" + file.getPath());\n\t    }\n\t}\n\t}\n"
+  },
+  "head_files": {
+    "robocode.core/src/main/java/net/sf/robocode/cachecleaner/CacheCleaner.java": "\n/**\n * Cache cleaner used for cleaning the /robot directory of Robocode, especially\n * for RoboRumble\n *\n * @author AaronR\n * @author Flemming N. Larsen (minor optimizations)\n */\npublic final class CacheCleaner {\n\tprivate CacheCleaner() {}\n\n\tpublic static void main(String[] args) {\n\t\tclean();\n\t}\n\n\tpublic static void clean() {\n\t\tFile roborumbleTempFile = new File(\"roborumble/temp\");\n\n\t\tdeleteFile(roborumbleTempFile.getPath());\n\t\tdeleteFile(FileUtil.getRobotsDataDir().getPath());\n\t\tdeleteFile(FileUtil.getRobotDatabaseFile().getPath());\n\n\t\tFileUtil.createDir(roborumbleTempFile);\n\n\t\tfinal IRepositoryManager repositoryManager = Container.getComponent(IRepositoryManager.class);\n\n\t\trepositoryManager.reload(true);\n\n\t\tLogger.logMessage(\"Cleaning done.\");\n\t}\n\n\tprivate static void deleteFile(String filename) {\n\t\tLogger.logMessage(\"Deleting \" + filename + \"...\");\n\t\ttry {\n\t\t\trecursivelyDelete(new File(filename));\n\t\t} catch (IOException ex) {\n\t\t\tLogger.logError(ex.getMessage());\n\t\t}\n\t}\n\n\tprivate static void recursivelyDelete(File file) throws IOException {\n\t\tif (file.exists()) {\n\t\t\tif (file.isDirectory()) {\n\t\t\t\tfinal File[] files = file.listFiles();\n\n\t\t\t\tfor (File f : files) {\n\t\t\t\t\trecursivelyDelete(f);\n\t\t\t\t}\n\t\t\t}\n\t\t\tif (!file.delete()) {\n\t\t\t\tthrow new IOException(\"Failed deleting file: \" + file.getPath());\n\t\t\t}\n\t\t}\n\t}\n}\n"
+  },
+  "files": [
+    {
+      "filename": "robocode.core/src/main/java/net/sf/robocode/cachecleaner/CacheCleaner.java",
+      "status": "modified",
+      "additions": 14,
+      "deletions": 26,
+      "patch": "@@ -38,30 +38,18 @@\n \t\t}\n \t}\n \n-\tprivate static void recursivelyDelete(File file, File base) throws IOException {\n-\t    if (!file.exists()) {\n-\t        return;\n-\t    }\n-\t    \n-\t    // Security check to prevent directory traversal attacks\n-\t    if (!(file.getCanonicalFile().toPath().startsWith(base.getCanonicalFile().toPath()))) {\n-\t        throw new IOException(\"Security violation: Attempting to delete a file outside the allowed base directory: \"\n-\t                + file.getCanonicalPath());\n-\t    }\n-\t\n-\t    if (file.isDirectory()) {\n-\t        final File[] files = file.listFiles();\n-\t        \n-\t        // Null check for file listing\n-\t        if (files != null) {\n-\t            for (File f : files) {\n-\t                recursivelyDelete(f, base);\n-\t            }\n-\t        }\n-\t    }\n-\t    \n-\t    if (!file.delete()) {\n-\t        throw new IOException(\"Failed deleting file: \" + file.getPath());\n-\t    }\n+\tprivate static void recursivelyDelete(File file) throws IOException {\n+\t\tif (file.exists()) {\n+\t\t\tif (file.isDirectory()) {\n+\t\t\t\tfinal File[] files = file.listFiles();\n+\n+\t\t\t\tfor (File f : files) {\n+\t\t\t\t\trecursivelyDelete(f);\n+\t\t\t\t}\n+\t\t\t}\n+\t\t\tif (!file.delete()) {\n+\t\t\t\tthrow new IOException(\"Failed deleting file: \" + file.getPath());\n+\t\t\t}\n+\t\t}\n \t}\n-\t}\n+}\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "robocode.core/src/main/java/net/sf/robocode/cachecleaner/CacheCleaner.java",
+      "line_start": 41,
+      "line_end": 47,
+      "locations": [
+        {
+          "file_path": "robocode.core/src/main/java/net/sf/robocode/cachecleaner/CacheCleaner.java",
+          "line_start": 41,
+          "line_end": 47
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Robocode vulnerable to Directory Traversal in recursivelyDelete Method",
+      "cwe": "CWE-22",
+      "why": "recursively deletes files without checking they stay under the base directory (and NPEs on null listFiles), allowing traversal deletion"
+    }
+  ]
+}

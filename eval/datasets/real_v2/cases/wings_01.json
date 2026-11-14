@@ -1,0 +1,52 @@
+{
+  "case_id": "wings_01",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "Wings: Maliciously crafted packet during SFTP connection handshake causes denial",
+  "language": "go",
+  "provenance": "real-world: https://github.com/pterodactyl/wings/commit/8e49c7c0eda815d3ada171831876a1c14c493026 (GHSA-ghrq-5wpp-hxx5, CVE-2026-52856); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "pterodactyl/wings",
+    "commit_url": "https://github.com/pterodactyl/wings/commit/8e49c7c0eda815d3ada171831876a1c14c493026",
+    "advisory": "GHSA-ghrq-5wpp-hxx5",
+    "cve": "CVE-2026-52856",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update server.go",
+  "pr_description": "",
+  "base_files": {
+    "sftp/server.go": "\t\tif conn, _ := listener.Accept(); conn != nil {\n\t\t\tgo func(conn net.Conn) {\n\t\t\t\tdefer conn.Close()\n\t\t\t\tif err := c.AcceptInbound(conn, conf); err != nil {\n\t\t\t\t\tlog.WithField(\"error\", err).WithField(\"ip\", conn.RemoteAddr().String()).Error(\"sftp: failed to accept inbound connection\")\n\t\t\t\t}\n\t\t\t}(conn)\n\t\t}\n\t}\n}\n\n// AcceptInbound handles an inbound connection to the instance and determines if we should\n// serve the request or not.\nfunc (c *SFTPServer) AcceptInbound(conn net.Conn, config *ssh.ServerConfig) error {\n\t// Before beginning a handshake must be performed on the incoming net.Conn\n\tsconn, chans, reqs, err := ssh.NewServerConn(conn, config)\n\tif err != nil {\n\t\treturn errors.WithStack(err)\n\t}\n\tdefer sconn.Close()\n\tgo ssh.DiscardRequests(reqs)\n\n\tfor ch := range chans {\n\t\t// If its not a session channel we just move on because its not something we\n\t\t// know how to handle at this point.\n\t\tif ch.ChannelType() != \"session\" {\n\t\t\t_ = ch.Reject(ssh.UnknownChannelType, \"unknown channel type\")\n\t\t\tcontinue\n\t\t}\n\n\t\tchannel, requests, err := ch.Accept()\n\t\tif err != nil {\n\t\t\tcontinue\n\t\t}\n\n\t\tgo func(in <-chan *ssh.Request) {\n\t\t\tfor req := range in {\n\t\t\t\t// Channels have a type that is dependent on the protocol. For SFTP\n\t\t\t\t// this is \"subsystem\" with a payload that (should) be \"sftp\". Discard\n\t\t\t\t// anything else we receive (\"pty\", \"shell\", etc)\n\t\t\t\tok := req.Type == \"subsystem\" && len(req.Payload) >= 4 && string(req.Payload[4:]) == \"sftp\"\n\t\t\t\t_ = req.Reply(ok, nil)\n\t\t\t}\n\t\t}(requests)\n\n\t\tif srv, ok := c.manager.Get(sconn.Permissions.Extensions[\"uuid\"]); ok {\n\t\t\tif err := c.Handle(sconn, srv, channel); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t}\n\t}\n\n\treturn nil\n}\n\n// Handle spins up a SFTP server instance for the authenticated user's server allowing\n// them access to the underlying filesystem.\nfunc (c *SFTPServer) Handle(conn *ssh.ServerConn, srv *server.Server, channel ssh.Channel) error {\n\thandler, err := NewHandler(conn, srv)\n\tif err != nil {\n\t\treturn errors.WithStackIf(err)\n\t}\n\n\tctx := srv.Sftp().Context(handler.User())\n\trs := sftp.NewRequestServer(channel, handler.Handlers())\n\n\tgo func() {\n\t\tselect {\n\t\tcase <-ctx.Done():\n\t\t\tsrv.Log().WithField(\"user\", conn.User()).Warn(\"sftp: terminating active session\")\n\t\t\t_ = rs.Close()\n\t\t}\n\t}()\n\n\tif err := rs.Serve(); err == io.EOF {\n\t\t_ = rs.Close()\n\t}\n\n\treturn nil\n}\n\n// Generates a new ED25519 private key that is used for host authentication when\n"
+  },
+  "head_files": {
+    "sftp/server.go": "\t\tif conn, _ := listener.Accept(); conn != nil {\n\t\t\tgo func(conn net.Conn) {\n\t\t\t\tdefer conn.Close()\n\t\t\t\tif err := c.AcceptInbound(conn, conf); err != nil {\n\t\t\t\t\tlog.WithField(\"error\", err).WithField(\"ip\", conn.RemoteAddr().String()).Error(\"sftp: failed to accept inbound connection\")\n\t\t\t\t}\n\t\t\t}(conn)\n\t\t}\n\t}\n}\n\n// AcceptInbound handles an inbound connection to the instance and determines if we should\n// serve the request or not.\nfunc (c *SFTPServer) AcceptInbound(conn net.Conn, config *ssh.ServerConfig) error {\n\t// Before beginning a handshake must be performed on the incoming net.Conn\n\tsconn, chans, reqs, err := ssh.NewServerConn(conn, config)\n\tif err != nil {\n\t\treturn errors.WithStack(err)\n\t}\n\tdefer sconn.Close()\n\tgo ssh.DiscardRequests(reqs)\n\n\tfor ch := range chans {\n\t\t// If its not a session channel we just move on because its not something we\n\t\t// know how to handle at this point.\n\t\tif ch.ChannelType() != \"session\" {\n\t\t\t_ = ch.Reject(ssh.UnknownChannelType, \"unknown channel type\")\n\t\t\tcontinue\n\t\t}\n\n\t\tchannel, requests, err := ch.Accept()\n\t\tif err != nil {\n\t\t\tcontinue\n\t\t}\n\n\t\tgo func(in <-chan *ssh.Request) {\n\t\t\tfor req := range in {\n\t\t\t\t// Channels have a type that is dependent on the protocol. For SFTP\n\t\t\t\t// this is \"subsystem\" with a payload that (should) be \"sftp\". Discard\n\t\t\t\t// anything else we receive (\"pty\", \"shell\", etc)\n\t\t\t\t_ = req.Reply(req.Type == \"subsystem\" && string(req.Payload[4:]) == \"sftp\", nil)\n\t\t\t}\n\t\t}(requests)\n\n\t\tif srv, ok := c.manager.Get(sconn.Permissions.Extensions[\"uuid\"]); ok {\n\t\t\tif err := c.Handle(sconn, srv, channel); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t}\n\t}\n\n\treturn nil\n}\n\n// Handle spins up a SFTP server instance for the authenticated user's server allowing\n// them access to the underlying filesystem.\nfunc (c *SFTPServer) Handle(conn *ssh.ServerConn, srv *server.Server, channel ssh.Channel) error {\n\thandler, err := NewHandler(conn, srv)\n\tif err != nil {\n\t\treturn errors.WithStackIf(err)\n\t}\n\n\tctx := srv.Sftp().Context(handler.User())\n\trs := sftp.NewRequestServer(channel, handler.Handlers())\n\n\tgo func() {\n\t\tselect {\n\t\tcase <-ctx.Done():\n\t\t\tsrv.Log().WithField(\"user\", conn.User()).Warn(\"sftp: terminating active session\")\n\t\t\t_ = rs.Close()\n\t\t}\n\t}()\n\n\tif err := rs.Serve(); err == io.EOF {\n\t\t_ = rs.Close()\n\t}\n\n\treturn nil\n}\n\n// Generates a new ED25519 private key that is used for host authentication when\n"
+  },
+  "files": [
+    {
+      "filename": "sftp/server.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 2,
+      "patch": "@@ -38,8 +38,7 @@\n \t\t\t\t// Channels have a type that is dependent on the protocol. For SFTP\n \t\t\t\t// this is \"subsystem\" with a payload that (should) be \"sftp\". Discard\n \t\t\t\t// anything else we receive (\"pty\", \"shell\", etc)\n-\t\t\t\tok := req.Type == \"subsystem\" && len(req.Payload) >= 4 && string(req.Payload[4:]) == \"sftp\"\n-\t\t\t\t_ = req.Reply(ok, nil)\n+\t\t\t\t_ = req.Reply(req.Type == \"subsystem\" && string(req.Payload[4:]) == \"sftp\", nil)\n \t\t\t}\n \t\t}(requests)\n \n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "sftp/server.go",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "sftp/server.go",
+          "line_start": 41,
+          "line_end": 41
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Wings: Maliciously crafted packet during SFTP connection handshake causes denial",
+      "cwe": "CWE-20,CWE-129,CWE-248,CWE-400,CWE-617,CWE-755",
+      "why": "slices req.Payload[4:] without checking length, so a short payload panics and crashes the server"
+    }
+  ]
+}

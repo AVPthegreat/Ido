@@ -1,0 +1,52 @@
+{
+  "case_id": "nginxignition_01",
+  "group": "quality",
+  "split": "tuning",
+  "bug_type": "nginx ignition has  ParseAcceptLanguage `_` separator bypass that enables ~75x C",
+  "language": "go",
+  "provenance": "real-world: https://github.com/lucasdillmann/nginx-ignition/commit/0c988fc1277c7d291725e8373313f8486fa1b31a (GHSA-jr34-h97m-9hpx, CVE-2026-61629); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "lucasdillmann/nginx-ignition",
+    "commit_url": "https://github.com/lucasdillmann/nginx-ignition/commit/0c988fc1277c7d291725e8373313f8486fa1b31a",
+    "advisory": "GHSA-jr34-h97m-9hpx",
+    "cve": "CVE-2026-61629",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update i18n.go",
+  "pr_description": "",
+  "base_files": {
+    "api/common/server/i18n.go": "package server\n\nimport (\n\t\"context\"\n\t\"strings\"\n\n\t\"github.com/gin-gonic/gin\"\n\t\"golang.org/x/text/language\"\n\n\t\"dillmann.com.br/nginx-ignition/core/common/i18n\"\n)\n\nconst maximumLanguageTags = 10\n\nfunc i18nMiddleware(commands i18n.Commands) gin.HandlerFunc {\n\treturn func(ginCtx *gin.Context) {\n\t\tlang := commands.DefaultLanguage()\n\n\t\tlangHeader := ginCtx.GetHeader(\"Accept-Language\")\n\t\tif strings.Count(langHeader, \"-\")+strings.Count(langHeader, \"_\") > maximumLanguageTags {\n\t\t\tlangHeader = \"\"\n\t\t}\n\n\t\ttags, _, err := language.ParseAcceptLanguage(langHeader)\n\t\tif err == nil && len(tags) > 0 {\n\t\t\tfor _, tag := range tags {\n\t\t\t\tif commands.Supports(tag) {\n\t\t\t\t\tlang = tag\n\t\t\t\t\tbreak\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\n\t\t//nolint:staticcheck\n\t\tupdatedCtx := context.WithValue(ginCtx.Request.Context(), i18n.ContextKey, lang)\n\t\tginCtx.Request = ginCtx.Request.WithContext(updatedCtx)\n\t\tginCtx.Set(i18n.ContextKey, lang)\n\t\tginCtx.Next()\n\t}\n}\n"
+  },
+  "head_files": {
+    "api/common/server/i18n.go": "package server\n\nimport (\n\t\"context\"\n\n\t\"github.com/gin-gonic/gin\"\n\t\"golang.org/x/text/language\"\n\n\t\"dillmann.com.br/nginx-ignition/core/common/i18n\"\n)\n\nfunc i18nMiddleware(commands i18n.Commands) gin.HandlerFunc {\n\treturn func(ginCtx *gin.Context) {\n\t\tlang := commands.DefaultLanguage()\n\n\t\tlangHeader := ginCtx.GetHeader(\"Accept-Language\")\n\t\ttags, _, err := language.ParseAcceptLanguage(langHeader)\n\t\tif err == nil && len(tags) > 0 {\n\t\t\tfor _, tag := range tags {\n\t\t\t\tif commands.Supports(tag) {\n\t\t\t\t\tlang = tag\n\t\t\t\t\tbreak\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\n\t\t//nolint:staticcheck\n\t\tupdatedCtx := context.WithValue(ginCtx.Request.Context(), i18n.ContextKey, lang)\n\t\tginCtx.Request = ginCtx.Request.WithContext(updatedCtx)\n\t\tginCtx.Set(i18n.ContextKey, lang)\n\t\tginCtx.Next()\n\t}\n}\n"
+  },
+  "files": [
+    {
+      "filename": "api/common/server/i18n.go",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 7,
+      "patch": "@@ -2,7 +2,6 @@\n \n import (\n \t\"context\"\n-\t\"strings\"\n \n \t\"github.com/gin-gonic/gin\"\n \t\"golang.org/x/text/language\"\n@@ -10,17 +9,11 @@\n \t\"dillmann.com.br/nginx-ignition/core/common/i18n\"\n )\n \n-const maximumLanguageTags = 10\n-\n func i18nMiddleware(commands i18n.Commands) gin.HandlerFunc {\n \treturn func(ginCtx *gin.Context) {\n \t\tlang := commands.DefaultLanguage()\n \n \t\tlangHeader := ginCtx.GetHeader(\"Accept-Language\")\n-\t\tif strings.Count(langHeader, \"-\")+strings.Count(langHeader, \"_\") > maximumLanguageTags {\n-\t\t\tlangHeader = \"\"\n-\t\t}\n-\n \t\ttags, _, err := language.ParseAcceptLanguage(langHeader)\n \t\tif err == nil && len(tags) > 0 {\n \t\t\tfor _, tag := range tags {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "api/common/server/i18n.go",
+      "line_start": 16,
+      "line_end": 17,
+      "locations": [
+        {
+          "file_path": "api/common/server/i18n.go",
+          "line_start": 16,
+          "line_end": 17
+        }
+      ],
+      "category": "performance",
+      "severity": "medium",
+      "bug_type": "nginx ignition has  ParseAcceptLanguage `_` separator bypass that enables ~75x C",
+      "cwe": "CWE-770",
+      "why": "parses an arbitrarily long Accept-Language header with no cap on tag count, enabling CPU amplification"
+    }
+  ]
+}

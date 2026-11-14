@@ -1,0 +1,53 @@
+{
+  "case_id": "playwright_03",
+  "group": "quality",
+  "split": "tuning",
+  "bug_type": "fix(tracing): hold dropped screencast frames while throttling",
+  "language": "typescript",
+  "provenance": "real-world: https://github.com/microsoft/playwright/commit/b443881b4358468a285614a2d66b2a853092a0bd (bug-fix PR https://github.com/microsoft/playwright/pull/44068); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "microsoft/playwright",
+    "commit_url": "https://github.com/microsoft/playwright/commit/b443881b4358468a285614a2d66b2a853092a0bd",
+    "advisory": null,
+    "cve": null,
+    "license": "Apache-2.0",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/microsoft/playwright/pull/44068"
+  },
+  "pr_title": "Update tracing.ts",
+  "pr_description": "",
+  "base_files": {
+    "packages/playwright-core/src/server/trace/recorder/tracing.ts": "    type: 'log',\n    callId: metadata.id,\n    time: monotonicTime(),\n    message,\n  };\n}\n\nfunction createAfterActionTraceEvent(metadata: CallMetadata): trace.AfterActionTraceEvent | null {\n  if (metadata.internal || metadata.method.startsWith('tracing'))\n    return null;\n  return {\n    type: 'after',\n    callId: metadata.id,\n    endTime: metadata.endTime,\n    error: metadata.error?.error,\n    result: metadata.result,\n  };\n}\n\nconst throttledRate = 200;\nconst unthrottleDuration = 500;\n\nclass ScreencastTracingRecorder {\n  private _screencast: Screencast;\n  private _client: ScreencastClient;\n  private _unthrottledUntil = 0;\n  private _pendingAck: ManualPromise<void> | undefined;\n  private _timer: NodeJS.Timeout | undefined;\n\n  constructor(screencast: Screencast, onFrame: (frame: types.ScreencastFrame) => void) {\n    this._screencast = screencast;\n    this._client = {\n      onFrame: (frame: types.ScreencastFrame) => {\n        const time = monotonicTime();\n\n        if (time < this._unthrottledUntil) {\n          onFrame(frame);\n          return;\n        }\n\n        // Hold the dropped frame too, otherwise the browser keeps sending frames.\n        if (this._pendingAck)\n          return this._pendingAck;\n\n        onFrame(frame);\n        this._pendingAck = new ManualPromise<void>();\n        this._timer = setTimeout(() => this._clearPendingAck(), throttledRate);\n        return this._pendingAck;\n      },\n      gracefulClose: () => this.dispose(),\n      dispose: () => this.dispose(),\n    };\n    this._screencast.addClient(this._client);\n  }\n\n  dispose() {\n    this._screencast.removeClient(this._client);\n    this._clearPendingAck();\n  }\n\n  temporarilyDisableThrottling() {\n    this._unthrottledUntil = monotonicTime() + unthrottleDuration;\n    this._clearPendingAck();\n  }\n\n  private _clearPendingAck() {\n    this._pendingAck?.resolve();\n    this._pendingAck = undefined;\n    if (this._timer) {\n      clearTimeout(this._timer);\n      this._timer = undefined;\n    }\n  }\n}\n"
+  },
+  "head_files": {
+    "packages/playwright-core/src/server/trace/recorder/tracing.ts": "    type: 'log',\n    callId: metadata.id,\n    time: monotonicTime(),\n    message,\n  };\n}\n\nfunction createAfterActionTraceEvent(metadata: CallMetadata): trace.AfterActionTraceEvent | null {\n  if (metadata.internal || metadata.method.startsWith('tracing'))\n    return null;\n  return {\n    type: 'after',\n    callId: metadata.id,\n    endTime: metadata.endTime,\n    error: metadata.error?.error,\n    result: metadata.result,\n  };\n}\n\nconst throttledRate = 200;\nconst unthrottleDuration = 500;\n\nclass ScreencastTracingRecorder {\n  private _screencast: Screencast;\n  private _client: ScreencastClient;\n  private _unthrottledUntil = 0;\n  private _pendingAck: ManualPromise<void> | undefined;\n  private _timer: NodeJS.Timeout | undefined;\n\n  constructor(screencast: Screencast, onFrame: (frame: types.ScreencastFrame) => void) {\n    this._screencast = screencast;\n    this._client = {\n      onFrame: (frame: types.ScreencastFrame) => {\n        const time = monotonicTime();\n\n        if (time < this._unthrottledUntil) {\n          onFrame(frame);\n          return;\n        }\n\n        // We are throttling, but frames are coming => there is another client.\n        if (this._pendingAck)\n          return;\n\n        onFrame(frame);\n        this._pendingAck = new ManualPromise<void>();\n        this._timer = setTimeout(() => this._clearPendingAck(), throttledRate);\n        return this._pendingAck;\n      },\n      gracefulClose: () => this.dispose(),\n      dispose: () => this.dispose(),\n    };\n    this._screencast.addClient(this._client);\n  }\n\n  dispose() {\n    this._screencast.removeClient(this._client);\n    this._clearPendingAck();\n  }\n\n  temporarilyDisableThrottling() {\n    this._unthrottledUntil = monotonicTime() + unthrottleDuration;\n    this._clearPendingAck();\n  }\n\n  private _clearPendingAck() {\n    this._pendingAck?.resolve();\n    this._pendingAck = undefined;\n    if (this._timer) {\n      clearTimeout(this._timer);\n      this._timer = undefined;\n    }\n  }\n}\n"
+  },
+  "files": [
+    {
+      "filename": "packages/playwright-core/src/server/trace/recorder/tracing.ts",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "patch": "@@ -38,9 +38,9 @@\n           return;\n         }\n \n-        // Hold the dropped frame too, otherwise the browser keeps sending frames.\n+        // We are throttling, but frames are coming => there is another client.\n         if (this._pendingAck)\n-          return this._pendingAck;\n+          return;\n \n         onFrame(frame);\n         this._pendingAck = new ManualPromise<void>();\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "packages/playwright-core/src/server/trace/recorder/tracing.ts",
+      "line_start": 43,
+      "line_end": 43,
+      "locations": [
+        {
+          "file_path": "packages/playwright-core/src/server/trace/recorder/tracing.ts",
+          "line_start": 43,
+          "line_end": 43
+        }
+      ],
+      "category": "performance",
+      "severity": "medium",
+      "bug_type": "fix(tracing): hold dropped screencast frames while throttling",
+      "cwe": null,
+      "why": "acks dropped frames immediately while throttling, so the browser keeps sending frames at full rate and wastes CPU"
+    }
+  ]
+}

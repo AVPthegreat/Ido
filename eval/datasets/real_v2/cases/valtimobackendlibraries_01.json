@@ -1,0 +1,52 @@
+{
+  "case_id": "valtimobackendlibraries_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "Valtimo scripting engine can be used to gain access to sensitive data or resourc",
+  "language": "java",
+  "provenance": "real-world: https://github.com/valtimo-platform/valtimo-backend-libraries/commit/45eb60b0b2df5964fb9917295d0dceb1fff8dd85 (GHSA-w48j-pp7j-fj55, CVE-2025-58059); reversed fix (head = the code before the fix); license NOASSERTION; excerpt",
+  "source": {
+    "repo": "valtimo-platform/valtimo-backend-libraries",
+    "commit_url": "https://github.com/valtimo-platform/valtimo-backend-libraries/commit/45eb60b0b2df5964fb9917295d0dceb1fff8dd85",
+    "advisory": "GHSA-w48j-pp7j-fj55",
+    "cve": "CVE-2025-58059",
+    "license": "NOASSERTION",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update CamundaContextConfiguration.java",
+  "pr_description": "",
+  "base_files": {
+    "core/src/main/java/com/ritense/valtimo/autoconfigure/CamundaContextConfiguration.java": "/*\n * Copyright 2015-2024 Ritense BV, the Netherlands.\n *\n * Licensed under EUPL, Version 1.2 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" basis,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\n\npackage com.ritense.valtimo.autoconfigure;\n\nimport com.ritense.valtimo.CamundaWhitelistedBeansPlugin;\nimport com.ritense.valtimo.ScriptingWhitelistPlugin;\nimport com.ritense.valtimo.contract.annotation.ProcessBean;\nimport java.util.Map;\nimport java.util.Set;\nimport org.camunda.bpm.spring.boot.starter.configuration.Ordering;\nimport org.springframework.beans.factory.annotation.Value;\nimport org.springframework.boot.autoconfigure.AutoConfiguration;\nimport org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;\nimport org.springframework.context.ApplicationContext;\nimport org.springframework.context.annotation.Bean;\nimport org.springframework.context.annotation.Lazy;\nimport org.springframework.core.annotation.Order;\n\n@AutoConfiguration\npublic class CamundaContextConfiguration {\n\n    @Bean\n    @Order(Ordering.DEFAULT_ORDER - 1)\n    @ConditionalOnProperty(prefix = \"valtimo.camunda\", name = \"bean-whitelisting\", havingValue = \"true\", matchIfMissing = true)\n    public CamundaWhitelistedBeansPlugin camundaWhitelistedBeansPlugin(\n        @Lazy @ProcessBean Map<String, Object> processBeans,\n        ApplicationContext applicationContext\n    ) {\n        return new CamundaWhitelistedBeansPlugin(processBeans, applicationContext);\n    }\n\n    @Bean\n    @Order(Ordering.DEFAULT_ORDER - 1)\n    public ScriptingWhitelistPlugin scriptingWhitelistPlugin(\n        @Value(\"valtimo.camunda.scripting.allowedClasses\") Set<String> allowedScriptingClasses\n    ) {\n        return new ScriptingWhitelistPlugin(allowedScriptingClasses);\n    }\n\n}\n"
+  },
+  "head_files": {
+    "core/src/main/java/com/ritense/valtimo/autoconfigure/CamundaContextConfiguration.java": "/*\n * Copyright 2015-2024 Ritense BV, the Netherlands.\n *\n * Licensed under EUPL, Version 1.2 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" basis,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\n\npackage com.ritense.valtimo.autoconfigure;\n\nimport com.ritense.valtimo.CamundaWhitelistedBeansPlugin;\nimport com.ritense.valtimo.contract.annotation.ProcessBean;\nimport java.util.Map;\nimport org.camunda.bpm.spring.boot.starter.configuration.Ordering;\nimport org.springframework.boot.autoconfigure.AutoConfiguration;\nimport org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;\nimport org.springframework.context.ApplicationContext;\nimport org.springframework.context.annotation.Bean;\nimport org.springframework.context.annotation.Lazy;\nimport org.springframework.core.annotation.Order;\n\n@AutoConfiguration\n@ConditionalOnProperty(prefix = \"valtimo.camunda\", name = \"bean-whitelisting\", havingValue = \"true\", matchIfMissing = true)\npublic class CamundaContextConfiguration {\n\n    @Bean\n    @Order(Ordering.DEFAULT_ORDER - 1)\n    public CamundaWhitelistedBeansPlugin camundaWhitelistedBeansPlugin(\n        @Lazy @ProcessBean Map<String, Object> processBeans,\n        ApplicationContext applicationContext\n    ) {\n        return new CamundaWhitelistedBeansPlugin(processBeans, applicationContext);\n    }\n\n}\n"
+  },
+  "files": [
+    {
+      "filename": "core/src/main/java/com/ritense/valtimo/autoconfigure/CamundaContextConfiguration.java",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 12,
+      "patch": "@@ -17,12 +17,9 @@\n package com.ritense.valtimo.autoconfigure;\n \n import com.ritense.valtimo.CamundaWhitelistedBeansPlugin;\n-import com.ritense.valtimo.ScriptingWhitelistPlugin;\n import com.ritense.valtimo.contract.annotation.ProcessBean;\n import java.util.Map;\n-import java.util.Set;\n import org.camunda.bpm.spring.boot.starter.configuration.Ordering;\n-import org.springframework.beans.factory.annotation.Value;\n import org.springframework.boot.autoconfigure.AutoConfiguration;\n import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;\n import org.springframework.context.ApplicationContext;\n@@ -31,11 +28,11 @@\n import org.springframework.core.annotation.Order;\n \n @AutoConfiguration\n+@ConditionalOnProperty(prefix = \"valtimo.camunda\", name = \"bean-whitelisting\", havingValue = \"true\", matchIfMissing = true)\n public class CamundaContextConfiguration {\n \n     @Bean\n     @Order(Ordering.DEFAULT_ORDER - 1)\n-    @ConditionalOnProperty(prefix = \"valtimo.camunda\", name = \"bean-whitelisting\", havingValue = \"true\", matchIfMissing = true)\n     public CamundaWhitelistedBeansPlugin camundaWhitelistedBeansPlugin(\n         @Lazy @ProcessBean Map<String, Object> processBeans,\n         ApplicationContext applicationContext\n@@ -43,12 +40,4 @@\n         return new CamundaWhitelistedBeansPlugin(processBeans, applicationContext);\n     }\n \n-    @Bean\n-    @Order(Ordering.DEFAULT_ORDER - 1)\n-    public ScriptingWhitelistPlugin scriptingWhitelistPlugin(\n-        @Value(\"valtimo.camunda.scripting.allowedClasses\") Set<String> allowedScriptingClasses\n-    ) {\n-        return new ScriptingWhitelistPlugin(allowedScriptingClasses);\n-    }\n-\n }\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "core/src/main/java/com/ritense/valtimo/autoconfigure/CamundaContextConfiguration.java",
+      "line_start": 42,
+      "line_end": 43,
+      "locations": [
+        {
+          "file_path": "core/src/main/java/com/ritense/valtimo/autoconfigure/CamundaContextConfiguration.java",
+          "line_start": 42,
+          "line_end": 43
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Valtimo scripting engine can be used to gain access to sensitive data or resourc",
+      "cwe": "CWE-78,CWE-200",
+      "why": "no longer registers the scripting class whitelist plugin, so process scripts can access arbitrary Java classes"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "case_id": "concurrentruby_01",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "Concurrent Ruby : `AtomicReference#update` livelocks when the stored value is `F",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/ruby-concurrency/concurrent-ruby/commit/6e37e0644b83b182971dc540d2e4bee38df61386 (GHSA-h8w8-99g7-qmvj, CVE-2026-54904); reversed fix (head = the code before the fix); license NOASSERTION; excerpt",
+  "source": {
+    "repo": "ruby-concurrency/concurrent-ruby",
+    "commit_url": "https://github.com/ruby-concurrency/concurrent-ruby/commit/6e37e0644b83b182971dc540d2e4bee38df61386",
+    "advisory": "GHSA-h8w8-99g7-qmvj",
+    "cve": "CVE-2026-54904",
+    "license": "NOASSERTION",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update numeric_cas_wrapper.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/concurrent-ruby/concurrent/atomic_reference/numeric_cas_wrapper.rb": "module Concurrent\n\n  # Special \"compare and set\" handling of numeric values.\n  #\n  # @!visibility private\n  # @!macro internal_implementation_note\n  module AtomicNumericCompareAndSetWrapper\n\n    # @!macro atomic_reference_method_compare_and_set\n    def compare_and_set(old_value, new_value)\n      if old_value.kind_of? Numeric\n        # NaN is never == to itself; match it explicitly so #update can terminate.\n        expected_nan = old_value.respond_to?(:nan?) && old_value.nan?\n        while true\n          old = get\n\n          return false unless old.kind_of? Numeric\n\n          if expected_nan\n            return false unless old.respond_to?(:nan?) && old.nan?\n          else\n            return false unless old == old_value\n          end\n\n          result = _compare_and_set(old, new_value)\n          return result if result\n        end\n      else\n        _compare_and_set(old_value, new_value)\n      end\n    end\n\n  end\nend\n"
+  },
+  "head_files": {
+    "lib/concurrent-ruby/concurrent/atomic_reference/numeric_cas_wrapper.rb": "module Concurrent\n\n  # Special \"compare and set\" handling of numeric values.\n  #\n  # @!visibility private\n  # @!macro internal_implementation_note\n  module AtomicNumericCompareAndSetWrapper\n\n    # @!macro atomic_reference_method_compare_and_set\n    def compare_and_set(old_value, new_value)\n      if old_value.kind_of? Numeric\n        while true\n          old = get\n\n          return false unless old.kind_of? Numeric\n\n          return false unless old == old_value\n\n          result = _compare_and_set(old, new_value)\n          return result if result\n        end\n      else\n        _compare_and_set(old_value, new_value)\n      end\n    end\n\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "lib/concurrent-ruby/concurrent/atomic_reference/numeric_cas_wrapper.rb",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 7,
+      "patch": "@@ -9,18 +9,12 @@\n     # @!macro atomic_reference_method_compare_and_set\n     def compare_and_set(old_value, new_value)\n       if old_value.kind_of? Numeric\n-        # NaN is never == to itself; match it explicitly so #update can terminate.\n-        expected_nan = old_value.respond_to?(:nan?) && old_value.nan?\n         while true\n           old = get\n \n           return false unless old.kind_of? Numeric\n \n-          if expected_nan\n-            return false unless old.respond_to?(:nan?) && old.nan?\n-          else\n-            return false unless old == old_value\n-          end\n+          return false unless old == old_value\n \n           result = _compare_and_set(old, new_value)\n           return result if result\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/concurrent-ruby/concurrent/atomic_reference/numeric_cas_wrapper.rb",
+      "line_start": 17,
+      "line_end": 17,
+      "locations": [
+        {
+          "file_path": "lib/concurrent-ruby/concurrent/atomic_reference/numeric_cas_wrapper.rb",
+          "line_start": 17,
+          "line_end": 17
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Concurrent Ruby : `AtomicReference#update` livelocks when the stored value is `F",
+      "cwe": "CWE-835",
+      "why": "compares with ==, and NaN never equals itself, so CAS always fails and update loops forever"
+    }
+  ]
+}

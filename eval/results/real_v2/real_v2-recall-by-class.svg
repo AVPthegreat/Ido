@@ -1,0 +1,83 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1064' height='406' viewBox='0 0 1064 406' role='img' aria-label='Recall by bug class'>
+<title>Recall by bug class</title>
+<rect width='100%' height='100%' fill='#fcfcfb'/>
+<text x='16' y='26' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='15' font-weight='600' fill='#0b0b0b'>Recall by bug class</text>
+<rect x='16' y='40' width='10' height='10' rx='2' fill='#2a78d6'/>
+<text x='31' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>security</text>
+<rect x='109' y='40' width='10' height='10' rx='2' fill='#eb6834'/>
+<text x='124' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>logic</text>
+<rect x='181' y='40' width='10' height='10' rx='2' fill='#1baf7a'/>
+<text x='196' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>concurrency</text>
+<rect x='295' y='40' width='10' height='10' rx='2' fill='#eda100'/>
+<text x='310' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>resource</text>
+<rect x='388' y='40' width='10' height='10' rx='2' fill='#e87ba4'/>
+<text x='403' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>error-handling</text>
+<rect x='523' y='40' width='10' height='10' rx='2' fill='#008300'/>
+<text x='538' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>quality</text>
+<line x1='64' x2='1048' y1='310.0' y2='310.0' stroke='#e4e3df'/>
+<text x='56' y='314.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>0%</text>
+<line x1='64' x2='1048' y1='250.0' y2='250.0' stroke='#e4e3df'/>
+<text x='56' y='254.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>25%</text>
+<line x1='64' x2='1048' y1='190.0' y2='190.0' stroke='#e4e3df'/>
+<text x='56' y='194.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>50%</text>
+<line x1='64' x2='1048' y1='130.0' y2='130.0' stroke='#e4e3df'/>
+<text x='56' y='134.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>75%</text>
+<line x1='64' x2='1048' y1='70.0' y2='70.0' stroke='#e4e3df'/>
+<text x='56' y='74.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>100%</text>
+<path d='M78,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>static - security: 0%</title></path>
+<path d='M94,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>static - logic: 0%</title></path>
+<path d='M110,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>static - concurrency: 0%</title></path>
+<path d='M126,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>static - resource: 0%</title></path>
+<path d='M142,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>static - error-handling: 0%</title></path>
+<path d='M158,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>static - quality: 0%</title></path>
+<text x='126.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 126.0 326)'>static</text>
+<path d='M200,310 V117.33333333333334 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>single Sonnet - security: 82%</title></path>
+<path d='M216,310 V120.26506024096383 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>single Sonnet - logic: 81%</title></path>
+<path d='M232,310 V161.27272727272728 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>single Sonnet - concurrency: 64%</title></path>
+<path d='M248,310 V108.2857142857143 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>single Sonnet - resource: 86%</title></path>
+<path d='M264,310 V114.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>single Sonnet - error-handling: 83%</title></path>
+<path d='M280,310 V176.85714285714286 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>single Sonnet - quality: 57%</title></path>
+<text x='248.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 248.0 326)'>single Sonnet</text>
+<path d='M322,310 V120.66666666666666 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>single Haiku - security: 81%</title></path>
+<path d='M338,310 V140.50602409638554 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>single Haiku - logic: 72%</title></path>
+<path d='M354,310 V204.9090909090909 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>single Haiku - concurrency: 45%</title></path>
+<path d='M370,310 V134.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>single Haiku - resource: 75%</title></path>
+<path d='M386,310 V140.66666666666666 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>single Haiku - error-handling: 72%</title></path>
+<path d='M402,310 V165.42857142857142 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>single Haiku - quality: 62%</title></path>
+<text x='370.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 370.0 326)'>single Haiku</text>
+<path d='M444,310 V135.66666666666666 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>single Haiku r2 - security: 74%</title></path>
+<path d='M460,310 V140.50602409638554 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>single Haiku r2 - logic: 72%</title></path>
+<path d='M476,310 V139.45454545454544 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>single Haiku r2 - concurrency: 73%</title></path>
+<path d='M492,310 V125.42857142857144 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>single Haiku r2 - resource: 79%</title></path>
+<path d='M508,310 V127.33333333333334 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>single Haiku r2 - error-handling: 78%</title></path>
+<path d='M524,310 V165.42857142857142 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>single Haiku r2 - quality: 62%</title></path>
+<text x='492.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 492.0 326)'>single Haiku r2</text>
+<path d='M566,310 V109.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>multi - security: 85%</title></path>
+<path d='M582,310 V149.18072289156626 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>multi - logic: 69%</title></path>
+<path d='M598,310 V117.63636363636363 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>multi - concurrency: 82%</title></path>
+<path d='M614,310 V99.7142857142857 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>multi - resource: 89%</title></path>
+<path d='M630,310 V140.66666666666666 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>multi - error-handling: 72%</title></path>
+<path d='M646,310 V142.57142857142856 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>multi - quality: 71%</title></path>
+<text x='614.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 614.0 326)'>multi</text>
+<path d='M688,310 V124.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>multi r2 - security: 79%</title></path>
+<path d='M704,310 V160.74698795180723 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>multi r2 - logic: 64%</title></path>
+<path d='M720,310 V117.63636363636363 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>multi r2 - concurrency: 82%</title></path>
+<path d='M736,310 V116.85714285714286 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>multi r2 - resource: 82%</title></path>
+<path d='M752,310 V154.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>multi r2 - error-handling: 67%</title></path>
+<path d='M768,310 V199.71428571428572 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>multi r2 - quality: 48%</title></path>
+<text x='736.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 736.0 326)'>multi r2</text>
+<path d='M810,310 V124.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>multi all-Haiku - security: 79%</title></path>
+<path d='M826,310 V146.289156626506 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>multi all-Haiku - logic: 70%</title></path>
+<path d='M842,310 V139.45454545454544 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>multi all-Haiku - concurrency: 73%</title></path>
+<path d='M858,310 V134.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>multi all-Haiku - resource: 75%</title></path>
+<path d='M874,310 V140.66666666666666 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>multi all-Haiku - error-handling: 72%</title></path>
+<path d='M890,310 V188.28571428571428 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>multi all-Haiku - quality: 52%</title></path>
+<text x='858.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 858.0 326)'>multi all-Haiku</text>
+<path d='M932,310 V79.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>PR-Agent - security: 98%</title></path>
+<path d='M948,310 V79.78313253012047 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>PR-Agent - logic: 98%</title></path>
+<path d='M964,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>PR-Agent - concurrency: 100%</title></path>
+<path d='M980,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>PR-Agent - resource: 100%</title></path>
+<path d='M996,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>PR-Agent - error-handling: 100%</title></path>
+<path d='M1012,310 V85.42857142857144 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>PR-Agent - quality: 95%</title></path>
+<text x='980.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 980.0 326)'>PR-Agent</text>
+</svg>

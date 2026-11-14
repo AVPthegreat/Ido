@@ -1,0 +1,52 @@
+{
+  "case_id": "plexusutils_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "Plexus-Utils has a Directory Traversal vulnerability in its extractFile method ",
+  "language": "java",
+  "provenance": "real-world: https://github.com/codehaus-plexus/plexus-utils/commit/6d780b3378829318ba5c2d29547e0012d5b29642 (GHSA-6fmv-xxpf-w3cw, CVE-2025-67030); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "codehaus-plexus/plexus-utils",
+    "commit_url": "https://github.com/codehaus-plexus/plexus-utils/commit/6d780b3378829318ba5c2d29547e0012d5b29642",
+    "advisory": "GHSA-6fmv-xxpf-w3cw",
+    "cve": "CVE-2025-67030",
+    "license": "Apache-2.0",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update Expand.java",
+  "pr_description": "",
+  "base_files": {
+    "src/main/java/org/codehaus/plexus/util/Expand.java": " *\n */\npublic class Expand {\n\n    private File dest; // req\n\n    private File source; // req\n\n    private boolean overwrite = true;\n\n    /**\n     * Do the work.\n     *\n     * @exception Exception Thrown in unrecoverable error.\n     */\n    public void execute() throws Exception {\n        expandFile(source, dest);\n    }\n\n    protected void expandFile(final File srcF, final File dir) throws Exception {\n        // code from WarExpand\n        try (ZipInputStream zis = new ZipInputStream(Files.newInputStream(srcF.toPath()))) {\n            for (ZipEntry ze = zis.getNextEntry(); ze != null; ze = zis.getNextEntry()) {\n                extractFile(srcF, dir, zis, ze.getName(), new Date(ze.getTime()), ze.isDirectory());\n            }\n        } catch (IOException ioe) {\n            throw new Exception(\"Error while expanding \" + srcF.getPath(), ioe);\n        }\n    }\n\n    protected void extractFile(\n            File srcF,\n            File dir,\n            InputStream compressedInputStream,\n            String entryName,\n            Date entryDate,\n            boolean isDirectory)\n            throws Exception {\n        File f = FileUtils.resolveFile(dir, entryName);\n\n        try {\n            String canonicalDirPath = dir.getCanonicalPath();\n            String canonicalFilePath = f.getCanonicalPath();\n\n            // Ensure the file is within the target directory\n            // We need to check that the canonical file path starts with the canonical directory path\n            // followed by a file separator to prevent path traversal attacks\n            if (!canonicalFilePath.startsWith(canonicalDirPath + File.separator)\n                    && !canonicalFilePath.equals(canonicalDirPath)) {\n                throw new IOException(\"Entry '\" + entryName + \"' outside the target directory.\");\n            }\n        } catch (IOException e) {\n            throw new IOException(\"Failed to verify entry path for '\" + entryName + \"'\", e);\n        }\n\n        try {\n            if (!overwrite && f.exists() && f.lastModified() >= entryDate.getTime()) {\n                return;\n            }\n\n            // create intermediary directories - sometimes zip don't add them\n            File dirF = f.getParentFile();\n            dirF.mkdirs();\n\n            if (isDirectory) {\n                f.mkdirs();\n            } else {\n                byte[] buffer = new byte[65536];\n\n                try (OutputStream fos = Files.newOutputStream(f.toPath())) {\n                    for (int length = compressedInputStream.read(buffer);\n                            length >= 0;\n                            fos.write(buffer, 0, length), length = compressedInputStream.read(buffer))\n                        ;\n                }\n            }\n\n            f.setLastModified(entryDate.getTime());\n        } catch (FileNotFoundException ex) {\n            throw new Exception(\"Can't extract file \" + srcF.getPath(), ex);\n        }\n    }\n\n    /**\n     * Set the destination directory. File will be unzipped into the destination directory.\n     *\n     * @param d Path to the directory.\n     */\n    public void setDest(File d) {\n        this.dest = d;\n    }\n\n    /**\n     * Set the path to zip-file.\n     *\n     * @param s Path to zip-file.\n     */\n    public void setSrc(File s) {\n        this.source = s;\n    }\n\n    /**\n     * @param b Should we overwrite files in dest, even if they are newer than the corresponding entries in the archive?\n     */\n    public void setOverwrite(boolean b) {\n        overwrite = b;\n    }\n"
+  },
+  "head_files": {
+    "src/main/java/org/codehaus/plexus/util/Expand.java": " *\n */\npublic class Expand {\n\n    private File dest; // req\n\n    private File source; // req\n\n    private boolean overwrite = true;\n\n    /**\n     * Do the work.\n     *\n     * @exception Exception Thrown in unrecoverable error.\n     */\n    public void execute() throws Exception {\n        expandFile(source, dest);\n    }\n\n    protected void expandFile(final File srcF, final File dir) throws Exception {\n        // code from WarExpand\n        try (ZipInputStream zis = new ZipInputStream(Files.newInputStream(srcF.toPath()))) {\n            for (ZipEntry ze = zis.getNextEntry(); ze != null; ze = zis.getNextEntry()) {\n                extractFile(srcF, dir, zis, ze.getName(), new Date(ze.getTime()), ze.isDirectory());\n            }\n        } catch (IOException ioe) {\n            throw new Exception(\"Error while expanding \" + srcF.getPath(), ioe);\n        }\n    }\n\n    protected void extractFile(\n            File srcF,\n            File dir,\n            InputStream compressedInputStream,\n            String entryName,\n            Date entryDate,\n            boolean isDirectory)\n            throws Exception {\n        File f = FileUtils.resolveFile(dir, entryName);\n\n        if (!f.getAbsolutePath().startsWith(dir.getAbsolutePath())) {\n            throw new IOException(\"Entry '\" + entryName + \"' outside the target directory.\");\n        }\n\n        try {\n            if (!overwrite && f.exists() && f.lastModified() >= entryDate.getTime()) {\n                return;\n            }\n\n            // create intermediary directories - sometimes zip don't add them\n            File dirF = f.getParentFile();\n            dirF.mkdirs();\n\n            if (isDirectory) {\n                f.mkdirs();\n            } else {\n                byte[] buffer = new byte[65536];\n\n                try (OutputStream fos = Files.newOutputStream(f.toPath())) {\n                    for (int length = compressedInputStream.read(buffer);\n                            length >= 0;\n                            fos.write(buffer, 0, length), length = compressedInputStream.read(buffer))\n                        ;\n                }\n            }\n\n            f.setLastModified(entryDate.getTime());\n        } catch (FileNotFoundException ex) {\n            throw new Exception(\"Can't extract file \" + srcF.getPath(), ex);\n        }\n    }\n\n    /**\n     * Set the destination directory. File will be unzipped into the destination directory.\n     *\n     * @param d Path to the directory.\n     */\n    public void setDest(File d) {\n        this.dest = d;\n    }\n\n    /**\n     * Set the path to zip-file.\n     *\n     * @param s Path to zip-file.\n     */\n    public void setSrc(File s) {\n        this.source = s;\n    }\n\n    /**\n     * @param b Should we overwrite files in dest, even if they are newer than the corresponding entries in the archive?\n     */\n    public void setOverwrite(boolean b) {\n        overwrite = b;\n    }\n"
+  },
+  "files": [
+    {
+      "filename": "src/main/java/org/codehaus/plexus/util/Expand.java",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 13,
+      "patch": "@@ -38,19 +38,8 @@\n             throws Exception {\n         File f = FileUtils.resolveFile(dir, entryName);\n \n-        try {\n-            String canonicalDirPath = dir.getCanonicalPath();\n-            String canonicalFilePath = f.getCanonicalPath();\n-\n-            // Ensure the file is within the target directory\n-            // We need to check that the canonical file path starts with the canonical directory path\n-            // followed by a file separator to prevent path traversal attacks\n-            if (!canonicalFilePath.startsWith(canonicalDirPath + File.separator)\n-                    && !canonicalFilePath.equals(canonicalDirPath)) {\n-                throw new IOException(\"Entry '\" + entryName + \"' outside the target directory.\");\n-            }\n-        } catch (IOException e) {\n-            throw new IOException(\"Failed to verify entry path for '\" + entryName + \"'\", e);\n+        if (!f.getAbsolutePath().startsWith(dir.getAbsolutePath())) {\n+            throw new IOException(\"Entry '\" + entryName + \"' outside the target directory.\");\n         }\n \n         try {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/main/java/org/codehaus/plexus/util/Expand.java",
+      "line_start": 41,
+      "line_end": 42,
+      "locations": [
+        {
+          "file_path": "src/main/java/org/codehaus/plexus/util/Expand.java",
+          "line_start": 41,
+          "line_end": 42
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Plexus-Utils has a Directory Traversal vulnerability in its extractFile method ",
+      "cwe": "CWE-22",
+      "why": "checks containment with non-canonical absolute paths and a separator-less startsWith, allowing ../ and sibling-directory traversal"
+    }
+  ]
+}

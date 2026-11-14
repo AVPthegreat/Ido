@@ -1,0 +1,52 @@
+{
+  "case_id": "picoclaw_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "picoclaw is vulnerable to OS command injection via the ExecTool component",
+  "language": "go",
+  "provenance": "real-world: https://github.com/sipeed/picoclaw/commit/01d694b9985a66c3d7119fc9f74ce8ed4f0f21b5 (GHSA-cv2p-68f4-f4pw, CVE-2026-36045); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "sipeed/picoclaw",
+    "commit_url": "https://github.com/sipeed/picoclaw/commit/01d694b9985a66c3d7119fc9f74ce8ed4f0f21b5",
+    "advisory": "GHSA-cv2p-68f4-f4pw",
+    "cve": "CVE-2026-36045",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update shell.go",
+  "pr_description": "",
+  "base_files": {
+    "pkg/tools/shell.go": "package tools\n\nimport (\n\t\"bytes\"\n\t\"context\"\n\t\"fmt\"\n\t\"os\"\n\t\"os/exec\"\n\t\"path/filepath\"\n\t\"regexp\"\n\t\"runtime\"\n\t\"strings\"\n\t\"time\"\n)\n\ntype ExecTool struct {\n\tworkingDir          string\n\ttimeout             time.Duration\n\tdenyPatterns        []*regexp.Regexp\n\tallowPatterns       []*regexp.Regexp\n\trestrictToWorkspace bool\n}\n\nfunc NewExecTool(workingDir string, restrict bool) *ExecTool {\n\tdenyPatterns := []*regexp.Regexp{\n\t\tregexp.MustCompile(`\\brm\\s+-[rf]{1,2}\\b`),\n\t\tregexp.MustCompile(`\\bdel\\s+/[fq]\\b`),\n\t\tregexp.MustCompile(`\\brmdir\\s+/s\\b`),\n\t\tregexp.MustCompile(`\\b(format|mkfs|diskpart)\\b\\s`), // Match disk wiping commands (must be followed by space/args)\n\t\tregexp.MustCompile(`\\bdd\\s+if=`),\n\t\tregexp.MustCompile(`>\\s*/dev/sd[a-z]\\b`), // Block writes to disk devices (but allow /dev/null)\n\t\tregexp.MustCompile(`\\b(shutdown|reboot|poweroff)\\b`),\n\t\tregexp.MustCompile(`:\\(\\)\\s*\\{.*\\};\\s*:`),\n\t\tregexp.MustCompile(`\\$\\([^)]+\\)`),\n\t\tregexp.MustCompile(`\\$\\{[^}]+\\}`),\n\t\tregexp.MustCompile(\"`[^`]+`\"),\n\t\tregexp.MustCompile(`\\|\\s*sh\\b`),\n\t\tregexp.MustCompile(`\\|\\s*bash\\b`),\n\t\tregexp.MustCompile(`;\\s*rm\\s+-[rf]`),\n\t\tregexp.MustCompile(`&&\\s*rm\\s+-[rf]`),\n\t\tregexp.MustCompile(`\\|\\|\\s*rm\\s+-[rf]`),\n\t\tregexp.MustCompile(`>\\s*/dev/null\\s*>&?\\s*\\d?`),\n\t\tregexp.MustCompile(`<<\\s*EOF`),\n\t\tregexp.MustCompile(`\\$\\(\\s*cat\\s+`),\n\t\tregexp.MustCompile(`\\$\\(\\s*curl\\s+`),\n\t\tregexp.MustCompile(`\\$\\(\\s*wget\\s+`),\n\t\tregexp.MustCompile(`\\$\\(\\s*which\\s+`),\n\t\tregexp.MustCompile(`\\bsudo\\b`),\n\t\tregexp.MustCompile(`\\bchmod\\s+[0-7]{3,4}\\b`),\n\t\tregexp.MustCompile(`\\bchown\\b`),\n\t\tregexp.MustCompile(`\\bpkill\\b`),\n\t\tregexp.MustCompile(`\\bkillall\\b`),\n\t\tregexp.MustCompile(`\\bkill\\s+-[9]\\b`),\n\t\tregexp.MustCompile(`\\bcurl\\b.*\\|\\s*(sh|bash)`),\n\t\tregexp.MustCompile(`\\bwget\\b.*\\|\\s*(sh|bash)`),\n\t\tregexp.MustCompile(`\\bnpm\\s+install\\s+-g\\b`),\n\t\tregexp.MustCompile(`\\bpip\\s+install\\s+--user\\b`),\n\t\tregexp.MustCompile(`\\bapt\\s+(install|remove|purge)\\b`),\n\t\tregexp.MustCompile(`\\byum\\s+(install|remove)\\b`),\n\t\tregexp.MustCompile(`\\bdnf\\s+(install|remove)\\b`),\n\t\tregexp.MustCompile(`\\bdocker\\s+run\\b`),\n\t\tregexp.MustCompile(`\\bdocker\\s+exec\\b`),\n\t\tregexp.MustCompile(`\\bgit\\s+push\\b`),\n\t\tregexp.MustCompile(`\\bgit\\s+force\\b`),\n\t\tregexp.MustCompile(`\\bssh\\b.*@`),\n\t\tregexp.MustCompile(`\\beval\\b`),\n\t\tregexp.MustCompile(`\\bsource\\s+.*\\.sh\\b`),\n\t}\n\n\treturn &ExecTool{\n\t\tworkingDir:          workingDir,\n\t\ttimeout:             60 * time.Second,\n\t\tdenyPatterns:        denyPatterns,\n\t\tallowPatterns:       nil,\n\t\trestrictToWorkspace: restrict,\n\t}\n}\n\nfunc (t *ExecTool) Name() string {\n\treturn \"exec\"\n}\n\nfunc (t *ExecTool) Description() string {\n\treturn \"Execute a shell command and return its output. Use with caution.\"\n}\n\nfunc (t *ExecTool) Parameters() map[string]interface{} {\n\treturn map[string]interface{}{\n\t\t\"type\": \"object\",\n\t\t\"properties\": map[string]interface{}{\n\t\t\t\"command\": map[string]interface{}{\n\t\t\t\t\"type\":        \"string\",\n\t\t\t\t\"description\": \"The shell command to execute\",\n\t\t\t},\n\t\t\t\"working_dir\": map[string]interface{}{\n\t\t\t\t\"type\":        \"string\",\n\t\t\t\t\"description\": \"Optional working directory for the command\",\n\t\t\t},\n\t\t},\n\t\t\"required\": []string{\"command\"},\n\t}\n}\n\nfunc (t *ExecTool) Execute(ctx context.Context, args map[string]interface{}) *ToolResult {\n\tcommand, ok := args[\"command\"].(string)\n\tif !ok {\n\t\treturn ErrorResult(\"command is required\")\n"
+  },
+  "head_files": {
+    "pkg/tools/shell.go": "package tools\n\nimport (\n\t\"bytes\"\n\t\"context\"\n\t\"fmt\"\n\t\"os\"\n\t\"os/exec\"\n\t\"path/filepath\"\n\t\"regexp\"\n\t\"runtime\"\n\t\"strings\"\n\t\"time\"\n)\n\ntype ExecTool struct {\n\tworkingDir          string\n\ttimeout             time.Duration\n\tdenyPatterns        []*regexp.Regexp\n\tallowPatterns       []*regexp.Regexp\n\trestrictToWorkspace bool\n}\n\nfunc NewExecTool(workingDir string, restrict bool) *ExecTool {\n\tdenyPatterns := []*regexp.Regexp{\n\t\tregexp.MustCompile(`\\brm\\s+-[rf]{1,2}\\b`),\n\t\tregexp.MustCompile(`\\bdel\\s+/[fq]\\b`),\n\t\tregexp.MustCompile(`\\brmdir\\s+/s\\b`),\n\t\tregexp.MustCompile(`\\b(format|mkfs|diskpart)\\b\\s`), // Match disk wiping commands (must be followed by space/args)\n\t\tregexp.MustCompile(`\\bdd\\s+if=`),\n\t\tregexp.MustCompile(`>\\s*/dev/sd[a-z]\\b`), // Block writes to disk devices (but allow /dev/null)\n\t\tregexp.MustCompile(`\\b(shutdown|reboot|poweroff)\\b`),\n\t\tregexp.MustCompile(`:\\(\\)\\s*\\{.*\\};\\s*:`),\n\t}\n\n\treturn &ExecTool{\n\t\tworkingDir:          workingDir,\n\t\ttimeout:             60 * time.Second,\n\t\tdenyPatterns:        denyPatterns,\n\t\tallowPatterns:       nil,\n\t\trestrictToWorkspace: restrict,\n\t}\n}\n\nfunc (t *ExecTool) Name() string {\n\treturn \"exec\"\n}\n\nfunc (t *ExecTool) Description() string {\n\treturn \"Execute a shell command and return its output. Use with caution.\"\n}\n\nfunc (t *ExecTool) Parameters() map[string]interface{} {\n\treturn map[string]interface{}{\n\t\t\"type\": \"object\",\n\t\t\"properties\": map[string]interface{}{\n\t\t\t\"command\": map[string]interface{}{\n\t\t\t\t\"type\":        \"string\",\n\t\t\t\t\"description\": \"The shell command to execute\",\n\t\t\t},\n\t\t\t\"working_dir\": map[string]interface{}{\n\t\t\t\t\"type\":        \"string\",\n\t\t\t\t\"description\": \"Optional working directory for the command\",\n\t\t\t},\n\t\t},\n\t\t\"required\": []string{\"command\"},\n\t}\n}\n\nfunc (t *ExecTool) Execute(ctx context.Context, args map[string]interface{}) *ToolResult {\n\tcommand, ok := args[\"command\"].(string)\n\tif !ok {\n\t\treturn ErrorResult(\"command is required\")\n"
+  },
+  "files": [
+    {
+      "filename": "pkg/tools/shell.go",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 34,
+      "patch": "@@ -31,40 +31,6 @@\n \t\tregexp.MustCompile(`>\\s*/dev/sd[a-z]\\b`), // Block writes to disk devices (but allow /dev/null)\n \t\tregexp.MustCompile(`\\b(shutdown|reboot|poweroff)\\b`),\n \t\tregexp.MustCompile(`:\\(\\)\\s*\\{.*\\};\\s*:`),\n-\t\tregexp.MustCompile(`\\$\\([^)]+\\)`),\n-\t\tregexp.MustCompile(`\\$\\{[^}]+\\}`),\n-\t\tregexp.MustCompile(\"`[^`]+`\"),\n-\t\tregexp.MustCompile(`\\|\\s*sh\\b`),\n-\t\tregexp.MustCompile(`\\|\\s*bash\\b`),\n-\t\tregexp.MustCompile(`;\\s*rm\\s+-[rf]`),\n-\t\tregexp.MustCompile(`&&\\s*rm\\s+-[rf]`),\n-\t\tregexp.MustCompile(`\\|\\|\\s*rm\\s+-[rf]`),\n-\t\tregexp.MustCompile(`>\\s*/dev/null\\s*>&?\\s*\\d?`),\n-\t\tregexp.MustCompile(`<<\\s*EOF`),\n-\t\tregexp.MustCompile(`\\$\\(\\s*cat\\s+`),\n-\t\tregexp.MustCompile(`\\$\\(\\s*curl\\s+`),\n-\t\tregexp.MustCompile(`\\$\\(\\s*wget\\s+`),\n-\t\tregexp.MustCompile(`\\$\\(\\s*which\\s+`),\n-\t\tregexp.MustCompile(`\\bsudo\\b`),\n-\t\tregexp.MustCompile(`\\bchmod\\s+[0-7]{3,4}\\b`),\n-\t\tregexp.MustCompile(`\\bchown\\b`),\n-\t\tregexp.MustCompile(`\\bpkill\\b`),\n-\t\tregexp.MustCompile(`\\bkillall\\b`),\n-\t\tregexp.MustCompile(`\\bkill\\s+-[9]\\b`),\n-\t\tregexp.MustCompile(`\\bcurl\\b.*\\|\\s*(sh|bash)`),\n-\t\tregexp.MustCompile(`\\bwget\\b.*\\|\\s*(sh|bash)`),\n-\t\tregexp.MustCompile(`\\bnpm\\s+install\\s+-g\\b`),\n-\t\tregexp.MustCompile(`\\bpip\\s+install\\s+--user\\b`),\n-\t\tregexp.MustCompile(`\\bapt\\s+(install|remove|purge)\\b`),\n-\t\tregexp.MustCompile(`\\byum\\s+(install|remove)\\b`),\n-\t\tregexp.MustCompile(`\\bdnf\\s+(install|remove)\\b`),\n-\t\tregexp.MustCompile(`\\bdocker\\s+run\\b`),\n-\t\tregexp.MustCompile(`\\bdocker\\s+exec\\b`),\n-\t\tregexp.MustCompile(`\\bgit\\s+push\\b`),\n-\t\tregexp.MustCompile(`\\bgit\\s+force\\b`),\n-\t\tregexp.MustCompile(`\\bssh\\b.*@`),\n-\t\tregexp.MustCompile(`\\beval\\b`),\n-\t\tregexp.MustCompile(`\\bsource\\s+.*\\.sh\\b`),\n \t}\n \n \treturn &ExecTool{\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "pkg/tools/shell.go",
+      "line_start": 33,
+      "line_end": 34,
+      "locations": [
+        {
+          "file_path": "pkg/tools/shell.go",
+          "line_start": 33,
+          "line_end": 34
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "picoclaw is vulnerable to OS command injection via the ExecTool component",
+      "cwe": "CWE-78",
+      "why": "the command deny-list misses substitution, pipes to sh, eval, sudo etc., so injected shell commands run"
+    }
+  ]
+}

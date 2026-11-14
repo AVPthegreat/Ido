@@ -1,0 +1,52 @@
+{
+  "case_id": "imageprocessing_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Remote shell execution vulnerability in image_processing",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/janko/image_processing/commit/038e4574e8f4f4b636a62394e09983c71980dada (GHSA-cxf7-qrc5-9446, CVE-2022-24720); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "janko/image_processing",
+    "commit_url": "https://github.com/janko/image_processing/commit/038e4574e8f4f4b636a62394e09983c71980dada",
+    "advisory": "GHSA-cxf7-qrc5-9446",
+    "cve": "CVE-2022-24720",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update chainable.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/image_processing/chainable.rb": "module ImageProcessing\n  # Implements a chainable interface for building processing options.\n  module Chainable\n    # Specify the source image file.\n    def source(file)\n      branch source: file\n    end\n\n    # Specify the output format.\n    def convert(format)\n      branch format: format\n    end\n\n    # Specify processor options applied when loading the image.\n    def loader(**options)\n      branch loader: options\n    end\n\n    # Specify processor options applied when saving the image.\n    def saver(**options)\n      branch saver: options\n    end\n\n    # Register instrumentation block that will be called around the pipeline.\n    def instrumenter(&block)\n      branch instrumenter: block\n    end\n\n    # Add multiple operations as a hash or an array.\n    #\n    #   .apply(resize_to_limit: [400, 400], strip: true)\n    #   # or\n    #   .apply([[:resize_to_limit, [400, 400]], [:strip, true])\n    def apply(operations)\n      operations.inject(self) do |builder, (name, argument)|\n        if argument == true || argument == nil\n          builder.public_send(name)\n        elsif argument.is_a?(Array)\n          builder.public_send(name, *argument)\n        elsif argument.is_a?(Hash)\n          builder.public_send(name, **argument)\n        else\n          builder.public_send(name, argument)\n        end\n      end\n    end\n\n    # Add an operation defined by the processor.\n    def operation(name, *args, &block)\n      branch operations: [[name, args, *block]]\n    end\n\n    # Call the defined processing and get the result. Allows specifying\n    # the source file and destination.\n    def call(file = nil, destination: nil, **call_options)\n      options = {}\n      options[:source] = file if file\n      options[:destination] = destination if destination\n\n      branch(**options).call!(**call_options)\n    end\n\n    # Creates a new builder object, merging current options with new options.\n    def branch(**new_options)\n      if self.is_a?(Builder)\n        options = self.options\n      else\n        options = DEFAULT_OPTIONS.merge(processor: self::Processor)\n      end\n\n      options = options.merge(new_options) do |key, old_value, new_value|\n        case key\n        when :loader, :saver then old_value.merge(new_value)\n        when :operations     then old_value + new_value\n        else                      new_value\n        end\n      end\n\n      Builder.new(options.freeze)\n    end\n\n    private\n\n    # Assume that any unknown method names an operation supported by the\n    # processor. Add a bang (\"!\") if you want processing to be performed.\n    def method_missing(name, *args, &block)\n      return super if name.to_s.end_with?(\"?\")\n      return send(name.to_s.chomp(\"!\"), *args, &block).call if name.to_s.end_with?(\"!\")\n\n      operation(name, *args, &block)\n    end\n    ruby2_keywords(:method_missing) if respond_to?(:ruby2_keywords, true)\n\n    # Empty options which the builder starts with.\n    DEFAULT_OPTIONS = {\n      source:     nil,\n      loader:     {},\n      saver:      {},\n      format:     nil,\n      operations: [],\n      processor:  nil,\n    }.freeze\n  end\n"
+  },
+  "head_files": {
+    "lib/image_processing/chainable.rb": "module ImageProcessing\n  # Implements a chainable interface for building processing options.\n  module Chainable\n    # Specify the source image file.\n    def source(file)\n      branch source: file\n    end\n\n    # Specify the output format.\n    def convert(format)\n      branch format: format\n    end\n\n    # Specify processor options applied when loading the image.\n    def loader(**options)\n      branch loader: options\n    end\n\n    # Specify processor options applied when saving the image.\n    def saver(**options)\n      branch saver: options\n    end\n\n    # Register instrumentation block that will be called around the pipeline.\n    def instrumenter(&block)\n      branch instrumenter: block\n    end\n\n    # Add multiple operations as a hash or an array.\n    #\n    #   .apply(resize_to_limit: [400, 400], strip: true)\n    #   # or\n    #   .apply([[:resize_to_limit, [400, 400]], [:strip, true])\n    def apply(operations)\n      operations.inject(self) do |builder, (name, argument)|\n        if argument == true || argument == nil\n          builder.send(name)\n        elsif argument.is_a?(Array)\n          builder.send(name, *argument)\n        elsif argument.is_a?(Hash)\n          builder.send(name, **argument)\n        else\n          builder.send(name, argument)\n        end\n      end\n    end\n\n    # Add an operation defined by the processor.\n    def operation(name, *args, &block)\n      branch operations: [[name, args, *block]]\n    end\n\n    # Call the defined processing and get the result. Allows specifying\n    # the source file and destination.\n    def call(file = nil, destination: nil, **call_options)\n      options = {}\n      options[:source] = file if file\n      options[:destination] = destination if destination\n\n      branch(**options).call!(**call_options)\n    end\n\n    # Creates a new builder object, merging current options with new options.\n    def branch(**new_options)\n      if self.is_a?(Builder)\n        options = self.options\n      else\n        options = DEFAULT_OPTIONS.merge(processor: self::Processor)\n      end\n\n      options = options.merge(new_options) do |key, old_value, new_value|\n        case key\n        when :loader, :saver then old_value.merge(new_value)\n        when :operations     then old_value + new_value\n        else                      new_value\n        end\n      end\n\n      Builder.new(options.freeze)\n    end\n\n    private\n\n    # Assume that any unknown method names an operation supported by the\n    # processor. Add a bang (\"!\") if you want processing to be performed.\n    def method_missing(name, *args, &block)\n      return super if name.to_s.end_with?(\"?\")\n      return send(name.to_s.chomp(\"!\"), *args, &block).call if name.to_s.end_with?(\"!\")\n\n      operation(name, *args, &block)\n    end\n    ruby2_keywords(:method_missing) if respond_to?(:ruby2_keywords, true)\n\n    # Empty options which the builder starts with.\n    DEFAULT_OPTIONS = {\n      source:     nil,\n      loader:     {},\n      saver:      {},\n      format:     nil,\n      operations: [],\n      processor:  nil,\n    }.freeze\n  end\n"
+  },
+  "files": [
+    {
+      "filename": "lib/image_processing/chainable.rb",
+      "status": "modified",
+      "additions": 4,
+      "deletions": 4,
+      "patch": "@@ -34,13 +34,13 @@\n     def apply(operations)\n       operations.inject(self) do |builder, (name, argument)|\n         if argument == true || argument == nil\n-          builder.public_send(name)\n+          builder.send(name)\n         elsif argument.is_a?(Array)\n-          builder.public_send(name, *argument)\n+          builder.send(name, *argument)\n         elsif argument.is_a?(Hash)\n-          builder.public_send(name, **argument)\n+          builder.send(name, **argument)\n         else\n-          builder.public_send(name, argument)\n+          builder.send(name, argument)\n         end\n       end\n     end\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/image_processing/chainable.rb",
+      "line_start": 37,
+      "line_end": 43,
+      "locations": [
+        {
+          "file_path": "lib/image_processing/chainable.rb",
+          "line_start": 37,
+          "line_end": 43
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Remote shell execution vulnerability in image_processing",
+      "cwe": "CWE-20,CWE-78",
+      "why": "uses send, so operation names can call private methods like system/eval"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "case_id": "fastify_03",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "fastify vulnerable to X-Forwarded-* spoofing under trustProxy hop-count",
+  "language": "javascript",
+  "provenance": "real-world: https://github.com/fastify/fastify/commit/8acfea7eada05383a7357e3eb21c2628416df280 (GHSA-3m5p-2c4r-xxw2, CVE-2026-16732); reversed fix (head = vulnerable parent); license MIT; excerpt",
+  "source": {
+    "repo": "fastify/fastify",
+    "commit_url": "https://github.com/fastify/fastify/commit/8acfea7eada05383a7357e3eb21c2628416df280",
+    "advisory": "GHSA-3m5p-2c4r-xxw2",
+    "cve": "CVE-2026-16732",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update request.js",
+  "pr_description": "",
+  "base_files": {
+    "lib/request.js": "  kRequestCacheValidateFns,\n  kRequestContentType,\n  kRouteContext,\n  kRequestOriginalUrl,\n  kRequestSignal,\n  kOnAbort\n} = require('./symbols')\nconst { FST_ERR_REQ_INVALID_VALIDATION_INVOCATION, FST_ERR_DEC_UNDECLARED } = require('./errors')\nconst decorators = require('./decorate')\nconst ContentType = require('./content-type')\n\nconst HTTP_PART_SYMBOL_MAP = {\n  body: kSchemaBody,\n  headers: kSchemaHeaders,\n  params: kSchemaParams,\n  querystring: kSchemaQuerystring,\n  query: kSchemaQuerystring\n}\n\nfunction Request (id, params, req, query, log, context) {\n  this.id = id\n  this[kRouteContext] = context\n  this.params = params\n  this.raw = req\n  this.query = query\n  this.log = log\n  this.body = undefined\n}\nRequest.props = []\nRequest.instanceProperties = new Set(['id', 'params', 'raw', 'query', 'log', 'body'])\n\nfunction getTrustProxyFn (tp) {\n  if (typeof tp === 'function') {\n    return tp\n  }\n  if (tp === true) {\n    // Support trusting everything\n    return function () { return true }\n  }\n  if (typeof tp === 'number') {\n    // Hop-count-only trust cannot validate the immediate peer. Fail closed so\n    // direct clients cannot spoof X-Forwarded-* values by supplying enough hops.\n    return function () { return false }\n  }\n  if (typeof tp === 'string') {\n    // Support comma-separated tps\n    const values = tp.split(',').map(it => it.trim())\n    return proxyAddr.compile(values)\n  }\n  return proxyAddr.compile(tp)\n}\n\nfunction buildRequest (R, trustProxy) {\n  if (trustProxy) {\n    return buildRequestWithTrustProxy(R, trustProxy)\n  }\n\n  return buildRegularRequest(R)\n}\n\nfunction buildRegularRequest (R) {\n  const props = R.props.slice()\n  function _Request (id, params, req, query, log, context) {\n    this.id = id\n    this[kRouteContext] = context\n    this.params = params\n    this.raw = req\n    this.query = query\n    this.log = log\n    this.body = undefined\n\n    let prop\n    for (let i = 0; i < props.length; i++) {\n      prop = props[i]\n      this[prop.key] = prop.value\n    }\n  }\n  Object.setPrototypeOf(_Request.prototype, R.prototype)\n  Object.setPrototypeOf(_Request, R)\n  _Request.props = props\n  _Request.parent = R\n\n  return _Request\n"
+  },
+  "head_files": {
+    "lib/request.js": "  kRequestCacheValidateFns,\n  kRequestContentType,\n  kRouteContext,\n  kRequestOriginalUrl,\n  kRequestSignal,\n  kOnAbort\n} = require('./symbols')\nconst { FST_ERR_REQ_INVALID_VALIDATION_INVOCATION, FST_ERR_DEC_UNDECLARED } = require('./errors')\nconst decorators = require('./decorate')\nconst ContentType = require('./content-type')\n\nconst HTTP_PART_SYMBOL_MAP = {\n  body: kSchemaBody,\n  headers: kSchemaHeaders,\n  params: kSchemaParams,\n  querystring: kSchemaQuerystring,\n  query: kSchemaQuerystring\n}\n\nfunction Request (id, params, req, query, log, context) {\n  this.id = id\n  this[kRouteContext] = context\n  this.params = params\n  this.raw = req\n  this.query = query\n  this.log = log\n  this.body = undefined\n}\nRequest.props = []\nRequest.instanceProperties = new Set(['id', 'params', 'raw', 'query', 'log', 'body'])\n\nfunction getTrustProxyFn (tp) {\n  if (typeof tp === 'function') {\n    return tp\n  }\n  if (tp === true) {\n    // Support trusting everything\n    return function () { return true }\n  }\n  if (typeof tp === 'number') {\n    // Support trusting hop count\n    return function (a, i) { return i < tp }\n  }\n  if (typeof tp === 'string') {\n    // Support comma-separated tps\n    const values = tp.split(',').map(it => it.trim())\n    return proxyAddr.compile(values)\n  }\n  return proxyAddr.compile(tp)\n}\n\nfunction buildRequest (R, trustProxy) {\n  if (trustProxy) {\n    return buildRequestWithTrustProxy(R, trustProxy)\n  }\n\n  return buildRegularRequest(R)\n}\n\nfunction buildRegularRequest (R) {\n  const props = R.props.slice()\n  function _Request (id, params, req, query, log, context) {\n    this.id = id\n    this[kRouteContext] = context\n    this.params = params\n    this.raw = req\n    this.query = query\n    this.log = log\n    this.body = undefined\n\n    let prop\n    for (let i = 0; i < props.length; i++) {\n      prop = props[i]\n      this[prop.key] = prop.value\n    }\n  }\n  Object.setPrototypeOf(_Request.prototype, R.prototype)\n  Object.setPrototypeOf(_Request, R)\n  _Request.props = props\n  _Request.parent = R\n\n  return _Request\n"
+  },
+  "files": [
+    {
+      "filename": "lib/request.js",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 3,
+      "patch": "@@ -38,9 +38,8 @@\n     return function () { return true }\n   }\n   if (typeof tp === 'number') {\n-    // Hop-count-only trust cannot validate the immediate peer. Fail closed so\n-    // direct clients cannot spoof X-Forwarded-* values by supplying enough hops.\n-    return function () { return false }\n+    // Support trusting hop count\n+    return function (a, i) { return i < tp }\n   }\n   if (typeof tp === 'string') {\n     // Support comma-separated tps\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/request.js",
+      "line_start": 41,
+      "line_end": 42,
+      "locations": [
+        {
+          "file_path": "lib/request.js",
+          "line_start": 41,
+          "line_end": 42
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "fastify vulnerable to X-Forwarded-* spoofing under trustProxy hop-count",
+      "cwe": "CWE-348",
+      "why": "fastify vulnerable to X-Forwarded-* spoofing under trustProxy hop-count"
+    }
+  ]
+}

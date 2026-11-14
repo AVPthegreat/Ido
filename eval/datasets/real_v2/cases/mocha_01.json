@@ -1,0 +1,53 @@
+{
+  "case_id": "mocha_01",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "Fixes #4665. make \"-r <dir>\" work with new import-first loading",
+  "language": "javascript",
+  "provenance": "real-world: https://github.com/mochajs/mocha/commit/21cda3e0892f840bb2e86b24958959a85bb5bc64 (bug-fix PR https://github.com/mochajs/mocha/pull/4668); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "mochajs/mocha",
+    "commit_url": "https://github.com/mochajs/mocha/commit/21cda3e0892f840bb2e86b24958959a85bb5bc64",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/mochajs/mocha/pull/4668"
+  },
+  "pr_title": "Update esm-utils.js",
+  "pr_description": "",
+  "base_files": {
+    "lib/esm-utils.js": "      // so we add the file location to the error.\n      // This `if` should be removed once Node.js fixes the problem.\n      if (\n        err instanceof SyntaxError &&\n        err.message &&\n        err.stack &&\n        !err.stack.includes(file)\n      ) {\n        const newErrorWithFilename = new SyntaxError(err.message);\n        newErrorWithFilename.stack = err.stack.replace(\n          /^SyntaxError/,\n          `SyntaxError[ @${file} ]`\n        );\n        throw newErrorWithFilename;\n      }\n      throw err;\n    }\n  }\n  return import(file);\n};\n\nconst hasStableEsmImplementation = (() => {\n  const [major, minor] = process.version.split('.');\n  // ESM is stable from v12.22.0 onward\n  // https://nodejs.org/api/esm.html#esm_modules_ecmascript_modules\n  const majorNumber = parseInt(major.slice(1), 10);\n  const minorNumber = parseInt(minor, 10);\n  return majorNumber > 12 || (majorNumber === 12 && minorNumber >= 22);\n})();\n\nexports.requireOrImport = hasStableEsmImplementation\n  ? async file => {\n      if (path.extname(file) === '.mjs') {\n        return formattedImport(file);\n      }\n      try {\n        return dealWithExports(await formattedImport(file));\n      } catch (err) {\n        if (\n          err.code === 'ERR_MODULE_NOT_FOUND' ||\n          err.code === 'ERR_UNKNOWN_FILE_EXTENSION' ||\n          err.code === 'ERR_UNSUPPORTED_DIR_IMPORT'\n        ) {\n          return require(file);\n        } else {\n          throw err;\n        }\n      }\n    }\n  : implementationOfRequireOrImportForUnstableEsm;\n\nfunction dealWithExports(module) {\n  if (module.default) {\n    return module.default;\n  } else {\n    return {...module, default: undefined};\n  }\n}\n\nexports.loadFilesAsync = async (files, preLoadFunc, postLoadFunc) => {\n  for (const file of files) {\n    preLoadFunc(file);\n    const result = await exports.requireOrImport(path.resolve(file));\n    postLoadFunc(file, result);\n  }\n};\n\n/* istanbul ignore next */\nasync function implementationOfRequireOrImportForUnstableEsm(file) {\n  if (path.extname(file) === '.mjs') {\n    return formattedImport(file);\n  }\n  // This is currently the only known way of figuring out whether a file is CJS or ESM in\n  // Node.js that doesn't necessitate calling `import` first.\n  try {\n    return require(file);\n  } catch (err) {\n    if (err.code === 'ERR_REQUIRE_ESM') {\n      return formattedImport(file);\n    } else {\n      throw err;\n    }\n"
+  },
+  "head_files": {
+    "lib/esm-utils.js": "      // so we add the file location to the error.\n      // This `if` should be removed once Node.js fixes the problem.\n      if (\n        err instanceof SyntaxError &&\n        err.message &&\n        err.stack &&\n        !err.stack.includes(file)\n      ) {\n        const newErrorWithFilename = new SyntaxError(err.message);\n        newErrorWithFilename.stack = err.stack.replace(\n          /^SyntaxError/,\n          `SyntaxError[ @${file} ]`\n        );\n        throw newErrorWithFilename;\n      }\n      throw err;\n    }\n  }\n  return import(file);\n};\n\nconst hasStableEsmImplementation = (() => {\n  const [major, minor] = process.version.split('.');\n  // ESM is stable from v12.22.0 onward\n  // https://nodejs.org/api/esm.html#esm_modules_ecmascript_modules\n  const majorNumber = parseInt(major.slice(1), 10);\n  const minorNumber = parseInt(minor, 10);\n  return majorNumber > 12 || (majorNumber === 12 && minorNumber >= 22);\n})();\n\nexports.requireOrImport = hasStableEsmImplementation\n  ? async file => {\n      if (path.extname(file) === '.mjs') {\n        return formattedImport(file);\n      }\n      try {\n        return dealWithExports(await formattedImport(file));\n      } catch (err) {\n        if (\n          err.code === 'ERR_MODULE_NOT_FOUND' ||\n          err.code === 'ERR_UNKNOWN_FILE_EXTENSION'\n        ) {\n          return require(file);\n        } else {\n          throw err;\n        }\n      }\n    }\n  : implementationOfRequireOrImportForUnstableEsm;\n\nfunction dealWithExports(module) {\n  if (module.default) {\n    return module.default;\n  } else {\n    return {...module, default: undefined};\n  }\n}\n\nexports.loadFilesAsync = async (files, preLoadFunc, postLoadFunc) => {\n  for (const file of files) {\n    preLoadFunc(file);\n    const result = await exports.requireOrImport(path.resolve(file));\n    postLoadFunc(file, result);\n  }\n};\n\n/* istanbul ignore next */\nasync function implementationOfRequireOrImportForUnstableEsm(file) {\n  if (path.extname(file) === '.mjs') {\n    return formattedImport(file);\n  }\n  // This is currently the only known way of figuring out whether a file is CJS or ESM in\n  // Node.js that doesn't necessitate calling `import` first.\n  try {\n    return require(file);\n  } catch (err) {\n    if (err.code === 'ERR_REQUIRE_ESM') {\n      return formattedImport(file);\n    } else {\n      throw err;\n    }\n"
+  },
+  "files": [
+    {
+      "filename": "lib/esm-utils.js",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 2,
+      "patch": "@@ -38,8 +38,7 @@\n       } catch (err) {\n         if (\n           err.code === 'ERR_MODULE_NOT_FOUND' ||\n-          err.code === 'ERR_UNKNOWN_FILE_EXTENSION' ||\n-          err.code === 'ERR_UNSUPPORTED_DIR_IMPORT'\n+          err.code === 'ERR_UNKNOWN_FILE_EXTENSION'\n         ) {\n           return require(file);\n         } else {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/esm-utils.js",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "lib/esm-utils.js",
+          "line_start": 41,
+          "line_end": 41
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Fixes #4665. make \"-r <dir>\" work with new import-first loading",
+      "cwe": null,
+      "why": "does not fall back to require() on ERR_UNSUPPORTED_DIR_IMPORT, so -r <dir> fails"
+    }
+  ]
+}

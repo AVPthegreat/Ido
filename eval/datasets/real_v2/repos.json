@@ -1,0 +1,899 @@
+{
+ "_note": "GitHub stargazer counts read 2026-11-13 (gh api repos/<repo>), used only to bucket project size",
+ "Automattic/mongoose": {
+  "stars": 27446,
+  "github_language": "JavaScript"
+ },
+ "AzuraCast/AzuraCast": {
+  "stars": 4098,
+  "github_language": "PHP"
+ },
+ "FasterXML/jackson-databind": {
+  "stars": 3757,
+  "github_language": "Java"
+ },
+ "Icinga/ipl-web": {
+  "stars": 2,
+  "github_language": "PHP"
+ },
+ "JSONPath-Plus/JSONPath": {
+  "stars": 1159,
+  "github_language": "JavaScript"
+ },
+ "Kludex/python-multipart": {
+  "stars": 538,
+  "github_language": "Python"
+ },
+ "OWASP/java-html-sanitizer": {
+  "stars": 958,
+  "github_language": "Java"
+ },
+ "Shopify/liquid": {
+  "stars": 11924,
+  "github_language": "Ruby"
+ },
+ "TomWright/dasel": {
+  "stars": 8072,
+  "github_language": "Go"
+ },
+ "activeadmin/activeadmin": {
+  "stars": 9711,
+  "github_language": "Ruby"
+ },
+ "aio-libs/aiohttp": {
+  "stars": 16606,
+  "github_language": "Python"
+ },
+ "alexreisner/geocoder": {
+  "stars": 6450,
+  "github_language": "Ruby"
+ },
+ "alibaba/nacos": {
+  "stars": 33522,
+  "github_language": "Java"
+ },
+ "andialbrecht/sqlparse": {
+  "stars": 4020,
+  "github_language": "Python"
+ },
+ "angular/angular-cli": {
+  "stars": 27019,
+  "github_language": "TypeScript"
+ },
+ "apache/commons-io": {
+  "stars": 1086,
+  "github_language": "Java"
+ },
+ "apache/commons-lang": {
+  "stars": 3018,
+  "github_language": "Java"
+ },
+ "apache/dubbo": {
+  "stars": 41573,
+  "github_language": "Java"
+ },
+ "apache/httpcomponents-core": {
+  "stars": 367,
+  "github_language": "Java"
+ },
+ "apache/ignite": {
+  "stars": 5089,
+  "github_language": "Java"
+ },
+ "apache/iotdb": {
+  "stars": 6436,
+  "github_language": "Java"
+ },
+ "apache/struts": {
+  "stars": 1373,
+  "github_language": "Java"
+ },
+ "apache/thrift": {
+  "stars": 10966,
+  "github_language": "C++"
+ },
+ "apache/tomcat": {
+  "stars": 8279,
+  "github_language": "Java"
+ },
+ "argoproj/argo-workflows": {
+  "stars": 17096,
+  "github_language": "Go"
+ },
+ "auth0/node-jsonwebtoken": {
+  "stars": 18183,
+  "github_language": "JavaScript"
+ },
+ "auth0/omniauth-auth0": {
+  "stars": 134,
+  "github_language": "Ruby"
+ },
+ "autolab/Autolab": {
+  "stars": 808,
+  "github_language": "Ruby"
+ },
+ "axios/axios": {
+  "stars": 109389,
+  "github_language": "JavaScript"
+ },
+ "axllent/mailpit": {
+  "stars": 10927,
+  "github_language": "Go"
+ },
+ "benoitc/gunicorn": {
+  "stars": 10729,
+  "github_language": "Python"
+ },
+ "bitcoinj/bitcoinj": {
+  "stars": 5236,
+  "github_language": "Java"
+ },
+ "bytedeco/javacv": {
+  "stars": 8352,
+  "github_language": "Java"
+ },
+ "cakephp/authentication": {
+  "stars": 118,
+  "github_language": "PHP"
+ },
+ "cakephp/cakephp": {
+  "stars": 8799,
+  "github_language": "PHP"
+ },
+ "celery/celery": {
+  "stars": 29192,
+  "github_language": "Python"
+ },
+ "chimurai/http-proxy-middleware": {
+  "stars": 11131,
+  "github_language": "TypeScript"
+ },
+ "chinabugotech/hutool": {
+  "stars": 30225,
+  "github_language": "Java"
+ },
+ "codehaus-plexus/plexus-utils": {
+  "stars": 41,
+  "github_language": "Java"
+ },
+ "codeigniter4/CodeIgniter4": {
+  "stars": 6014,
+  "github_language": "PHP"
+ },
+ "colinhacks/zod": {
+  "stars": 44324,
+  "github_language": "TypeScript"
+ },
+ "composer/composer": {
+  "stars": 29576,
+  "github_language": "PHP"
+ },
+ "craftcms/webhooks": {
+  "stars": 84,
+  "github_language": "PHP"
+ },
+ "cure53/DOMPurify": {
+  "stars": 17525,
+  "github_language": "JavaScript"
+ },
+ "dejan/espeak-ruby": {
+  "stars": 197,
+  "github_language": "Ruby"
+ },
+ "django/django": {
+  "stars": 91728,
+  "github_language": "Python"
+ },
+ "elastic/elasticsearch": {
+  "stars": 78683,
+  "github_language": "Java"
+ },
+ "emiago/sipgo": {
+  "stars": 1085,
+  "github_language": "Go"
+ },
+ "encode/django-rest-framework": {
+  "stars": 30232,
+  "github_language": "Python"
+ },
+ "encode/httpx": {
+  "stars": 15785,
+  "github_language": "Python"
+ },
+ "encode/starlette": {
+  "stars": 12718,
+  "github_language": "Python"
+ },
+ "esm-dev/esm.sh": {
+  "stars": 4194,
+  "github_language": "Go"
+ },
+ "etcd-io/etcd": {
+  "stars": 52603,
+  "github_language": "Go"
+ },
+ "expressjs/body-parser": {
+  "stars": 5502,
+  "github_language": "JavaScript"
+ },
+ "expressjs/express": {
+  "stars": 69674,
+  "github_language": "JavaScript"
+ },
+ "expressjs/multer": {
+  "stars": 12085,
+  "github_language": "JavaScript"
+ },
+ "expressjs/serve-static": {
+  "stars": 1423,
+  "github_language": "JavaScript"
+ },
+ "faisalman/ua-parser-js": {
+  "stars": 10212,
+  "github_language": "JavaScript"
+ },
+ "fastify/fastify": {
+  "stars": 37418,
+  "github_language": "JavaScript"
+ },
+ "faye/websocket-driver-ruby": {
+  "stars": 238,
+  "github_language": "Ruby"
+ },
+ "ffuf/ffuf": {
+  "stars": 17049,
+  "github_language": "Go"
+ },
+ "follow-redirects/follow-redirects": {
+  "stars": 587,
+  "github_language": "JavaScript"
+ },
+ "forgekeep/nebula-mesh": {
+  "stars": 38,
+  "github_language": "Go"
+ },
+ "geotools/geotools": {
+  "stars": 1935,
+  "github_language": "Java"
+ },
+ "getgrav/grav-plugin-api": {
+  "stars": 5,
+  "github_language": "PHP"
+ },
+ "getgrav/grav-plugin-form": {
+  "stars": 62,
+  "github_language": "PHP"
+ },
+ "getkin/kin-openapi": {
+  "stars": 3326,
+  "github_language": "Go"
+ },
+ "gin-gonic/gin": {
+  "stars": 89521,
+  "github_language": "Go"
+ },
+ "github/github-mcp-server": {
+  "stars": 34443,
+  "github_language": "Go"
+ },
+ "go-chi/chi": {
+  "stars": 23096,
+  "github_language": "Go"
+ },
+ "go-gitea/gitea": {
+  "stars": 59075,
+  "github_language": "Go"
+ },
+ "gohugoio/hugo": {
+  "stars": 90466,
+  "github_language": "Go"
+ },
+ "gomarkdown/markdown": {
+  "stars": 1742,
+  "github_language": "Go"
+ },
+ "google/gson": {
+  "stars": 24230,
+  "github_language": "Java"
+ },
+ "google/guice": {
+  "stars": 12731,
+  "github_language": "Java"
+ },
+ "goshs-labs/goshs": {
+  "stars": 1013,
+  "github_language": "Go"
+ },
+ "gotenberg/gotenberg": {
+  "stars": 13588,
+  "github_language": "Go"
+ },
+ "grafana/loki": {
+  "stars": 29153,
+  "github_language": "Go"
+ },
+ "guzzle/guzzle": {
+  "stars": 23444,
+  "github_language": "PHP"
+ },
+ "hanami/hanami": {
+  "stars": 6434,
+  "github_language": "Ruby"
+ },
+ "handlebars-lang/handlebars.js": {
+  "stars": 18692,
+  "github_language": "JavaScript"
+ },
+ "hapifhir/org.hl7.fhir.core": {
+  "stars": 206,
+  "github_language": "Java"
+ },
+ "hashicorp/consul": {
+  "stars": 30112,
+  "github_language": "Go"
+ },
+ "honojs/hono": {
+  "stars": 32943,
+  "github_language": "TypeScript"
+ },
+ "hopsoft/turbo_boost-commands": {
+  "stars": 326,
+  "github_language": "HTML"
+ },
+ "isaacs/node-tar": {
+  "stars": 923,
+  "github_language": "JavaScript"
+ },
+ "janko/image_processing": {
+  "stars": 963,
+  "github_language": "Ruby"
+ },
+ "jekyll/jekyll": {
+  "stars": 51773,
+  "github_language": "Ruby"
+ },
+ "jenkinsci/coverage-plugin": {
+  "stars": 41,
+  "github_language": "Java"
+ },
+ "jetty/jetty.project": {
+  "stars": 4098,
+  "github_language": "Java"
+ },
+ "jirutka/asciidoctor-include-ext": {
+  "stars": 9,
+  "github_language": "Ruby"
+ },
+ "jnunemaker/httparty": {
+  "stars": 5900,
+  "github_language": "Ruby"
+ },
+ "jupyter-server/jupyter_server": {
+  "stars": 570,
+  "github_language": "Python"
+ },
+ "jupyter/notebook": {
+  "stars": 13466,
+  "github_language": "Jupyter Notebook"
+ },
+ "klauspost/compress": {
+  "stars": 5724,
+  "github_language": "Go"
+ },
+ "kubeflow/pipelines": {
+  "stars": 4262,
+  "github_language": "Python"
+ },
+ "kyverno/kyverno": {
+  "stars": 8338,
+  "github_language": "Go"
+ },
+ "laravel/framework": {
+  "stars": 34999,
+  "github_language": "PHP"
+ },
+ "laravel/reverb": {
+  "stars": 1639,
+  "github_language": "PHP"
+ },
+ "lepture/mistune": {
+  "stars": 3084,
+  "github_language": "Python"
+ },
+ "lin-snow/Ech0": {
+  "stars": 2094,
+  "github_language": "Go"
+ },
+ "ljharb/qs": {
+  "stars": 8951,
+  "github_language": "JavaScript"
+ },
+ "ljharb/shell-quote": {
+  "stars": 67,
+  "github_language": "JavaScript"
+ },
+ "lodash/lodash": {
+  "stars": 61356,
+  "github_language": "JavaScript"
+ },
+ "lucasdillmann/nginx-ignition": {
+  "stars": 2143,
+  "github_language": "Go"
+ },
+ "lxc/incus": {
+  "stars": 6639,
+  "github_language": "Go"
+ },
+ "lxml/lxml": {
+  "stars": 3073,
+  "github_language": "Python"
+ },
+ "mantisbt/mantisbt": {
+  "stars": 1809,
+  "github_language": "PHP"
+ },
+ "markedjs/marked": {
+  "stars": 37303,
+  "github_language": "TypeScript"
+ },
+ "mattermost/mattermost-plugin-github": {
+  "stars": 181,
+  "github_language": "Go"
+ },
+ "microsoft/TypeScript-Website": {
+  "stars": 2562,
+  "github_language": "TypeScript"
+ },
+ "microsoft/playwright": {
+  "stars": 100106,
+  "github_language": "TypeScript"
+ },
+ "minimagick/minimagick": {
+  "stars": 2862,
+  "github_language": "Ruby"
+ },
+ "minimistjs/minimist": {
+  "stars": 664,
+  "github_language": "JavaScript"
+ },
+ "minio/minio-java": {
+  "stars": 1309,
+  "github_language": "Java"
+ },
+ "mochajs/mocha": {
+  "stars": 22912,
+  "github_language": "JavaScript"
+ },
+ "moment/moment": {
+  "stars": 47871,
+  "github_language": "JavaScript"
+ },
+ "moquette-io/moquette": {
+  "stars": 2463,
+  "github_language": "Java"
+ },
+ "mozilla/bleach": {
+  "stars": 2761,
+  "github_language": "Python"
+ },
+ "mozilla/nunjucks": {
+  "stars": 9006,
+  "github_language": "JavaScript"
+ },
+ "nedap/mysql-binuuid-rails": {
+  "stars": 60,
+  "github_language": "Ruby"
+ },
+ "netty/netty": {
+  "stars": 35067,
+  "github_language": "Java"
+ },
+ "nextcloud/server": {
+  "stars": 37511,
+  "github_language": "PHP"
+ },
+ "node-fetch/node-fetch": {
+  "stars": 8847,
+  "github_language": "JavaScript"
+ },
+ "nodejs/undici": {
+  "stars": 7739,
+  "github_language": "JavaScript"
+ },
+ "nuclio/nuclio": {
+  "stars": 5775,
+  "github_language": "Go"
+ },
+ "oauth-xx/oauth-ruby": {
+  "stars": 669,
+  "github_language": "Ruby"
+ },
+ "omnifaces/omnifaces": {
+  "stars": 314,
+  "github_language": "Java"
+ },
+ "openclaw/crabbox": {
+  "stars": 1535,
+  "github_language": "Go"
+ },
+ "opensagres/xdocreport": {
+  "stars": 1306,
+  "github_language": "Java"
+ },
+ "oras-project/oras-go": {
+  "stars": 300,
+  "github_language": "Go"
+ },
+ "osrg/gobgp": {
+  "stars": 4122,
+  "github_language": "Go"
+ },
+ "pallets/click": {
+  "stars": 17821,
+  "github_language": "Python"
+ },
+ "pallets/flask": {
+  "stars": 75112,
+  "github_language": "Python"
+ },
+ "pallets/jinja": {
+  "stars": 11816,
+  "github_language": "Python"
+ },
+ "pallets/quart": {
+  "stars": 3682,
+  "github_language": "Python"
+ },
+ "pallets/werkzeug": {
+  "stars": 6882,
+  "github_language": "Python"
+ },
+ "pandas-dev/pandas": {
+  "stars": 50512,
+  "github_language": "Python"
+ },
+ "pay-rails/pay": {
+  "stars": 2262,
+  "github_language": "Ruby"
+ },
+ "pennersr/django-allauth": {
+  "stars": 10382,
+  "github_language": "Python"
+ },
+ "perses/perses": {
+  "stars": 2528,
+  "github_language": "Go"
+ },
+ "phlex-ruby/phlex": {
+  "stars": 1532,
+  "github_language": "Ruby"
+ },
+ "phpseclib/phpseclib": {
+  "stars": 5611,
+  "github_language": "PHP"
+ },
+ "phpstan/phpstan-src": {
+  "stars": 401,
+  "github_language": "PHP"
+ },
+ "plank/laravel-mediable": {
+  "stars": 828,
+  "github_language": "PHP"
+ },
+ "pontedilana/php-weasyprint": {
+  "stars": 80,
+  "github_language": "PHP"
+ },
+ "poweradmin/poweradmin": {
+  "stars": 929,
+  "github_language": "PHP"
+ },
+ "project-zot/zot": {
+  "stars": 3004,
+  "github_language": "Go"
+ },
+ "prometheus/prometheus": {
+  "stars": 67591,
+  "github_language": "Go"
+ },
+ "protocolbuffers/protobuf": {
+  "stars": 72172,
+  "github_language": "C++"
+ },
+ "psf/requests": {
+  "stars": 54694,
+  "github_language": "Python"
+ },
+ "pterodactyl/wings": {
+  "stars": 1079,
+  "github_language": "Go"
+ },
+ "puma/puma": {
+  "stars": 7928,
+  "github_language": "Ruby"
+ },
+ "punkave/sanitize-html": {
+  "stars": 4108,
+  "github_language": "JavaScript"
+ },
+ "pydantic/pydantic": {
+  "stars": 29488,
+  "github_language": "Python"
+ },
+ "pypa/pip": {
+  "stars": 10316,
+  "github_language": "Python"
+ },
+ "pypa/setuptools": {
+  "stars": 2871,
+  "github_language": "Python"
+ },
+ "python-pillow/Pillow": {
+  "stars": 13979,
+  "github_language": "Python"
+ },
+ "qax-os/excelize": {
+  "stars": 21137,
+  "github_language": "Go"
+ },
+ "rack/rack": {
+  "stars": 5136,
+  "github_language": "Ruby"
+ },
+ "rack/rack-contrib": {
+  "stars": 1253,
+  "github_language": "Ruby"
+ },
+ "rails/actionpack-page_caching": {
+  "stars": 356,
+  "github_language": "Ruby"
+ },
+ "rails/rails": {
+  "stars": 59092,
+  "github_language": "Ruby"
+ },
+ "reactphp/http": {
+  "stars": 782,
+  "github_language": "PHP"
+ },
+ "robo-code/robocode": {
+  "stars": 818,
+  "github_language": "Java"
+ },
+ "robrichards/xmlseclibs": {
+  "stars": 415,
+  "github_language": "PHP"
+ },
+ "rsantamaria/papercrop": {
+  "stars": 201,
+  "github_language": "Ruby"
+ },
+ "rubocop/rubocop": {
+  "stars": 12928,
+  "github_language": "Ruby"
+ },
+ "ruby-concurrency/concurrent-ruby": {
+  "stars": 5836,
+  "github_language": "Ruby"
+ },
+ "ruby-git/ruby-git": {
+  "stars": 1798,
+  "github_language": "Ruby"
+ },
+ "ruby/webrick": {
+  "stars": 328,
+  "github_language": "Ruby"
+ },
+ "rubyzip/rubyzip": {
+  "stars": 1432,
+  "github_language": "Ruby"
+ },
+ "salesforce/tough-cookie": {
+  "stars": 1067,
+  "github_language": "TypeScript"
+ },
+ "samg/diffy": {
+  "stars": 1307,
+  "github_language": "Ruby"
+ },
+ "samuelcolvin/pydantic": {
+  "stars": 29488,
+  "github_language": "Python"
+ },
+ "savonrb/savon": {
+  "stars": 2084,
+  "github_language": "Ruby"
+ },
+ "scrapy/scrapy": {
+  "stars": 65368,
+  "github_language": "Python"
+ },
+ "sentriz/gonic": {
+  "stars": 2660,
+  "github_language": "Go"
+ },
+ "sequelize/sequelize": {
+  "stars": 30348,
+  "github_language": "TypeScript"
+ },
+ "shardlab/discordrb": {
+  "stars": 613,
+  "github_language": "Ruby"
+ },
+ "shopware/shopware": {
+  "stars": 3471,
+  "github_language": "PHP"
+ },
+ "sidekiq/sidekiq": {
+  "stars": 13572,
+  "github_language": "Ruby"
+ },
+ "simplesamlphp/xml-security": {
+  "stars": 3,
+  "github_language": "PHP"
+ },
+ "sipeed/picoclaw": {
+  "stars": 30132,
+  "github_language": "Go"
+ },
+ "slimphp/Slim": {
+  "stars": 12281,
+  "github_language": "PHP"
+ },
+ "smarty-php/smarty": {
+  "stars": 2351,
+  "github_language": "PHP"
+ },
+ "socketio/socket.io": {
+  "stars": 63245,
+  "github_language": "TypeScript"
+ },
+ "socketio/socket.io-parser": {
+  "stars": 139,
+  "github_language": null
+ },
+ "spf13/cobra": {
+  "stars": 44776,
+  "github_language": "Go"
+ },
+ "spinnaker/spinnaker": {
+  "stars": 9815,
+  "github_language": "Java"
+ },
+ "spree/spree": {
+  "stars": 15835,
+  "github_language": "Ruby"
+ },
+ "spree/spree_auth_devise": {
+  "stars": 137,
+  "github_language": "Ruby"
+ },
+ "spring-cloud/spring-cloud-gateway": {
+  "stars": 4921,
+  "github_language": "Java"
+ },
+ "spring-projects/spring-ai": {
+  "stars": 9643,
+  "github_language": "Java"
+ },
+ "spring-projects/spring-boot": {
+  "stars": 81911,
+  "github_language": "Java"
+ },
+ "spring-projects/spring-data-commons": {
+  "stars": 843,
+  "github_language": "Java"
+ },
+ "spring-projects/spring-framework": {
+  "stars": 60317,
+  "github_language": "Java"
+ },
+ "spring-projects/spring-hateoas": {
+  "stars": 1090,
+  "github_language": "Java"
+ },
+ "spring-projects/spring-ws": {
+  "stars": 347,
+  "github_language": "Java"
+ },
+ "sqlalchemy/mako": {
+  "stars": 463,
+  "github_language": "Python"
+ },
+ "stimulusreflex/stimulus_reflex": {
+  "stars": 2336,
+  "github_language": "Ruby"
+ },
+ "svenfuchs/safemode": {
+  "stars": 68,
+  "github_language": "Ruby"
+ },
+ "symfony/symfony": {
+  "stars": 31437,
+  "github_language": "PHP"
+ },
+ "thephpleague/commonmark": {
+  "stars": 2980,
+  "github_language": "PHP"
+ },
+ "thorsten/phpMyFAQ": {
+  "stars": 625,
+  "github_language": "PHP"
+ },
+ "tornadoweb/tornado": {
+  "stars": 22164,
+  "github_language": "Python"
+ },
+ "traefik/traefik": {
+  "stars": 65536,
+  "github_language": "Go"
+ },
+ "trpc/trpc": {
+  "stars": 40805,
+  "github_language": "TypeScript"
+ },
+ "twisted/twisted": {
+  "stars": 6002,
+  "github_language": "Python"
+ },
+ "typescript-eslint/typescript-eslint": {
+  "stars": 16468,
+  "github_language": "TypeScript"
+ },
+ "unshiftio/url-parse": {
+  "stars": 1030,
+  "github_language": "JavaScript"
+ },
+ "urllib3/urllib3": {
+  "stars": 4081,
+  "github_language": "Python"
+ },
+ "valtimo-platform/valtimo-backend-libraries": {
+  "stars": 20,
+  "github_language": "Kotlin"
+ },
+ "verbb/formie": {
+  "stars": 103,
+  "github_language": "PHP"
+ },
+ "vercel/next.js": {
+  "stars": 143507,
+  "github_language": "JavaScript"
+ },
+ "visionmedia/send": {
+  "stars": 814,
+  "github_language": "JavaScript"
+ },
+ "vitejs/vite": {
+  "stars": 83889,
+  "github_language": "TypeScript"
+ },
+ "vouch/vouch-proxy": {
+  "stars": 3289,
+  "github_language": "Go"
+ },
+ "wagtail/wagtail": {
+  "stars": 20727,
+  "github_language": "Python"
+ },
+ "webonyx/graphql-php": {
+  "stars": 4704,
+  "github_language": "PHP"
+ },
+ "webpack/webpack": {
+  "stars": 66003,
+  "github_language": "JavaScript"
+ },
+ "websockets/ws": {
+  "stars": 22830,
+  "github_language": "JavaScript"
+ },
+ "xwiki/xwiki-rendering": {
+  "stars": 83,
+  "github_language": "Java"
+ },
+ "zopefoundation/RestrictedPython": {
+  "stars": 749,
+  "github_language": "Python"
+ }
+}

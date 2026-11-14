@@ -1,0 +1,53 @@
+{
+  "case_id": "rails_02",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "Fix `:integer` attributes silently truncating 64-bit integer strings",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/rails/rails/commit/224f5b1563cc9a7da0fe69ff1ce92bb0c1c74a48 (bug-fix PR https://github.com/rails/rails/pull/59702); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "rails/rails",
+    "commit_url": "https://github.com/rails/rails/commit/224f5b1563cc9a7da0fe69ff1ce92bb0c1c74a48",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/rails/rails/pull/59702"
+  },
+  "pr_title": "Update integer.rb",
+  "pr_description": "",
+  "base_files": {
+    "activemodel/lib/active_model/type/integer.rb": "    # person.age = \"18\"\n    # person.age # => 18\n    #\n    # person.age = \"\"\n    # person.age # => nil\n    #\n    # person.age = :not_an_integer\n    # person.age # => nil (because Symbol does not define #to_i)\n    # ```\n    #\n    # Serialization also works under the same principle. Non-numeric strings are\n    # serialized as `nil`, for example.\n    #\n    # Serialization also validates that the integer can be stored using a\n    # limited number of bytes. If it cannot, an ActiveModel::RangeError will be\n    # raised. The default limit is 4 bytes, and can be customized when declaring\n    # an attribute:\n    #\n    # ```\n    # class Person\n    #   include ActiveModel::Attributes\n    #\n    #   attribute :age, :integer, limit: 6\n    # end\n    # ```\n    class Integer < Value\n      include Helpers::Immutable\n      include Helpers::Numeric\n\n      # Column storage size in bytes.\n      # 4 bytes means an integer as opposed to smallint etc.\n      DEFAULT_LIMIT = 4\n\n      def initialize(**)\n        super\n        @max = max_value\n        @min = min_value\n      end\n\n      def type\n        :integer\n      end\n\n      def deserialize(value)\n        return if value.blank?\n        value.to_i\n      end\n\n      def serialize(value)\n        case value\n        when ::Integer\n          # noop\n        when ::String\n          int = value.to_i\n          if int.zero? && value != \"0\"\n            return if non_numeric_string?(value)\n          end\n          value = int\n        else\n          value = super\n        end\n\n        if out_of_range?(value)\n          raise ActiveModel::RangeError, \"#{value} is out of range for #{self.class} with limit #{_limit} bytes\"\n        end\n\n        value\n      end\n\n      def serialize_cast_value(value) # :nodoc:\n        if out_of_range?(value)\n          raise ActiveModel::RangeError, \"#{value} is out of range for #{self.class} with limit #{_limit} bytes\"\n        end\n\n        value\n      end\n\n      def serializable?(value)\n        cast_value = cast(value)\n        return true unless out_of_range?(cast_value)\n        yield cast_value if block_given?\n        false\n      end\n\n      def init_from_schema_json(coder, references)\n        super\n        @max = max_value\n        @min = min_value\n      end\n\n      private\n        def out_of_range?(value)\n          if @max.nil?\n            @max = max_value\n            @min = min_value\n          end\n          value && (@max <= value || @min > value)\n        end\n\n        def cast_value(value)\n          case value\n          when ::Integer\n            value\n          when ::String\n            max_bytesize = max_cast_bytesize\n            str = value.bytesize > max_bytesize ? value.byteslice(0, max_bytesize) : value\n            str.to_i rescue nil\n          else\n            value.to_i rescue nil\n          end\n        end\n\n        def max_value\n          1 << (_limit * 8 - 1) # 8 bits per byte with one bit for sign\n        end\n\n        def min_value\n          -max_value\n        end\n\n        # Only the first bytes of a string are cast to bound the work done by\n        # `to_i` on long inputs. _limit defaults to 4, which can truncate\n        # 64-bit integers when no limit is set. Use 8 for casting instead.\n        def max_cast_bytesize\n          (limit || 8) * 4\n        end\n\n        def _limit\n          limit || DEFAULT_LIMIT\n        end\n    end\n  end\nend\n"
+  },
+  "head_files": {
+    "activemodel/lib/active_model/type/integer.rb": "    # person.age = \"18\"\n    # person.age # => 18\n    #\n    # person.age = \"\"\n    # person.age # => nil\n    #\n    # person.age = :not_an_integer\n    # person.age # => nil (because Symbol does not define #to_i)\n    # ```\n    #\n    # Serialization also works under the same principle. Non-numeric strings are\n    # serialized as `nil`, for example.\n    #\n    # Serialization also validates that the integer can be stored using a\n    # limited number of bytes. If it cannot, an ActiveModel::RangeError will be\n    # raised. The default limit is 4 bytes, and can be customized when declaring\n    # an attribute:\n    #\n    # ```\n    # class Person\n    #   include ActiveModel::Attributes\n    #\n    #   attribute :age, :integer, limit: 6\n    # end\n    # ```\n    class Integer < Value\n      include Helpers::Immutable\n      include Helpers::Numeric\n\n      # Column storage size in bytes.\n      # 4 bytes means an integer as opposed to smallint etc.\n      DEFAULT_LIMIT = 4\n\n      def initialize(**)\n        super\n        @max = max_value\n        @min = min_value\n      end\n\n      def type\n        :integer\n      end\n\n      def deserialize(value)\n        return if value.blank?\n        value.to_i\n      end\n\n      def serialize(value)\n        case value\n        when ::Integer\n          # noop\n        when ::String\n          int = value.to_i\n          if int.zero? && value != \"0\"\n            return if non_numeric_string?(value)\n          end\n          value = int\n        else\n          value = super\n        end\n\n        if out_of_range?(value)\n          raise ActiveModel::RangeError, \"#{value} is out of range for #{self.class} with limit #{_limit} bytes\"\n        end\n\n        value\n      end\n\n      def serialize_cast_value(value) # :nodoc:\n        if out_of_range?(value)\n          raise ActiveModel::RangeError, \"#{value} is out of range for #{self.class} with limit #{_limit} bytes\"\n        end\n\n        value\n      end\n\n      def serializable?(value)\n        cast_value = cast(value)\n        return true unless out_of_range?(cast_value)\n        yield cast_value if block_given?\n        false\n      end\n\n      def init_from_schema_json(coder, references)\n        super\n        @max = max_value\n        @min = min_value\n      end\n\n      private\n        def out_of_range?(value)\n          if @max.nil?\n            @max = max_value\n            @min = min_value\n          end\n          value && (@max <= value || @min > value)\n        end\n\n        def cast_value(value)\n          case value\n          when ::Integer\n            value\n          when ::String\n            max_bytesize = max_cast_bytesize\n            str = value.bytesize > max_bytesize ? value.byteslice(0, max_bytesize) : value\n            str.to_i rescue nil\n          else\n            value.to_i rescue nil\n          end\n        end\n\n        def max_value\n          1 << (_limit * 8 - 1) # 8 bits per byte with one bit for sign\n        end\n\n        def min_value\n          -max_value\n        end\n\n        # Only the first bytes of a string are cast, to bound the work done by\n        # `to_i` on very long input.\n        def max_cast_bytesize\n          _limit * 4\n        end\n\n        def _limit\n          limit || DEFAULT_LIMIT\n        end\n    end\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "activemodel/lib/active_model/type/integer.rb",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 4,
+      "patch": "@@ -118,11 +118,10 @@\n           -max_value\n         end\n \n-        # Only the first bytes of a string are cast to bound the work done by\n-        # `to_i` on long inputs. _limit defaults to 4, which can truncate\n-        # 64-bit integers when no limit is set. Use 8 for casting instead.\n+        # Only the first bytes of a string are cast, to bound the work done by\n+        # `to_i` on very long input.\n         def max_cast_bytesize\n-          (limit || 8) * 4\n+          _limit * 4\n         end\n \n         def _limit\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "activemodel/lib/active_model/type/integer.rb",
+      "line_start": 124,
+      "line_end": 124,
+      "locations": [
+        {
+          "file_path": "activemodel/lib/active_model/type/integer.rb",
+          "line_start": 124,
+          "line_end": 124
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Fix `:integer` attributes silently truncating 64-bit integer strings",
+      "cwe": null,
+      "why": "casting window uses _limit (4) * 4 = 16 bytes, so 19-digit 64-bit integer strings are silently truncated"
+    }
+  ]
+}

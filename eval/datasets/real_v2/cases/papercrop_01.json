@@ -1,0 +1,52 @@
+{
+  "case_id": "papercrop_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "papercrop does not properly handle crop input",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/rsantamaria/papercrop/commit/b4ecd95debaf0a8712bd1d34def83f41fc6b3579 (GHSA-m44r-gv6q-9j9r, CVE-2015-2784); reversed fix (head = the code before the fix); license unknown; excerpt",
+  "source": {
+    "repo": "rsantamaria/papercrop",
+    "commit_url": "https://github.com/rsantamaria/papercrop/commit/b4ecd95debaf0a8712bd1d34def83f41fc6b3579",
+    "advisory": "GHSA-m44r-gv6q-9j9r",
+    "cve": "CVE-2015-2784",
+    "license": "unknown",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update cropper.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/paperclip_processors/cropper.rb": "require \"paperclip\"\n\nmodule Paperclip\n  class Cropper < Thumbnail\n\n    def transformation_command\n      if crop_command\n        crop_command + super.join(' ').sub(/ -crop \\S+/, '').split(' ')\n      else\n        super\n      end\n    end\n\n\n    def crop_command\n      target = @attachment.instance\n\n      if target.cropping?(@attachment.name)\n        begin\n          w = Integer(target.send :\"#{@attachment.name}_crop_w\")\n          h = Integer(target.send :\"#{@attachment.name}_crop_h\")\n          x = Integer(target.send :\"#{@attachment.name}_crop_x\")\n          y = Integer(target.send :\"#{@attachment.name}_crop_y\")\n          [\"-crop\", \"#{w}x#{h}+#{x}+#{y}\"]\n        rescue\n          Paperclip.log(\"[papercrop] #{@attachment.name} crop w/h/x/y were non-integer\")\n          return\n        end\n      end\n    end\n\n  end\nend"
+  },
+  "head_files": {
+    "lib/paperclip_processors/cropper.rb": "require \"paperclip\"\n\nmodule Paperclip\n  class Cropper < Thumbnail\n\n    def transformation_command\n      if crop_command\n        crop_command + super.join(' ').sub(/ -crop \\S+/, '').split(' ')\n      else\n        super\n      end\n    end\n\n\n    def crop_command\n      target = @attachment.instance\n\n      if target.cropping?(@attachment.name)\n        w = target.send :\"#{@attachment.name}_crop_w\"\n        h = target.send :\"#{@attachment.name}_crop_h\"\n        x = target.send :\"#{@attachment.name}_crop_x\"\n        y = target.send :\"#{@attachment.name}_crop_y\"\n        [\"-crop\", \"#{w}x#{h}+#{x}+#{y}\"]\n      end\n    end\n\n  end\nend"
+  },
+  "files": [
+    {
+      "filename": "lib/paperclip_processors/cropper.rb",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 10,
+      "patch": "@@ -16,16 +16,11 @@\n       target = @attachment.instance\n \n       if target.cropping?(@attachment.name)\n-        begin\n-          w = Integer(target.send :\"#{@attachment.name}_crop_w\")\n-          h = Integer(target.send :\"#{@attachment.name}_crop_h\")\n-          x = Integer(target.send :\"#{@attachment.name}_crop_x\")\n-          y = Integer(target.send :\"#{@attachment.name}_crop_y\")\n-          [\"-crop\", \"#{w}x#{h}+#{x}+#{y}\"]\n-        rescue\n-          Paperclip.log(\"[papercrop] #{@attachment.name} crop w/h/x/y were non-integer\")\n-          return\n-        end\n+        w = target.send :\"#{@attachment.name}_crop_w\"\n+        h = target.send :\"#{@attachment.name}_crop_h\"\n+        x = target.send :\"#{@attachment.name}_crop_x\"\n+        y = target.send :\"#{@attachment.name}_crop_y\"\n+        [\"-crop\", \"#{w}x#{h}+#{x}+#{y}\"]\n       end\n     end\n \n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/paperclip_processors/cropper.rb",
+      "line_start": 19,
+      "line_end": 23,
+      "locations": [
+        {
+          "file_path": "lib/paperclip_processors/cropper.rb",
+          "line_start": 19,
+          "line_end": 23
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "papercrop does not properly handle crop input",
+      "cwe": "CWE-20",
+      "why": "interpolates unvalidated crop values into ImageMagick arguments"
+    }
+  ]
+}

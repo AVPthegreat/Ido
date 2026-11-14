@@ -1,0 +1,53 @@
+{
+  "case_id": "loki_01",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "fix(store): Fix shardresolver nil deref for queries outside of schema ranges [k3",
+  "language": "go",
+  "provenance": "real-world: https://github.com/grafana/loki/commit/4538b29bc6f38d3f415f389ea1ec466441dac3f4 (bug-fix PR https://github.com/grafana/loki/pull/25062); reversed fix (head = the code before the fix); license AGPL-3.0; excerpt",
+  "source": {
+    "repo": "grafana/loki",
+    "commit_url": "https://github.com/grafana/loki/commit/4538b29bc6f38d3f415f389ea1ec466441dac3f4",
+    "advisory": null,
+    "cve": null,
+    "license": "AGPL-3.0",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/grafana/loki/pull/25062"
+  },
+  "pr_title": "Update composite_store.go",
+  "pr_description": "",
+  "base_files": {
+    "pkg/storage/stores/composite_store.go": "\treturn &res, err\n}\n\nfunc (c CompositeStore) Volume(ctx context.Context, userID string, from, through model.Time, limit int32, targetLabels []string, aggregateBy string, matchers ...*labels.Matcher) (*logproto.VolumeResponse, error) {\n\tvolumes := make([]*logproto.VolumeResponse, 0, len(c.stores))\n\terr := c.forStores(ctx, from, through, func(innerCtx context.Context, from, through model.Time, store Store) error {\n\t\tvolume, err := store.Volume(innerCtx, userID, from, through, limit, targetLabels, aggregateBy, matchers...)\n\t\tvolumes = append(volumes, volume)\n\t\treturn err\n\t})\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\tres := seriesvolume.Merge(volumes, limit)\n\treturn res, err\n}\n\nfunc (c CompositeStore) GetShards(\n\tctx context.Context,\n\tuserID string,\n\tfrom, through model.Time,\n\ttargetBytesPerShard uint64,\n\tpredicate chunk.Predicate,\n) (*logproto.ShardsResponse, error) {\n\tvar responses []*logproto.ShardsResponse\n\terr := c.forStores(ctx, from, through, func(innerCtx context.Context, from, through model.Time, store Store) error {\n\t\tshards, err := store.GetShards(innerCtx, userID, from, through, targetBytesPerShard, predicate)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tresponses = append(responses, shards)\n\t\treturn nil\n\t})\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\tswitch len(responses) {\n\tcase 0:\n\t\treturn &logproto.ShardsResponse{}, nil\n\tcase 1:\n\t\treturn responses[0], nil\n\t}\n\n\t// More than one period contributed shards. Each store computes its bounds\n\t// from its own fingerprints and bytes, so the bounds from different stores\n\t// do not line up and cannot be merged one by one. Use the bounds from the\n\t// store with the most bytes, since it best represents the query's data, and\n\t// drop the chunk groups. A chunk group only makes sense together with the\n\t// bounds of the store it came from, so callers look up chunks again against\n\t// the merged range, as they already do for power_of_two sharding.\n\tbest := responses[0]\n\tbestBytes := sumShardBytes(best)\n\tfor _, r := range responses[1:] {\n\t\tif b := sumShardBytes(r); b > bestBytes {\n\t\t\tbest, bestBytes = r, b\n\t\t}\n\t}\n\n\tmerged := &logproto.ShardsResponse{Shards: best.Shards}\n\tfor _, r := range responses {\n\t\tmerged.Statistics.Merge(r.Statistics)\n\t}\n\treturn merged, nil\n}\n\nfunc sumShardBytes(r *logproto.ShardsResponse) uint64 {\n\tvar total uint64\n\tfor _, s := range r.Shards {\n\t\tif s.Stats != nil {\n\t\t\ttotal += s.Stats.Bytes\n\t\t}\n\t}\n\treturn total\n}\n\nfunc (c CompositeStore) HasForSeries(from, through model.Time) (sharding.ForSeries, bool) {\n\tvar impls []sharding.ForSeries\n\t_ = c.forStores(context.Background(), from, through, func(_ context.Context, from, through model.Time, store Store) error {\n\t\timpl, ok := store.HasForSeries(from, through)\n"
+  },
+  "head_files": {
+    "pkg/storage/stores/composite_store.go": "\treturn &res, err\n}\n\nfunc (c CompositeStore) Volume(ctx context.Context, userID string, from, through model.Time, limit int32, targetLabels []string, aggregateBy string, matchers ...*labels.Matcher) (*logproto.VolumeResponse, error) {\n\tvolumes := make([]*logproto.VolumeResponse, 0, len(c.stores))\n\terr := c.forStores(ctx, from, through, func(innerCtx context.Context, from, through model.Time, store Store) error {\n\t\tvolume, err := store.Volume(innerCtx, userID, from, through, limit, targetLabels, aggregateBy, matchers...)\n\t\tvolumes = append(volumes, volume)\n\t\treturn err\n\t})\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\tres := seriesvolume.Merge(volumes, limit)\n\treturn res, err\n}\n\nfunc (c CompositeStore) GetShards(\n\tctx context.Context,\n\tuserID string,\n\tfrom, through model.Time,\n\ttargetBytesPerShard uint64,\n\tpredicate chunk.Predicate,\n) (*logproto.ShardsResponse, error) {\n\tvar responses []*logproto.ShardsResponse\n\terr := c.forStores(ctx, from, through, func(innerCtx context.Context, from, through model.Time, store Store) error {\n\t\tshards, err := store.GetShards(innerCtx, userID, from, through, targetBytesPerShard, predicate)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tresponses = append(responses, shards)\n\t\treturn nil\n\t})\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\tswitch len(responses) {\n\tcase 0:\n\t\treturn nil, nil\n\tcase 1:\n\t\treturn responses[0], nil\n\t}\n\n\t// More than one period contributed shards. Each store computes its bounds\n\t// from its own fingerprints and bytes, so the bounds from different stores\n\t// do not line up and cannot be merged one by one. Use the bounds from the\n\t// store with the most bytes, since it best represents the query's data, and\n\t// drop the chunk groups. A chunk group only makes sense together with the\n\t// bounds of the store it came from, so callers look up chunks again against\n\t// the merged range, as they already do for power_of_two sharding.\n\tbest := responses[0]\n\tbestBytes := sumShardBytes(best)\n\tfor _, r := range responses[1:] {\n\t\tif b := sumShardBytes(r); b > bestBytes {\n\t\t\tbest, bestBytes = r, b\n\t\t}\n\t}\n\n\tmerged := &logproto.ShardsResponse{Shards: best.Shards}\n\tfor _, r := range responses {\n\t\tmerged.Statistics.Merge(r.Statistics)\n\t}\n\treturn merged, nil\n}\n\nfunc sumShardBytes(r *logproto.ShardsResponse) uint64 {\n\tvar total uint64\n\tfor _, s := range r.Shards {\n\t\tif s.Stats != nil {\n\t\t\ttotal += s.Stats.Bytes\n\t\t}\n\t}\n\treturn total\n}\n\nfunc (c CompositeStore) HasForSeries(from, through model.Time) (sharding.ForSeries, bool) {\n\tvar impls []sharding.ForSeries\n\t_ = c.forStores(context.Background(), from, through, func(_ context.Context, from, through model.Time, store Store) error {\n\t\timpl, ok := store.HasForSeries(from, through)\n"
+  },
+  "files": [
+    {
+      "filename": "pkg/storage/stores/composite_store.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -38,7 +38,7 @@\n \n \tswitch len(responses) {\n \tcase 0:\n-\t\treturn &logproto.ShardsResponse{}, nil\n+\t\treturn nil, nil\n \tcase 1:\n \t\treturn responses[0], nil\n \t}\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "pkg/storage/stores/composite_store.go",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "pkg/storage/stores/composite_store.go",
+          "line_start": 41,
+          "line_end": 41
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "fix(store): Fix shardresolver nil deref for queries outside of schema ranges [k3",
+      "cwe": null,
+      "why": "returns a nil ShardsResponse when no schema period matches, and the shard resolver dereferences it and panics"
+    }
+  ]
+}

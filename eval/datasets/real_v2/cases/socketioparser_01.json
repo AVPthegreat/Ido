@@ -1,0 +1,52 @@
+{
+  "case_id": "socketioparser_01",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "Insufficient validation when decoding a Socket.IO packet",
+  "language": "typescript",
+  "provenance": "real-world: https://github.com/socketio/socket.io-parser/commit/1c220ddbf45ea4b44bc8dbf6f9ae245f672ba1b9 (GHSA-cqmj-92xf-r6r9, CVE-2023-32695); reversed fix (head = vulnerable parent); license unknown; excerpt",
+  "source": {
+    "repo": "socketio/socket.io-parser",
+    "commit_url": "https://github.com/socketio/socket.io-parser/commit/1c220ddbf45ea4b44bc8dbf6f9ae245f672ba1b9",
+    "advisory": "GHSA-cqmj-92xf-r6r9",
+    "cve": "CVE-2023-32695",
+    "license": "unknown",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update index.ts",
+  "pr_description": "",
+  "base_files": {
+    "lib/index.ts": "\n  public add(obj: any) {\n    let packet;\n    if (typeof obj === \"string\") {\n      packet = this.decodeString(obj);\n      if (\n        packet.type === PacketType.BINARY_EVENT ||\n        packet.type === PacketType.BINARY_ACK\n      ) {\n        // binary packet's json\n        this.reconstructor = new BinaryReconstructor(packet);\n\n        // no attachments, labeled binary but no binary data to follow\n        if (packet.attachments === 0) {\n          super.emit(\"decoded\", packet);\n        }\n      } else {\n        // non-binary full packet\n        super.emit(\"decoded\", packet);\n      }\n    } else if (isBinary(obj) || obj.base64) {\n      // raw binary data\n      if (!this.reconstructor) {\n        throw new Error(\"got binary data when not reconstructing a packet\");\n      } else {\n        packet = this.reconstructor.takeBinaryData(obj);\n        if (packet) {\n          // received final buffer\n          this.reconstructor = null;\n          super.emit(\"decoded\", packet);\n        }\n      }\n    } else {\n      throw new Error(\"Unknown type: \" + obj);\n    }\n  }\n\n  /**\n   * Decode a packet String (JSON data)\n   *\n   * @param {String} str\n   * @return {Object} packet\n   */\n  private decodeString(str): Packet {\n    let i = 0;\n    // look up type\n    const p: any = {\n      type: Number(str.charAt(0)),\n    };\n\n    if (PacketType[p.type] === undefined) {\n      throw new Error(\"unknown packet type \" + p.type);\n    }\n\n    // look up attachments if type binary\n    if (\n      p.type === PacketType.BINARY_EVENT ||\n      p.type === PacketType.BINARY_ACK\n    ) {\n      const start = i + 1;\n      while (str.charAt(++i) !== \"-\" && i != str.length) {}\n      const buf = str.substring(start, i);\n      if (buf != Number(buf) || str.charAt(i) !== \"-\") {\n        throw new Error(\"Illegal attachments\");\n      }\n      p.attachments = Number(buf);\n    }\n\n    // look up namespace (if any)\n    if (\"/\" === str.charAt(i + 1)) {\n      const start = i + 1;\n      while (++i) {\n        const c = str.charAt(i);\n        if (\",\" === c) break;\n        if (i === str.length) break;\n      }\n      p.nsp = str.substring(start, i);\n    } else {\n      p.nsp = \"/\";\n    }\n\n    // look up id\n    const next = str.charAt(i + 1);\n    if (\"\" !== next && Number(next) == next) {\n      const start = i + 1;\n      while (++i) {\n        const c = str.charAt(i);\n        if (null == c || Number(c) != c) {\n          --i;\n          break;\n        }\n        if (i === str.length) break;\n      }\n      p.id = Number(str.substring(start, i + 1));\n    }\n\n    // look up json data\n    if (str.charAt(++i)) {\n      const payload = tryParse(str.substr(i));\n      if (Decoder.isPayloadValid(p.type, payload)) {\n        p.data = payload;\n      } else {\n        throw new Error(\"invalid payload\");\n      }\n    }\n\n    debug(\"decoded %s as %j\", str, p);\n    return p;\n  }\n\n  private static isPayloadValid(type: PacketType, payload: any): boolean {\n    switch (type) {\n      case PacketType.CONNECT:\n        return typeof payload === \"object\";\n      case PacketType.DISCONNECT:\n        return payload === undefined;\n      case PacketType.CONNECT_ERROR:\n        return typeof payload === \"string\" || typeof payload === \"object\";\n      case PacketType.EVENT:\n      case PacketType.BINARY_EVENT:\n        return Array.isArray(payload) && payload.length > 0;\n      case PacketType.ACK:\n      case PacketType.BINARY_ACK:\n        return Array.isArray(payload);\n    }\n  }\n\n  /**\n   * Deallocates a parser's resources\n   */\n  public destroy() {\n    if (this.reconstructor) {\n      this.reconstructor.finishedReconstruction();\n    }\n  }\n}\n\nfunction tryParse(str) {\n  try {\n    return JSON.parse(str);\n  } catch (e) {\n    return false;\n  }\n}\n\n/**\n * A manager of a binary event's 'buffer sequence'. Should\n * be constructed whenever a packet of type BINARY_EVENT is\n * decoded.\n *\n * @param {Object} packet\n * @return {BinaryReconstructor} initialized reconstructor\n */\n\nclass BinaryReconstructor {\n  private reconPack;\n  private buffers: Array<Buffer | ArrayBuffer> = [];\n\n  constructor(readonly packet: Packet) {\n    this.reconPack = packet;\n  }\n"
+  },
+  "head_files": {
+    "lib/index.ts": "\n  public add(obj: any) {\n    let packet;\n    if (typeof obj === \"string\") {\n      packet = this.decodeString(obj);\n      if (\n        packet.type === PacketType.BINARY_EVENT ||\n        packet.type === PacketType.BINARY_ACK\n      ) {\n        // binary packet's json\n        this.reconstructor = new BinaryReconstructor(packet);\n\n        // no attachments, labeled binary but no binary data to follow\n        if (packet.attachments === 0) {\n          super.emit(\"decoded\", packet);\n        }\n      } else {\n        // non-binary full packet\n        super.emit(\"decoded\", packet);\n      }\n    } else if (isBinary(obj) || obj.base64) {\n      // raw binary data\n      if (!this.reconstructor) {\n        throw new Error(\"got binary data when not reconstructing a packet\");\n      } else {\n        packet = this.reconstructor.takeBinaryData(obj);\n        if (packet) {\n          // received final buffer\n          this.reconstructor = null;\n          super.emit(\"decoded\", packet);\n        }\n      }\n    } else {\n      throw new Error(\"Unknown type: \" + obj);\n    }\n  }\n\n  /**\n   * Decode a packet String (JSON data)\n   *\n   * @param {String} str\n   * @return {Object} packet\n   */\n  private decodeString(str): Packet {\n    let i = 0;\n    // look up type\n    const p: any = {\n      type: Number(str.charAt(0)),\n    };\n\n    if (PacketType[p.type] === undefined) {\n      throw new Error(\"unknown packet type \" + p.type);\n    }\n\n    // look up attachments if type binary\n    if (\n      p.type === PacketType.BINARY_EVENT ||\n      p.type === PacketType.BINARY_ACK\n    ) {\n      const start = i + 1;\n      while (str.charAt(++i) !== \"-\" && i != str.length) {}\n      const buf = str.substring(start, i);\n      if (buf != Number(buf) || str.charAt(i) !== \"-\") {\n        throw new Error(\"Illegal attachments\");\n      }\n      p.attachments = Number(buf);\n    }\n\n    // look up namespace (if any)\n    if (\"/\" === str.charAt(i + 1)) {\n      const start = i + 1;\n      while (++i) {\n        const c = str.charAt(i);\n        if (\",\" === c) break;\n        if (i === str.length) break;\n      }\n      p.nsp = str.substring(start, i);\n    } else {\n      p.nsp = \"/\";\n    }\n\n    // look up id\n    const next = str.charAt(i + 1);\n    if (\"\" !== next && Number(next) == next) {\n      const start = i + 1;\n      while (++i) {\n        const c = str.charAt(i);\n        if (null == c || Number(c) != c) {\n          --i;\n          break;\n        }\n        if (i === str.length) break;\n      }\n      p.id = Number(str.substring(start, i + 1));\n    }\n\n    // look up json data\n    if (str.charAt(++i)) {\n      const payload = tryParse(str.substr(i));\n      if (Decoder.isPayloadValid(p.type, payload)) {\n        p.data = payload;\n      } else {\n        throw new Error(\"invalid payload\");\n      }\n    }\n\n    debug(\"decoded %s as %j\", str, p);\n    return p;\n  }\n\n  private static isPayloadValid(type: PacketType, payload: any): boolean {\n    switch (type) {\n      case PacketType.CONNECT:\n        return typeof payload === \"object\";\n      case PacketType.DISCONNECT:\n        return payload === undefined;\n      case PacketType.CONNECT_ERROR:\n        return typeof payload === \"string\" || typeof payload === \"object\";\n      case PacketType.EVENT:\n      case PacketType.BINARY_EVENT:\n        return Array.isArray(payload) && typeof payload[0] === \"string\";\n      case PacketType.ACK:\n      case PacketType.BINARY_ACK:\n        return Array.isArray(payload);\n    }\n  }\n\n  /**\n   * Deallocates a parser's resources\n   */\n  public destroy() {\n    if (this.reconstructor) {\n      this.reconstructor.finishedReconstruction();\n    }\n  }\n}\n\nfunction tryParse(str) {\n  try {\n    return JSON.parse(str);\n  } catch (e) {\n    return false;\n  }\n}\n\n/**\n * A manager of a binary event's 'buffer sequence'. Should\n * be constructed whenever a packet of type BINARY_EVENT is\n * decoded.\n *\n * @param {Object} packet\n * @return {BinaryReconstructor} initialized reconstructor\n */\n\nclass BinaryReconstructor {\n  private reconPack;\n  private buffers: Array<Buffer | ArrayBuffer> = [];\n\n  constructor(readonly packet: Packet) {\n    this.reconPack = packet;\n  }\n"
+  },
+  "files": [
+    {
+      "filename": "lib/index.ts",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -118,7 +118,7 @@\n         return typeof payload === \"string\" || typeof payload === \"object\";\n       case PacketType.EVENT:\n       case PacketType.BINARY_EVENT:\n-        return Array.isArray(payload) && payload.length > 0;\n+        return Array.isArray(payload) && typeof payload[0] === \"string\";\n       case PacketType.ACK:\n       case PacketType.BINARY_ACK:\n         return Array.isArray(payload);\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/index.ts",
+      "line_start": 121,
+      "line_end": 121,
+      "locations": [
+        {
+          "file_path": "lib/index.ts",
+          "line_start": 121,
+          "line_end": 121
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Insufficient validation when decoding a Socket.IO packet",
+      "cwe": "CWE-20,CWE-754",
+      "why": "Insufficient validation when decoding a Socket.IO packet"
+    }
+  ]
+}

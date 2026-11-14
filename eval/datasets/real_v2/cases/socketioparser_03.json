@@ -1,0 +1,72 @@
+{
+  "case_id": "socketioparser_03",
+  "group": "quality",
+  "split": "heldout",
+  "bug_type": "Resource exhaustion in socket.io-parser",
+  "language": "javascript",
+  "provenance": "real-world: https://github.com/socketio/socket.io-parser/commit/dcb942d24db97162ad16a67c2a0cf30875342d55 (GHSA-xfhh-g9f5-x4m4, CVE-2020-36049); reversed fix (head = the code before the fix); license unknown; excerpt",
+  "source": {
+    "repo": "socketio/socket.io-parser",
+    "commit_url": "https://github.com/socketio/socket.io-parser/commit/dcb942d24db97162ad16a67c2a0cf30875342d55",
+    "advisory": "GHSA-xfhh-g9f5-x4m4",
+    "cve": "CVE-2020-36049",
+    "license": "unknown",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update index.js",
+  "pr_description": "",
+  "base_files": {
+    "index.js": "      }\n    } else { // non-binary full packet\n      this.emit('decoded', packet);\n    }\n  } else if (isBuf(obj) || obj.base64) { // raw binary data\n    if (!this.reconstructor) {\n      throw new Error('got binary data when not reconstructing a packet');\n    } else {\n      packet = this.reconstructor.takeBinaryData(obj);\n      if (packet) { // received final buffer\n        this.reconstructor = null;\n        this.emit('decoded', packet);\n      }\n    }\n  } else {\n    throw new Error('Unknown type: ' + obj);\n  }\n};\n\n/**\n * Decode a packet String (JSON data)\n *\n * @param {String} str\n * @return {Object} packet\n * @api private\n */\n\nfunction decodeString(str) {\n  var i = 0;\n  // look up type\n  var p = {\n    type: Number(str.charAt(0))\n  };\n\n  if (null == exports.types[p.type]) {\n    return error('unknown packet type ' + p.type);\n  }\n\n  // look up attachments if type binary\n  if (exports.BINARY_EVENT === p.type || exports.BINARY_ACK === p.type) {\n    var start = i + 1;\n    while (str.charAt(++i) !== '-' && i != str.length) {}\n    var buf = str.substring(start, i);\n    if (buf != Number(buf) || str.charAt(i) !== '-') {\n      throw new Error('Illegal attachments');\n    }\n    p.attachments = Number(buf);\n  }\n\n  // look up namespace (if any)\n  if ('/' === str.charAt(i + 1)) {\n    var start = i + 1;\n    while (++i) {\n      var c = str.charAt(i);\n      if (',' === c) break;\n      if (i === str.length) break;\n    }\n    p.nsp = str.substring(start, i);\n  } else {\n    p.nsp = '/';\n  }\n\n  // look up id\n  var next = str.charAt(i + 1);\n  if ('' !== next && Number(next) == next) {\n    var start = i + 1;\n    while (++i) {\n      var c = str.charAt(i);\n      if (null == c || Number(c) != c) {\n        --i;\n        break;\n      }\n      if (i === str.length) break;\n    }\n    p.id = Number(str.substring(start, i + 1));\n  }\n\n  // look up json data\n  if (str.charAt(++i)) {\n    var payload = tryParse(str.substr(i));\n    var isPayloadValid = payload !== false && (p.type === exports.ERROR || isArray(payload));\n    if (isPayloadValid) {\n      p.data = payload;\n    } else {\n      return error('invalid payload');\n    }\n  }\n\n  debug('decoded %s as %j', str, p);\n  return p;\n}\n\nfunction tryParse(str) {\n  try {\n    return JSON.parse(str);\n  } catch(e){\n    return false;\n  }\n}\n\n/**\n * Deallocates a parser's resources\n *\n * @api public\n */\n\nDecoder.prototype.destroy = function() {\n  if (this.reconstructor) {\n    this.reconstructor.finishedReconstruction();\n  }\n};\n\n/**\n * A manager of a binary event's 'buffer sequence'. Should\n * be constructed whenever a packet of type BINARY_EVENT is\n"
+  },
+  "head_files": {
+    "index.js": "      }\n    } else { // non-binary full packet\n      this.emit('decoded', packet);\n    }\n  } else if (isBuf(obj) || obj.base64) { // raw binary data\n    if (!this.reconstructor) {\n      throw new Error('got binary data when not reconstructing a packet');\n    } else {\n      packet = this.reconstructor.takeBinaryData(obj);\n      if (packet) { // received final buffer\n        this.reconstructor = null;\n        this.emit('decoded', packet);\n      }\n    }\n  } else {\n    throw new Error('Unknown type: ' + obj);\n  }\n};\n\n/**\n * Decode a packet String (JSON data)\n *\n * @param {String} str\n * @return {Object} packet\n * @api private\n */\n\nfunction decodeString(str) {\n  var i = 0;\n  // look up type\n  var p = {\n    type: Number(str.charAt(0))\n  };\n\n  if (null == exports.types[p.type]) {\n    return error('unknown packet type ' + p.type);\n  }\n\n  // look up attachments if type binary\n  if (exports.BINARY_EVENT === p.type || exports.BINARY_ACK === p.type) {\n    var buf = '';\n    while (str.charAt(++i) !== '-') {\n      buf += str.charAt(i);\n      if (i == str.length) break;\n    }\n    if (buf != Number(buf) || str.charAt(i) !== '-') {\n      throw new Error('Illegal attachments');\n    }\n    p.attachments = Number(buf);\n  }\n\n  // look up namespace (if any)\n  if ('/' === str.charAt(i + 1)) {\n    p.nsp = '';\n    while (++i) {\n      var c = str.charAt(i);\n      if (',' === c) break;\n      p.nsp += c;\n      if (i === str.length) break;\n    }\n  } else {\n    p.nsp = '/';\n  }\n\n  // look up id\n  var next = str.charAt(i + 1);\n  if ('' !== next && Number(next) == next) {\n    p.id = '';\n    while (++i) {\n      var c = str.charAt(i);\n      if (null == c || Number(c) != c) {\n        --i;\n        break;\n      }\n      p.id += str.charAt(i);\n      if (i === str.length) break;\n    }\n    p.id = Number(p.id);\n  }\n\n  // look up json data\n  if (str.charAt(++i)) {\n    var payload = tryParse(str.substr(i));\n    var isPayloadValid = payload !== false && (p.type === exports.ERROR || isArray(payload));\n    if (isPayloadValid) {\n      p.data = payload;\n    } else {\n      return error('invalid payload');\n    }\n  }\n\n  debug('decoded %s as %j', str, p);\n  return p;\n}\n\nfunction tryParse(str) {\n  try {\n    return JSON.parse(str);\n  } catch(e){\n    return false;\n  }\n}\n\n/**\n * Deallocates a parser's resources\n *\n * @api public\n */\n\nDecoder.prototype.destroy = function() {\n  if (this.reconstructor) {\n    this.reconstructor.finishedReconstruction();\n  }\n};\n\n/**\n * A manager of a binary event's 'buffer sequence'. Should\n * be constructed whenever a packet of type BINARY_EVENT is\n"
+  },
+  "files": [
+    {
+      "filename": "index.js",
+      "status": "modified",
+      "additions": 10,
+      "deletions": 7,
+      "patch": "@@ -38,9 +38,11 @@\n \n   // look up attachments if type binary\n   if (exports.BINARY_EVENT === p.type || exports.BINARY_ACK === p.type) {\n-    var start = i + 1;\n-    while (str.charAt(++i) !== '-' && i != str.length) {}\n-    var buf = str.substring(start, i);\n+    var buf = '';\n+    while (str.charAt(++i) !== '-') {\n+      buf += str.charAt(i);\n+      if (i == str.length) break;\n+    }\n     if (buf != Number(buf) || str.charAt(i) !== '-') {\n       throw new Error('Illegal attachments');\n     }\n@@ -49,13 +51,13 @@\n \n   // look up namespace (if any)\n   if ('/' === str.charAt(i + 1)) {\n-    var start = i + 1;\n+    p.nsp = '';\n     while (++i) {\n       var c = str.charAt(i);\n       if (',' === c) break;\n+      p.nsp += c;\n       if (i === str.length) break;\n     }\n-    p.nsp = str.substring(start, i);\n   } else {\n     p.nsp = '/';\n   }\n@@ -63,16 +65,17 @@\n   // look up id\n   var next = str.charAt(i + 1);\n   if ('' !== next && Number(next) == next) {\n-    var start = i + 1;\n+    p.id = '';\n     while (++i) {\n       var c = str.charAt(i);\n       if (null == c || Number(c) != c) {\n         --i;\n         break;\n       }\n+      p.id += str.charAt(i);\n       if (i === str.length) break;\n     }\n-    p.id = Number(str.substring(start, i + 1));\n+    p.id = Number(p.id);\n   }\n \n   // look up json data\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "index.js",
+      "line_start": 41,
+      "line_end": 45,
+      "locations": [
+        {
+          "file_path": "index.js",
+          "line_start": 41,
+          "line_end": 45
+        },
+        {
+          "file_path": "index.js",
+          "line_start": 54,
+          "line_end": 54
+        },
+        {
+          "file_path": "index.js",
+          "line_start": 58,
+          "line_end": 61
+        },
+        {
+          "file_path": "index.js",
+          "line_start": 68,
+          "line_end": 68
+        },
+        {
+          "file_path": "index.js",
+          "line_start": 75,
+          "line_end": 78
+        }
+      ],
+      "category": "performance",
+      "severity": "medium",
+      "bug_type": "Resource exhaustion in socket.io-parser",
+      "cwe": "CWE-400",
+      "why": "builds strings by char-by-char concatenation and loops without a length bound, so crafted packets exhaust CPU/memory"
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "case_id": "springhateoas_01",
+  "group": "resource",
+  "split": "heldout",
+  "bug_type": "Spring HATEOAS heap exhaustion through unbounded internal caching",
+  "language": "java",
+  "provenance": "real-world: https://github.com/spring-projects/spring-hateoas/commit/b0a408f4b372b5287e23ec00260808958953496c (GHSA-439x-6767-44cv, CVE-2026-41007); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "spring-projects/spring-hateoas",
+    "commit_url": "https://github.com/spring-projects/spring-hateoas/commit/b0a408f4b372b5287e23ec00260808958953496c",
+    "advisory": "GHSA-439x-6767-44cv",
+    "cve": "CVE-2026-41007",
+    "license": "Apache-2.0",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update StringLinkRelation.java",
+  "pr_description": "",
+  "base_files": {
+    "src/main/java/org/springframework/hateoas/StringLinkRelation.java": "/*\n * Copyright 2019-2026 the original author or authors.\n *\n * Licensed under the Apache License, Version 2.0 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n *      https://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\npackage org.springframework.hateoas;\n\nimport java.io.Serializable;\nimport java.util.Locale;\n\nimport org.jspecify.annotations.Nullable;\nimport org.springframework.util.Assert;\nimport org.springframework.util.ConcurrentLruCache;\n\nimport com.fasterxml.jackson.annotation.JsonCreator;\nimport com.fasterxml.jackson.annotation.JsonValue;\n\n/**\n * Simple value type for a {@link String} based {@link LinkRelation}.\n *\n * @author Oliver Drotbohm\n */\nfinal class StringLinkRelation implements LinkRelation, Serializable {\n\n\tprivate static final long serialVersionUID = -3904935345545567957L;\n\tprivate static final ConcurrentLruCache<String, StringLinkRelation> CACHE = new ConcurrentLruCache<>(256,\n\t\t\tStringLinkRelation::new);\n\n\tprivate final String relation;\n\n\t/**\n\t * Returns a (potentially cached) {@link LinkRelation} for the given value.\n\t *\n\t * @param relation must not be {@literal null} or empty.\n\t * @return\n\t */\n\t@JsonCreator\n\tpublic static StringLinkRelation of(String relation) {\n\n\t\tAssert.hasText(relation, \"Relation must not be null or empty!\");\n\n\t\treturn CACHE.get(relation);\n\t}\n\n\tprivate StringLinkRelation(String relation) {\n\n\t\tAssert.notNull(relation, \"relation cannot be null!\");\n\n\t\tthis.relation = relation;\n\t}\n\n\t/*\n\t * (non-Javadoc)\n\t * @see org.springframework.hateoas.LinkRelation#value()\n\t */\n\t@JsonValue\n\t@Override\n\tpublic String value() {\n\t\treturn relation;\n\t}\n\n\t/*\n\t * (non-Javadoc)\n\t * @see java.lang.Object#toString()\n\t */\n\t@Override\n\tpublic String toString() {\n\t\treturn value();\n\t}\n\n\t/*\n\t * (non-Javadoc)\n\t * @see java.lang.Object#hashCode()\n\t */\n\t@Override\n\tpublic int hashCode() {\n\t\treturn relation.toLowerCase(Locale.US).hashCode();\n\t}\n\n\t/*\n\t * (non-Javadoc)\n\t * @see java.lang.Object#equals(java.lang.Object)\n\t */\n\t@Override\n\tpublic boolean equals(@Nullable Object o) {\n\n\t\tif (this == o) {\n\t\t\treturn true;\n\t\t}\n\n\t\tif (o == null || getClass() != o.getClass()) {\n\t\t\treturn false;\n\t\t}\n\n\t\tStringLinkRelation that = (StringLinkRelation) o;\n\n\t\treturn this.relation.equalsIgnoreCase(that.relation);\n\t}\n\n\tpublic String getRelation() {\n\t\treturn this.relation;\n\t}\n"
+  },
+  "head_files": {
+    "src/main/java/org/springframework/hateoas/StringLinkRelation.java": "/*\n * Copyright 2019-2026 the original author or authors.\n *\n * Licensed under the Apache License, Version 2.0 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n *      https://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\npackage org.springframework.hateoas;\n\nimport java.io.Serializable;\nimport java.util.Locale;\nimport java.util.Map;\nimport java.util.concurrent.ConcurrentHashMap;\n\nimport org.jspecify.annotations.Nullable;\nimport org.springframework.util.Assert;\n\nimport com.fasterxml.jackson.annotation.JsonCreator;\nimport com.fasterxml.jackson.annotation.JsonValue;\n\n/**\n * Simple value type for a {@link String} based {@link LinkRelation}.\n *\n * @author Oliver Drotbohm\n */\nfinal class StringLinkRelation implements LinkRelation, Serializable {\n\n\tprivate static final long serialVersionUID = -3904935345545567957L;\n\tprivate static final Map<String, StringLinkRelation> CACHE = new ConcurrentHashMap<>(256);\n\n\tprivate final String relation;\n\n\t/**\n\t * Returns a (potentially cached) {@link LinkRelation} for the given value.\n\t *\n\t * @param relation must not be {@literal null} or empty.\n\t * @return\n\t */\n\t@JsonCreator\n\tpublic static StringLinkRelation of(String relation) {\n\n\t\tAssert.hasText(relation, \"Relation must not be null or empty!\");\n\n\t\treturn CACHE.computeIfAbsent(relation, StringLinkRelation::new);\n\t}\n\n\tprivate StringLinkRelation(String relation) {\n\n\t\tAssert.notNull(relation, \"relation cannot be null!\");\n\n\t\tthis.relation = relation;\n\t}\n\n\t/*\n\t * (non-Javadoc)\n\t * @see org.springframework.hateoas.LinkRelation#value()\n\t */\n\t@JsonValue\n\t@Override\n\tpublic String value() {\n\t\treturn relation;\n\t}\n\n\t/*\n\t * (non-Javadoc)\n\t * @see java.lang.Object#toString()\n\t */\n\t@Override\n\tpublic String toString() {\n\t\treturn value();\n\t}\n\n\t/*\n\t * (non-Javadoc)\n\t * @see java.lang.Object#hashCode()\n\t */\n\t@Override\n\tpublic int hashCode() {\n\t\treturn relation.toLowerCase(Locale.US).hashCode();\n\t}\n\n\t/*\n\t * (non-Javadoc)\n\t * @see java.lang.Object#equals(java.lang.Object)\n\t */\n\t@Override\n\tpublic boolean equals(@Nullable Object o) {\n\n\t\tif (this == o) {\n\t\t\treturn true;\n\t\t}\n\n\t\tif (o == null || getClass() != o.getClass()) {\n\t\t\treturn false;\n\t\t}\n\n\t\tStringLinkRelation that = (StringLinkRelation) o;\n\n\t\treturn this.relation.equalsIgnoreCase(that.relation);\n\t}\n\n\tpublic String getRelation() {\n\t\treturn this.relation;\n\t}\n"
+  },
+  "files": [
+    {
+      "filename": "src/main/java/org/springframework/hateoas/StringLinkRelation.java",
+      "status": "modified",
+      "additions": 4,
+      "deletions": 4,
+      "patch": "@@ -17,10 +17,11 @@\n \n import java.io.Serializable;\n import java.util.Locale;\n+import java.util.Map;\n+import java.util.concurrent.ConcurrentHashMap;\n \n import org.jspecify.annotations.Nullable;\n import org.springframework.util.Assert;\n-import org.springframework.util.ConcurrentLruCache;\n \n import com.fasterxml.jackson.annotation.JsonCreator;\n import com.fasterxml.jackson.annotation.JsonValue;\n@@ -33,8 +34,7 @@\n final class StringLinkRelation implements LinkRelation, Serializable {\n \n \tprivate static final long serialVersionUID = -3904935345545567957L;\n-\tprivate static final ConcurrentLruCache<String, StringLinkRelation> CACHE = new ConcurrentLruCache<>(256,\n-\t\t\tStringLinkRelation::new);\n+\tprivate static final Map<String, StringLinkRelation> CACHE = new ConcurrentHashMap<>(256);\n \n \tprivate final String relation;\n \n@@ -49,7 +49,7 @@\n \n \t\tAssert.hasText(relation, \"Relation must not be null or empty!\");\n \n-\t\treturn CACHE.get(relation);\n+\t\treturn CACHE.computeIfAbsent(relation, StringLinkRelation::new);\n \t}\n \n \tprivate StringLinkRelation(String relation) {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "src/main/java/org/springframework/hateoas/StringLinkRelation.java",
+      "line_start": 37,
+      "line_end": 37,
+      "locations": [
+        {
+          "file_path": "src/main/java/org/springframework/hateoas/StringLinkRelation.java",
+          "line_start": 37,
+          "line_end": 37
+        },
+        {
+          "file_path": "src/main/java/org/springframework/hateoas/StringLinkRelation.java",
+          "line_start": 52,
+          "line_end": 52
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Spring HATEOAS heap exhaustion through unbounded internal caching",
+      "cwe": "CWE-770",
+      "why": "caches every relation string in an unbounded ConcurrentHashMap, so attacker-chosen relations exhaust the heap"
+    }
+  ]
+}

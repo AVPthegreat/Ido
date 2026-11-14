@@ -1,0 +1,507 @@
+{
+ "accessed": "2026-11-13",
+ "ido_run": "single Sonnet",
+ "pragent_run": "PR-Agent",
+ "legend": {
+  "measured": "our own run on real_v2 (407 real PRs)",
+  "pending head-to-head": "measured in the separate GitHub head-to-head, not in this file yet",
+  "published": "from the vendor's official page (URL, access date)",
+  "published (vendor claim)": "the vendor's own claim, not verified by us",
+  "not measured": "we did not run this tool; we never estimate a competitor's accuracy",
+  "not published": "not found on the vendor's official pages on the access date"
+ },
+ "metrics": [
+  {
+   "key": "recall",
+   "label": "1. Bugs caught (recall)"
+  },
+  {
+   "key": "precision",
+   "label": "2. Comments that are right (precision)"
+  },
+  {
+   "key": "false_alarms_clean",
+   "label": "3. False alarms on clean code (share of clean PRs with any comment)"
+  },
+  {
+   "key": "security_recall",
+   "label": "4. Security bugs caught"
+  },
+  {
+   "key": "time_to_first_review",
+   "label": "5. Time to first review"
+  },
+  {
+   "key": "price",
+   "label": "6. List price per developer per month (and Ido's cost-to-serve)"
+  },
+  {
+   "key": "explains_and_fixes",
+   "label": "7. Explains why + suggests a fix"
+  },
+  {
+   "key": "privacy",
+   "label": "8. Privacy / self-hosting / where code goes"
+  },
+  {
+   "key": "audit_signoff",
+   "label": "9. Audit trail / human sign-off"
+  },
+  {
+   "key": "setup",
+   "label": "10. Setup effort + languages / platforms"
+  }
+ ],
+ "tools": {
+  "Ido": {
+   "cells": {
+    "price": {
+     "status": "measured",
+     "text": "No list price (not sold yet). Cost-to-serve measured on real_v2: see cost_to_serve_usd_per_review and the per-developer-month figure in docs/report/real_world_v2.md"
+    },
+    "explains_and_fixes": {
+     "status": "published",
+     "text": "Each inline comment carries the reason and evidence lines; '/ido fix' gives a validated patch preview and '/ido approve' opens a separate fix PR (never pushes to the PR branch).",
+     "url": "https://github.com/AVPthegreat/Ido/blob/main/README.md",
+     "accessed": "2026-11-13"
+    },
+    "privacy": {
+     "status": "published",
+     "text": "Self-hosted (Docker compose on your server); code goes only to the LLM provider you configure (LiteLLM: any provider, optional local fallback model); per-review/day/month cost caps.",
+     "url": "https://github.com/AVPthegreat/Ido/blob/main/README.md",
+     "accessed": "2026-11-13"
+    },
+    "audit_signoff": {
+     "status": "published",
+     "text": "Append-only audit trail (DB triggers refuse UPDATE/DELETE) with model, prompt and tool versions per finding; a human resolves or dismisses every finding with a reason; Ido never approves or merges.",
+     "url": "https://github.com/AVPthegreat/Ido/blob/main/README.md",
+     "accessed": "2026-11-13"
+    },
+    "setup": {
+     "status": "published",
+     "text": "GitHub App only (GitLab/Bitbucket not supported); self-host setup (server, GitHub App registration) per docs/DEPLOY.md. LLM review works on any language; static rules exist for Python, JavaScript/TypeScript, Go and Java only. Measured here on 7 languages.",
+     "url": "https://github.com/AVPthegreat/Ido/blob/main/docs/DEPLOY.md",
+     "accessed": "2026-11-13"
+    },
+    "recall": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "precision": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "false_alarms_clean": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "security_recall": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "time_to_first_review": {
+     "status": "not published",
+     "text": "not published"
+    }
+   }
+  },
+  "CodeRabbit": {
+   "cells": {
+    "recall": {
+     "status": "pending head-to-head",
+     "text": "pending: measured in the separate GitHub head-to-head (docs/report/head_to_head.md)"
+    },
+    "precision": {
+     "status": "pending head-to-head",
+     "text": "pending: measured in the separate GitHub head-to-head (docs/report/head_to_head.md)"
+    },
+    "false_alarms_clean": {
+     "status": "pending head-to-head",
+     "text": "pending: measured in the separate GitHub head-to-head (docs/report/head_to_head.md)"
+    },
+    "security_recall": {
+     "status": "pending head-to-head",
+     "text": "pending: measured in the separate GitHub head-to-head (docs/report/head_to_head.md)"
+    },
+    "time_to_first_review": {
+     "status": "pending head-to-head",
+     "text": "pending: measured in the separate GitHub head-to-head (docs/report/head_to_head.md)"
+    },
+    "price": {
+     "status": "published",
+     "text": "Free for public repos; Essentials $30/dev/month ($24 annual); Team $60 ($48); Advanced $90 ($72); Enterprise custom. Charged only for developers who open PRs.",
+     "url": "https://www.coderabbit.ai/pricing",
+     "accessed": "2026-11-13"
+    },
+    "explains_and_fixes": {
+     "status": "published",
+     "text": "Walkthrough summary plus inline comments with severity, improvement suggestions and one-click fixes.",
+     "url": "https://docs.coderabbit.ai/guides/code-review-overview",
+     "accessed": "2026-11-13"
+    },
+    "privacy": {
+     "status": "published",
+     "text": "Hosted SaaS; code shared with OpenAI and/or Anthropic for review; never trains on your code; SOC 2 Type II; self-hosting on Enterprise.",
+     "url": "https://www.coderabbit.ai/trust-center",
+     "accessed": "2026-11-13"
+    },
+    "audit_signoff": {
+     "status": "published",
+     "text": "Optional auto-approval (off by default); audit logs on Enterprise.",
+     "url": "https://docs.coderabbit.ai/reference/configuration",
+     "accessed": "2026-11-13"
+    },
+    "setup": {
+     "status": "published",
+     "text": "Install app, first review in under 5 minutes; GitHub, GitLab, Azure DevOps, Bitbucket; all languages 'with varying proficiency'.",
+     "url": "https://docs.coderabbit.ai/",
+     "accessed": "2026-11-13"
+    }
+   }
+  },
+  "GitHub Copilot code review": {
+   "cells": {
+    "recall": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "precision": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "false_alarms_clean": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "security_recall": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "time_to_first_review": {
+     "status": "not published",
+     "text": "not published"
+    },
+    "price": {
+     "status": "published",
+     "text": "Bundled in Copilot: Pro $10/month, Pro+ $39, Business $19/seat, Enterprise $39/seat; reviews consume AI credits (about $0.25 Lite, $1.50 Balanced, $10 Max per review, GitHub's estimate).",
+     "url": "https://docs.github.com/en/copilot/get-started/plans",
+     "accessed": "2026-11-13"
+    },
+    "explains_and_fixes": {
+     "status": "published",
+     "text": "PR review comments with fixes you can apply in a couple of clicks; can hand off to the Copilot cloud agent for a fix PR (preview).",
+     "url": "https://docs.github.com/en/copilot/concepts/agents/code-review",
+     "accessed": "2026-11-13"
+    },
+    "privacy": {
+     "status": "published",
+     "text": "Hosted by GitHub; Business/Enterprise data not used for training; review retention and SOC 2 scope not found on pages read; no self-hosting.",
+     "url": "https://github.com/features/copilot/copilot-business",
+     "accessed": "2026-11-13"
+    },
+    "audit_signoff": {
+     "status": "published",
+     "text": "Reviews do not count toward required approvals by default; optional Copilot approvals.",
+     "url": "https://docs.github.com/en/copilot/concepts/agents/code-review",
+     "accessed": "2026-11-13"
+    },
+    "setup": {
+     "status": "published",
+     "text": "A GitHub setting, no app install; GitHub (Azure DevOps in preview); 'any language'.",
+     "url": "https://docs.github.com/en/copilot/concepts/agents/code-review",
+     "accessed": "2026-11-13"
+    }
+   }
+  },
+  "Cursor Bugbot": {
+   "cells": {
+    "recall": {
+     "status": "not measured",
+     "text": "not measured by us",
+     "vendor_claim": {
+      "status": "published (vendor claim)",
+      "text": "'More than half of the bugs that we find are ultimately fixed by engineers'; '70%+ of flags get resolved before merge' (not a recall figure).",
+      "url": "https://cursor.com/bugbot",
+      "accessed": "2026-11-13"
+     }
+    },
+    "precision": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "false_alarms_clean": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "security_recall": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "time_to_first_review": {
+     "status": "not published",
+     "text": "not published"
+    },
+    "price": {
+     "status": "published",
+     "text": "Needs a paid Cursor plan (Premium $30/month, Teams $30+/user/month); since May 2026 reviews are usage-billed, average $1.00-$1.50 per review.",
+     "url": "https://cursor.com/docs/bugbot",
+     "accessed": "2026-11-13"
+    },
+    "explains_and_fixes": {
+     "status": "published",
+     "text": "Comments with explanations and fix suggestions; 'Fix in Cursor'; optional Autofix agent commits fixes.",
+     "url": "https://cursor.com/docs/bugbot",
+     "accessed": "2026-11-13"
+    },
+    "privacy": {
+     "status": "published",
+     "text": "Hosted; zero-data-retention agreements with model providers; no training with Privacy Mode; SOC 2 Type II, ISO 27001.",
+     "url": "https://cursor.com/security",
+     "accessed": "2026-11-13"
+    },
+    "audit_signoff": {
+     "status": "published",
+     "text": "Comments only; optional blocking CI check; audit log not published.",
+     "url": "https://cursor.com/docs/bugbot",
+     "accessed": "2026-11-13"
+    },
+    "setup": {
+     "status": "published",
+     "text": "Connect repos in the Cursor dashboard; GitHub, GitLab, Bitbucket, Azure DevOps; languages not published.",
+     "url": "https://cursor.com/docs/bugbot",
+     "accessed": "2026-11-13"
+    }
+   }
+  },
+  "Qodo (PR-Agent / Qodo Merge)": {
+   "cells": {
+    "time_to_first_review": {
+     "status": "published",
+     "text": "PR-Agent: each command is a single LLM call (~30 seconds).",
+     "url": "https://github.com/qodo-ai/pr-agent",
+     "accessed": "2026-11-13"
+    },
+    "price": {
+     "status": "published",
+     "text": "PR-Agent: free, open source (MIT), you pay your own LLM tokens. Hosted Qodo: 14-day trial, Pro Team '$30' with pooled credits ($0.015/credit, ~14 reviews per 2,000 credits), Enterprise custom; no clear per-seat price.",
+     "url": "https://www.qodo.ai/pricing/",
+     "accessed": "2026-11-13"
+    },
+    "explains_and_fixes": {
+     "status": "published",
+     "text": "/improve gives suggestions with a summary and before/after diff, optionally committable; hosted: one-click 'Apply Suggestion'.",
+     "url": "https://docs.qodo.ai/v1/tools/tools-list/improve",
+     "accessed": "2026-11-13"
+    },
+    "privacy": {
+     "status": "published",
+     "text": "PR-Agent self-hosted with your own LLM key; hosted Qodo: no training on code, single-tenant and on-prem on Enterprise.",
+     "url": "https://github.com/qodo-ai/pr-agent",
+     "accessed": "2026-11-13"
+    },
+    "audit_signoff": {
+     "status": "published",
+     "text": "Optional auto-approval (off by default); no audit-log feature published.",
+     "url": "https://docs.qodo.ai/v1/tools/tools-list/improve",
+     "accessed": "2026-11-13"
+    },
+    "setup": {
+     "status": "published",
+     "text": "PR-Agent: CLI, GitHub Action, Docker or webhook; GitHub, GitLab, Bitbucket, Azure DevOps, Gitea. Languages not listed.",
+     "url": "https://github.com/qodo-ai/pr-agent",
+     "accessed": "2026-11-13"
+    },
+    "vendor_claims": [
+     {
+      "status": "published (vendor claim)",
+      "text": "Qodo blog (search snippet, page not fetched): F1 60.1%, recall 56.7% on Qodo's own 100-PR benchmark.",
+      "url": "https://www.qodo.ai/blog/introducing-qodo-2-0/",
+      "accessed": "2026-11-13"
+     }
+    ],
+    "recall": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "precision": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "false_alarms_clean": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "security_recall": {
+     "status": "not measured",
+     "text": "not measured by us"
+    }
+   }
+  },
+  "Greptile": {
+   "cells": {
+    "recall": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "precision": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "false_alarms_clean": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "security_recall": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "time_to_first_review": {
+     "status": "published",
+     "text": "Reviews average '~3 minutes'.",
+     "url": "https://www.greptile.com/docs/introduction",
+     "accessed": "2026-11-13"
+    },
+    "price": {
+     "status": "published",
+     "text": "No seat fee: Starter free (1 developer, 50 credits); Pro $1 per credit (base review 1 credit, Plus 3, Apex 10); Enterprise custom.",
+     "url": "https://www.greptile.com/pricing",
+     "accessed": "2026-11-13"
+    },
+    "explains_and_fixes": {
+     "status": "published",
+     "text": "PR comments with suggested fixes; 'Fix with your Agent' and 'Fix All'.",
+     "url": "https://www.greptile.com/docs/introduction",
+     "accessed": "2026-11-13"
+    },
+    "privacy": {
+     "status": "published",
+     "text": "Hosted on AWS, SOC 2 Type II, zero-retention with LLM providers; may train on de-identified data unless opted out; self-hosting on Enterprise.",
+     "url": "https://www.greptile.com/security",
+     "accessed": "2026-11-13"
+    },
+    "audit_signoff": {
+     "status": "not published",
+     "text": "not published"
+    },
+    "setup": {
+     "status": "published",
+     "text": "5-minute quickstart; GitHub, GitLab, Bitbucket, Gitea, Perforce; Python, JS, TS, Go, Java, PHP, C/C++/C#, Rust, Swift, Elixir fully supported.",
+     "url": "https://www.greptile.com/docs/introduction",
+     "accessed": "2026-11-13"
+    }
+   }
+  },
+  "Graphite (AI review, formerly Diamond)": {
+   "cells": {
+    "recall": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "precision": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "false_alarms_clean": {
+     "status": "not measured",
+     "text": "not measured by us",
+     "vendor_claim": {
+      "status": "published (vendor claim)",
+      "text": "'Less than 5%' negative comment rate (not a clean-PR false-alarm rate).",
+      "url": "https://graphite.com/features/agent",
+      "accessed": "2026-11-13"
+     }
+    },
+    "security_recall": {
+     "status": "not measured",
+     "text": "not measured by us"
+    },
+    "time_to_first_review": {
+     "status": "published",
+     "text": "'Feedback on every PR in seconds' (marketing, no figure).",
+     "url": "https://graphite.com/features/agent",
+     "accessed": "2026-11-13"
+    },
+    "price": {
+     "status": "published",
+     "text": "Hobby free (limited AI reviews); Starter $20/user/month annual; Team $40/user/month annual (unlimited AI reviews); Enterprise custom.",
+     "url": "https://graphite.com/pricing",
+     "accessed": "2026-11-13"
+    },
+    "explains_and_fixes": {
+     "status": "published",
+     "text": "Shows how to fix issues; suggested fixes become commits.",
+     "url": "https://graphite.com/docs/ai-reviews",
+     "accessed": "2026-11-13"
+    },
+    "privacy": {
+     "status": "published",
+     "text": "Hosted; AI opt-in; subprocessors Anthropic and OpenAI; no training on your data; SOC 2 Type II; self-hosting not published.",
+     "url": "https://graphite.com/docs/ai-privacy-and-security",
+     "accessed": "2026-11-13"
+    },
+    "audit_signoff": {
+     "status": "not published",
+     "text": "not published"
+    },
+    "setup": {
+     "status": "published",
+     "text": "GitHub only; AI reviews in under 5 minutes; languages not published.",
+     "url": "https://graphite.com/features/agent",
+     "accessed": "2026-11-13"
+    }
+   }
+  },
+  "Gemini Code Assist (GitHub review)": {
+   "cells": {
+    "recall": {
+     "status": "pending head-to-head",
+     "text": "pending: measured in the separate GitHub head-to-head (docs/report/head_to_head.md)"
+    },
+    "precision": {
+     "status": "pending head-to-head",
+     "text": "pending: measured in the separate GitHub head-to-head (docs/report/head_to_head.md)"
+    },
+    "false_alarms_clean": {
+     "status": "pending head-to-head",
+     "text": "pending: measured in the separate GitHub head-to-head (docs/report/head_to_head.md)"
+    },
+    "security_recall": {
+     "status": "pending head-to-head",
+     "text": "pending: measured in the separate GitHub head-to-head (docs/report/head_to_head.md)"
+    },
+    "time_to_first_review": {
+     "status": "pending head-to-head",
+     "text": "pending: measured in the separate GitHub head-to-head (docs/report/head_to_head.md)"
+    },
+    "price": {
+     "status": "published",
+     "text": "The free consumer GitHub reviewer was shut down on 17 Jul 2026; Code Assist Standard/Enterprise no longer sold after 9 Oct 2026; an Enterprise GitHub reviewer remains in Preview, price not published.",
+     "url": "https://developers.google.com/gemini-code-assist/docs/deprecations/consumer-code-review",
+     "accessed": "2026-11-13"
+    },
+    "explains_and_fixes": {
+     "status": "published",
+     "text": "PR summary and in-depth review comments; follow-ups via /gemini; committable suggestions not described.",
+     "url": "https://docs.cloud.google.com/gemini/docs/code-review/review-repo-code",
+     "accessed": "2026-11-13"
+    },
+    "privacy": {
+     "status": "published",
+     "text": "Google Cloud terms (Developer Connect, us-east1); Standard/Enterprise prompts not used for training (search snippet); no self-hosting.",
+     "url": "https://docs.cloud.google.com/gemini/docs/code-review/review-repo-code",
+     "accessed": "2026-11-13"
+    },
+    "audit_signoff": {
+     "status": "not published",
+     "text": "not published"
+    },
+    "setup": {
+     "status": "published",
+     "text": "GitHub only, installed through Google Cloud; languages not published.",
+     "url": "https://docs.cloud.google.com/gemini/docs/code-review/review-repo-code",
+     "accessed": "2026-11-13"
+    }
+   }
+  }
+ }
+}

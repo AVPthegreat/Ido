@@ -1,0 +1,62 @@
+{
+  "case_id": "compress_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Compress/s2: Integer Overflow or Wraparound and Out-of-bounds Write in compress",
+  "language": "go",
+  "provenance": "real-world: https://github.com/klauspost/compress/commit/539243b8823ee8f03e49969823d57c348c917536 (GHSA-259r-337f-4rfw, CVE-2026-63209); reversed fix (head = the code before the fix); license NOASSERTION; excerpt",
+  "source": {
+    "repo": "klauspost/compress",
+    "commit_url": "https://github.com/klauspost/compress/commit/539243b8823ee8f03e49969823d57c348c917536",
+    "advisory": "GHSA-259r-337f-4rfw",
+    "cve": "CVE-2026-63209",
+    "license": "NOASSERTION",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update main.go",
+  "pr_description": "",
+  "base_files": {
+    "s2/cmd/_s2sx/_unpack/main.go": "func untar(dst string, r io.Reader) error {\n\ttr := tar.NewReader(r)\n\n\tfor {\n\t\theader, err := tr.Next()\n\n\t\tswitch {\n\n\t\t// if no more files are found return\n\t\tcase err == io.EOF:\n\t\t\treturn nil\n\n\t\t// return any other error\n\t\tcase err != nil:\n\t\t\treturn err\n\n\t\t// if the header is nil, just skip it (not sure how this happens)\n\t\tcase header == nil:\n\t\t\tcontinue\n\t\t}\n\n\t\t// the target location where the dir/file should be created\n\t\tif err := checkPath(dst, header.Name); err != nil {\n\t\t\treturn err\n\t\t}\n\t\ttarget := filepath.Join(dst, header.Name)\n\n\t\t// check the file type\n\t\tswitch header.Typeflag {\n\n\t\t// if its a dir and it doesn't exist create it\n\t\tcase tar.TypeDir:\n\t\t\tif !*quiet {\n\t\t\t\tfmt.Println(target)\n\t\t\t}\n\t\t\tif _, err := os.Stat(target); err != nil {\n\t\t\t\tif err := os.MkdirAll(target, 0755); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}\n\n\t\t// if it's a file create it\n\t\tcase tar.TypeReg, tar.TypeChar, tar.TypeBlock, tar.TypeFifo, tar.TypeGNUSparse:\n\t\t\ttarget = path.Clean(target)\n\t\t\tif !*quiet {\n\t\t\t\tfmt.Println(target)\n\t\t\t}\n\n\t\t\tf, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(header.Mode))\n\t\t\tif err != nil {\n\t\t\t\tif os.IsNotExist(err) {\n\t\t\t\t\tif err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {\n\t\t\t\t\t\treturn err\n\t\t\t\t\t}\n\t\t\t\t\tf, err = os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(header.Mode))\n\t\t\t\t}\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}\n\n\t\t\t// copy over contents\n\t\t\tif _, err := io.Copy(f, tr); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\n\t\t\tf.Close()\n\t\tcase tar.TypeSymlink:\n\t\t\ttarget = path.Clean(target)\n\t\t\t// A symlink target is resolved relative to the link's own\n\t\t\t// directory (or used as-is when absolute); reject any that\n\t\t\t// escape dst so the link cannot point outside the archive root.\n\t\t\tlinkTarget := header.Linkname\n\t\t\tif !filepath.IsAbs(linkTarget) {\n\t\t\t\tlinkTarget = filepath.Join(filepath.Dir(target), linkTarget)\n\t\t\t}\n\t\t\tif !within(dst, linkTarget) {\n\t\t\t\treturn fmt.Errorf(\"illegal link target: %s\", header.Linkname)\n\t\t\t}\n\t\t\tif !*quiet {\n\t\t\t\tfmt.Println(target)\n\t\t\t}\n\n\t\t\terr := writeNewSymbolicLink(target, header.Linkname)\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\tcase tar.TypeLink:\n\t\t\ttarget = path.Clean(target)\n\t\t\t// Hardlink targets are relative to the archive root.\n\t\t\tif err := checkPath(dst, header.Linkname); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tif !*quiet {\n\t\t\t\tfmt.Println(target)\n\t\t\t}\n\n\t\t\terr := writeNewHardLink(target, filepath.Join(dst, header.Linkname))\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t}\n\t}\n}\n\n// Thanks to https://github.com/mholt/archiver for the following:\n\nfunc checkPath(dst, filename string) error {\n\t//prevent path traversal attacks\n\tif !within(dst, filepath.Join(dst, filename)) {\n\t\treturn fmt.Errorf(\"illegal file path: %s\", filename)\n\t}\n\treturn nil\n}\n\n// within reports whether target stays inside dst. A raw strings.HasPrefix\n// check is not separator-aware: dst \"out\" would wrongly accept the sibling\n// \"out_evil\". filepath.Rel collapses the path and a \"..\" result means escape.\nfunc within(dst, target string) bool {\n\trel, err := filepath.Rel(dst, target)\n\tif err != nil {\n\t\treturn false\n\t}\n\treturn rel != \"..\" && !strings.HasPrefix(rel, \"..\"+string(os.PathSeparator))\n}\n\nfunc writeNewSymbolicLink(fpath string, target string) error {\n\terr := os.MkdirAll(filepath.Dir(fpath), 0755)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: making directory for file: %v\", fpath, err)\n\t}\n\n\t_, err = os.Lstat(fpath)\n\tif err == nil {\n\t\terr = os.Remove(fpath)\n\t\tif err != nil {\n\t\t\treturn fmt.Errorf(\"%s: failed to unlink: %+v\", fpath, err)\n\t\t}\n\t}\n\n\terr = os.Symlink(target, fpath)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: making symbolic link for: %v\", fpath, err)\n\t}\n\treturn nil\n}\n\nfunc writeNewHardLink(fpath string, target string) error {\n\terr := os.MkdirAll(filepath.Dir(fpath), 0755)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: making directory for file: %v\", fpath, err)\n\t}\n\n\t_, err = os.Lstat(fpath)\n\tif err == nil {\n\t\terr = os.Remove(fpath)\n\t\tif err != nil {\n\t\t\treturn fmt.Errorf(\"%s: failed to unlink: %+v\", fpath, err)\n\t\t}\n\t}\n\n\terr = os.Link(target, fpath)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: making hard link for: %v\", fpath, err)\n"
+  },
+  "head_files": {
+    "s2/cmd/_s2sx/_unpack/main.go": "func untar(dst string, r io.Reader) error {\n\ttr := tar.NewReader(r)\n\n\tfor {\n\t\theader, err := tr.Next()\n\n\t\tswitch {\n\n\t\t// if no more files are found return\n\t\tcase err == io.EOF:\n\t\t\treturn nil\n\n\t\t// return any other error\n\t\tcase err != nil:\n\t\t\treturn err\n\n\t\t// if the header is nil, just skip it (not sure how this happens)\n\t\tcase header == nil:\n\t\t\tcontinue\n\t\t}\n\n\t\t// the target location where the dir/file should be created\n\t\tif err := checkPath(dst, header.Name); err != nil {\n\t\t\treturn err\n\t\t}\n\t\ttarget := filepath.Join(dst, header.Name)\n\n\t\t// check the file type\n\t\tswitch header.Typeflag {\n\n\t\t// if its a dir and it doesn't exist create it\n\t\tcase tar.TypeDir:\n\t\t\tif !*quiet {\n\t\t\t\tfmt.Println(target)\n\t\t\t}\n\t\t\tif _, err := os.Stat(target); err != nil {\n\t\t\t\tif err := os.MkdirAll(target, 0755); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}\n\n\t\t// if it's a file create it\n\t\tcase tar.TypeReg, tar.TypeChar, tar.TypeBlock, tar.TypeFifo, tar.TypeGNUSparse:\n\t\t\ttarget = path.Clean(target)\n\t\t\tif !*quiet {\n\t\t\t\tfmt.Println(target)\n\t\t\t}\n\n\t\t\tf, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(header.Mode))\n\t\t\tif err != nil {\n\t\t\t\tif os.IsNotExist(err) {\n\t\t\t\t\tif err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {\n\t\t\t\t\t\treturn err\n\t\t\t\t\t}\n\t\t\t\t\tf, err = os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(header.Mode))\n\t\t\t\t}\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}\n\n\t\t\t// copy over contents\n\t\t\tif _, err := io.Copy(f, tr); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\n\t\t\tf.Close()\n\t\tcase tar.TypeSymlink:\n\t\t\ttarget = path.Clean(target)\n\t\t\tif !*quiet {\n\t\t\t\tfmt.Println(target)\n\t\t\t}\n\n\t\t\terr := writeNewSymbolicLink(target, header.Linkname)\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\tcase tar.TypeLink:\n\t\t\ttarget = path.Clean(target)\n\t\t\tif !*quiet {\n\t\t\t\tfmt.Println(target)\n\t\t\t}\n\n\t\t\terr := writeNewHardLink(target, filepath.Join(dst, header.Linkname))\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t}\n\t}\n}\n\n// Thanks to https://github.com/mholt/archiver for the following:\n\nfunc checkPath(dst, filename string) error {\n\tdest := filepath.Join(dst, filename)\n\t//prevent path traversal attacks\n\tif !strings.HasPrefix(dest, dst) {\n\t\treturn fmt.Errorf(\"illegal file path: %s\", filename)\n\t}\n\treturn nil\n}\n\nfunc writeNewSymbolicLink(fpath string, target string) error {\n\terr := os.MkdirAll(filepath.Dir(fpath), 0755)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: making directory for file: %v\", fpath, err)\n\t}\n\n\t_, err = os.Lstat(fpath)\n\tif err == nil {\n\t\terr = os.Remove(fpath)\n\t\tif err != nil {\n\t\t\treturn fmt.Errorf(\"%s: failed to unlink: %+v\", fpath, err)\n\t\t}\n\t}\n\n\terr = os.Symlink(target, fpath)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: making symbolic link for: %v\", fpath, err)\n\t}\n\treturn nil\n}\n\nfunc writeNewHardLink(fpath string, target string) error {\n\terr := os.MkdirAll(filepath.Dir(fpath), 0755)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: making directory for file: %v\", fpath, err)\n\t}\n\n\t_, err = os.Lstat(fpath)\n\tif err == nil {\n\t\terr = os.Remove(fpath)\n\t\tif err != nil {\n\t\t\treturn fmt.Errorf(\"%s: failed to unlink: %+v\", fpath, err)\n\t\t}\n\t}\n\n\terr = os.Link(target, fpath)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: making hard link for: %v\", fpath, err)\n"
+  },
+  "files": [
+    {
+      "filename": "s2/cmd/_s2sx/_unpack/main.go",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 26,
+      "patch": "@@ -67,16 +67,6 @@\n \t\t\tf.Close()\n \t\tcase tar.TypeSymlink:\n \t\t\ttarget = path.Clean(target)\n-\t\t\t// A symlink target is resolved relative to the link's own\n-\t\t\t// directory (or used as-is when absolute); reject any that\n-\t\t\t// escape dst so the link cannot point outside the archive root.\n-\t\t\tlinkTarget := header.Linkname\n-\t\t\tif !filepath.IsAbs(linkTarget) {\n-\t\t\t\tlinkTarget = filepath.Join(filepath.Dir(target), linkTarget)\n-\t\t\t}\n-\t\t\tif !within(dst, linkTarget) {\n-\t\t\t\treturn fmt.Errorf(\"illegal link target: %s\", header.Linkname)\n-\t\t\t}\n \t\t\tif !*quiet {\n \t\t\t\tfmt.Println(target)\n \t\t\t}\n@@ -87,10 +77,6 @@\n \t\t\t}\n \t\tcase tar.TypeLink:\n \t\t\ttarget = path.Clean(target)\n-\t\t\t// Hardlink targets are relative to the archive root.\n-\t\t\tif err := checkPath(dst, header.Linkname); err != nil {\n-\t\t\t\treturn err\n-\t\t\t}\n \t\t\tif !*quiet {\n \t\t\t\tfmt.Println(target)\n \t\t\t}\n@@ -106,22 +92,12 @@\n // Thanks to https://github.com/mholt/archiver for the following:\n \n func checkPath(dst, filename string) error {\n+\tdest := filepath.Join(dst, filename)\n \t//prevent path traversal attacks\n-\tif !within(dst, filepath.Join(dst, filename)) {\n+\tif !strings.HasPrefix(dest, dst) {\n \t\treturn fmt.Errorf(\"illegal file path: %s\", filename)\n \t}\n \treturn nil\n-}\n-\n-// within reports whether target stays inside dst. A raw strings.HasPrefix\n-// check is not separator-aware: dst \"out\" would wrongly accept the sibling\n-// \"out_evil\". filepath.Rel collapses the path and a \"..\" result means escape.\n-func within(dst, target string) bool {\n-\trel, err := filepath.Rel(dst, target)\n-\tif err != nil {\n-\t\treturn false\n-\t}\n-\treturn rel != \"..\" && !strings.HasPrefix(rel, \"..\"+string(os.PathSeparator))\n }\n \n func writeNewSymbolicLink(fpath string, target string) error {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "s2/cmd/_s2sx/_unpack/main.go",
+      "line_start": 69,
+      "line_end": 70,
+      "locations": [
+        {
+          "file_path": "s2/cmd/_s2sx/_unpack/main.go",
+          "line_start": 69,
+          "line_end": 70
+        },
+        {
+          "file_path": "s2/cmd/_s2sx/_unpack/main.go",
+          "line_start": 79,
+          "line_end": 80
+        },
+        {
+          "file_path": "s2/cmd/_s2sx/_unpack/main.go",
+          "line_start": 95,
+          "line_end": 100
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Compress/s2: Integer Overflow or Wraparound and Out-of-bounds Write in compress",
+      "cwe": "CWE-190,CWE-787",
+      "why": "does not check symlink/hardlink targets and uses a non-separator-aware HasPrefix, allowing writes outside the destination"
+    }
+  ]
+}

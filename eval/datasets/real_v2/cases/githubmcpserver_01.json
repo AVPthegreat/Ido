@@ -1,0 +1,52 @@
+{
+  "case_id": "githubmcpserver_01",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "GitHub MCP Server has Nil Pointer Dereference DoS in completion/complete Handler",
+  "language": "go",
+  "provenance": "real-world: https://github.com/github/github-mcp-server/commit/c88d2ecdd3bb07f7bdd75296e3ee676febf14f58 (GHSA-w4q6-qw23-4rg7, CVE-2026-47427); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "github/github-mcp-server",
+    "commit_url": "https://github.com/github/github-mcp-server/commit/c88d2ecdd3bb07f7bdd75296e3ee676febf14f58",
+    "advisory": "GHSA-w4q6-qw23-4rg7",
+    "cve": "CVE-2026-47427",
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update server.go",
+  "pr_description": "",
+  "base_files": {
+    "pkg/github/server.go": "\treturn nil\n}\n\nfunc addGitHubAPIErrorToContext(next mcp.MethodHandler) mcp.MethodHandler {\n\treturn func(ctx context.Context, method string, req mcp.Request) (result mcp.Result, err error) {\n\t\t// Ensure the context is cleared of any previous errors\n\t\t// as context isn't propagated through middleware\n\t\tctx = gherrors.ContextWithGitHubErrors(ctx)\n\t\treturn next(ctx, method, req)\n\t}\n}\n\n// NewServer creates a new GitHub MCP server with the given version, server\n// name, display title, and options. If name or title are empty the defaults\n// \"github-mcp-server\" and \"GitHub MCP Server\" are used.\nfunc NewServer(version, name, title string, opts *mcp.ServerOptions) *mcp.Server {\n\tif opts == nil {\n\t\topts = &mcp.ServerOptions{}\n\t}\n\n\tif name == \"\" {\n\t\tname = \"github-mcp-server\"\n\t}\n\tif title == \"\" {\n\t\ttitle = \"GitHub MCP Server\"\n\t}\n\n\t// Create a new MCP server\n\ts := mcp.NewServer(&mcp.Implementation{\n\t\tName:    name,\n\t\tTitle:   title,\n\t\tVersion: version,\n\t\tIcons:   octicons.Icons(\"mark-github\"),\n\t}, opts)\n\n\treturn s\n}\n\nfunc CompletionsHandler(getClient GetClientFn) func(ctx context.Context, req *mcp.CompleteRequest) (*mcp.CompleteResult, error) {\n\treturn func(ctx context.Context, req *mcp.CompleteRequest) (*mcp.CompleteResult, error) {\n\t\tif req == nil || req.Params == nil || req.Params.Ref == nil {\n\t\t\treturn nil, fmt.Errorf(\"missing required parameter: ref\")\n\t\t}\n\t\tswitch req.Params.Ref.Type {\n\t\tcase \"ref/resource\":\n\t\t\tif strings.HasPrefix(req.Params.Ref.URI, \"repo://\") {\n\t\t\t\treturn RepositoryResourceCompletionHandler(getClient)(ctx, req)\n\t\t\t}\n\t\t\treturn nil, fmt.Errorf(\"unsupported resource URI: %s\", req.Params.Ref.URI)\n\t\tcase \"ref/prompt\":\n\t\t\treturn nil, nil\n\t\tdefault:\n\t\t\treturn nil, fmt.Errorf(\"unsupported ref type: %s\", req.Params.Ref.Type)\n\t\t}\n\t}\n}\n\nfunc MarshalledTextResult(v any) *mcp.CallToolResult {\n\tdata, err := json.Marshal(v)\n\tif err != nil {\n\t\treturn utils.NewToolResultErrorFromErr(\"failed to marshal text result to json\", err)\n\t}\n\n\treturn utils.NewToolResultText(string(data))\n}\n"
+  },
+  "head_files": {
+    "pkg/github/server.go": "\treturn nil\n}\n\nfunc addGitHubAPIErrorToContext(next mcp.MethodHandler) mcp.MethodHandler {\n\treturn func(ctx context.Context, method string, req mcp.Request) (result mcp.Result, err error) {\n\t\t// Ensure the context is cleared of any previous errors\n\t\t// as context isn't propagated through middleware\n\t\tctx = gherrors.ContextWithGitHubErrors(ctx)\n\t\treturn next(ctx, method, req)\n\t}\n}\n\n// NewServer creates a new GitHub MCP server with the given version, server\n// name, display title, and options. If name or title are empty the defaults\n// \"github-mcp-server\" and \"GitHub MCP Server\" are used.\nfunc NewServer(version, name, title string, opts *mcp.ServerOptions) *mcp.Server {\n\tif opts == nil {\n\t\topts = &mcp.ServerOptions{}\n\t}\n\n\tif name == \"\" {\n\t\tname = \"github-mcp-server\"\n\t}\n\tif title == \"\" {\n\t\ttitle = \"GitHub MCP Server\"\n\t}\n\n\t// Create a new MCP server\n\ts := mcp.NewServer(&mcp.Implementation{\n\t\tName:    name,\n\t\tTitle:   title,\n\t\tVersion: version,\n\t\tIcons:   octicons.Icons(\"mark-github\"),\n\t}, opts)\n\n\treturn s\n}\n\nfunc CompletionsHandler(getClient GetClientFn) func(ctx context.Context, req *mcp.CompleteRequest) (*mcp.CompleteResult, error) {\n\treturn func(ctx context.Context, req *mcp.CompleteRequest) (*mcp.CompleteResult, error) {\n\t\tswitch req.Params.Ref.Type {\n\t\tcase \"ref/resource\":\n\t\t\tif strings.HasPrefix(req.Params.Ref.URI, \"repo://\") {\n\t\t\t\treturn RepositoryResourceCompletionHandler(getClient)(ctx, req)\n\t\t\t}\n\t\t\treturn nil, fmt.Errorf(\"unsupported resource URI: %s\", req.Params.Ref.URI)\n\t\tcase \"ref/prompt\":\n\t\t\treturn nil, nil\n\t\tdefault:\n\t\t\treturn nil, fmt.Errorf(\"unsupported ref type: %s\", req.Params.Ref.Type)\n\t\t}\n\t}\n}\n\nfunc MarshalledTextResult(v any) *mcp.CallToolResult {\n\tdata, err := json.Marshal(v)\n\tif err != nil {\n\t\treturn utils.NewToolResultErrorFromErr(\"failed to marshal text result to json\", err)\n\t}\n\n\treturn utils.NewToolResultText(string(data))\n}\n"
+  },
+  "files": [
+    {
+      "filename": "pkg/github/server.go",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 3,
+      "patch": "@@ -38,9 +38,6 @@\n \n func CompletionsHandler(getClient GetClientFn) func(ctx context.Context, req *mcp.CompleteRequest) (*mcp.CompleteResult, error) {\n \treturn func(ctx context.Context, req *mcp.CompleteRequest) (*mcp.CompleteResult, error) {\n-\t\tif req == nil || req.Params == nil || req.Params.Ref == nil {\n-\t\t\treturn nil, fmt.Errorf(\"missing required parameter: ref\")\n-\t\t}\n \t\tswitch req.Params.Ref.Type {\n \t\tcase \"ref/resource\":\n \t\t\tif strings.HasPrefix(req.Params.Ref.URI, \"repo://\") {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "pkg/github/server.go",
+      "line_start": 40,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "pkg/github/server.go",
+          "line_start": 40,
+          "line_end": 41
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "GitHub MCP Server has Nil Pointer Dereference DoS in completion/complete Handler",
+      "cwe": "CWE-476",
+      "why": "dereferences req.Params.Ref without nil checks, so a request missing ref panics"
+    }
+  ]
+}

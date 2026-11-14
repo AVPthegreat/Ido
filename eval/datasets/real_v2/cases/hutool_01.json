@@ -1,0 +1,57 @@
+{
+  "case_id": "hutool_01",
+  "group": "security",
+  "split": "tuning",
+  "bug_type": "Hutool allows remote code execution (RCE) via the QLExpressEngine class",
+  "language": "java",
+  "provenance": "real-world: https://github.com/chinabugotech/hutool/commit/3d0d8dea4bc2fac2e9b45dc67244195f30e42e4b (GHSA-gcfh-36x4-mgj6, CVE-2025-56769); reversed fix (head = the code before the fix); license MulanPSL-2.0; excerpt",
+  "source": {
+    "repo": "chinabugotech/hutool",
+    "commit_url": "https://github.com/chinabugotech/hutool/commit/3d0d8dea4bc2fac2e9b45dc67244195f30e42e4b",
+    "advisory": "GHSA-gcfh-36x4-mgj6",
+    "cve": "CVE-2025-56769",
+    "license": "MulanPSL-2.0",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update QLExpressEngine.java",
+  "pr_description": "",
+  "base_files": {
+    "hutool-extra/src/main/java/cn/hutool/extra/expression/engine/qlexpress/QLExpressEngine.java": "package cn.hutool.extra.expression.engine.qlexpress;\n\nimport cn.hutool.extra.expression.ExpressionEngine;\nimport cn.hutool.extra.expression.ExpressionException;\nimport com.ql.util.express.DefaultContext;\nimport com.ql.util.express.ExpressRunner;\nimport com.ql.util.express.config.QLExpressRunStrategy;\n\nimport javax.naming.InitialContext;\nimport java.lang.reflect.Method;\nimport java.util.Collection;\nimport java.util.Map;\n\n/**\n * QLExpress引擎封装<br>\n * 见：https://github.com/alibaba/QLExpress\n *\n * @author looly\n * @since 5.8.9\n */\npublic class QLExpressEngine implements ExpressionEngine {\n\n\tprivate final ExpressRunner engine;\n\n\t/**\n\t * 构造\n\t */\n\tpublic QLExpressEngine() {\n\t\tengine = new ExpressRunner();\n\n\t\t// issue#3994@Github\n\t\t// Enforce blacklisting of high-risk method invocations\n\t\tQLExpressRunStrategy.setForbidInvokeSecurityRiskMethods(true);\n\t\t// Explicitly forbid JNDI lookup calls through InitialContext\n\t\tQLExpressRunStrategy.addSecurityRiskMethod(InitialContext.class, \"doLookup\");\n\t}\n\n\t@Override\n\tpublic Object eval(final String expression, final Map<String, Object> context, Collection<Class<?>> allowClassSet) {\n\t\t// issue#3994@Github\n\t\tif (null != allowClassSet) {\n\t\t\tfor (Class<?> clazz : allowClassSet) {\n\t\t\t\tfor (Method method : clazz.getDeclaredMethods()) {\n\t\t\t\t\tQLExpressRunStrategy.addSecureMethod(clazz, method.getName());\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\tfinal DefaultContext<String, Object> defaultContext = new DefaultContext<>();\n\t\tdefaultContext.putAll(context);\n\t\ttry {\n\t\t\treturn engine.execute(expression, defaultContext, null, true, false);\n\t\t} catch (final Exception e) {\n\t\t\tthrow new ExpressionException(e);\n\t\t}\n\t}\n}\n"
+  },
+  "head_files": {
+    "hutool-extra/src/main/java/cn/hutool/extra/expression/engine/qlexpress/QLExpressEngine.java": "package cn.hutool.extra.expression.engine.qlexpress;\n\nimport cn.hutool.extra.expression.ExpressionEngine;\nimport cn.hutool.extra.expression.ExpressionException;\nimport com.ql.util.express.DefaultContext;\nimport com.ql.util.express.ExpressRunner;\n\nimport java.util.Collection;\nimport java.util.Map;\n\n/**\n * QLExpress引擎封装<br>\n * 见：https://github.com/alibaba/QLExpress\n *\n * @author looly\n * @since 5.8.9\n */\npublic class QLExpressEngine implements ExpressionEngine {\n\n\tprivate final ExpressRunner engine;\n\n\t/**\n\t * 构造\n\t */\n\tpublic QLExpressEngine() {\n\t\tengine = new ExpressRunner();\n\t}\n\n\t@Override\n\tpublic Object eval(final String expression, final Map<String, Object> context, Collection<Class<?>> allowClassSet) {\n\t\tfinal DefaultContext<String, Object> defaultContext = new DefaultContext<>();\n\t\tdefaultContext.putAll(context);\n\t\ttry {\n\t\t\treturn engine.execute(expression, defaultContext, null, true, false);\n\t\t} catch (final Exception e) {\n\t\t\tthrow new ExpressionException(e);\n\t\t}\n\t}\n}\n"
+  },
+  "files": [
+    {
+      "filename": "hutool-extra/src/main/java/cn/hutool/extra/expression/engine/qlexpress/QLExpressEngine.java",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 17,
+      "patch": "@@ -4,10 +4,7 @@\n import cn.hutool.extra.expression.ExpressionException;\n import com.ql.util.express.DefaultContext;\n import com.ql.util.express.ExpressRunner;\n-import com.ql.util.express.config.QLExpressRunStrategy;\n \n-import javax.naming.InitialContext;\n-import java.lang.reflect.Method;\n import java.util.Collection;\n import java.util.Map;\n \n@@ -27,24 +24,10 @@\n \t */\n \tpublic QLExpressEngine() {\n \t\tengine = new ExpressRunner();\n-\n-\t\t// issue#3994@Github\n-\t\t// Enforce blacklisting of high-risk method invocations\n-\t\tQLExpressRunStrategy.setForbidInvokeSecurityRiskMethods(true);\n-\t\t// Explicitly forbid JNDI lookup calls through InitialContext\n-\t\tQLExpressRunStrategy.addSecurityRiskMethod(InitialContext.class, \"doLookup\");\n \t}\n \n \t@Override\n \tpublic Object eval(final String expression, final Map<String, Object> context, Collection<Class<?>> allowClassSet) {\n-\t\t// issue#3994@Github\n-\t\tif (null != allowClassSet) {\n-\t\t\tfor (Class<?> clazz : allowClassSet) {\n-\t\t\t\tfor (Method method : clazz.getDeclaredMethods()) {\n-\t\t\t\t\tQLExpressRunStrategy.addSecureMethod(clazz, method.getName());\n-\t\t\t\t}\n-\t\t\t}\n-\t\t}\n \t\tfinal DefaultContext<String, Object> defaultContext = new DefaultContext<>();\n \t\tdefaultContext.putAll(context);\n \t\ttry {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "hutool-extra/src/main/java/cn/hutool/extra/expression/engine/qlexpress/QLExpressEngine.java",
+      "line_start": 6,
+      "line_end": 8,
+      "locations": [
+        {
+          "file_path": "hutool-extra/src/main/java/cn/hutool/extra/expression/engine/qlexpress/QLExpressEngine.java",
+          "line_start": 6,
+          "line_end": 8
+        },
+        {
+          "file_path": "hutool-extra/src/main/java/cn/hutool/extra/expression/engine/qlexpress/QLExpressEngine.java",
+          "line_start": 26,
+          "line_end": 31
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Hutool allows remote code execution (RCE) via the QLExpressEngine class",
+      "cwe": "CWE-917",
+      "why": "creates the QLExpress runner without forbidding high-risk methods (e.g. JNDI lookup), allowing RCE via expressions"
+    }
+  ]
+}

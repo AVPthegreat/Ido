@@ -1,0 +1,58 @@
+{
+  "case_id": "express_03",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "fix(res.send): preserve ETag generation with Transfer-Encoding",
+  "language": "javascript",
+  "provenance": "real-world: https://github.com/expressjs/express/commit/9a34acf03cb818ff3f8bc40e44176e277a25cbb9 (bug-fix PR https://github.com/expressjs/express/pull/7459); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "expressjs/express",
+    "commit_url": "https://github.com/expressjs/express/commit/9a34acf03cb818ff3f8bc40e44176e277a25cbb9",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/expressjs/express/pull/7459"
+  },
+  "pr_title": "Update response.js",
+  "pr_description": "",
+  "base_files": {
+    "lib/response.js": "\nres.send = function send(body) {\n  var chunk = body;\n  var encoding;\n  var req = this.req;\n\n  // settings\n  var app = this.app;\n\n  switch (typeof chunk) {\n    // string defaulting to html\n    case 'string':\n      encoding = 'utf8';\n      const type = this.get('Content-Type');\n\n      if (typeof type === 'string') {\n        this.set('Content-Type', setCharset(type, 'utf-8'));\n      } else {\n        this.type('html');\n      }\n      break;\n    case 'boolean':\n    case 'number':\n    case 'object':\n      if (chunk === null) {\n        chunk = '';\n      } else if (ArrayBuffer.isView(chunk)) {\n        if (!this.get('Content-Type')) {\n          this.type('bin');\n        }\n      } else {\n        return this.json(chunk);\n      }\n      break;\n  }\n\n  // determine if ETag should be generated\n  var etagFn = app.get('etag fn')\n  var generateETag = !this.get('ETag') && typeof etagFn === 'function'\n\n  var len;\n  if (chunk !== undefined) {\n    if (Buffer.isBuffer(chunk)) {\n      // get length of Buffer\n      len = chunk.length\n    } else if (!generateETag && chunk.length < 1000) {\n      // just calculate length when no ETag + small chunk\n      len = Buffer.byteLength(chunk, encoding)\n    } else {\n      // convert chunk to Buffer and calculate\n      chunk = Buffer.from(chunk, encoding)\n      encoding = undefined;\n      len = chunk.length\n    }\n\n    // Because Content-Length and Transfer-Encoding can't be present in the response headers together,\n    // Content-Length should be added only if there is no Transfer-Encoding header\n    if (!this.get('Transfer-Encoding')) {\n      this.set('Content-Length', len);\n    }\n  }\n\n  // populate ETag\n  var etag;\n  if (generateETag && len !== undefined) {\n    if ((etag = etagFn(chunk, encoding))) {\n      this.set('ETag', etag);\n    }\n  }\n\n  // freshness\n  if (req.fresh) this.status(304);\n\n  // strip irrelevant headers\n  if (204 === this.statusCode || 304 === this.statusCode) {\n    this.removeHeader('Content-Type');\n    this.removeHeader('Content-Length');\n    this.removeHeader('Transfer-Encoding');\n    chunk = '';\n  }\n\n  // alter headers for 205\n  if (this.statusCode === 205) {\n    this.set('Content-Length', '0')\n    this.removeHeader('Transfer-Encoding')\n    chunk = ''\n  }\n\n  if (req.method === 'HEAD') {\n    // skip body for HEAD\n    this.end();\n  } else {\n    // respond\n    this.end(chunk, encoding);\n  }\n\n  return this;\n};\n\n/**\n"
+  },
+  "head_files": {
+    "lib/response.js": "\nres.send = function send(body) {\n  var chunk = body;\n  var encoding;\n  var req = this.req;\n\n  // settings\n  var app = this.app;\n\n  switch (typeof chunk) {\n    // string defaulting to html\n    case 'string':\n      encoding = 'utf8';\n      const type = this.get('Content-Type');\n\n      if (typeof type === 'string') {\n        this.set('Content-Type', setCharset(type, 'utf-8'));\n      } else {\n        this.type('html');\n      }\n      break;\n    case 'boolean':\n    case 'number':\n    case 'object':\n      if (chunk === null) {\n        chunk = '';\n      } else if (ArrayBuffer.isView(chunk)) {\n        if (!this.get('Content-Type')) {\n          this.type('bin');\n        }\n      } else {\n        return this.json(chunk);\n      }\n      break;\n  }\n\n  // determine if ETag should be generated\n  var etagFn = app.get('etag fn')\n  var generateETag = !this.get('ETag') && typeof etagFn === 'function'\n\n  // Because Content-Length and Transfer-Encoding can't be present in the response headers together,\n  // Content-Length should be added only if there is no Transfer-Encoding header\n  var len;\n  if (chunk !== undefined && !this.get('Transfer-Encoding')) {\n    if (Buffer.isBuffer(chunk)) {\n      // get length of Buffer\n      len = chunk.length\n    } else if (!generateETag && chunk.length < 1000) {\n      // just calculate length when no ETag + small chunk\n      len = Buffer.byteLength(chunk, encoding)\n    } else {\n      // convert chunk to Buffer and calculate\n      chunk = Buffer.from(chunk, encoding)\n      encoding = undefined;\n      len = chunk.length\n    }\n\n    this.set('Content-Length', len);\n  }\n\n  // populate ETag\n  var etag;\n  if (generateETag && len !== undefined) {\n    if ((etag = etagFn(chunk, encoding))) {\n      this.set('ETag', etag);\n    }\n  }\n\n  // freshness\n  if (req.fresh) this.status(304);\n\n  // strip irrelevant headers\n  if (204 === this.statusCode || 304 === this.statusCode) {\n    this.removeHeader('Content-Type');\n    this.removeHeader('Content-Length');\n    this.removeHeader('Transfer-Encoding');\n    chunk = '';\n  }\n\n  // alter headers for 205\n  if (this.statusCode === 205) {\n    this.set('Content-Length', '0')\n    this.removeHeader('Transfer-Encoding')\n    chunk = ''\n  }\n\n  if (req.method === 'HEAD') {\n    // skip body for HEAD\n    this.end();\n  } else {\n    // respond\n    this.end(chunk, encoding);\n  }\n\n  return this;\n};\n\n/**\n"
+  },
+  "files": [
+    {
+      "filename": "lib/response.js",
+      "status": "modified",
+      "additions": 4,
+      "deletions": 6,
+      "patch": "@@ -38,8 +38,10 @@\n   var etagFn = app.get('etag fn')\n   var generateETag = !this.get('ETag') && typeof etagFn === 'function'\n \n+  // Because Content-Length and Transfer-Encoding can't be present in the response headers together,\n+  // Content-Length should be added only if there is no Transfer-Encoding header\n   var len;\n-  if (chunk !== undefined) {\n+  if (chunk !== undefined && !this.get('Transfer-Encoding')) {\n     if (Buffer.isBuffer(chunk)) {\n       // get length of Buffer\n       len = chunk.length\n@@ -53,11 +55,7 @@\n       len = chunk.length\n     }\n \n-    // Because Content-Length and Transfer-Encoding can't be present in the response headers together,\n-    // Content-Length should be added only if there is no Transfer-Encoding header\n-    if (!this.get('Transfer-Encoding')) {\n-      this.set('Content-Length', len);\n-    }\n+    this.set('Content-Length', len);\n   }\n \n   // populate ETag\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/response.js",
+      "line_start": 44,
+      "line_end": 44,
+      "locations": [
+        {
+          "file_path": "lib/response.js",
+          "line_start": 44,
+          "line_end": 44
+        },
+        {
+          "file_path": "lib/response.js",
+          "line_start": 58,
+          "line_end": 58
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "fix(res.send): preserve ETag generation with Transfer-Encoding",
+      "cwe": null,
+      "why": "skips the body-length calculation when Transfer-Encoding is set, so the automatic ETag (which needs the length) is not generated"
+    }
+  ]
+}

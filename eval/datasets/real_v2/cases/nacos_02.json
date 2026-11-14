@@ -1,0 +1,53 @@
+{
+  "case_id": "nacos_02",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "[ISSUE #16011] Fix Istio configuration on the first MCP stream",
+  "language": "java",
+  "provenance": "real-world: https://github.com/alibaba/nacos/commit/0b38433cd7b4e7284fcf5dfd8a0bd2b93d62907d (bug-fix PR https://github.com/alibaba/nacos/pull/16015); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "alibaba/nacos",
+    "commit_url": "https://github.com/alibaba/nacos/commit/0b38433cd7b4e7284fcf5dfd8a0bd2b93d62907d",
+    "advisory": null,
+    "cve": null,
+    "license": "Apache-2.0",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/alibaba/nacos/pull/16015"
+  },
+  "pr_title": "Update NacosResourceManager.java",
+  "pr_description": "",
+  "base_files": {
+    "istio/src/main/java/com/alibaba/nacos/istio/common/NacosResourceManager.java": "/*\n * Copyright 1999-2018 Alibaba Group Holding Ltd.\n *\n * Licensed under the Apache License, Version 2.0 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n *      http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\n\npackage com.alibaba.nacos.istio.common;\n\nimport com.alibaba.nacos.istio.misc.IstioConfig;\nimport com.alibaba.nacos.istio.model.IstioService;\nimport org.springframework.beans.factory.annotation.Autowired;\nimport org.springframework.stereotype.Component;\n\nimport java.util.Map;\n\n/**\n * @author special.fy\n */\n@Component\npublic class NacosResourceManager {\n    \n    private ResourceSnapshot resourceSnapshot;\n    \n    @Autowired\n    NacosServiceInfoResourceWatcher serviceInfoResourceWatcher;\n    \n    private final IstioConfig istioConfig;\n    \n    public NacosResourceManager(IstioConfig istioConfig) {\n        this.istioConfig = istioConfig;\n        resourceSnapshot = new ResourceSnapshot(istioConfig);\n    }\n    \n    public Map<String, IstioService> services() {\n        return serviceInfoResourceWatcher.snapshot();\n    }\n    \n    public IstioConfig getIstioConfig() {\n        return istioConfig;\n    }\n    \n    public synchronized ResourceSnapshot getResourceSnapshot() {\n        return resourceSnapshot;\n    }\n    \n    public synchronized void setResourceSnapshot(ResourceSnapshot resourceSnapshot) {\n        this.resourceSnapshot = resourceSnapshot;\n    }\n    \n    public void initResourceSnapshot() {\n        ResourceSnapshot resourceSnapshot = getResourceSnapshot();\n        resourceSnapshot.initResourceSnapshot(this);\n    }\n    \n    public ResourceSnapshot createResourceSnapshot() {\n        ResourceSnapshot resourceSnapshot = new ResourceSnapshot(istioConfig);\n        resourceSnapshot.initResourceSnapshot(this);\n        setResourceSnapshot(resourceSnapshot);\n        return resourceSnapshot;\n    }\n}\n"
+  },
+  "head_files": {
+    "istio/src/main/java/com/alibaba/nacos/istio/common/NacosResourceManager.java": "/*\n * Copyright 1999-2018 Alibaba Group Holding Ltd.\n *\n * Licensed under the Apache License, Version 2.0 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n *      http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\n\npackage com.alibaba.nacos.istio.common;\n\nimport com.alibaba.nacos.istio.misc.IstioConfig;\nimport com.alibaba.nacos.istio.model.IstioService;\nimport org.springframework.beans.factory.annotation.Autowired;\nimport org.springframework.stereotype.Component;\n\nimport java.util.Map;\n\n/**\n * @author special.fy\n */\n@Component\npublic class NacosResourceManager {\n    \n    private ResourceSnapshot resourceSnapshot;\n    \n    @Autowired\n    NacosServiceInfoResourceWatcher serviceInfoResourceWatcher;\n    \n    @Autowired\n    private IstioConfig istioConfig;\n    \n    public NacosResourceManager() {\n        resourceSnapshot = new ResourceSnapshot(istioConfig);\n    }\n    \n    public Map<String, IstioService> services() {\n        return serviceInfoResourceWatcher.snapshot();\n    }\n    \n    public IstioConfig getIstioConfig() {\n        return istioConfig;\n    }\n    \n    public synchronized ResourceSnapshot getResourceSnapshot() {\n        return resourceSnapshot;\n    }\n    \n    public synchronized void setResourceSnapshot(ResourceSnapshot resourceSnapshot) {\n        this.resourceSnapshot = resourceSnapshot;\n    }\n    \n    public void initResourceSnapshot() {\n        ResourceSnapshot resourceSnapshot = getResourceSnapshot();\n        resourceSnapshot.initResourceSnapshot(this);\n    }\n    \n    public ResourceSnapshot createResourceSnapshot() {\n        ResourceSnapshot resourceSnapshot = new ResourceSnapshot(istioConfig);\n        resourceSnapshot.initResourceSnapshot(this);\n        setResourceSnapshot(resourceSnapshot);\n        return resourceSnapshot;\n    }\n}\n"
+  },
+  "files": [
+    {
+      "filename": "istio/src/main/java/com/alibaba/nacos/istio/common/NacosResourceManager.java",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 3,
+      "patch": "@@ -34,10 +34,10 @@\n     @Autowired\n     NacosServiceInfoResourceWatcher serviceInfoResourceWatcher;\n     \n-    private final IstioConfig istioConfig;\n+    @Autowired\n+    private IstioConfig istioConfig;\n     \n-    public NacosResourceManager(IstioConfig istioConfig) {\n-        this.istioConfig = istioConfig;\n+    public NacosResourceManager() {\n         resourceSnapshot = new ResourceSnapshot(istioConfig);\n     }\n     \n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "istio/src/main/java/com/alibaba/nacos/istio/common/NacosResourceManager.java",
+      "line_start": 37,
+      "line_end": 40,
+      "locations": [
+        {
+          "file_path": "istio/src/main/java/com/alibaba/nacos/istio/common/NacosResourceManager.java",
+          "line_start": 37,
+          "line_end": 40
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "[ISSUE #16011] Fix Istio configuration on the first MCP stream",
+      "cwe": null,
+      "why": "builds ResourceSnapshot in the constructor before field-injected IstioConfig is set, causing a NullPointerException"
+    }
+  ]
+}

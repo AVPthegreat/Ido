@@ -1,0 +1,58 @@
+{
+  "case_id": "gitea_02",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "fix(api): lock and unlock issues as the signed-in user, not the repository owner",
+  "language": "go",
+  "provenance": "real-world: https://github.com/go-gitea/gitea/commit/f9d31d2f119a66fb401c4a68b6f43290bce398ef (bug-fix PR https://github.com/go-gitea/gitea/pull/40298); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "go-gitea/gitea",
+    "commit_url": "https://github.com/go-gitea/gitea/commit/f9d31d2f119a66fb401c4a68b6f43290bce398ef",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/go-gitea/gitea/pull/40298"
+  },
+  "pr_title": "Update issue_lock.go",
+  "pr_description": "",
+  "base_files": {
+    "routers/api/v1/repo/issue_lock.go": "func LockIssue(ctx *context.APIContext) {\n\t// swagger:operation PUT /repos/{owner}/{repo}/issues/{index}/lock issue issueLockIssue\n\t// ---\n\t// summary: Lock an issue\n\t// consumes:\n\t// - application/json\n\t// produces:\n\t// - application/json\n\t// parameters:\n\t// - name: owner\n\t//   in: path\n\t//   description: owner of the repo\n\t//   type: string\n\t//   required: true\n\t// - name: repo\n\t//   in: path\n\t//   description: name of the repo\n\t//   type: string\n\t//   required: true\n\t// - name: index\n\t//   in: path\n\t//   description: index of the issue\n\t//   type: integer\n\t//   format: int64\n\t//   required: true\n\t// - name: body\n\t//   in: body\n\t//   schema:\n\t//     \"$ref\": \"#/definitions/LockIssueOption\"\n\t// responses:\n\t//   \"204\":\n\t//     \"$ref\": \"#/responses/empty\"\n\t//   \"403\":\n\t//     \"$ref\": \"#/responses/forbidden\"\n\t//   \"404\":\n\t//     \"$ref\": \"#/responses/notFound\"\n\n\treason := web.GetForm[*api.LockIssueOption](ctx).Reason\n\tissue := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64(\"index\"))\n\tif issue == nil {\n\t\treturn\n\t}\n\n\tif !ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull) {\n\t\tctx.APIError(http.StatusForbidden, \"no permission to lock this issue\")\n\t\treturn\n\t}\n\n\tif !issue.IsLocked {\n\t\topt := &issues_model.IssueLockOptions{\n\t\t\tDoer:   ctx.Doer,\n\t\t\tIssue:  issue,\n\t\t\tReason: reason,\n\t\t}\n\n\t\tissue.Repo = ctx.Repo.Repository\n\t\terr := issues_model.LockIssue(ctx, opt)\n\t\tif err != nil {\n\t\t\tctx.APIErrorInternal(err)\n\t\t\treturn\n\t\t}\n\t}\n\n\tctx.Status(http.StatusNoContent)\n}\n\n// UnlockIssue unlock an issue\nfunc UnlockIssue(ctx *context.APIContext) {\n\t// swagger:operation DELETE /repos/{owner}/{repo}/issues/{index}/lock issue issueUnlockIssue\n\t// ---\n\t// summary: Unlock an issue\n\t// consumes:\n\t// - application/json\n\t// produces:\n\t// - application/json\n\t// parameters:\n\t// - name: owner\n\t//   in: path\n\t//   description: owner of the repo\n\t//   type: string\n\t//   required: true\n\t// - name: repo\n\t//   in: path\n\t//   description: name of the repo\n\t//   type: string\n\t//   required: true\n\t// - name: index\n\t//   in: path\n\t//   description: index of the issue\n\t//   type: integer\n\t//   format: int64\n\t//   required: true\n\t// responses:\n\t//   \"204\":\n\t//     \"$ref\": \"#/responses/empty\"\n\t//   \"403\":\n\t//     \"$ref\": \"#/responses/forbidden\"\n\t//   \"404\":\n\t//     \"$ref\": \"#/responses/notFound\"\n\n\tissue := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64(\"index\"))\n\tif issue == nil {\n\t\treturn\n\t}\n\n\tif !ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull) {\n\t\tctx.APIError(http.StatusForbidden, \"no permission to unlock this issue\")\n\t\treturn\n\t}\n\n\tif issue.IsLocked {\n\t\topt := &issues_model.IssueLockOptions{\n\t\t\tDoer:  ctx.Doer,\n\t\t\tIssue: issue,\n\t\t}\n\n\t\tissue.Repo = ctx.Repo.Repository\n\t\terr := issues_model.UnlockIssue(ctx, opt)\n\t\tif err != nil {\n\t\t\tctx.APIErrorInternal(err)\n\t\t\treturn\n\t\t}\n\t}\n\n\tctx.Status(http.StatusNoContent)\n}\n"
+  },
+  "head_files": {
+    "routers/api/v1/repo/issue_lock.go": "func LockIssue(ctx *context.APIContext) {\n\t// swagger:operation PUT /repos/{owner}/{repo}/issues/{index}/lock issue issueLockIssue\n\t// ---\n\t// summary: Lock an issue\n\t// consumes:\n\t// - application/json\n\t// produces:\n\t// - application/json\n\t// parameters:\n\t// - name: owner\n\t//   in: path\n\t//   description: owner of the repo\n\t//   type: string\n\t//   required: true\n\t// - name: repo\n\t//   in: path\n\t//   description: name of the repo\n\t//   type: string\n\t//   required: true\n\t// - name: index\n\t//   in: path\n\t//   description: index of the issue\n\t//   type: integer\n\t//   format: int64\n\t//   required: true\n\t// - name: body\n\t//   in: body\n\t//   schema:\n\t//     \"$ref\": \"#/definitions/LockIssueOption\"\n\t// responses:\n\t//   \"204\":\n\t//     \"$ref\": \"#/responses/empty\"\n\t//   \"403\":\n\t//     \"$ref\": \"#/responses/forbidden\"\n\t//   \"404\":\n\t//     \"$ref\": \"#/responses/notFound\"\n\n\treason := web.GetForm[*api.LockIssueOption](ctx).Reason\n\tissue := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64(\"index\"))\n\tif issue == nil {\n\t\treturn\n\t}\n\n\tif !ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull) {\n\t\tctx.APIError(http.StatusForbidden, \"no permission to lock this issue\")\n\t\treturn\n\t}\n\n\tif !issue.IsLocked {\n\t\topt := &issues_model.IssueLockOptions{\n\t\t\tDoer:   ctx.ContextUser,\n\t\t\tIssue:  issue,\n\t\t\tReason: reason,\n\t\t}\n\n\t\tissue.Repo = ctx.Repo.Repository\n\t\terr := issues_model.LockIssue(ctx, opt)\n\t\tif err != nil {\n\t\t\tctx.APIErrorInternal(err)\n\t\t\treturn\n\t\t}\n\t}\n\n\tctx.Status(http.StatusNoContent)\n}\n\n// UnlockIssue unlock an issue\nfunc UnlockIssue(ctx *context.APIContext) {\n\t// swagger:operation DELETE /repos/{owner}/{repo}/issues/{index}/lock issue issueUnlockIssue\n\t// ---\n\t// summary: Unlock an issue\n\t// consumes:\n\t// - application/json\n\t// produces:\n\t// - application/json\n\t// parameters:\n\t// - name: owner\n\t//   in: path\n\t//   description: owner of the repo\n\t//   type: string\n\t//   required: true\n\t// - name: repo\n\t//   in: path\n\t//   description: name of the repo\n\t//   type: string\n\t//   required: true\n\t// - name: index\n\t//   in: path\n\t//   description: index of the issue\n\t//   type: integer\n\t//   format: int64\n\t//   required: true\n\t// responses:\n\t//   \"204\":\n\t//     \"$ref\": \"#/responses/empty\"\n\t//   \"403\":\n\t//     \"$ref\": \"#/responses/forbidden\"\n\t//   \"404\":\n\t//     \"$ref\": \"#/responses/notFound\"\n\n\tissue := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64(\"index\"))\n\tif issue == nil {\n\t\treturn\n\t}\n\n\tif !ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull) {\n\t\tctx.APIError(http.StatusForbidden, \"no permission to unlock this issue\")\n\t\treturn\n\t}\n\n\tif issue.IsLocked {\n\t\topt := &issues_model.IssueLockOptions{\n\t\t\tDoer:  ctx.ContextUser,\n\t\t\tIssue: issue,\n\t\t}\n\n\t\tissue.Repo = ctx.Repo.Repository\n\t\terr := issues_model.UnlockIssue(ctx, opt)\n\t\tif err != nil {\n\t\t\tctx.APIErrorInternal(err)\n\t\t\treturn\n\t\t}\n\t}\n\n\tctx.Status(http.StatusNoContent)\n}\n"
+  },
+  "files": [
+    {
+      "filename": "routers/api/v1/repo/issue_lock.go",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "patch": "@@ -48,7 +48,7 @@\n \n \tif !issue.IsLocked {\n \t\topt := &issues_model.IssueLockOptions{\n-\t\t\tDoer:   ctx.Doer,\n+\t\t\tDoer:   ctx.ContextUser,\n \t\t\tIssue:  issue,\n \t\t\tReason: reason,\n \t\t}\n@@ -110,7 +110,7 @@\n \n \tif issue.IsLocked {\n \t\topt := &issues_model.IssueLockOptions{\n-\t\t\tDoer:  ctx.Doer,\n+\t\t\tDoer:  ctx.ContextUser,\n \t\t\tIssue: issue,\n \t\t}\n \n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "routers/api/v1/repo/issue_lock.go",
+      "line_start": 51,
+      "line_end": 51,
+      "locations": [
+        {
+          "file_path": "routers/api/v1/repo/issue_lock.go",
+          "line_start": 51,
+          "line_end": 51
+        },
+        {
+          "file_path": "routers/api/v1/repo/issue_lock.go",
+          "line_start": 113,
+          "line_end": 113
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "fix(api): lock and unlock issues as the signed-in user, not the repository owner",
+      "cwe": null,
+      "why": "uses ctx.ContextUser (the repo owner) as the doer of lock/unlock instead of the signed-in user"
+    }
+  ]
+}

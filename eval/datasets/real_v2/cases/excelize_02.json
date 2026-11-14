@@ -1,0 +1,57 @@
+{
+  "case_id": "excelize_02",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "Excelize: Unchecked pivot-cache field index in extractPivotTableFields causes un",
+  "language": "go",
+  "provenance": "real-world: https://github.com/qax-os/excelize/commit/6258dcebc4e2a2aed985c38a08098dfd908521d1 (GHSA-mx22-3794-2vpv, CVE-2026-107211); reversed fix (head = the code before the fix); license BSD-3-Clause; excerpt",
+  "source": {
+    "repo": "qax-os/excelize",
+    "commit_url": "https://github.com/qax-os/excelize/commit/6258dcebc4e2a2aed985c38a08098dfd908521d1",
+    "advisory": "GHSA-mx22-3794-2vpv",
+    "cve": "CVE-2026-107211",
+    "license": "BSD-3-Clause",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update pivotTable.go",
+  "pr_description": "",
+  "base_files": {
+    "pivotTable.go": "\t\t\t\torder = append(order, cf.Name)\n\t\t\t}\n\t\t}\n\t}\n\treturn order\n}\n\n// pivotTableReader provides a function to get the pointer to the structure\n// after deserialization of xl/pivotTables/pivotTable%d.xml.\nfunc (f *File) pivotTableReader(path string) (*xlsxPivotTableDefinition, error) {\n\tcontent, ok := f.Pkg.Load(path)\n\tpivotTable := &xlsxPivotTableDefinition{}\n\tif ok && content != nil {\n\t\tif err := f.xmlNewDecoder(bytes.NewReader(namespaceStrictToTransitional(content.([]byte)))).\n\t\t\tDecode(pivotTable); err != nil && err != io.EOF {\n\t\t\treturn nil, err\n\t\t}\n\t}\n\treturn pivotTable, nil\n}\n\n// pivotCacheReader provides a function to get the pointer to the structure\n// after deserialization of xl/pivotCache/pivotCacheDefinition%d.xml.\nfunc (f *File) pivotCacheReader(path string) (*xlsxPivotCacheDefinition, error) {\n\tcontent, ok := f.Pkg.Load(path)\n\tpivotCache := &xlsxPivotCacheDefinition{}\n\tif ok && content != nil {\n\t\tif err := f.xmlNewDecoder(bytes.NewReader(namespaceStrictToTransitional(content.([]byte)))).\n\t\t\tDecode(pivotCache); err != nil && err != io.EOF {\n\t\t\treturn nil, err\n\t\t}\n\t}\n\treturn pivotCache, nil\n}\n\n// extractPivotTableFields provides a function to extract all pivot table fields\n// settings by given pivot table fields.\nfunc (f *File) extractPivotTableFields(pt *xlsxPivotTableDefinition, pc *xlsxPivotCacheDefinition, opts *PivotTableOptions) {\n\torder := pc.getPivotCacheFieldsName()\n\tfor fieldIdx, field := range pt.PivotFields.PivotField {\n\t\tif fieldIdx >= len(order) {\n\t\t\tcontinue\n\t\t}\n\t\tif field.Axis == \"axisRow\" {\n\t\t\topts.Rows = append(opts.Rows, pc.extractPivotTableField(order[fieldIdx], field))\n\t\t}\n\t\tif field.Axis == \"axisCol\" {\n\t\t\topts.Columns = append(opts.Columns, pc.extractPivotTableField(order[fieldIdx], field))\n\t\t}\n\t\tif field.Axis == \"axisPage\" {\n\t\t\topts.Filter = append(opts.Filter, pc.extractPivotTableField(order[fieldIdx], field))\n\t\t}\n\t}\n\tif pt.DataFields != nil {\n\t\tfor _, field := range pt.DataFields.DataField {\n\t\t\tif field.Fld < 0 || field.Fld >= len(order) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tdataField := PivotTableField{\n\t\t\t\tData:     order[field.Fld],\n\t\t\t\tName:     field.Name,\n\t\t\t\tSubtotal: cases.Title(language.English, cases.NoLower).String(field.Subtotal),\n\t\t\t\tNumFmt:   field.NumFmtID,\n\t\t\t}\n\t\t\tif field.ShowDataAs != \"\" || field.ExtLst != nil {\n\t\t\t\tf.extractPivotTableShowValuesAs(pc, field, &dataField)\n\t\t\t}\n\t\t\topts.Data = append(opts.Data, dataField)\n\t\t}\n\t}\n}\n\n// extractPivotTableShowValuesAs provides a function to extract show values as\n// settings for pivot table data field.\nfunc (f *File) extractPivotTableShowValuesAs(pc *xlsxPivotCacheDefinition, df *xlsxDataField, dataField *PivotTableField) {\n\torder := pc.getPivotCacheFieldsName()\n\tshowDataAs := df.ShowDataAs\n\tif df.ExtLst != nil {\n\t\text := new(xlsxExt)\n\t\t_ = f.xmlNewDecoder(strings.NewReader(df.ExtLst.Ext)).Decode(ext)\n\t\tfield := new(decodeX14DataField)\n\t\t_ = f.xmlNewDecoder(strings.NewReader(ext.Content)).Decode(field)\n\t\tshowDataAs = field.PivotShowAs\n\t}\n\tfor k, v := range pivotTableShowValuesAsMap {\n\t\tif v == showDataAs {\n\t\t\tdataField.ShowValuesAs.Type = k\n\t\t\tbreak\n\t\t}\n\t}\n\tif df.BaseField != nil {\n\t\tbaseFieldIdx := *df.BaseField\n\t\tif baseFieldIdx < len(order) {\n\t\t\tdataField.ShowValuesAs.BaseField = order[baseFieldIdx]\n\t\t}\n\t}\n\tif df.BaseItem == nil {\n\t\treturn\n"
+  },
+  "head_files": {
+    "pivotTable.go": "\t\t\t\torder = append(order, cf.Name)\n\t\t\t}\n\t\t}\n\t}\n\treturn order\n}\n\n// pivotTableReader provides a function to get the pointer to the structure\n// after deserialization of xl/pivotTables/pivotTable%d.xml.\nfunc (f *File) pivotTableReader(path string) (*xlsxPivotTableDefinition, error) {\n\tcontent, ok := f.Pkg.Load(path)\n\tpivotTable := &xlsxPivotTableDefinition{}\n\tif ok && content != nil {\n\t\tif err := f.xmlNewDecoder(bytes.NewReader(namespaceStrictToTransitional(content.([]byte)))).\n\t\t\tDecode(pivotTable); err != nil && err != io.EOF {\n\t\t\treturn nil, err\n\t\t}\n\t}\n\treturn pivotTable, nil\n}\n\n// pivotCacheReader provides a function to get the pointer to the structure\n// after deserialization of xl/pivotCache/pivotCacheDefinition%d.xml.\nfunc (f *File) pivotCacheReader(path string) (*xlsxPivotCacheDefinition, error) {\n\tcontent, ok := f.Pkg.Load(path)\n\tpivotCache := &xlsxPivotCacheDefinition{}\n\tif ok && content != nil {\n\t\tif err := f.xmlNewDecoder(bytes.NewReader(namespaceStrictToTransitional(content.([]byte)))).\n\t\t\tDecode(pivotCache); err != nil && err != io.EOF {\n\t\t\treturn nil, err\n\t\t}\n\t}\n\treturn pivotCache, nil\n}\n\n// extractPivotTableFields provides a function to extract all pivot table fields\n// settings by given pivot table fields.\nfunc (f *File) extractPivotTableFields(pt *xlsxPivotTableDefinition, pc *xlsxPivotCacheDefinition, opts *PivotTableOptions) {\n\torder := pc.getPivotCacheFieldsName()\n\tfor fieldIdx, field := range pt.PivotFields.PivotField {\n\t\tif field.Axis == \"axisRow\" {\n\t\t\topts.Rows = append(opts.Rows, pc.extractPivotTableField(order[fieldIdx], field))\n\t\t}\n\t\tif field.Axis == \"axisCol\" {\n\t\t\topts.Columns = append(opts.Columns, pc.extractPivotTableField(order[fieldIdx], field))\n\t\t}\n\t\tif field.Axis == \"axisPage\" {\n\t\t\topts.Filter = append(opts.Filter, pc.extractPivotTableField(order[fieldIdx], field))\n\t\t}\n\t}\n\tif pt.DataFields != nil {\n\t\tfor _, field := range pt.DataFields.DataField {\n\t\t\tdataField := PivotTableField{\n\t\t\t\tData:     order[field.Fld],\n\t\t\t\tName:     field.Name,\n\t\t\t\tSubtotal: cases.Title(language.English, cases.NoLower).String(field.Subtotal),\n\t\t\t\tNumFmt:   field.NumFmtID,\n\t\t\t}\n\t\t\tif field.ShowDataAs != \"\" || field.ExtLst != nil {\n\t\t\t\tf.extractPivotTableShowValuesAs(pc, field, &dataField)\n\t\t\t}\n\t\t\topts.Data = append(opts.Data, dataField)\n\t\t}\n\t}\n}\n\n// extractPivotTableShowValuesAs provides a function to extract show values as\n// settings for pivot table data field.\nfunc (f *File) extractPivotTableShowValuesAs(pc *xlsxPivotCacheDefinition, df *xlsxDataField, dataField *PivotTableField) {\n\torder := pc.getPivotCacheFieldsName()\n\tshowDataAs := df.ShowDataAs\n\tif df.ExtLst != nil {\n\t\text := new(xlsxExt)\n\t\t_ = f.xmlNewDecoder(strings.NewReader(df.ExtLst.Ext)).Decode(ext)\n\t\tfield := new(decodeX14DataField)\n\t\t_ = f.xmlNewDecoder(strings.NewReader(ext.Content)).Decode(field)\n\t\tshowDataAs = field.PivotShowAs\n\t}\n\tfor k, v := range pivotTableShowValuesAsMap {\n\t\tif v == showDataAs {\n\t\t\tdataField.ShowValuesAs.Type = k\n\t\t\tbreak\n\t\t}\n\t}\n\tif df.BaseField != nil {\n\t\tbaseFieldIdx := *df.BaseField\n\t\tif baseFieldIdx < len(order) {\n\t\t\tdataField.ShowValuesAs.BaseField = order[baseFieldIdx]\n\t\t}\n\t}\n\tif df.BaseItem == nil {\n\t\treturn\n"
+  },
+  "files": [
+    {
+      "filename": "pivotTable.go",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 6,
+      "patch": "@@ -38,9 +38,6 @@\n func (f *File) extractPivotTableFields(pt *xlsxPivotTableDefinition, pc *xlsxPivotCacheDefinition, opts *PivotTableOptions) {\n \torder := pc.getPivotCacheFieldsName()\n \tfor fieldIdx, field := range pt.PivotFields.PivotField {\n-\t\tif fieldIdx >= len(order) {\n-\t\t\tcontinue\n-\t\t}\n \t\tif field.Axis == \"axisRow\" {\n \t\t\topts.Rows = append(opts.Rows, pc.extractPivotTableField(order[fieldIdx], field))\n \t\t}\n@@ -53,9 +50,6 @@\n \t}\n \tif pt.DataFields != nil {\n \t\tfor _, field := range pt.DataFields.DataField {\n-\t\t\tif field.Fld < 0 || field.Fld >= len(order) {\n-\t\t\t\tcontinue\n-\t\t\t}\n \t\t\tdataField := PivotTableField{\n \t\t\t\tData:     order[field.Fld],\n \t\t\t\tName:     field.Name,\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "pivotTable.go",
+      "line_start": 40,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "pivotTable.go",
+          "line_start": 40,
+          "line_end": 41
+        },
+        {
+          "file_path": "pivotTable.go",
+          "line_start": 52,
+          "line_end": 53
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Excelize: Unchecked pivot-cache field index in extractPivotTableFields causes un",
+      "cwe": "CWE-129",
+      "why": "indexes order[] with pivot field and data field indexes from the file without bounds checks, so a crafted file panics"
+    }
+  ]
+}

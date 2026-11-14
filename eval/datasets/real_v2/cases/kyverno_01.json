@@ -1,0 +1,52 @@
+{
+  "case_id": "kyverno_01",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "Kyverno Controller Denial of Service via forEach Mutation Panic",
+  "language": "go",
+  "provenance": "real-world: https://github.com/kyverno/kyverno/commit/76c8fdbe87328722e099e1fd44c3f21c9f7809cb (GHSA-fpjq-c37h-cqcv, CVE-2026-41485); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "kyverno/kyverno",
+    "commit_url": "https://github.com/kyverno/kyverno/commit/76c8fdbe87328722e099e1fd44c3f21c9f7809cb",
+    "advisory": "GHSA-fpjq-c37h-cqcv",
+    "cve": "CVE-2026-41485",
+    "license": "Apache-2.0",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update mutation.go",
+  "pr_description": "",
+  "base_files": {
+    "pkg/engine/mutate/mutation.go": "\t\treturn NewErrorResponse(\"variable substitution failed\", err)\n\t}\n\tmutation := updatedRule.Mutation\n\tif mutation == nil {\n\t\treturn NewErrorResponse(\"empty mutate rule\", nil)\n\t}\n\tpatcher := NewPatcher(mutation.GetPatchStrategicMerge(), mutation.PatchesJSON6902)\n\tif patcher == nil {\n\t\treturn NewErrorResponse(\"empty mutate rule\", nil)\n\t}\n\n\tpatchedResource := resource.DeepCopy()\n\tresourceBytes, err := patchedResource.MarshalJSON()\n\tif err != nil {\n\t\treturn NewErrorResponse(\"failed to marshal resource\", err)\n\t}\n\tpatchedBytes, err := patcher.Patch(logger, resourceBytes)\n\tif err != nil {\n\t\treturn NewErrorResponse(\"failed to patch resource\", err)\n\t}\n\tif strings.TrimSpace(string(resourceBytes)) == strings.TrimSpace(string(patchedBytes)) {\n\t\treturn NewResponse(engineapi.RuleStatusSkip, resource, \"no patches applied\")\n\t}\n\tif err := patchedResource.UnmarshalJSON(patchedBytes); err != nil {\n\t\treturn NewErrorResponse(\"failed to unmarshal patched resource\", err)\n\t}\n\tif rule.HasMutateExisting() {\n\t\tif err := ctx.SetTargetResource(patchedResource.Object); err != nil {\n\t\t\treturn NewErrorResponse(\"failed to update patched target resource in the JSON context\", err)\n\t\t}\n\t}\n\treturn NewResponse(engineapi.RuleStatusPass, *patchedResource, \"resource patched\")\n}\n\nfunc ForEach(name string, foreach kyvernov1.ForEachMutation, policyContext engineapi.PolicyContext, resource unstructured.Unstructured, element interface{}, logger logr.Logger) *Response {\n\tctx := policyContext.JSONContext()\n\tfe, err := substituteAllInForEach(foreach, ctx, logger)\n\tif err != nil {\n\t\treturn NewErrorResponse(\"variable substitution failed\", err)\n\t}\n\tjsonPatch, _ := fe[\"patchesJson6902\"].(string)\n\tpatcher := NewPatcher(fe[\"patchStrategicMerge\"], jsonPatch)\n\tif patcher == nil {\n\t\treturn NewErrorResponse(\"empty mutate rule\", nil)\n\t}\n\n\tpatchedResource := resource.DeepCopy()\n\tresourceBytes, err := patchedResource.MarshalJSON()\n\tif err != nil {\n\t\treturn NewErrorResponse(\"failed to marshal resource\", err)\n\t}\n\tpatchedBytes, err := patcher.Patch(logger, resourceBytes)\n\tif err != nil {\n\t\treturn NewErrorResponse(\"failed to patch resource\", err)\n\t}\n\tif strings.TrimSpace(string(resourceBytes)) == strings.TrimSpace(string(patchedBytes)) {\n\t\treturn NewResponse(engineapi.RuleStatusSkip, resource, \"no patches applied\")\n\t}\n\tif err := patchedResource.UnmarshalJSON(patchedBytes); err != nil {\n\t\treturn NewErrorResponse(\"failed to unmarshal patched resource\", err)\n\t}\n\n\treturn NewResponse(engineapi.RuleStatusPass, *patchedResource, \"resource patched\")\n}\n\nfunc substituteAllInForEach(fe kyvernov1.ForEachMutation, ctx context.Interface, logger logr.Logger) (map[string]interface{}, error) {\n\tpatchesMap := make(map[string]interface{})\n\tpatchesMap[\"patchStrategicMerge\"] = fe.GetPatchStrategicMerge()\n\tpatchesMap[\"patchesJson6902\"] = fe.PatchesJSON6902\n\n\tsubedPatchesMap, err := variables.SubstituteAll(logger, ctx, patchesMap)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\ttypedMap, ok := subedPatchesMap.(map[string]interface{})\n\tif !ok {\n\t\treturn nil, fmt.Errorf(\"failed to convert patched map to map[string]interface{}\")\n\t}\n\n\treturn typedMap, nil\n}\n"
+  },
+  "head_files": {
+    "pkg/engine/mutate/mutation.go": "\t\treturn NewErrorResponse(\"variable substitution failed\", err)\n\t}\n\tmutation := updatedRule.Mutation\n\tif mutation == nil {\n\t\treturn NewErrorResponse(\"empty mutate rule\", nil)\n\t}\n\tpatcher := NewPatcher(mutation.GetPatchStrategicMerge(), mutation.PatchesJSON6902)\n\tif patcher == nil {\n\t\treturn NewErrorResponse(\"empty mutate rule\", nil)\n\t}\n\n\tpatchedResource := resource.DeepCopy()\n\tresourceBytes, err := patchedResource.MarshalJSON()\n\tif err != nil {\n\t\treturn NewErrorResponse(\"failed to marshal resource\", err)\n\t}\n\tpatchedBytes, err := patcher.Patch(logger, resourceBytes)\n\tif err != nil {\n\t\treturn NewErrorResponse(\"failed to patch resource\", err)\n\t}\n\tif strings.TrimSpace(string(resourceBytes)) == strings.TrimSpace(string(patchedBytes)) {\n\t\treturn NewResponse(engineapi.RuleStatusSkip, resource, \"no patches applied\")\n\t}\n\tif err := patchedResource.UnmarshalJSON(patchedBytes); err != nil {\n\t\treturn NewErrorResponse(\"failed to unmarshal patched resource\", err)\n\t}\n\tif rule.HasMutateExisting() {\n\t\tif err := ctx.SetTargetResource(patchedResource.Object); err != nil {\n\t\t\treturn NewErrorResponse(\"failed to update patched target resource in the JSON context\", err)\n\t\t}\n\t}\n\treturn NewResponse(engineapi.RuleStatusPass, *patchedResource, \"resource patched\")\n}\n\nfunc ForEach(name string, foreach kyvernov1.ForEachMutation, policyContext engineapi.PolicyContext, resource unstructured.Unstructured, element interface{}, logger logr.Logger) *Response {\n\tctx := policyContext.JSONContext()\n\tfe, err := substituteAllInForEach(foreach, ctx, logger)\n\tif err != nil {\n\t\treturn NewErrorResponse(\"variable substitution failed\", err)\n\t}\n\tpatcher := NewPatcher(fe[\"patchStrategicMerge\"], fe[\"patchesJson6902\"].(string))\n\tif patcher == nil {\n\t\treturn NewErrorResponse(\"empty mutate rule\", nil)\n\t}\n\n\tpatchedResource := resource.DeepCopy()\n\tresourceBytes, err := patchedResource.MarshalJSON()\n\tif err != nil {\n\t\treturn NewErrorResponse(\"failed to marshal resource\", err)\n\t}\n\tpatchedBytes, err := patcher.Patch(logger, resourceBytes)\n\tif err != nil {\n\t\treturn NewErrorResponse(\"failed to patch resource\", err)\n\t}\n\tif strings.TrimSpace(string(resourceBytes)) == strings.TrimSpace(string(patchedBytes)) {\n\t\treturn NewResponse(engineapi.RuleStatusSkip, resource, \"no patches applied\")\n\t}\n\tif err := patchedResource.UnmarshalJSON(patchedBytes); err != nil {\n\t\treturn NewErrorResponse(\"failed to unmarshal patched resource\", err)\n\t}\n\n\treturn NewResponse(engineapi.RuleStatusPass, *patchedResource, \"resource patched\")\n}\n\nfunc substituteAllInForEach(fe kyvernov1.ForEachMutation, ctx context.Interface, logger logr.Logger) (map[string]interface{}, error) {\n\tpatchesMap := make(map[string]interface{})\n\tpatchesMap[\"patchStrategicMerge\"] = fe.GetPatchStrategicMerge()\n\tpatchesMap[\"patchesJson6902\"] = fe.PatchesJSON6902\n\n\tsubedPatchesMap, err := variables.SubstituteAll(logger, ctx, patchesMap)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\ttypedMap, ok := subedPatchesMap.(map[string]interface{})\n\tif !ok {\n\t\treturn nil, fmt.Errorf(\"failed to convert patched map to map[string]interface{}\")\n\t}\n\n\treturn typedMap, nil\n}\n"
+  },
+  "files": [
+    {
+      "filename": "pkg/engine/mutate/mutation.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 2,
+      "patch": "@@ -38,8 +38,7 @@\n \tif err != nil {\n \t\treturn NewErrorResponse(\"variable substitution failed\", err)\n \t}\n-\tjsonPatch, _ := fe[\"patchesJson6902\"].(string)\n-\tpatcher := NewPatcher(fe[\"patchStrategicMerge\"], jsonPatch)\n+\tpatcher := NewPatcher(fe[\"patchStrategicMerge\"], fe[\"patchesJson6902\"].(string))\n \tif patcher == nil {\n \t\treturn NewErrorResponse(\"empty mutate rule\", nil)\n \t}\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "pkg/engine/mutate/mutation.go",
+      "line_start": 41,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "pkg/engine/mutate/mutation.go",
+          "line_start": 41,
+          "line_end": 41
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Kyverno Controller Denial of Service via forEach Mutation Panic",
+      "cwe": "CWE-617",
+      "why": "type-asserts patchesJson6902 to string without the ok form, so a missing or non-string value panics the controller"
+    }
+  ]
+}

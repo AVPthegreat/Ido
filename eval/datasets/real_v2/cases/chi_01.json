@@ -1,0 +1,43 @@
+{
+  "case_id": "chi_01",
+  "group": "clean",
+  "split": "heldout",
+  "bug_type": "clean",
+  "language": "go",
+  "provenance": "real-world: https://github.com/go-chi/chi/commit/142fada90f83e2f41f29552110d342de09f96781; forward commit, no known bug; license MIT; excerpt",
+  "source": {
+    "repo": "go-chi/chi",
+    "commit_url": "https://github.com/go-chi/chi/commit/142fada90f83e2f41f29552110d342de09f96781",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "clean-commit"
+  },
+  "pr_title": "Update main.go, tree.go",
+  "pr_description": "",
+  "base_files": {
+    "_examples/router-walk/main.go": "package main\n\nimport (\n\t\"fmt\"\n\t\"net/http\"\n\t\"strings\"\n\n\t\"github.com/go-chi/chi/v5\"\n)\n\nfunc main() {\n\tr := chi.NewRouter()\n\tr.Get(\"/\", func(w http.ResponseWriter, r *http.Request) {\n\t\tw.Write([]byte(\"root.\"))\n\t})\n\n\tr.Route(\"/road\", func(r chi.Router) {\n\t\tr.Get(\"/left\", func(w http.ResponseWriter, r *http.Request) {\n\t\t\tw.Write([]byte(\"left road\"))\n\t\t})\n\t\tr.Post(\"/right\", func(w http.ResponseWriter, r *http.Request) {\n\t\t\tw.Write([]byte(\"right road\"))\n\t\t})\n\t})\n\n\tr.Put(\"/ping\", Ping)\n\n\twalkFunc := func(method string, route string, handler http.Handler, middlewares ...func(http.Handler) http.Handler) error {\n\t\troute = strings.Replace(route, \"/*/\", \"/\", -1)\n\t\tfmt.Printf(\"%s %s\\n\", method, route)\n\t\treturn nil\n\t}\n\n\tif err := chi.Walk(r, walkFunc); err != nil {\n\t\tfmt.Printf(\"Logging err: %s\\n\", err.Error())\n\t}\n}\n\n// Ping returns pong\nfunc Ping(w http.ResponseWriter, r *http.Request) {\n\tw.Write([]byte(\"pong\"))\n}\n",
+    "tree.go": "\t}\n\treturn ns[idx]\n}\n\n// Route describes the details of a routing handler.\n// Handlers map key is an HTTP method\ntype Route struct {\n\tSubRoutes Routes\n\tHandlers  map[string]http.Handler\n\tPattern   string\n}\n\n// WalkFunc is the type of the function called for each method and route visited by Walk.\ntype WalkFunc func(method string, route string, handler http.Handler, middlewares ...func(http.Handler) http.Handler) error\n\n// Walk walks any router tree that implements Routes interface.\nfunc Walk(r Routes, walkFn WalkFunc) error {\n\treturn walk(r, walkFn, \"\")\n}\n\nfunc walk(r Routes, walkFn WalkFunc, parentRoute string, parentMw ...func(http.Handler) http.Handler) error {\n\tfor _, route := range r.Routes() {\n\t\tmws := make([]func(http.Handler) http.Handler, len(parentMw))\n\t\tcopy(mws, parentMw)\n\t\tmws = append(mws, r.Middlewares()...)\n\n\t\tif route.SubRoutes != nil {\n\t\t\tif err := walk(route.SubRoutes, walkFn, parentRoute+route.Pattern, mws...); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n\n\t\tfor method, handler := range route.Handlers {\n\t\t\tif method == \"*\" {\n\t\t\t\t// Ignore a \"catchAll\" method, since we pass down all the specific methods for each route.\n\t\t\t\tcontinue\n\t\t\t}\n\n\t\t\tfullRoute := parentRoute + route.Pattern\n\t\t\tfullRoute = strings.Replace(fullRoute, \"/*/\", \"/\", -1)\n\n\t\t\tif chain, ok := handler.(*ChainHandler); ok {\n\t\t\t\tif err := walkFn(method, fullRoute, chain.Endpoint, append(mws, chain.Middlewares...)...); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\tif err := walkFn(method, fullRoute, handler, mws...); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\n\treturn nil\n}\n"
+  },
+  "head_files": {
+    "_examples/router-walk/main.go": "package main\n\nimport (\n\t\"fmt\"\n\t\"net/http\"\n\t\"strings\"\n\n\t\"github.com/go-chi/chi/v5\"\n)\n\nfunc main() {\n\tr := chi.NewRouter()\n\tr.Get(\"/\", func(w http.ResponseWriter, r *http.Request) {\n\t\tw.Write([]byte(\"root.\"))\n\t})\n\n\tr.Route(\"/road\", func(r chi.Router) {\n\t\tr.Get(\"/left\", func(w http.ResponseWriter, r *http.Request) {\n\t\t\tw.Write([]byte(\"left road\"))\n\t\t})\n\t\tr.Post(\"/right\", func(w http.ResponseWriter, r *http.Request) {\n\t\t\tw.Write([]byte(\"right road\"))\n\t\t})\n\t})\n\n\tr.Put(\"/ping\", Ping)\n\n\twalkFunc := func(method string, route string, handler http.Handler, middlewares ...func(http.Handler) http.Handler) error {\n\t\troute = strings.ReplaceAll(route, \"/*/\", \"/\")\n\t\tfmt.Printf(\"%s %s\\n\", method, route)\n\t\treturn nil\n\t}\n\n\tif err := chi.Walk(r, walkFunc); err != nil {\n\t\tfmt.Printf(\"Logging err: %s\\n\", err.Error())\n\t}\n}\n\n// Ping returns pong\nfunc Ping(w http.ResponseWriter, r *http.Request) {\n\tw.Write([]byte(\"pong\"))\n}\n",
+    "tree.go": "\t}\n\treturn ns[idx]\n}\n\n// Route describes the details of a routing handler.\n// Handlers map key is an HTTP method\ntype Route struct {\n\tSubRoutes Routes\n\tHandlers  map[string]http.Handler\n\tPattern   string\n}\n\n// WalkFunc is the type of the function called for each method and route visited by Walk.\ntype WalkFunc func(method string, route string, handler http.Handler, middlewares ...func(http.Handler) http.Handler) error\n\n// Walk walks any router tree that implements Routes interface.\nfunc Walk(r Routes, walkFn WalkFunc) error {\n\treturn walk(r, walkFn, \"\")\n}\n\nfunc walk(r Routes, walkFn WalkFunc, parentRoute string, parentMw ...func(http.Handler) http.Handler) error {\n\tfor _, route := range r.Routes() {\n\t\tmws := make([]func(http.Handler) http.Handler, len(parentMw))\n\t\tcopy(mws, parentMw)\n\t\tmws = append(mws, r.Middlewares()...)\n\n\t\tif route.SubRoutes != nil {\n\t\t\tif err := walk(route.SubRoutes, walkFn, parentRoute+route.Pattern, mws...); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n\n\t\tfor method, handler := range route.Handlers {\n\t\t\tif method == \"*\" {\n\t\t\t\t// Ignore a \"catchAll\" method, since we pass down all the specific methods for each route.\n\t\t\t\tcontinue\n\t\t\t}\n\n\t\t\tfullRoute := parentRoute + route.Pattern\n\t\t\tfullRoute = strings.ReplaceAll(fullRoute, \"/*/\", \"/\")\n\n\t\t\tif chain, ok := handler.(*ChainHandler); ok {\n\t\t\t\tif err := walkFn(method, fullRoute, chain.Endpoint, append(mws, chain.Middlewares...)...); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t} else {\n\t\t\t\tif err := walkFn(method, fullRoute, handler, mws...); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\n\treturn nil\n}\n"
+  },
+  "files": [
+    {
+      "filename": "_examples/router-walk/main.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -26,7 +26,7 @@\n \tr.Put(\"/ping\", Ping)\n \n \twalkFunc := func(method string, route string, handler http.Handler, middlewares ...func(http.Handler) http.Handler) error {\n-\t\troute = strings.Replace(route, \"/*/\", \"/\", -1)\n+\t\troute = strings.ReplaceAll(route, \"/*/\", \"/\")\n \t\tfmt.Printf(\"%s %s\\n\", method, route)\n \t\treturn nil\n \t}\n"
+    },
+    {
+      "filename": "tree.go",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -38,7 +38,7 @@\n \t\t\t}\n \n \t\t\tfullRoute := parentRoute + route.Pattern\n-\t\t\tfullRoute = strings.Replace(fullRoute, \"/*/\", \"/\", -1)\n+\t\t\tfullRoute = strings.ReplaceAll(fullRoute, \"/*/\", \"/\")\n \n \t\t\tif chain, ok := handler.(*ChainHandler); ok {\n \t\t\t\tif err := walkFn(method, fullRoute, chain.Endpoint, append(mws, chain.Middlewares...)...); err != nil {\n"
+    }
+  ],
+  "ground_truth": []
+}

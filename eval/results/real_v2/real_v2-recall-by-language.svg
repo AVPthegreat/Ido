@@ -1,0 +1,93 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1192' height='406' viewBox='0 0 1192 406' role='img' aria-label='Recall by language'>
+<title>Recall by language</title>
+<rect width='100%' height='100%' fill='#fcfcfb'/>
+<text x='16' y='26' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='15' font-weight='600' fill='#0b0b0b'>Recall by language</text>
+<rect x='16' y='40' width='10' height='10' rx='2' fill='#2a78d6'/>
+<text x='31' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>go</text>
+<rect x='67' y='40' width='10' height='10' rx='2' fill='#eb6834'/>
+<text x='82' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>java</text>
+<rect x='132' y='40' width='10' height='10' rx='2' fill='#1baf7a'/>
+<text x='147' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>javascript</text>
+<rect x='239' y='40' width='10' height='10' rx='2' fill='#eda100'/>
+<text x='254' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>php</text>
+<rect x='297' y='40' width='10' height='10' rx='2' fill='#e87ba4'/>
+<text x='312' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>python</text>
+<rect x='376' y='40' width='10' height='10' rx='2' fill='#008300'/>
+<text x='391' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>ruby</text>
+<rect x='441' y='40' width='10' height='10' rx='2' fill='#6250d6'/>
+<text x='456' y='49' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e'>typescript</text>
+<line x1='64' x2='1176' y1='310.0' y2='310.0' stroke='#e4e3df'/>
+<text x='56' y='314.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>0%</text>
+<line x1='64' x2='1176' y1='250.0' y2='250.0' stroke='#e4e3df'/>
+<text x='56' y='254.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>25%</text>
+<line x1='64' x2='1176' y1='190.0' y2='190.0' stroke='#e4e3df'/>
+<text x='56' y='194.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>50%</text>
+<line x1='64' x2='1176' y1='130.0' y2='130.0' stroke='#e4e3df'/>
+<text x='56' y='134.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>75%</text>
+<line x1='64' x2='1176' y1='70.0' y2='70.0' stroke='#e4e3df'/>
+<text x='56' y='74.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>100%</text>
+<path d='M78,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>static - go: 0%</title></path>
+<path d='M94,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>static - java: 0%</title></path>
+<path d='M110,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>static - javascript: 0%</title></path>
+<path d='M126,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>static - php: 0%</title></path>
+<path d='M142,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>static - python: 0%</title></path>
+<path d='M158,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>static - ruby: 0%</title></path>
+<path d='M174,310 V313.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>static - typescript: 0%</title></path>
+<text x='134.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 134.0 326)'>static</text>
+<path d='M216,310 V136.4 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>single Sonnet - go: 74%</title></path>
+<path d='M232,310 V94.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>single Sonnet - java: 92%</title></path>
+<path d='M248,310 V152.2608695652174 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>single Sonnet - javascript: 67%</title></path>
+<path d='M264,310 V111.33333333333334 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>single Sonnet - php: 84%</title></path>
+<path d='M280,310 V126.79999999999998 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>single Sonnet - python: 78%</title></path>
+<path d='M296,310 V104.76923076923077 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>single Sonnet - ruby: 87%</title></path>
+<path d='M312,310 V136.22222222222223 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>single Sonnet - typescript: 74%</title></path>
+<text x='272.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 272.0 326)'>single Sonnet</text>
+<path d='M354,310 V117.20000000000002 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>single Haiku - go: 82%</title></path>
+<path d='M370,310 V134.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>single Haiku - java: 75%</title></path>
+<path d='M386,310 V162.69565217391303 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>single Haiku - javascript: 63%</title></path>
+<path d='M402,310 V116.66666666666669 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>single Haiku - php: 82%</title></path>
+<path d='M418,310 V112.4 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>single Haiku - python: 84%</title></path>
+<path d='M434,310 V110.92307692307693 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>single Haiku - ruby: 85%</title></path>
+<path d='M450,310 V225.11111111111111 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>single Haiku - typescript: 37%</title></path>
+<text x='410.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 410.0 326)'>single Haiku</text>
+<path d='M492,310 V122.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>single Haiku r2 - go: 80%</title></path>
+<path d='M508,310 V139.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>single Haiku r2 - java: 73%</title></path>
+<path d='M524,310 V157.47826086956522 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>single Haiku r2 - javascript: 65%</title></path>
+<path d='M540,310 V111.33333333333334 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>single Haiku r2 - php: 84%</title></path>
+<path d='M556,310 V126.79999999999998 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>single Haiku r2 - python: 78%</title></path>
+<path d='M572,310 V123.23076923076925 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>single Haiku r2 - ruby: 79%</title></path>
+<path d='M588,310 V216.22222222222223 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>single Haiku r2 - typescript: 41%</title></path>
+<text x='548.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 548.0 326)'>single Haiku r2</text>
+<path d='M630,310 V107.6 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>multi - go: 86%</title></path>
+<path d='M646,310 V109.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>multi - java: 85%</title></path>
+<path d='M662,310 V152.2608695652174 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>multi - javascript: 67%</title></path>
+<path d='M678,310 V111.33333333333334 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>multi - php: 84%</title></path>
+<path d='M694,310 V126.79999999999998 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>multi - python: 78%</title></path>
+<path d='M710,310 V104.76923076923077 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>multi - ruby: 87%</title></path>
+<path d='M726,310 V171.77777777777777 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>multi - typescript: 59%</title></path>
+<text x='686.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 686.0 326)'>multi</text>
+<path d='M768,310 V136.4 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>multi r2 - go: 74%</title></path>
+<path d='M784,310 V124.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>multi r2 - java: 79%</title></path>
+<path d='M800,310 V188.7826086956522 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>multi r2 - javascript: 52%</title></path>
+<path d='M816,310 V127.33333333333334 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>multi r2 - php: 78%</title></path>
+<path d='M832,310 V126.79999999999998 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>multi r2 - python: 78%</title></path>
+<path d='M848,310 V123.23076923076925 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>multi r2 - ruby: 79%</title></path>
+<path d='M864,310 V162.88888888888889 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>multi r2 - typescript: 63%</title></path>
+<text x='824.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 824.0 326)'>multi r2</text>
+<path d='M906,310 V131.6 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>multi all-Haiku - go: 76%</title></path>
+<path d='M922,310 V134.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>multi all-Haiku - java: 75%</title></path>
+<path d='M938,310 V183.56521739130434 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>multi all-Haiku - javascript: 54%</title></path>
+<path d='M954,310 V95.33333333333334 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>multi all-Haiku - php: 91%</title></path>
+<path d='M970,310 V141.20000000000002 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>multi all-Haiku - python: 72%</title></path>
+<path d='M986,310 V117.0769230769231 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>multi all-Haiku - ruby: 82%</title></path>
+<path d='M1002,310 V162.88888888888889 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>multi all-Haiku - typescript: 63%</title></path>
+<text x='962.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 962.0 326)'>multi all-Haiku</text>
+<path d='M1044,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#2a78d6'><title>PR-Agent - go: 100%</title></path>
+<path d='M1060,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eb6834'><title>PR-Agent - java: 100%</title></path>
+<path d='M1076,310 V84.43478260869566 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#1baf7a'><title>PR-Agent - javascript: 96%</title></path>
+<path d='M1092,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#eda100'><title>PR-Agent - php: 100%</title></path>
+<path d='M1108,310 V88.4 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#e87ba4'><title>PR-Agent - python: 94%</title></path>
+<path d='M1124,310 V74.0 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#008300'><title>PR-Agent - ruby: 100%</title></path>
+<path d='M1140,310 V82.88888888888891 q0,-4 4,-4 h6 q4,0 4,4 V310 Z' fill='#6250d6'><title>PR-Agent - typescript: 96%</title></path>
+<text x='1100.0' y='326' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#0b0b0b' text-anchor='end' transform='rotate(-30 1100.0 326)'>PR-Agent</text>
+</svg>

@@ -1,0 +1,52 @@
+{
+  "case_id": "spreeauthdevise_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Duplicate Advisory: Authentication Bypass by CSRF Weakness",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/spree/spree_auth_devise/commit/50bf2444a851f10dff926eb4ea3674976d9d279d (GHSA-6mqr-q86q-6gwr); reversed fix (head = the code before the fix); license BSD-3-Clause; excerpt",
+  "source": {
+    "repo": "spree/spree_auth_devise",
+    "commit_url": "https://github.com/spree/spree_auth_devise/commit/50bf2444a851f10dff926eb4ea3674976d9d279d",
+    "advisory": "GHSA-6mqr-q86q-6gwr",
+    "cve": null,
+    "license": "BSD-3-Clause",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update users_controller.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/controllers/frontend/spree/users_controller.rb": "class Spree::UsersController < Spree::StoreController\n  before_action :set_current_order, except: :show\n  prepend_before_action :authorize_actions, only: :new\n\n  include Spree::Core::ControllerHelpers\n\n  def show\n    load_object\n    @orders = @user.orders.complete.order('completed_at desc')\n  end\n\n  def create\n    @user = Spree.user_class.new(user_params)\n    if @user.save\n\n      if current_order\n        session[:guest_token] = nil\n      end\n\n      redirect_back_or_default(root_url)\n    else\n      render :new\n    end\n  end\n\n  def edit\n    load_object\n  end\n\n  def update\n    load_object\n    if @user.update(user_params)\n      if params[:user][:password].present?\n        # this logic needed b/c devise wants to log us out after password changes\n        Spree.user_class.reset_password_by_token(params[:user])\n        if Spree::Auth::Config[:signout_after_password_change]\n          sign_in(@user, event: :authentication)\n        else\n          bypass_sign_in(@user)\n        end\n      end\n      redirect_to spree.account_url, notice: Spree.t(:account_updated)\n    else\n      render :edit\n    end\n  end\n\n  private\n\n  def user_params\n    params.require(:user).permit(Spree::PermittedAttributes.user_attributes)\n  end\n\n  def load_object\n    @user ||= spree_current_user\n    authorize! params[:action].to_sym, @user\n  end\n\n  def authorize_actions\n    authorize! params[:action].to_sym, Spree.user_class.new\n  end\n\n  def accurate_title\n    Spree.t(:my_account)\n  end\nend\n"
+  },
+  "head_files": {
+    "lib/controllers/frontend/spree/users_controller.rb": "class Spree::UsersController < Spree::StoreController\n  before_action :set_current_order, except: :show\n  prepend_before_action :load_object, only: [:show, :edit, :update]\n  prepend_before_action :authorize_actions, only: :new\n\n  include Spree::Core::ControllerHelpers\n\n  def show\n    @orders = @user.orders.complete.order('completed_at desc')\n  end\n\n  def create\n    @user = Spree.user_class.new(user_params)\n    if @user.save\n\n      if current_order\n        session[:guest_token] = nil\n      end\n\n      redirect_back_or_default(root_url)\n    else\n      render :new\n    end\n  end\n\n  def update\n    if @user.update(user_params)\n      if params[:user][:password].present?\n        # this logic needed b/c devise wants to log us out after password changes\n        Spree.user_class.reset_password_by_token(params[:user])\n        if Spree::Auth::Config[:signout_after_password_change]\n          sign_in(@user, event: :authentication)\n        else\n          bypass_sign_in(@user)\n        end\n      end\n      redirect_to spree.account_url, notice: Spree.t(:account_updated)\n    else\n      render :edit\n    end\n  end\n\n  private\n\n  def user_params\n    params.require(:user).permit(Spree::PermittedAttributes.user_attributes)\n  end\n\n  def load_object\n    @user ||= spree_current_user\n    authorize! params[:action].to_sym, @user\n  end\n\n  def authorize_actions\n    authorize! params[:action].to_sym, Spree.user_class.new\n  end\n\n  def accurate_title\n    Spree.t(:my_account)\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "lib/controllers/frontend/spree/users_controller.rb",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 6,
+      "patch": "@@ -1,11 +1,11 @@\n class Spree::UsersController < Spree::StoreController\n   before_action :set_current_order, except: :show\n+  prepend_before_action :load_object, only: [:show, :edit, :update]\n   prepend_before_action :authorize_actions, only: :new\n \n   include Spree::Core::ControllerHelpers\n \n   def show\n-    load_object\n     @orders = @user.orders.complete.order('completed_at desc')\n   end\n \n@@ -23,12 +23,7 @@\n     end\n   end\n \n-  def edit\n-    load_object\n-  end\n-\n   def update\n-    load_object\n     if @user.update(user_params)\n       if params[:user][:password].present?\n         # this logic needed b/c devise wants to log us out after password changes\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/controllers/frontend/spree/users_controller.rb",
+      "line_start": 3,
+      "line_end": 3,
+      "locations": [
+        {
+          "file_path": "lib/controllers/frontend/spree/users_controller.rb",
+          "line_start": 3,
+          "line_end": 3
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Duplicate Advisory: Authentication Bypass by CSRF Weakness",
+      "cwe": "CWE-352",
+      "why": "prepends load_object before CSRF verification, so the user is loaded before the forged request's session is nulled"
+    }
+  ]
+}

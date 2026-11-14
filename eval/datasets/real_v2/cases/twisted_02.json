@@ -1,0 +1,57 @@
+{
+  "case_id": "twisted_02",
+  "group": "logic",
+  "split": "heldout",
+  "bug_type": "Twisted has a Denial of Service (DoS) in twisted.names via Crafted DNS Compressi",
+  "language": "python",
+  "provenance": "real-world: https://github.com/twisted/twisted/commit/e11cd82bdd79b3ebbb0e8635cbb9c76df2b5af09 (GHSA-grgv-6hw6-v9g4, CVE-2026-42304); reversed fix (head = the code before the fix); license NOASSERTION; excerpt",
+  "source": {
+    "repo": "twisted/twisted",
+    "commit_url": "https://github.com/twisted/twisted/commit/e11cd82bdd79b3ebbb0e8635cbb9c76df2b5af09",
+    "advisory": "GHSA-grgv-6hw6-v9g4",
+    "cve": "CVE-2026-42304",
+    "license": "NOASSERTION",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update dns.py",
+  "pr_description": "",
+  "base_files": {
+    "twisted/names/dns.py": "class Name:\n    implements(IEncodable)\n\n    def __init__(self, name=''):\n        assert isinstance(name, types.StringTypes), \"%r is not a string\" % (name,)\n        self.name = name\n\n    def encode(self, strio, compDict=None):\n        \"\"\"\n        Encode this Name into the appropriate byte format.\n\n        @type strio: file\n        @param strio: The byte representation of this Name will be written to\n        this file.\n\n        @type compDict: dict\n        @param compDict: dictionary of Names that have already been encoded\n        and whose addresses may be backreferenced by this Name (for the purpose\n        of reducing the message size).\n        \"\"\"\n        name = self.name\n        while name:\n            if compDict is not None:\n                if name in compDict:\n                    strio.write(\n                        struct.pack(\"!H\", 0xc000 | compDict[name]))\n                    return\n                else:\n                    compDict[name] = strio.tell() + Message.headerSize\n            ind = name.find('.')\n            if ind > 0:\n                label, name = name[:ind], name[ind + 1:]\n            else:\n                label, name = name, ''\n                ind = len(label)\n            strio.write(chr(ind))\n            strio.write(label)\n        strio.write(chr(0))\n\n\n    def decode(self, strio, length=None):\n        \"\"\"\n        Decode a byte string into this Name.\n\n        @type strio: file\n        @param strio: Bytes will be read from this file until the full Name\n        is decoded.\n\n        @raise EOFError: Raised when there are not enough bytes available\n        from C{strio}.\n\n        @raise ValueError: Raised when the name cannot be decoded (for example,\n            because it contains a loop).\n        \"\"\"\n        visited = set()\n        self.name = ''\n        off = 0\n        while 1:\n            l = ord(readPrecisely(strio, 1))\n            if l == 0:\n                if off > 0:\n                    strio.seek(off)\n                return\n            if (l >> 6) == 3:\n                new_off = ((l&63) << 8\n                            | ord(readPrecisely(strio, 1)))\n                if new_off in visited:\n                    raise ValueError(\"Compression loop in encoded name\")\n                visited.add(new_off)\n                if off == 0:\n                    off = strio.tell()\n                strio.seek(new_off)\n                continue\n            label = readPrecisely(strio, l)\n            if self.name == '':\n                self.name = label\n            else:\n                self.name = self.name + '.' + label\n\n    def __eq__(self, other):\n        if isinstance(other, Name):\n            return str(self) == str(other)\n        return 0\n\n\n    def __hash__(self):\n        return hash(str(self))\n\n\n    def __str__(self):\n        return self.name\n\nclass Query:\n    \"\"\"\n    Represent a single DNS query.\n\n    @ivar name: The name about which this query is requesting information.\n    @ivar type: The query type.\n    @ivar cls: The query class.\n    \"\"\"\n\n    implements(IEncodable)\n\n    name = None\n    type = None\n    cls = None\n\n    def __init__(self, name='', type=A, cls=IN):\n        \"\"\"\n"
+  },
+  "head_files": {
+    "twisted/names/dns.py": "class Name:\n    implements(IEncodable)\n\n    def __init__(self, name=''):\n        assert isinstance(name, types.StringTypes), \"%r is not a string\" % (name,)\n        self.name = name\n\n    def encode(self, strio, compDict=None):\n        \"\"\"\n        Encode this Name into the appropriate byte format.\n\n        @type strio: file\n        @param strio: The byte representation of this Name will be written to\n        this file.\n\n        @type compDict: dict\n        @param compDict: dictionary of Names that have already been encoded\n        and whose addresses may be backreferenced by this Name (for the purpose\n        of reducing the message size).\n        \"\"\"\n        name = self.name\n        while name:\n            if compDict is not None:\n                if name in compDict:\n                    strio.write(\n                        struct.pack(\"!H\", 0xc000 | compDict[name]))\n                    return\n                else:\n                    compDict[name] = strio.tell() + Message.headerSize\n            ind = name.find('.')\n            if ind > 0:\n                label, name = name[:ind], name[ind + 1:]\n            else:\n                label, name = name, ''\n                ind = len(label)\n            strio.write(chr(ind))\n            strio.write(label)\n        strio.write(chr(0))\n\n\n    def decode(self, strio, length=None):\n        \"\"\"\n        Decode a byte string into this Name.\n\n        @type strio: file\n        @param strio: Bytes will be read from this file until the full Name\n        is decoded.\n\n        @raise EOFError: Raised when there are not enough bytes available\n        from C{strio}.\n        \"\"\"\n        self.name = ''\n        off = 0\n        while 1:\n            l = ord(readPrecisely(strio, 1))\n            if l == 0:\n                if off > 0:\n                    strio.seek(off)\n                return\n            if (l >> 6) == 3:\n                new_off = ((l&63) << 8\n                            | ord(readPrecisely(strio, 1)))\n                if off == 0:\n                    off = strio.tell()\n                strio.seek(new_off)\n                continue\n            label = readPrecisely(strio, l)\n            if self.name == '':\n                self.name = label\n            else:\n                self.name = self.name + '.' + label\n\n    def __eq__(self, other):\n        if isinstance(other, Name):\n            return str(self) == str(other)\n        return 0\n\n\n    def __hash__(self):\n        return hash(str(self))\n\n\n    def __str__(self):\n        return self.name\n\nclass Query:\n    \"\"\"\n    Represent a single DNS query.\n\n    @ivar name: The name about which this query is requesting information.\n    @ivar type: The query type.\n    @ivar cls: The query class.\n    \"\"\"\n\n    implements(IEncodable)\n\n    name = None\n    type = None\n    cls = None\n\n    def __init__(self, name='', type=A, cls=IN):\n        \"\"\"\n"
+  },
+  "files": [
+    {
+      "filename": "twisted/names/dns.py",
+      "status": "modified",
+      "additions": 0,
+      "deletions": 7,
+      "patch": "@@ -48,11 +48,7 @@\n \n         @raise EOFError: Raised when there are not enough bytes available\n         from C{strio}.\n-\n-        @raise ValueError: Raised when the name cannot be decoded (for example,\n-            because it contains a loop).\n         \"\"\"\n-        visited = set()\n         self.name = ''\n         off = 0\n         while 1:\n@@ -64,9 +60,6 @@\n             if (l >> 6) == 3:\n                 new_off = ((l&63) << 8\n                             | ord(readPrecisely(strio, 1)))\n-                if new_off in visited:\n-                    raise ValueError(\"Compression loop in encoded name\")\n-                visited.add(new_off)\n                 if off == 0:\n                     off = strio.tell()\n                 strio.seek(new_off)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "twisted/names/dns.py",
+      "line_start": 51,
+      "line_end": 52,
+      "locations": [
+        {
+          "file_path": "twisted/names/dns.py",
+          "line_start": 51,
+          "line_end": 52
+        },
+        {
+          "file_path": "twisted/names/dns.py",
+          "line_start": 62,
+          "line_end": 63
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "Twisted has a Denial of Service (DoS) in twisted.names via Crafted DNS Compressi",
+      "cwe": "CWE-400,CWE-407",
+      "why": "follows DNS compression pointers without tracking visited offsets, so a pointer loop never terminates"
+    }
+  ]
+}

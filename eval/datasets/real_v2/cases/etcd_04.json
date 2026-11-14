@@ -1,0 +1,58 @@
+{
+  "case_id": "etcd_04",
+  "group": "concurrency",
+  "split": "tuning",
+  "bug_type": "12126: snapshot: corrupted in Embedded server",
+  "language": "go",
+  "provenance": "real-world: https://github.com/etcd-io/etcd/commit/51de68ddacf815a0c81b98c642074e94ca661ceb (bug-fix PR https://github.com/etcd-io/etcd/pull/12129); reversed fix (head = the code before the fix); license Apache-2.0; excerpt",
+  "source": {
+    "repo": "etcd-io/etcd",
+    "commit_url": "https://github.com/etcd-io/etcd/commit/51de68ddacf815a0c81b98c642074e94ca661ceb",
+    "advisory": null,
+    "cve": null,
+    "license": "Apache-2.0",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/etcd-io/etcd/pull/12129"
+  },
+  "pr_title": "Update maintenance.go",
+  "pr_description": "",
+  "base_files": {
+    "etcdserver/api/v3rpc/maintenance.go": "func NewMaintenanceServer(s *etcdserver.EtcdServer) pb.MaintenanceServer {\n\tsrv := &maintenanceServer{lg: s.Cfg.Logger, rg: s, kg: s, bg: s, a: s, lt: s, hdr: newHeader(s), cs: s, d: s}\n\tif srv.lg == nil {\n\t\tsrv.lg = zap.NewNop()\n\t}\n\treturn &authMaintenanceServer{srv, s}\n}\n\nfunc (ms *maintenanceServer) Defragment(ctx context.Context, sr *pb.DefragmentRequest) (*pb.DefragmentResponse, error) {\n\tms.lg.Info(\"starting defragment\")\n\terr := ms.bg.Backend().Defrag()\n\tif err != nil {\n\t\tms.lg.Warn(\"failed to defragment\", zap.Error(err))\n\t\treturn nil, err\n\t}\n\tms.lg.Info(\"finished defragment\")\n\treturn &pb.DefragmentResponse{}, nil\n}\n\n// big enough size to hold >1 OS pages in the buffer\nconst snapshotSendBufferSize = 32 * 1024\n\nfunc (ms *maintenanceServer) Snapshot(sr *pb.SnapshotRequest, srv pb.Maintenance_SnapshotServer) error {\n\tsnap := ms.bg.Backend().Snapshot()\n\tpr, pw := io.Pipe()\n\n\tdefer pr.Close()\n\n\tgo func() {\n\t\tsnap.WriteTo(pw)\n\t\tif err := snap.Close(); err != nil {\n\t\t\tms.lg.Warn(\"failed to close snapshot\", zap.Error(err))\n\t\t}\n\t\tpw.Close()\n\t}()\n\n\t// record SHA digest of snapshot data\n\t// used for integrity checks during snapshot restore operation\n\th := sha256.New()\n\n\tsent := int64(0)\n\ttotal := snap.Size()\n\tsize := humanize.Bytes(uint64(total))\n\n\tstart := time.Now()\n\tms.lg.Info(\"sending database snapshot to client\",\n\t\tzap.Int64(\"total-bytes\", total),\n\t\tzap.String(\"size\", size),\n\t)\n\tfor total-sent > 0 {\n\t\t// buffer just holds read bytes from stream\n\t\t// response size is multiple of OS page size, fetched in boltdb\n\t\t// e.g. 4*1024\n\t\t// NOTE: srv.Send does not wait until the message is received by the client.\n\t\t// Therefore the buffer can not be safely reused between Send operations\n\t\tbuf := make([]byte, snapshotSendBufferSize)\n\n\t\tn, err := io.ReadFull(pr, buf)\n\t\tif err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {\n\t\t\treturn togRPCError(err)\n\t\t}\n\t\tsent += int64(n)\n\n\t\t// if total is x * snapshotSendBufferSize. it is possible that\n\t\t// resp.RemainingBytes == 0\n\t\t// resp.Blob == zero byte but not nil\n\t\t// does this make server response sent to client nil in proto\n\t\t// and client stops receiving from snapshot stream before\n\t\t// server sends snapshot SHA?\n\t\t// No, the client will still receive non-nil response\n\t\t// until server closes the stream with EOF\n\t\tresp := &pb.SnapshotResponse{\n\t\t\tRemainingBytes: uint64(total - sent),\n\t\t\tBlob:           buf[:n],\n\t\t}\n\t\tif err = srv.Send(resp); err != nil {\n\t\t\treturn togRPCError(err)\n\t\t}\n\t\th.Write(buf[:n])\n\t}\n\n\t// send SHA digest for integrity checks\n\t// during snapshot restore operation\n\tsha := h.Sum(nil)\n\n\tms.lg.Info(\"sending database sha256 checksum to client\",\n\t\tzap.Int64(\"total-bytes\", total),\n\t\tzap.Int(\"checksum-size\", len(sha)),\n\t)\n\thresp := &pb.SnapshotResponse{RemainingBytes: 0, Blob: sha}\n\tif err := srv.Send(hresp); err != nil {\n\t\treturn togRPCError(err)\n\t}\n\n\tms.lg.Info(\"successfully sent database snapshot to client\",\n\t\tzap.Int64(\"total-bytes\", total),\n\t\tzap.String(\"size\", size),\n\t\tzap.String(\"took\", humanize.Time(start)),\n\t)\n\treturn nil\n"
+  },
+  "head_files": {
+    "etcdserver/api/v3rpc/maintenance.go": "func NewMaintenanceServer(s *etcdserver.EtcdServer) pb.MaintenanceServer {\n\tsrv := &maintenanceServer{lg: s.Cfg.Logger, rg: s, kg: s, bg: s, a: s, lt: s, hdr: newHeader(s), cs: s, d: s}\n\tif srv.lg == nil {\n\t\tsrv.lg = zap.NewNop()\n\t}\n\treturn &authMaintenanceServer{srv, s}\n}\n\nfunc (ms *maintenanceServer) Defragment(ctx context.Context, sr *pb.DefragmentRequest) (*pb.DefragmentResponse, error) {\n\tms.lg.Info(\"starting defragment\")\n\terr := ms.bg.Backend().Defrag()\n\tif err != nil {\n\t\tms.lg.Warn(\"failed to defragment\", zap.Error(err))\n\t\treturn nil, err\n\t}\n\tms.lg.Info(\"finished defragment\")\n\treturn &pb.DefragmentResponse{}, nil\n}\n\n// big enough size to hold >1 OS pages in the buffer\nconst snapshotSendBufferSize = 32 * 1024\n\nfunc (ms *maintenanceServer) Snapshot(sr *pb.SnapshotRequest, srv pb.Maintenance_SnapshotServer) error {\n\tsnap := ms.bg.Backend().Snapshot()\n\tpr, pw := io.Pipe()\n\n\tdefer pr.Close()\n\n\tgo func() {\n\t\tsnap.WriteTo(pw)\n\t\tif err := snap.Close(); err != nil {\n\t\t\tms.lg.Warn(\"failed to close snapshot\", zap.Error(err))\n\t\t}\n\t\tpw.Close()\n\t}()\n\n\t// record SHA digest of snapshot data\n\t// used for integrity checks during snapshot restore operation\n\th := sha256.New()\n\n\t// buffer just holds read bytes from stream\n\t// response size is multiple of OS page size, fetched in boltdb\n\t// e.g. 4*1024\n\tbuf := make([]byte, snapshotSendBufferSize)\n\n\tsent := int64(0)\n\ttotal := snap.Size()\n\tsize := humanize.Bytes(uint64(total))\n\n\tstart := time.Now()\n\tms.lg.Info(\"sending database snapshot to client\",\n\t\tzap.Int64(\"total-bytes\", total),\n\t\tzap.String(\"size\", size),\n\t)\n\tfor total-sent > 0 {\n\t\tn, err := io.ReadFull(pr, buf)\n\t\tif err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {\n\t\t\treturn togRPCError(err)\n\t\t}\n\t\tsent += int64(n)\n\n\t\t// if total is x * snapshotSendBufferSize. it is possible that\n\t\t// resp.RemainingBytes == 0\n\t\t// resp.Blob == zero byte but not nil\n\t\t// does this make server response sent to client nil in proto\n\t\t// and client stops receiving from snapshot stream before\n\t\t// server sends snapshot SHA?\n\t\t// No, the client will still receive non-nil response\n\t\t// until server closes the stream with EOF\n\t\tresp := &pb.SnapshotResponse{\n\t\t\tRemainingBytes: uint64(total - sent),\n\t\t\tBlob:           buf[:n],\n\t\t}\n\t\tif err = srv.Send(resp); err != nil {\n\t\t\treturn togRPCError(err)\n\t\t}\n\t\th.Write(buf[:n])\n\t}\n\n\t// send SHA digest for integrity checks\n\t// during snapshot restore operation\n\tsha := h.Sum(nil)\n\n\tms.lg.Info(\"sending database sha256 checksum to client\",\n\t\tzap.Int64(\"total-bytes\", total),\n\t\tzap.Int(\"checksum-size\", len(sha)),\n\t)\n\thresp := &pb.SnapshotResponse{RemainingBytes: 0, Blob: sha}\n\tif err := srv.Send(hresp); err != nil {\n\t\treturn togRPCError(err)\n\t}\n\n\tms.lg.Info(\"successfully sent database snapshot to client\",\n\t\tzap.Int64(\"total-bytes\", total),\n\t\tzap.String(\"size\", size),\n\t\tzap.String(\"took\", humanize.Time(start)),\n\t)\n\treturn nil\n"
+  },
+  "files": [
+    {
+      "filename": "etcdserver/api/v3rpc/maintenance.go",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 7,
+      "patch": "@@ -38,6 +38,11 @@\n \t// used for integrity checks during snapshot restore operation\n \th := sha256.New()\n \n+\t// buffer just holds read bytes from stream\n+\t// response size is multiple of OS page size, fetched in boltdb\n+\t// e.g. 4*1024\n+\tbuf := make([]byte, snapshotSendBufferSize)\n+\n \tsent := int64(0)\n \ttotal := snap.Size()\n \tsize := humanize.Bytes(uint64(total))\n@@ -48,13 +53,6 @@\n \t\tzap.String(\"size\", size),\n \t)\n \tfor total-sent > 0 {\n-\t\t// buffer just holds read bytes from stream\n-\t\t// response size is multiple of OS page size, fetched in boltdb\n-\t\t// e.g. 4*1024\n-\t\t// NOTE: srv.Send does not wait until the message is received by the client.\n-\t\t// Therefore the buffer can not be safely reused between Send operations\n-\t\tbuf := make([]byte, snapshotSendBufferSize)\n-\n \t\tn, err := io.ReadFull(pr, buf)\n \t\tif err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {\n \t\t\treturn togRPCError(err)\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "etcdserver/api/v3rpc/maintenance.go",
+      "line_start": 44,
+      "line_end": 44,
+      "locations": [
+        {
+          "file_path": "etcdserver/api/v3rpc/maintenance.go",
+          "line_start": 44,
+          "line_end": 44
+        },
+        {
+          "file_path": "etcdserver/api/v3rpc/maintenance.go",
+          "line_start": 55,
+          "line_end": 56
+        }
+      ],
+      "category": "concurrency",
+      "severity": "medium",
+      "bug_type": "12126: snapshot: corrupted in Embedded server",
+      "cwe": null,
+      "why": "allocates the send buffer once and reuses it while srv.Send may still hold the previous slice, corrupting the snapshot"
+    }
+  ]
+}

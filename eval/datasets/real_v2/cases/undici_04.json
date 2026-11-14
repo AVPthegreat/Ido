@@ -1,0 +1,58 @@
+{
+  "case_id": "undici_04",
+  "group": "logic",
+  "split": "tuning",
+  "bug_type": "fix(mock): ignore the trailing slash before a query string",
+  "language": "javascript",
+  "provenance": "real-world: https://github.com/nodejs/undici/commit/f4e4e4507a1fe5407093cb3d58ca240882897a3e (bug-fix PR https://github.com/nodejs/undici/pull/6031); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "nodejs/undici",
+    "commit_url": "https://github.com/nodejs/undici/commit/f4e4e4507a1fe5407093cb3d58ca240882897a3e",
+    "advisory": null,
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix",
+    "bugfix_pr": "https://github.com/nodejs/undici/pull/6031"
+  },
+  "pr_title": "Update mock-utils.js",
+  "pr_description": "",
+  "base_files": {
+    "lib/mock/mock-utils.js": "  if (matchedMockDispatches.length === 0) {\n    const headers = typeof key.headers === 'object' ? JSON.stringify(key.headers) : key.headers\n    throw new MockNotMatchedError(`Mock dispatch not matched for headers '${headers}' on path '${resolvedPath}'`)\n  }\n\n  return matchedMockDispatches[0]\n}\n\nfunction addMockDispatch (mockDispatches, key, data, opts) {\n  const baseData = { timesInvoked: 0, times: 1, persist: false, consumed: false, ...opts }\n  const replyData = typeof data === 'function' ? { callback: data } : { ...data }\n  const newMockDispatch = { ...baseData, ...key, pending: true, data: { error: null, ...replyData } }\n  mockDispatches.push(newMockDispatch)\n  // Track total number of intercepts ever registered for better error messages\n  mockDispatches[kTotalDispatchCount] = (mockDispatches[kTotalDispatchCount] || 0) + 1\n  return newMockDispatch\n}\n\nfunction deleteMockDispatch (mockDispatches, key) {\n  const index = mockDispatches.findIndex(dispatch => {\n    if (!dispatch.consumed) {\n      return false\n    }\n    return matchKey(dispatch, key)\n  })\n  if (index !== -1) {\n    mockDispatches.splice(index, 1)\n  }\n}\n\n/**\n * @param {string|RegExp|Function} path Path, or path matcher, to remove trailing slash from\n */\nfunction removeTrailingSlash (path) {\n  // Registered path matchers may be a RegExp or a function, which have no\n  // trailing slash to strip; hand those back for matchValue to apply.\n  if (typeof path !== 'string') {\n    return path\n  }\n\n  // Only strip slashes from the pathname, not from a query string after it\n  const queryIndex = path.indexOf('?')\n  const search = queryIndex === -1 ? '' : path.slice(queryIndex)\n  if (queryIndex !== -1) {\n    path = path.slice(0, queryIndex)\n  }\n\n  while (path.endsWith('/')) {\n    path = path.slice(0, -1)\n  }\n\n  if (path.length === 0) {\n    path = '/'\n  }\n\n  return path + search\n}\n\nfunction buildKey (opts) {\n  const { path, method, body, headers, query } = opts\n\n  return {\n    path,\n    method,\n    body,\n    headers,\n    query\n  }\n}\n\nfunction generateKeyValues (data) {\n  const keys = Object.keys(data)\n  const result = []\n  for (let i = 0; i < keys.length; ++i) {\n    const key = keys[i]\n    const value = data[key]\n    const name = Buffer.from(`${key}`)\n    if (Array.isArray(value)) {\n      for (let j = 0; j < value.length; ++j) {\n        result.push(name, Buffer.from(`${value[j]}`))\n      }\n    } else {\n      result.push(name, Buffer.from(`${value}`))\n    }\n  }\n  return result\n}\n\n/**\n * @see https://developer.mozilla.org/en-US/docs/Web/HTTP/Status\n * @param {number} statusCode\n */\nfunction getStatusText (statusCode) {\n  return STATUS_CODES[statusCode] || 'unknown'\n}\n\n"
+  },
+  "head_files": {
+    "lib/mock/mock-utils.js": "  if (matchedMockDispatches.length === 0) {\n    const headers = typeof key.headers === 'object' ? JSON.stringify(key.headers) : key.headers\n    throw new MockNotMatchedError(`Mock dispatch not matched for headers '${headers}' on path '${resolvedPath}'`)\n  }\n\n  return matchedMockDispatches[0]\n}\n\nfunction addMockDispatch (mockDispatches, key, data, opts) {\n  const baseData = { timesInvoked: 0, times: 1, persist: false, consumed: false, ...opts }\n  const replyData = typeof data === 'function' ? { callback: data } : { ...data }\n  const newMockDispatch = { ...baseData, ...key, pending: true, data: { error: null, ...replyData } }\n  mockDispatches.push(newMockDispatch)\n  // Track total number of intercepts ever registered for better error messages\n  mockDispatches[kTotalDispatchCount] = (mockDispatches[kTotalDispatchCount] || 0) + 1\n  return newMockDispatch\n}\n\nfunction deleteMockDispatch (mockDispatches, key) {\n  const index = mockDispatches.findIndex(dispatch => {\n    if (!dispatch.consumed) {\n      return false\n    }\n    return matchKey(dispatch, key)\n  })\n  if (index !== -1) {\n    mockDispatches.splice(index, 1)\n  }\n}\n\n/**\n * @param {string|RegExp|Function} path Path, or path matcher, to remove trailing slash from\n */\nfunction removeTrailingSlash (path) {\n  // Registered path matchers may be a RegExp or a function, which have no\n  // trailing slash to strip; hand those back for matchValue to apply.\n  if (typeof path !== 'string') {\n    return path\n  }\n\n  while (path.endsWith('/')) {\n    path = path.slice(0, -1)\n  }\n\n  if (path.length === 0) {\n    path = '/'\n  }\n\n  return path\n}\n\nfunction buildKey (opts) {\n  const { path, method, body, headers, query } = opts\n\n  return {\n    path,\n    method,\n    body,\n    headers,\n    query\n  }\n}\n\nfunction generateKeyValues (data) {\n  const keys = Object.keys(data)\n  const result = []\n  for (let i = 0; i < keys.length; ++i) {\n    const key = keys[i]\n    const value = data[key]\n    const name = Buffer.from(`${key}`)\n    if (Array.isArray(value)) {\n      for (let j = 0; j < value.length; ++j) {\n        result.push(name, Buffer.from(`${value[j]}`))\n      }\n    } else {\n      result.push(name, Buffer.from(`${value}`))\n    }\n  }\n  return result\n}\n\n/**\n * @see https://developer.mozilla.org/en-US/docs/Web/HTTP/Status\n * @param {number} statusCode\n */\nfunction getStatusText (statusCode) {\n  return STATUS_CODES[statusCode] || 'unknown'\n}\n\n"
+  },
+  "files": [
+    {
+      "filename": "lib/mock/mock-utils.js",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 8,
+      "patch": "@@ -38,13 +38,6 @@\n     return path\n   }\n \n-  // Only strip slashes from the pathname, not from a query string after it\n-  const queryIndex = path.indexOf('?')\n-  const search = queryIndex === -1 ? '' : path.slice(queryIndex)\n-  if (queryIndex !== -1) {\n-    path = path.slice(0, queryIndex)\n-  }\n-\n   while (path.endsWith('/')) {\n     path = path.slice(0, -1)\n   }\n@@ -53,7 +46,7 @@\n     path = '/'\n   }\n \n-  return path + search\n+  return path\n }\n \n function buildKey (opts) {\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/mock/mock-utils.js",
+      "line_start": 40,
+      "line_end": 41,
+      "locations": [
+        {
+          "file_path": "lib/mock/mock-utils.js",
+          "line_start": 40,
+          "line_end": 41
+        },
+        {
+          "file_path": "lib/mock/mock-utils.js",
+          "line_start": 49,
+          "line_end": 49
+        }
+      ],
+      "category": "correctness",
+      "severity": "medium",
+      "bug_type": "fix(mock): ignore the trailing slash before a query string",
+      "cwe": null,
+      "why": "strips trailing slashes from the end of the whole string, so ignoreTrailingSlash has no effect when a query string follows"
+    }
+  ]
+}

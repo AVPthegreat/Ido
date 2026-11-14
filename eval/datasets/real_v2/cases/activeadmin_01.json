@@ -1,0 +1,57 @@
+{
+  "case_id": "activeadmin_01",
+  "group": "security",
+  "split": "heldout",
+  "bug_type": "Duplicate Advisory: ActiveAdmin vulnerable to CSV injection",
+  "language": "ruby",
+  "provenance": "real-world: https://github.com/activeadmin/activeadmin/commit/697be2b183491beadc8f0b7d8b5bfb44f2387909 (GHSA-rqxc-9p8h-xqgq); reversed fix (head = the code before the fix); license MIT; excerpt",
+  "source": {
+    "repo": "activeadmin/activeadmin",
+    "commit_url": "https://github.com/activeadmin/activeadmin/commit/697be2b183491beadc8f0b7d8b5bfb44f2387909",
+    "advisory": "GHSA-rqxc-9p8h-xqgq",
+    "cve": null,
+    "license": "MIT",
+    "kind": "reversed-fix"
+  },
+  "pr_title": "Update csv_builder.rb",
+  "pr_description": "",
+  "base_files": {
+    "lib/active_admin/csv_builder.rb": "module ActiveAdmin\n  # CSVBuilder stores CSV configuration\n  #\n  # Usage example:\n  #\n  #   csv_builder = CSVBuilder.new\n  #   csv_builder.column :id\n  #   csv_builder.column(\"Name\") { |resource| resource.full_name }\n  #   csv_builder.column(:name, humanize_name: false)\n  #   csv_builder.column(\"name\", humanize_name: false) { |resource| resource.full_name }\n  #\n  #   csv_builder = CSVBuilder.new col_sep: \";\"\n  #   csv_builder = CSVBuilder.new humanize_name: false\n  #   csv_builder.column :id\n  #\n  #\n  class CSVBuilder\n\n    # Return a default CSVBuilder for a resource\n    # The CSVBuilder's columns would be Id followed by this\n    # resource's content columns\n    def self.default_for_resource(resource)\n      new resource: resource do\n        column :id\n        resource.content_columns.each { |c| column c }\n      end\n    end\n\n    attr_reader :columns, :options, :view_context\n\n    COLUMN_TRANSITIVE_OPTIONS = [:humanize_name].freeze\n\n    def initialize(options = {}, &block)\n      @resource = options.delete(:resource)\n      @columns = []\n      @options = ActiveAdmin.application.csv_options.merge options\n      @block = block\n    end\n\n    def column(name, options = {}, &block)\n      @columns << Column.new(name, @resource, column_transitive_options.merge(options), block)\n    end\n\n    def build(controller, csv)\n      columns = exec_columns controller.view_context\n      bom = options[:byte_order_mark]\n      column_names = options.delete(:column_names) { true }\n      csv_options = options.except :encoding_options, :humanize_name, :byte_order_mark\n\n      csv << bom if bom\n\n      if column_names\n        csv << CSV.generate_line(columns.map { |c| sanitize(encode(c.name, options)) }, **csv_options)\n      end\n\n      controller.send(:in_paginated_batches) do |resource|\n        csv << CSV.generate_line(build_row(resource, columns, options), **csv_options)\n      end\n\n      csv\n    end\n\n    def exec_columns(view_context = nil)\n      @view_context = view_context\n      @columns = [] # we want to re-render these every instance\n      instance_exec &@block if @block.present?\n      columns\n    end\n\n    def build_row(resource, columns, options)\n      columns.map do |column|\n        sanitize(encode(call_method_or_proc_on(resource, column.data), options))\n      end\n    end\n\n    def encode(content, options)\n      if options[:encoding]\n        if options[:encoding_options]\n          content.to_s.encode options[:encoding], **options[:encoding_options]\n        else\n          content.to_s.encode options[:encoding]\n        end\n      else\n        content\n      end\n    end\n\n    def sanitize(content)\n      Sanitizer.sanitize(content)\n    end\n\n    def method_missing(method, *args, &block)\n      if @view_context.respond_to? method\n        @view_context.public_send method, *args, &block\n      else\n        super\n      end\n    end\n\n    class Column\n      attr_reader :name, :data, :options\n\n      DEFAULT_OPTIONS = { humanize_name: true }\n\n      def initialize(name, resource = nil, options = {}, block = nil)\n        @options = options.reverse_merge(DEFAULT_OPTIONS)\n        @name = humanize_name(name, resource, @options[:humanize_name])\n        @data = block || name.to_sym\n      end\n\n      def humanize_name(name, resource, humanize_name_option)\n        if humanize_name_option\n          name.is_a?(Symbol) && resource ? resource.resource_class.human_attribute_name(name) : name.to_s.humanize\n        else\n          name.to_s\n        end\n      end\n    end\n\n    private\n\n    def column_transitive_options\n      @column_transitive_options ||= @options.slice(*COLUMN_TRANSITIVE_OPTIONS)\n    end\n  end\n\n  # Prevents CSV Injection according to https://owasp.org/www-community/attacks/CSV_Injection\n  module Sanitizer\n    extend self\n\n    ATTACK_CHARACTERS = ['=', '+', '-', '@', \"\\t\", \"\\r\"].freeze\n\n    def sanitize(value)\n      return \"'#{value}\" if require_sanitization?(value)\n\n      value\n    end\n\n    def require_sanitization?(value)\n      value.is_a?(String) && value.starts_with?(*ATTACK_CHARACTERS)\n    end\n  end\nend\n"
+  },
+  "head_files": {
+    "lib/active_admin/csv_builder.rb": "module ActiveAdmin\n  # CSVBuilder stores CSV configuration\n  #\n  # Usage example:\n  #\n  #   csv_builder = CSVBuilder.new\n  #   csv_builder.column :id\n  #   csv_builder.column(\"Name\") { |resource| resource.full_name }\n  #   csv_builder.column(:name, humanize_name: false)\n  #   csv_builder.column(\"name\", humanize_name: false) { |resource| resource.full_name }\n  #\n  #   csv_builder = CSVBuilder.new col_sep: \";\"\n  #   csv_builder = CSVBuilder.new humanize_name: false\n  #   csv_builder.column :id\n  #\n  #\n  class CSVBuilder\n\n    # Return a default CSVBuilder for a resource\n    # The CSVBuilder's columns would be Id followed by this\n    # resource's content columns\n    def self.default_for_resource(resource)\n      new resource: resource do\n        column :id\n        resource.content_columns.each { |c| column c }\n      end\n    end\n\n    attr_reader :columns, :options, :view_context\n\n    COLUMN_TRANSITIVE_OPTIONS = [:humanize_name].freeze\n\n    def initialize(options = {}, &block)\n      @resource = options.delete(:resource)\n      @columns = []\n      @options = ActiveAdmin.application.csv_options.merge options\n      @block = block\n    end\n\n    def column(name, options = {}, &block)\n      @columns << Column.new(name, @resource, column_transitive_options.merge(options), block)\n    end\n\n    def build(controller, csv)\n      columns = exec_columns controller.view_context\n      bom = options[:byte_order_mark]\n      column_names = options.delete(:column_names) { true }\n      csv_options = options.except :encoding_options, :humanize_name, :byte_order_mark\n\n      csv << bom if bom\n\n      if column_names\n        csv << CSV.generate_line(columns.map { |c| encode c.name, options }, **csv_options)\n      end\n\n      controller.send(:in_paginated_batches) do |resource|\n        csv << CSV.generate_line(build_row(resource, columns, options), **csv_options)\n      end\n\n      csv\n    end\n\n    def exec_columns(view_context = nil)\n      @view_context = view_context\n      @columns = [] # we want to re-render these every instance\n      instance_exec &@block if @block.present?\n      columns\n    end\n\n    def build_row(resource, columns, options)\n      columns.map do |column|\n        encode call_method_or_proc_on(resource, column.data), options\n      end\n    end\n\n    def encode(content, options)\n      if options[:encoding]\n        if options[:encoding_options]\n          content.to_s.encode options[:encoding], **options[:encoding_options]\n        else\n          content.to_s.encode options[:encoding]\n        end\n      else\n        content\n      end\n    end\n\n    def method_missing(method, *args, &block)\n      if @view_context.respond_to? method\n        @view_context.public_send method, *args, &block\n      else\n        super\n      end\n    end\n\n    class Column\n      attr_reader :name, :data, :options\n\n      DEFAULT_OPTIONS = { humanize_name: true }\n\n      def initialize(name, resource = nil, options = {}, block = nil)\n        @options = options.reverse_merge(DEFAULT_OPTIONS)\n        @name = humanize_name(name, resource, @options[:humanize_name])\n        @data = block || name.to_sym\n      end\n\n      def humanize_name(name, resource, humanize_name_option)\n        if humanize_name_option\n          name.is_a?(Symbol) && resource ? resource.resource_class.human_attribute_name(name) : name.to_s.humanize\n        else\n          name.to_s\n        end\n      end\n    end\n\n    private\n\n    def column_transitive_options\n      @column_transitive_options ||= @options.slice(*COLUMN_TRANSITIVE_OPTIONS)\n    end\n  end\nend\n"
+  },
+  "files": [
+    {
+      "filename": "lib/active_admin/csv_builder.rb",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 23,
+      "patch": "@@ -50,7 +50,7 @@\n       csv << bom if bom\n \n       if column_names\n-        csv << CSV.generate_line(columns.map { |c| sanitize(encode(c.name, options)) }, **csv_options)\n+        csv << CSV.generate_line(columns.map { |c| encode c.name, options }, **csv_options)\n       end\n \n       controller.send(:in_paginated_batches) do |resource|\n@@ -69,7 +69,7 @@\n \n     def build_row(resource, columns, options)\n       columns.map do |column|\n-        sanitize(encode(call_method_or_proc_on(resource, column.data), options))\n+        encode call_method_or_proc_on(resource, column.data), options\n       end\n     end\n \n@@ -83,10 +83,6 @@\n       else\n         content\n       end\n-    end\n-\n-    def sanitize(content)\n-      Sanitizer.sanitize(content)\n     end\n \n     def method_missing(method, *args, &block)\n@@ -123,21 +119,4 @@\n       @column_transitive_options ||= @options.slice(*COLUMN_TRANSITIVE_OPTIONS)\n     end\n   end\n-\n-  # Prevents CSV Injection according to https://owasp.org/www-community/attacks/CSV_Injection\n-  module Sanitizer\n-    extend self\n-\n-    ATTACK_CHARACTERS = ['=', '+', '-', '@', \"\\t\", \"\\r\"].freeze\n-\n-    def sanitize(value)\n-      return \"'#{value}\" if require_sanitization?(value)\n-\n-      value\n-    end\n-\n-    def require_sanitization?(value)\n-      value.is_a?(String) && value.starts_with?(*ATTACK_CHARACTERS)\n-    end\n-  end\n end\n"
+    }
+  ],
+  "ground_truth": [
+    {
+      "file_path": "lib/active_admin/csv_builder.rb",
+      "line_start": 53,
+      "line_end": 53,
+      "locations": [
+        {
+          "file_path": "lib/active_admin/csv_builder.rb",
+          "line_start": 53,
+          "line_end": 53
+        },
+        {
+          "file_path": "lib/active_admin/csv_builder.rb",
+          "line_start": 72,
+          "line_end": 72
+        }
+      ],
+      "category": "security",
+      "severity": "high",
+      "bug_type": "Duplicate Advisory: ActiveAdmin vulnerable to CSV injection",
+      "cwe": "CWE-1236",
+      "why": "writes CSV cells without neutralizing leading = + - @ characters (CSV injection)"
+    }
+  ]
+}
