@@ -74,11 +74,11 @@ class Settings(BaseSettings):
     pipeline: str = "multi"  # env: IDO_PIPELINE
     # Reviewer system prompt: "v2" (reviewer.md) or "v3" (reviewer_v3.md +
     # per-language checklists for the languages in the diff)
-    review_prompt: str = "v2"  # env: IDO_REVIEW_PROMPT
+    review_prompt: str = "v3"  # env: IDO_REVIEW_PROMPT
     # Multi-agent policy: "v1" original; "v2" = specialists get the v3
     # addendum + language checklists, correctness and security always run on
     # code PRs, and the calibrated verifier (verifier_v2.md)
-    multi_policy: str = "v1"  # env: IDO_MULTI_POLICY
+    multi_policy: str = "v2"  # env: IDO_MULTI_POLICY
 
     # GitHub: App credentials, or a PAT for local dev (installation auth skipped)
     github_token: str = ""
@@ -94,7 +94,7 @@ class Settings(BaseSettings):
     # G0 policy: "v1" original; "v2" clamps an anchor that spills outside its
     # hunk to the overlap (instead of rejecting a real finding over two
     # hunks) and accepts removed top-level lines quoted with their "-" marker
-    gate_policy: str = "v1"  # env: IDO_GATE_POLICY
+    gate_policy: str = "v2"  # env: IDO_GATE_POLICY
 
     # Context builder (Phase 6): v0 = diff only; v1 adds related-file
     # tracing (imports of changed modules fetched at head, budgeted)
@@ -103,8 +103,9 @@ class Settings(BaseSettings):
     # Surrounding code (review/surrounding.py): lines of the head file shown
     # above and below each hunk, read-only, as extra context for every agent.
     # 0 = off (the diff's 3 context lines only). Total capped per review.
-    context_surrounding_lines: int = 0  # env: IDO_CONTEXT_SURROUNDING_LINES
-    context_surrounding_max_lines: int = 200  # env: IDO_CONTEXT_SURROUNDING_MAX_LINES
+    # Defaults 12/120 since quality v2 (docs/report/improvements.md).
+    context_surrounding_lines: int = 12  # env: IDO_CONTEXT_SURROUNDING_LINES
+    context_surrounding_max_lines: int = 120  # env: IDO_CONTEXT_SURROUNDING_MAX_LINES
 
     # MCP context layer (spec TRD "Agent tooling: MCP"). When on, the agents'
     # context (related files, static hits, repo learnings) is gathered through

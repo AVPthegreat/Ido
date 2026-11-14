@@ -10,7 +10,32 @@ without raising the cost of a review past about $0.016?
 The "before" rows are the existing real_v2 runs re-scored on exactly the same 240 held-out cases
 (`scripts/improve_compare.py`). Every change is behind a setting; the old behaviour stays available.
 
-HEADLINE_PLACEHOLDER
+## Headline (held-out split, 240 cases never used for design)
+
+| configuration | precision | recall | F1 | clean PRs flagged | USD / review | JS recall | TS recall |
+|---|---|---|---|---|---|---|---|
+| before: single Sonnet (real_v2 run) | 76.8% | 79.3% | 0.780 | 13.1% | $0.0118 | 75.0% | 83.3% |
+| before: multi, default routing (2 runs) | 79.9%, 79.1% | 82.1%, 72.1% | 0.810, 0.754 | 14.8%, 9.8% | $0.0140, $0.0131 | 78.6%, 60.7% | 66.7%, 72.2% |
+| before: single Haiku (2 runs) | 77.2%, 76.6% | 77.7%, 74.9% | 0.774, 0.757 | 21.3%, 18.0% | $0.0012 | 71.4%, 67.9% | 50.0%, 55.6% |
+| before: multi all-Haiku | 79.4% | 73.2% | 0.762 | 16.4% | $0.0030 | 60.7% | 66.7% |
+| **after: single Sonnet (quality v2)** | **85.3%** | **91.1%** | **0.881** | **11.5%** | **$0.0150** | **89.3%** | **88.9%** |
+| after: single Haiku (quality v2) | 79.3% | 87.7% | 0.833 | 18.0% | $0.0015 | 78.6% | 77.8% |
+| after: multi v2, all Haiku | 81.0% | 88.3% | 0.845 | 16.4% | $0.0042 | 78.6% | 72.2% |
+
+- **Single Sonnet: F1 0.780 to 0.881** (paired bootstrap over cases: +0.101, 95% CI +0.060 to
+  +0.144); it now misses **1 bug in 11** instead of 1 in 5, and 85% of its comments land on the bug
+  (was 77%). Clean PRs flagged went from 13.1% to 11.5% (8 to 7 of 61). It also beats both earlier
+  multi runs (+0.071 and +0.127 F1, both CIs above zero).
+- **JavaScript recall 75% to 89%, TypeScript 83% to 89%** (Sonnet); Haiku's TypeScript collapse is
+  fixed (50-56% to 78%).
+- **Cost: $0.0150 per review** (was $0.0118), about **$0.90 per developer-month** at 60 reviews,
+  inside the $1 ceiling. Input grew from about 2,300 to 4,650 tokens (longer prompt, checklists,
+  surrounding code); output fell slightly. Latency p50 9.2 s (was 10.7 s).
+- **Budget tier:** Haiku with quality v2 (F1 0.833, $0.0015) now beats the old Sonnet default (0.780)
+  at a tenth of the cost; its false-alarm rate (18%) is no worse than before but higher than Sonnet's.
+- Of the 179 held-out bugs, single Sonnet newly catches 25 and newly misses 4 compared with the old
+  run.
+
 
 ## 1. What was wrong (tuning split only)
 
@@ -103,4 +128,93 @@ Choices made here (offline gate simulation on the recorded drafts, `scripts/impr
   routing for that reason (and budget); its all-Haiku form was.
 
 
-RESULTS_PLACEHOLDER
+## 4. Held-out results in detail
+
+Recall by bug class (held-out):
+
+| class | bugs | before Sonnet | before Haiku | after Sonnet | after Haiku |
+|---|---|---|---|---|---|
+| security | 86 | 85% | 84% | 95% | 93% |
+| logic | 49 | 82% | 69% | 88% | 82% |
+| resource | 16 | 75% | 88% | 94% | 100% |
+| quality (ReDoS/perf DoS) | 12 | 42% | 67% | 67% | 67% |
+| error-handling | 10 | 80% | 70% | 100% | 100% |
+| concurrency | 6 | 67% | 67% | 83% | 50% |
+
+Recall by language, clean PRs flagged in brackets (held-out):
+
+| language | before Sonnet | after Sonnet | before Haiku | after Haiku |
+|---|---|---|---|---|
+| Go | 22/30 (0%) | 29/30 (0%) | 25/30 (0%) | 28/30 (0%) |
+| Java | 21/23 (0%) | 22/23 (12%) | 17/23 (38%) | 21/23 (12%) |
+| JavaScript | 21/28 (15%) | 25/28 (15%) | 20/28 (15%) | 22/28 (23%) |
+| PHP | 26/32 (14%) | 32/32 (14%) | 28/32 (14%) | 30/32 (0%) |
+| Python | 20/27 (36%) | 23/27 (18%) | 23/27 (36%) | 25/27 (36%) |
+| Ruby | 17/21 (17%) | 16/21 (17%) | 17/21 (17%) | 17/21 (33%) |
+| TypeScript | 15/18 (0%) | 16/18 (0%) | 9/18 (22%) | 14/18 (11%) |
+
+**Static rules (all 407 cases, no LLM, free).** The five library-level rules fire on 2 PRs, both
+real bugs (precision 100%, 0 clean PRs flagged): `servestatic_01` (tuning, the case the href rule was
+written from) and `express_01` (held-out, the same bug family in another project). Recall 2 of 305:
+static analysis on added lines structurally cannot see most bugs here, because a reversed fix mostly
+**deletes** a guard. The rules are kept because they are precise and free, not because they move F1.
+The JS SQL-injection rule was also fixed after a live false positive (a template literal passed as a
+bound parameter to a prepared statement's `.run()` was reported as SQL injection; test files are now
+skipped by that rule; regression fixture `tests/fixtures/static/js_sql_params`).
+
+**Multi-agent (held-out, all agents on Haiku).** Multi policy v2 lifts multi all-Haiku from F1 0.762
+to **0.845** (+0.083, 95% CI +0.042 to +0.128) with the same clean-PR rate (16.4%), at $0.0042 per
+review. But it is **not better than single Haiku v2** (+0.012, CI -0.021 to +0.045) at 2.8 times the
+cost, and both are below single Sonnet (0.881). Multi at default routing (Sonnet security +
+verifier) was measured only on 43 tuning cases: recall on those former misses 44% to 74%, but
+$0.0237 per review, over the cost ceiling; it was not run on held-out (budget). **Answer to "why is
+multi not better":** on small PRs every specialist sees the same short diff, the Haiku correctness
+specialist is weaker than one Sonnet reviewer, the triage skipped security on 43% of PRs, the
+verifier mostly cost money, and all of it ran through the same G0 bugs. After the fixes multi
+catches up with single, it does not overtake it, at several times the cost. Multi should stay for
+large mixed PRs (not in this dataset), not as the default for small ones.
+
+## 5. What did not work, or is not proven
+
+- **The tuning numbers overstate the gain.** Tuning recall went to 97.6%; held-out to 91.1%. The
+  checklists partly memorise tuning misses; the held-out gap (about 6 points) is that memorisation.
+- **More false alarms from the removed-safeguard policy.** At the old floor (0.55) the v3 prompt
+  flagged 20-27% of clean tuning PRs; refactors that delete a check really look like removed
+  safeguards. The 0.65 floor fixes most of it, at the cost of a few real findings rated 0.6.
+- **Ruby recall did not improve** (17 to 16 of 21 held out); concurrency has 6 held-out bugs, too few
+  to call.
+- **One finding per defect is a scoring effect as much as a product one.** A bug with two locations
+  matches only one comment; repeating it costs precision. Developers probably prefer one comment
+  too, but that is an assumption.
+- **Run-to-run noise is about ±0.03 F1** (the two earlier multi runs differ by 0.056). Each new
+  configuration ran once on held-out; the bootstrap CIs above cover case sampling, not model
+  sampling.
+- **Labels are AI-made and the PRs are reversed fixes** (small and focused); see
+  `docs/report/real_world_v2.md`. A reversed fix often *deletes* a guard, which is exactly what
+  policy 1 targets: on real PRs that add new code the gain is likely smaller.
+
+## 6. Recommended defaults (this PR)
+
+- `IDO_REVIEW_PROMPT=v3`, `IDO_GATE_POLICY=v2`, `IDO_CONTEXT_SURROUNDING_LINES=12`,
+  `IDO_CONTEXT_SURROUNDING_MAX_LINES=120`; confidence floor left unset (0.65 with the calibrated
+  prompts, 0.55 with the old ones; `IDO_REVIEW_MIN_CONFIDENCE` still overrides). These are now the
+  code defaults.
+- `IDO_MULTI_POLICY=v2` is also the new default (held-out, Haiku routing: F1 0.762 to 0.845, clean PRs
+  flagged unchanged). At default routing it costs about $0.024 per review: above the ceiling.
+- **Recommended pipeline: single reviewer on Sonnet** (`IDO_PIPELINE=single`). The code default
+  (`multi`) and the server's `.env` were not changed here; switching the server is the operator's
+  call. Haiku with the same settings is the budget tier.
+
+## 7. Files
+
+- Runs: `eval/results/improve/runs/` (tuning: `t2-*`, `t3-*`, `diag-*`; held-out: `heldout-*`);
+  spend: `eval/results/improve/SPEND.md`; gate simulations: `eval/results/improve/gate-sim-*.txt`;
+  tables: `eval/results/improve/results.md`.
+- Scripts: `scripts/improve_compare.py` (same-case tables), `scripts/improve_bootstrap.py` (paired
+  F1 CI), `scripts/improve_gate_sim.py` (offline G0 replay on recorded drafts).
+- Code: `src/ido/verify/gate.py`, `src/ido/verify/evidence.py` (gate v2), `src/ido/review/surrounding.py`,
+  `src/ido/llm/prompts/reviewer_v3.md`, `src/ido/llm/prompts/policies/`, `src/ido/llm/policies.py`,
+  `src/ido/llm/prompts/specialist_addendum_v3.md`, `src/ido/llm/prompts/verifier_v2.md`,
+  `src/ido/review/triage.py`, `src/ido/static_analysis/rules/library.yml`; tests
+  `tests/unit/test_quality_v2.py`, `tests/integration/test_static_tools.py` (fixture `lib_patterns`).
+

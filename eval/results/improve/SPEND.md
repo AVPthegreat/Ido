@@ -15,3 +15,7 @@ $0.10/$0.50 per million tokens in/out). Budget caps raised only in the eval comm
 | 14 Nov 10:13 | diag-multi-v2: multi policy v2 + gate v2 + surrounding 12/120 + floor 0.65 on the same 43 tuning cases | multi | 43 | 1.01907 |
 | 14 Nov 10:34 | **HELDOUT** final single: v3 + gate v2 + surrounding 12/120 + floor 0.65 | single Sonnet | 240 (heldout) | 3.60142 |
 | 14 Nov 11:00 | **HELDOUT** final single on Haiku (same settings) | single Haiku | 240 (heldout) | 0.36778 |
+| 14 Nov 11:47 | **HELDOUT** multi policy v2, every agent on Haiku, gate v2 + surrounding 12/120 + floor 0.65 | multi Haiku | 240 (heldout) | 1.006 |
+| | **total (measured 12.22 + lost runs ~0.55 estimated)** | | | **about $12.8 of $15** |
+
+No key was printed or committed; no production setting or server was touched.
