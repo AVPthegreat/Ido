@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Ido UI v2 (13 Nov 2026): one glass design (frosted panels over a slowly drifting colour field,
+/* Ido UI v2 (13 Nov 2026): one glass design (frosted panels over a living, drifting colour field,
    white text) in three palettes on html[data-palette]: ocean (the default, :root), sunset and ice.
    Every page uses the same semantic tokens (fg, accent, danger, high, warn, info, ok, violet), so
    the palettes live here and nowhere else. src/palette.ts picks one (?palette=, then localStorage);
@@ -45,8 +45,6 @@
     radial-gradient(40rem 30rem at 8% 96%, rgb(6 182 212 / 0.45), transparent 60%),
     radial-gradient(34rem 24rem at 55% 55%, rgb(34 211 238 / 0.22), transparent 70%),
     linear-gradient(165deg, #04183a 0%, #031024 55%, #021d24 100%);
-  --g-drift-1: rgb(34 211 238 / 0.5);
-  --g-drift-2: rgb(16 185 129 / 0.4);
   --g-tint: rgb(4 22 48 / 0.55);
   --g-ring: rgb(34 211 238 / 0.08);
   --g-glow: rgb(103 232 249 / 0.65);
@@ -66,8 +64,6 @@
     radial-gradient(50rem 38rem at 86% 100%, rgb(245 158 11 / 0.5), transparent 62%),
     radial-gradient(42rem 30rem at 6% 96%, rgb(134 25 143 / 0.7), transparent 60%),
     linear-gradient(160deg, #2a0a33 0%, #1a0821 55%, #2a0d14 100%);
-  --g-drift-1: rgb(244 63 94 / 0.45);
-  --g-drift-2: rgb(251 146 60 / 0.38);
   --g-tint: rgb(40 8 40 / 0.55);
   --g-ring: rgb(244 63 94 / 0.08);
   --g-glow: rgb(253 164 175 / 0.65);
@@ -87,8 +83,6 @@
     radial-gradient(40rem 30rem at 100% 30%, rgb(59 130 246 / 0.22), transparent 62%),
     radial-gradient(44rem 34rem at 0% 100%, rgb(148 163 184 / 0.12), transparent 60%),
     linear-gradient(180deg, #121417 0%, #0a0b0d 60%, #08090b 100%);
-  --g-drift-1: rgb(226 232 240 / 0.12);
-  --g-drift-2: rgb(59 130 246 / 0.2);
   --g-tint: rgb(18 20 24 / 0.6);
   --g-ring: rgb(255 255 255 / 0.03);
   --g-glow: rgb(96 165 250 / 0.6);
@@ -136,49 +130,46 @@ h3,
 }
 
 /* ---------- backdrops ---------- */
+/* The living colour field (src/aurora.ts, src/components/Backdrop.tsx): a small canvas the browser
+   stretches to full screen, over a still CSS copy that shows until the canvas has painted (and if
+   it never can). A fine grain on top hides colour banding. */
 .ido-backdrop {
-  /* Dimmed so white text stays AA even where it sits on the brightest part of the colour field. */
-  filter: brightness(0.74);
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
   overflow: hidden;
-}
-.ido-backdrop {
-  background: var(--g-backdrop);
-}
-.ido-backdrop::before,
-.ido-backdrop::after {
-  content: "";
-  position: absolute;
-  border-radius: 9999px;
-  filter: blur(80px);
-  animation: ido-drift 28s ease-in-out infinite alternate;
+  background: var(--bg);
 }
 .ido-backdrop::before {
-  width: 36rem;
-  height: 30rem;
-  left: 40%;
-  top: -10rem;
-  background: var(--g-drift-1);
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--g-backdrop);
+  /* Dimmed like the canvas field so white text stays AA before the canvas paints. */
+  filter: brightness(0.74);
 }
-.ido-backdrop::after {
-  width: 30rem;
-  height: 28rem;
-  left: -6rem;
-  top: 42%;
-  background: var(--g-drift-2);
-  animation-duration: 34s;
-  animation-direction: alternate-reverse;
+.ido-aurora {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 1.2s ease-out;
 }
-@keyframes ido-drift {
-  from {
-    transform: translate(0, 0) scale(1);
-  }
-  to {
-    transform: translate(7rem, 4rem) scale(1.18);
-  }
+.ido-aurora[data-ready] {
+  opacity: 1;
+}
+.ido-backdrop:has(> .ido-aurora[data-ready="2"])::before {
+  display: none;
+}
+.ido-grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.22;
+  mix-blend-mode: overlay;
+  background-size: 180px 180px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 @layer components {
@@ -431,10 +422,11 @@ h3,
 @media (prefers-reduced-motion: reduce) {
   .animate-spin,
   .rise,
-  .float,
-  .ido-backdrop::before,
-  .ido-backdrop::after {
+  .float {
     animation: none !important;
+  }
+  .ido-aurora {
+    transition: none;
   }
   .card-hover,
   .btn-primary,

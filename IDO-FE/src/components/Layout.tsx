@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { FolderGit2, GitPullRequest, Gauge, History, LogIn, LogOut, Workflow } from "lucide-react";
 import { useSession } from "../session";
+import { Backdrop } from "./Backdrop";
 import { PaletteSwitcher } from "./PaletteSwitcher";
 import { href, useRoute } from "../lib";
 
@@ -37,7 +38,7 @@ export function Layout({ children }: { children: ReactNode }) {
     ));
   return (
     <div className="relative min-h-full">
-      <div aria-hidden className="ido-backdrop" />
+      <Backdrop calm />
       <a href="#main" className="skip-link">
         Skip to content
       </a>

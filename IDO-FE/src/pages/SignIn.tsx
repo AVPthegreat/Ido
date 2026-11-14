@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Backdrop } from "../components/Backdrop";
 import { PaletteSwitcher } from "../components/PaletteSwitcher";
 import { ArrowLeft, KeyRound, Loader2, ShieldCheck, Workflow } from "lucide-react";
 import { ApiError } from "../api";
@@ -37,7 +38,7 @@ export function SignIn() {
 
   return (
     <main className="relative grid min-h-full place-items-center px-4 py-12">
-      <div aria-hidden className="ido-backdrop" />
+      <Backdrop calm />
       <PaletteSwitcher className="!absolute right-4 top-4" />
       <div className="rise w-full max-w-md">
         <div className="card rounded-3xl p-7 sm:p-10">
