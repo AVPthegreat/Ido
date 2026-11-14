@@ -1,0 +1,4529 @@
+[
+ {
+  "case_id": "aiohttp_01",
+  "pr": 61,
+  "created_at": "2026-11-14T02:23:37Z",
+  "fetched_at": "2026-11-14T05:50:11.219677+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 31.0,
+    "inline": [
+     {
+      "path": "cases/aiohttp_01/aiohttp/cookiejar.py",
+      "line": 118,
+      "start_line": null,
+      "original_line": 118,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T02:24:08Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Secure-flagged shared cookies are now sent over plain HTTP\n\nThe diff removes the `is_not_secure and c[\"secure\"]` check from the loop over shared cookies (`key = (\"\", \"\")`). Cookies marked Secure in this loop are now added to `filtered` for any request, including non-HTTPS ones. This breaks the Secure attribute guarantee, so such cookies, which can include session tokens, can be exposed to a network attacker on cleartext HTTP requests. What the diff shows: the removed check and the loop that now has no secure filtering. What I assume: `is_not_secure` is still computed e"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T02:24:08Z",
+      "chars": 451
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "axios_01",
+  "pr": 63,
+  "created_at": "2026-11-14T02:33:46Z",
+  "fetched_at": "2026-11-14T05:50:16.128144+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 20.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T02:34:06Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "axios_02",
+  "pr": 5,
+  "created_at": "2026-11-13T21:38:33Z",
+  "fetched_at": "2026-11-14T05:48:20.574781+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 25.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T21:38:58Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "axios_03",
+  "pr": 68,
+  "created_at": "2026-11-14T02:59:08Z",
+  "fetched_at": "2026-11-14T05:50:25.592323+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 35.0,
+    "inline": [
+     {
+      "path": "cases/axios_03/lib/adapters/http.js",
+      "line": 63,
+      "start_line": null,
+      "original_line": 63,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T02:59:43Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 allowAbsoluteUrls option dropped, enabling SSRF via absolute URL override of baseURL\n\nThe diff removes the third argument `config.allowAbsoluteUrls` from the `buildFullPath` call. This option lets callers force `baseURL` to be honored even when `config.url` is an absolute URL (the mitigation for axios CVE-2025-27152). With the argument removed, `buildFullPath` falls back to its default behavior, which (as far as the diff shows) treats an absolute `config.url` as overriding `baseURL`. If an application builds requests like `axios.create({baseURL: ' an a"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T02:59:43Z",
+      "chars": 530
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "bleach_01",
+  "pr": 47,
+  "created_at": "2026-11-14T01:12:15Z",
+  "fetched_at": "2026-11-14T05:49:43.963812+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 30.0,
+    "inline": [
+     {
+      "path": "cases/bleach_01/bleach/html5lib_shim.py",
+      "line": 41,
+      "start_line": null,
+      "original_line": 41,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T01:12:45Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 Sanitizer parses with scripting=False, enabling noscript mutation-XSS bypass\n\nThe diff changes the default of `scripting` in BleachHTMLParser._parse from True to False and removes the comment explaining that it must be True so `` is parsed as it is in a browser with JavaScript enabled. With scripting=False, html5lib parses `` contents as normal markup. Browsers with JS enabled treat that content as raw text. This parser mismatch is a known mutation-XSS vector (cf. the bleach noscript bypass). A payload such as `\">` can be seen by the sanitizer as a har"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T01:12:45Z",
+      "chars": 597
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "django_01",
+  "pr": 39,
+  "created_at": "2026-11-14T00:31:37Z",
+  "fetched_at": "2026-11-14T05:49:28.770783+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 232.0,
+    "inline": [
+     {
+      "path": "cases/django_01/django/db/models/sql/compiler.py",
+      "line": 121,
+      "start_line": null,
+      "original_line": 121,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T00:35:29Z",
+      "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/amber-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Minor** \u00b7 **Functional Correctness** \u00b7 **Quick win**\n\n**Keep extra-select aliases ahead of the raw dotted-name branch.**\n\nRemoving the `extra_order_by` check sends every dotted name to the raw `\"table\".column` branch. A dotted name in `query.extra` is a valid ordering target, so it can be an extra-select expression. For example, `.extra(select={\"score.value\": \"42\"}).values(\"id\").order_b"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T00:35:30Z",
+      "chars": 3846
+     },
+     {
+      "kind": "comment",
+      "at": "2026-11-14T00:31:48Z",
+      "chars": 9676
+     }
+    ],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 44.0,
+    "inline": [
+     {
+      "path": "cases/django_01/django/db/models/sql/compiler.py",
+      "line": 121,
+      "start_line": null,
+      "original_line": 121,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T00:32:21Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 correctness** \u2014 Dotted ORDER BY names no longer gated on extra_order_by, sent to verbatim raw SQL\n\nThe condition was narrowed from a check that the field is in self.query.extra_order_by to a check only that the field contains a dot. The verbatim branch below is meant only for expressions registered via extra(order_by=...). It now captures every ordering string containing a dot, including plain order_by() values that previously went through normal field resolution. The branch splits on the first dot and builds RawSQL from the unquoted column part, so any dotted string reaching order"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T00:32:21Z",
+      "chars": 483
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "django_02",
+  "pr": 18,
+  "created_at": "2026-11-13T22:44:43Z",
+  "fetched_at": "2026-11-14T05:48:47.473007+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 31.0,
+    "inline": [
+     {
+      "path": "cases/django_02/django/middleware/cache.py",
+      "line": 45,
+      "start_line": null,
+      "original_line": 45,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T22:45:14Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 correctness** \u2014 Removed .lower() makes Cache-Control directive check case-sensitive\n\nThe PR drops .lower() from the Cache-Control read. The membership test `directive in cache_control` now compares against the raw header value, so a response sent as `Cache-Control: Private` or `NO-STORE` no longer matches the lowercase directive tuple and gets cached anyway. Cache-Control directives are case-insensitive per RFC 9111, so this is a regression in the no-cache guard. The change also removes the `cache_control and` truthiness guard, and the new `()` default is only harmless because `dir"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T22:45:14Z",
+      "chars": 536
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "django_03",
+  "pr": 35,
+  "created_at": "2026-11-14T00:11:21Z",
+  "fetched_at": "2026-11-14T05:49:20.731132+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 22.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T00:11:43Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "djangoallauth_01",
+  "pr": 74,
+  "created_at": "2026-11-14T03:29:31Z",
+  "fetched_at": "2026-11-14T05:50:36.925703+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 31.0,
+    "inline": [
+     {
+      "path": "cases/djangoallauth_01/allauth/idp/oidc/internal/oauthlib/request_validator.py",
+      "line": 118,
+      "start_line": null,
+      "original_line": 118,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T03:30:02Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 Access tokens remain valid for inactive or deleted users\n\nThe diff removes the check that the token's user exists and is active from validate_bearer_token. After this change, an access token is accepted as long as the lookup succeeds and the scopes match. A user whose account was deactivated (is_active=False) can therefore keep using an unexpired access token against protected resources. Whether tokens are revoked on deactivation is not visible in the diff, so I assume they are not. Also, if instance.user is None, downstream code that reads request.use"
+     },
+     {
+      "path": "cases/djangoallauth_01/allauth/idp/oidc/internal/oauthlib/request_validator.py",
+      "line": 173,
+      "start_line": null,
+      "original_line": 173,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T03:30:02Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 Refresh tokens can be used by deactivated users to mint new tokens\n\nThe diff removes the user active check from validate_refresh_token. A disabled user's refresh token is now accepted, and request.user is set to token.user. This lets a deactivated account obtain fresh access tokens, so it keeps access indefinitely. Refresh tokens are long-lived, so the exposure is larger than for access tokens. Whether tokens are revoked on deactivation is not shown in the diff, so I assume they are not.\n\n> **Evidence**\n> -        if not token.user or not token.user.is"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T03:30:02Z",
+      "chars": 585
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "djangorestframework_01",
+  "pr": 88,
+  "created_at": "2026-11-14T04:40:35Z",
+  "fetched_at": "2026-11-14T05:51:04.719955+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 183.0,
+    "inline": [
+     {
+      "path": "cases/djangorestframework_01/rest_framework/templatetags/rest_framework.py",
+      "line": 41,
+      "start_line": null,
+      "original_line": 41,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T04:43:38Z",
+      "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/major-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Major** \u00b7 **Security & Privacy** \u00b7 **Quick win**\n\n**Escape header text before marking the markup safe.**\n\nIf a template passes an attacker-controlled header longer than 160 characters that contains a comma, `break_long_headers` can return executable HTML. Escape the header before inserting the `<br>` tags.\n\n<details>\n<summary>Suggested fix</summary>\n<dl>\n<dd>\n<br>\n\n```diff\n--- \"a/cases/"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T04:43:39Z",
+      "chars": 3857
+     },
+     {
+      "kind": "comment",
+      "at": "2026-11-14T04:40:47Z",
+      "chars": 9587
+     }
+    ],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 29.0,
+    "inline": [
+     {
+      "path": "cases/djangorestframework_01/rest_framework/templatetags/rest_framework.py",
+      "line": 41,
+      "start_line": null,
+      "original_line": 41,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T04:41:05Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 XSS: header value no longer escaped before mark_safe in break_long_headers\n\nThe diff removes the escape() call, so the header value is split on commas, joined with '' and passed straight to mark_safe(). Any HTML in the header (for example a request or response header that contains user-controlled text such as a Referer, User-Agent, or a custom header) is now treated as safe markup and rendered unescaped in the browsable API. A header longer than 160 characters that contains a comma and a payload like ... will execute in the viewer's browser. Before the change, escape()"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T04:41:04Z",
+      "chars": 540
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "dompurify_01",
+  "pr": 22,
+  "created_at": "2026-11-13T23:05:09Z",
+  "fetched_at": "2026-11-14T05:48:55.522082+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 18.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T23:05:27Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "express_01",
+  "pr": 20,
+  "created_at": "2026-11-13T22:54:56Z",
+  "fetched_at": "2026-11-14T05:48:51.804628+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 30.0,
+    "inline": [
+     {
+      "path": "cases/express_01/lib/response.js",
+      "line": 41,
+      "start_line": null,
+      "original_line": 41,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T22:55:26Z",
+      "body": "**\u25c8 MEDIUM \u00b7 security** \u2014 Possible issue \u2014 Unvalidated URL scheme in new anchor href of redirect HTML body\n\nThe new body puts the redirect target into an href attribute. escapeHtml() prevents attribute breakout (quotes, angle brackets, ampersands are escaped), but it does not restrict the URL scheme. If `address` is a value such as `javascript:...` or `data:...`, the rendered anchor becomes a clickable script URL in the response. The previous body only rendered text, so this adds a new click-activated execution path. The diff alone shows the href is built from `u` with no scheme check. Whether"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T22:55:26Z",
+      "chars": 472
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "express_02",
+  "pr": 80,
+  "created_at": "2026-11-14T03:59:55Z",
+  "fetched_at": "2026-11-14T05:50:49.209559+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 42.0,
+    "inline": [
+     {
+      "path": "cases/express_02/lib/response.js",
+      "line": 69,
+      "start_line": null,
+      "original_line": 69,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T04:00:37Z",
+      "body": "**\u2022 LOW \u00b7 correctness** \u2014 Possible issue \u2014 Charset no longer applied when a non-string body is converted to a string\n\nThe post-switch block that set encoding='utf8' and appended charset=utf-8 to Content-Type ran for any body that was a string once the switch finished. That includes bodies that other switch branches (e.g. the number/status branch) convert to a string. The diff moves this logic into the 'string' case only. A switch branch that converts chunk to a string and sets a type, such as text/plain, now skips both encoding='utf8' and setCharset, so the response goes out with a text Conten"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T04:00:37Z",
+      "chars": 499
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "fastify_01",
+  "pr": 59,
+  "created_at": "2026-11-14T02:13:28Z",
+  "fetched_at": "2026-11-14T05:50:07.177864+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 20.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T02:13:48Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "fastify_02",
+  "pr": 67,
+  "created_at": "2026-11-14T02:54:04Z",
+  "fetched_at": "2026-11-14T05:50:23.713667+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 21.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T02:54:25Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "fastify_03",
+  "pr": 21,
+  "created_at": "2026-11-13T23:00:00Z",
+  "fetched_at": "2026-11-14T05:48:53.687660+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 40.0,
+    "inline": [
+     {
+      "path": "cases/fastify_03/lib/request.js",
+      "line": 41,
+      "start_line": null,
+      "original_line": 41,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T23:00:40Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 contract** \u2014 Numeric trust-proxy now trusts forwarded headers from the direct peer\n\nThe numeric branch of getTrustProxyFn previously returned a function that always returned false, with a comment saying hop-count-only trust cannot validate the immediate peer and that failing closed prevents direct clients from spoofing X-Forwarded-* values. The change replaces that with `function (a, i) { return i < tp }`. For i = 0 (the immediate socket peer) this returns true for any tp >= 1, so any direct client is treated as a trusted proxy and its X-Forwarded-For / X-Forwarded-Proto / X-Forwar"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T23:00:40Z",
+      "chars": 528
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "fastify_04",
+  "pr": 75,
+  "created_at": "2026-11-14T03:34:35Z",
+  "fetched_at": "2026-11-14T05:50:38.998514+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 23.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T03:34:58Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "flask_01",
+  "pr": 65,
+  "created_at": "2026-11-14T02:43:55Z",
+  "fetched_at": "2026-11-14T05:50:19.956454+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 24.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T02:44:19Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "followredirects_01",
+  "pr": 48,
+  "created_at": "2026-11-14T01:17:19Z",
+  "fetched_at": "2026-11-14T05:49:46.284231+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 30.0,
+    "inline": [
+     {
+      "path": "cases/followredirects_01/index.js",
+      "line": 91,
+      "start_line": null,
+      "original_line": 91,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T01:17:49Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Cross-host redirect no longer strips Proxy-Authorization header\n\nThe header-stripping regex changed from /^(?:(?:proxy-)?authorization\\|cookie)$/i to /^(?:authorization\\|cookie)$/i. When a redirect leaves the original host or downgrades to a non-https protocol, the code now keeps any Proxy-Authorization credentials in this._options.headers and sends them to the new destination. The diff alone shows the regex no longer matches proxy-authorization, so the stripping behavior for that header is lost on this path.\n\n> **Evidence**\n> -    removeMatchingHeaders(/^(?:(?:proxy-)"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T01:17:49Z",
+      "chars": 475
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "gunicorn_01",
+  "pr": 50,
+  "created_at": "2026-11-14T01:27:27Z",
+  "fetched_at": "2026-11-14T05:49:50.029263+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 32.0,
+    "inline": [
+     {
+      "path": "cases/gunicorn_01/gunicorn/http/wsgi.py",
+      "line": 264,
+      "start_line": null,
+      "original_line": 264,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T01:27:59Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Response header name/value validation removed, enabling HTTP response splitting (CRLF injection)\n\nThe diff deletes the checks in process_headers that rejected invalid header names (HEADER_RE) and header values containing control characters (HEADER_VALUE_RE, which matched \\x00-\\x1F and \\x7F, including CR and LF). After this change only an isinstance check on the name remains, and the value is just str()-ed and stripped. strip() removes only leading and trailing whitespace, so CR/LF embedded in the middle of a value or name pass through. If an application puts untrusted "
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T01:27:59Z",
+      "chars": 470
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "handlebarsjs_01",
+  "pr": 53,
+  "created_at": "2026-11-14T01:42:40Z",
+  "fetched_at": "2026-11-14T05:49:55.807142+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 32.0,
+    "inline": [
+     {
+      "path": "cases/handlebarsjs_01/lib/handlebars/compiler/javascript-compiler.js",
+      "line": 15,
+      "start_line": null,
+      "original_line": 15,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T01:43:12Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Removal of 'constructor' lookup guard in nameLookup re-enables prototype access to Function constructor\n\nThe diff deletes the special case in nameLookup that compiled `constructor` lookups into `(parent.propertyIsEnumerable('constructor') ? parent.constructor : undefined)`. This guard prevented templates from reaching an inherited `constructor` property (e.g. `{{constructor}}` or `{{foo.constructor}}`). Without it, `constructor` is a valid JS identifier, so the code falls through to `[parent, '.', name]` and compiles to `parent.constructor`. For any object, that resolv"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T01:43:12Z",
+      "chars": 526
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "hono_01",
+  "pr": 72,
+  "created_at": "2026-11-14T03:19:23Z",
+  "fetched_at": "2026-11-14T05:50:33.188305+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 29.0,
+    "inline": [
+     {
+      "path": "cases/hono_01/src/middleware/bearer-auth/index.ts",
+      "line": 144,
+      "start_line": null,
+      "original_line": 144,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T03:19:53Z",
+      "body": "**\u2022 LOW \u00b7 tests** \u2014 Possible issue \u2014 New Response-returning branch in bearerAuth has no test change\n\nThe diff adds a branch that handles a `Response` returned from the custom `message` function. It rethrows an HTTPException, copies the WWW-Authenticate header only when it is missing, and rebuilds the response body and status. This is authentication error handling, so a regression could change the status code, drop the WWW-Authenticate challenge, or leak a custom response. The diff contains no test file changes, so nothing in this PR exercises the new path. The diff alone does not show whether "
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T03:19:52Z",
+      "chars": 405
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "hono_02",
+  "pr": 43,
+  "created_at": "2026-11-14T00:51:56Z",
+  "fetched_at": "2026-11-14T05:49:36.201278+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 24.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T00:52:20Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "httpx_01",
+  "pr": 78,
+  "created_at": "2026-11-14T03:49:47Z",
+  "fetched_at": "2026-11-14T05:50:45.256082+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 34.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T03:50:21Z",
+      "chars": 616
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "jinja_01",
+  "pr": 15,
+  "created_at": "2026-11-13T22:29:21Z",
+  "fetched_at": "2026-11-14T05:48:41.667206+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 121.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "comment",
+      "at": "2026-11-13T22:29:33Z",
+      "chars": 11959
+     }
+    ],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 26.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T22:29:47Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "jinja_02",
+  "pr": 42,
+  "created_at": "2026-11-14T00:46:52Z",
+  "fetched_at": "2026-11-14T05:49:34.396743+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 36.0,
+    "inline": [
+     {
+      "path": "cases/jinja_02/src/jinja2/parser.py",
+      "line": 285,
+      "start_line": null,
+      "original_line": 285,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T00:47:28Z",
+      "body": "**\u2022 LOW \u00b7 correctness** \u2014 NSRef attribute token is no longer checked to be a name\n\nThe old parse_assign_target used self.stream.expect(\"name\") for the attribute after the dot, which rejected non-name tokens. The new parse_primary branch takes self.stream.current without any type check, then consumes it with the trailing next(). A non-name token after the dot (for example an operator such as '=') becomes the NSRef attribute name. The statement may then fail with a confusing error later, or in some token sequences it may parse where it previously raised a clear syntax error. The diff alone does "
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T00:47:28Z",
+      "chars": 600
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "jsonpath_01",
+  "pr": 14,
+  "created_at": "2026-11-13T22:24:17Z",
+  "fetched_at": "2026-11-14T05:48:39.557075+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 227.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "comment",
+      "at": "2026-11-13T22:24:28Z",
+      "chars": 12764
+     }
+    ],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 30.0,
+    "inline": [
+     {
+      "path": "cases/jsonpath_01/src/Safe-Script.js",
+      "line": 99,
+      "start_line": null,
+      "original_line": 99,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T22:24:47Z",
+      "body": "**\ud83d\udea8 CRITICAL \u00b7 security** \u2014 Removal of 'constructor' guard in SafeEval re-enables sandbox escape / RCE\n\nThe diff deletes the check in evalMemberExpression that threw an error when a member expression accessed the 'constructor' property. This check is the sandbox's protection against reaching the Function constructor. Without it, an attacker-controlled JSONPath filter expression such as `$[?(@.constructor.constructor('return process')())]` (or the computed form `@['constructor']`) can walk from any value to `Function` and run arbitrary code. This is the known jsonpath-plus RCE class (CVE-2024-2"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T22:24:47Z",
+      "chars": 545
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "jupyterserver_01",
+  "pr": 4,
+  "created_at": "2026-11-13T21:33:29Z",
+  "fetched_at": "2026-11-14T05:48:18.563225+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 33.0,
+    "inline": [
+     {
+      "path": "cases/jupyterserver_01/jupyter_server/auth/login.py",
+      "line": 42,
+      "start_line": null,
+      "original_line": 42,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T21:34:02Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Removed scheme normalization lets 'scheme:///host' bypass the cross-origin check (open redirect)\n\nThe diff deletes the block that collapsed 'scheme:///host/path' to 'scheme://host/path' before urlparse, and changes the guard from 'parsed.scheme or parsed.netloc' to 'parsed.netloc'. For input such as ' urlparse yields scheme='https', netloc='', path='/evil.com'. The path check '(parsed.path + \"/\").startswith(self.base_url)' passes because the path begins with '/', so the redirect is allowed without the cross-origin check. Browsers interpret ' as ' so the user is redirec"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T21:34:02Z",
+      "chars": 456
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "jupyterserver_02",
+  "pr": 2,
+  "created_at": "2026-11-13T21:23:20Z",
+  "fetched_at": "2026-11-14T05:48:14.403864+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 112.0,
+    "inline": [
+     {
+      "path": "cases/jupyterserver_02/jupyter_server/log.py",
+      "line": 42,
+      "start_line": null,
+      "original_line": 42,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T21:25:12Z",
+      "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/major-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Major** \u00b7 **Stability & Availability** \u00b7 **Quick win**\n\n**Import `json` before calling `json.dumps`.**\n\nRuff reports that `json` is undefined. When a response reaches this branch, evaluation raises `NameError`. This prevents both the normal request log on Line 43 and `prometheus_log_method(handler)` on Line 44 from running. Add the missing import.\n\n<details>\n<summary><picture><source me"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T21:25:13Z",
+      "chars": 3964
+     },
+     {
+      "kind": "comment",
+      "at": "2026-11-13T21:23:31Z",
+      "chars": 9410
+     }
+    ],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 31.0,
+    "inline": [
+     {
+      "path": "cases/jupyterserver_02/jupyter_server/log.py",
+      "line": 41,
+      "start_line": null,
+      "original_line": 41,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T21:23:51Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Logging all request headers leaks credentials (Authorization, Cookie, tokens) on 5xx errors\n\nThe change replaces an allowlist of four harmless headers (Host, Accept, Referer, User-Agent) with a dump of every request header whenever the response status is >= 500 (except 502). Request headers commonly carry secrets: Authorization (bearer/token auth, which Jupyter uses), Cookie (session and XSRF cookies), X-XSRFToken, and proxy-injected auth headers. These would be written in plaintext to server logs, which are often readable by more people than the server itself and are "
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T21:23:51Z",
+      "chars": 401
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "lodash_01",
+  "pr": 57,
+  "created_at": "2026-11-14T02:03:17Z",
+  "fetched_at": "2026-11-14T05:50:03.333773+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 21.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T02:03:38Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "lxml_01",
+  "pr": 51,
+  "created_at": "2026-11-14T01:32:31Z",
+  "fetched_at": "2026-11-14T05:49:51.967368+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 106.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "comment",
+      "at": "2026-11-14T01:32:42Z",
+      "chars": 12540
+     }
+    ],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 36.0,
+    "inline": [
+     {
+      "path": "cases/lxml_01/src/lxml/html/clean.py",
+      "line": 118,
+      "start_line": null,
+      "original_line": 118,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T01:33:07Z",
+      "body": "**\u25c8 MEDIUM \u00b7 security** \u2014 Possible issue \u2014 Removal of '@import' check weakens CSS sanitization in lxml Cleaner\n\nThe diff deletes the check that flagged `@import` in style content as sneaky JavaScript. That check was part of `_has_sneaky_javascript`, which the Cleaner uses to decide whether to drop style content. Without it, inline styles or `` blocks containing `@import url(...)` pass through the cleaner when `style=True` or `safe_attrs_only` is in use. This lets attacker-controlled HTML pull in external stylesheets. That enables CSS-based data exfiltration (attribute selectors with background"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T01:33:07Z",
+      "chars": 589
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "mako_01",
+  "pr": 85,
+  "created_at": "2026-11-14T04:25:20Z",
+  "fetched_at": "2026-11-14T05:50:59.034822+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 39.0,
+    "inline": [
+     {
+      "path": "cases/mako_01/mako/template.py",
+      "line": 121,
+      "start_line": null,
+      "original_line": 121,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T04:25:59Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 Leading-slash strip changed from lstrip to single-slash removal, bypassing the '..' traversal check\n\nThe original `self.uri.lstrip(\"/\")` removed all leading slashes before `normpath` and the `startswith(\"..\")` check. The new code removes only one leading slash. For a URI such as \"//../etc/passwd\", the old code produced \"../etc/passwd\", which normalizes to a value starting with \"..\" and raises TemplateLookupException. The new code produces \"/../etc/passwd\", which `os.path.normpath` turns into the absolute path \"/etc/passwd\". That does not start with \".."
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T04:25:59Z",
+      "chars": 462
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "marked_01",
+  "pr": 82,
+  "created_at": "2026-11-14T04:10:03Z",
+  "fetched_at": "2026-11-14T05:50:52.994935+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 27.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T04:10:30Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "marked_02",
+  "pr": 10,
+  "created_at": "2026-11-13T22:03:58Z",
+  "fetched_at": "2026-11-14T05:48:30.957399+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 42.0,
+    "inline": [
+     {
+      "path": "cases/marked_02/lib/marked.js",
+      "line": 41,
+      "start_line": null,
+      "original_line": 41,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T22:04:40Z",
+      "body": "**\u25c8 MEDIUM \u00b7 correctness** \u2014 Possible issue \u2014 Dropping the 'i' flag stops decoding of uppercase hex numeric entities\n\nThe regex loses its case-insensitive flag. The pattern's `#x` branch is written lowercase, so with the flag removed, `&#X41;` (uppercase X) no longer matches the hex branch. The `\\w+` named-entity branch still matches uppercase letters, so named entities like `&AMP;` are unaffected. The diff shows only the flag removal, and the `n.toLowerCase()` call suggests case-insensitive matching was intended. Browsers decode `&#X41;` as 'A', so this makes unescape less faithful to HTML. T"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T22:04:40Z",
+      "chars": 576
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "minimist_01",
+  "pr": 30,
+  "created_at": "2026-11-13T23:45:56Z",
+  "fetched_at": "2026-11-14T05:49:11.197699+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 45.0,
+    "inline": [
+     {
+      "path": "cases/minimist_01/index.js",
+      "line": 10,
+      "start_line": null,
+      "original_line": 10,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T23:46:42Z",
+      "body": "**\u25c8 MEDIUM \u00b7 security** \u2014 Possible issue \u2014 Prototype-pollution guard weakened: __proto__ check is dead code and the final-key constructor check is removed\n\nThe diff moves the parentheses so the helper reads `key === 'constructor' && (typeof obj[key] === 'function' \\|\\| key === '__proto__')`. That condition can never be true for `__proto__`, because `key` can't equal both strings, so the helper no longer blocks `__proto__` at all. The loop call site compensates with an explicit `key === '__proto__'` check. The final-key guard was also changed from `isConstructorOrProto(o, key)` to `key === '__p"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T23:46:41Z",
+      "chars": 624
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "mistune_01",
+  "pr": 27,
+  "created_at": "2026-11-13T23:30:41Z",
+  "fetched_at": "2026-11-14T05:49:05.136919+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 145.0,
+    "inline": [
+     {
+      "path": "cases/mistune_01/src/mistune/toc.py",
+      "line": 92,
+      "start_line": null,
+      "original_line": 92,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T23:33:06Z",
+      "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/major-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Major** \u00b7 **Security & Privacy** \u00b7 **Quick win**\n\n**Escape the ID in the `href` attribute again.**\n\n`render_toc_ul` now inserts each ID into a double-quoted `href` without escaping. A custom `heading_id` callable receives the raw heading token, including `token[\"text\"]`. If that callable returns text from the heading, a heading that contains `\"` can end the attribute and add another, su"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T23:33:06Z",
+      "chars": 3767
+     },
+     {
+      "kind": "comment",
+      "at": "2026-11-13T23:30:52Z",
+      "chars": 9381
+     }
+    ],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 26.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T23:31:07Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "moment_01",
+  "pr": 11,
+  "created_at": "2026-11-13T22:09:02Z",
+  "fetched_at": "2026-11-14T05:48:32.858103+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 28.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T22:09:30Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "moment_02",
+  "pr": 83,
+  "created_at": "2026-11-14T04:15:07Z",
+  "fetched_at": "2026-11-14T05:50:55.114368+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 35.0,
+    "inline": [
+     {
+      "path": "cases/moment_02/src/lib/create/from-string.js",
+      "line": 41,
+      "start_line": null,
+      "original_line": 41,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T04:15:42Z",
+      "body": "**\u25c8 MEDIUM \u00b7 correctness** \u2014 Possible issue \u2014 Comment-stripping regex now matches unbalanced parentheses\n\nThe character class changed from [^()]* to [^)]*, so the match can now start at an outer '(' and consume a nested '(' up to the first ')'. For input like '(a (b) c)' the old pattern removed the inner '(b)' and left the outer comment's parens to be handled, while the new pattern removes '(a (b)' and leaves a stray ' c)' in the string. That stray ')' can then reach the RFC 2822 parser as garbage. The diff alone shows the changed behavior; whether a test or caller relies on the old behavior i"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T04:15:42Z",
+      "chars": 487
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "mongoose_01",
+  "pr": 52,
+  "created_at": "2026-11-14T01:37:35Z",
+  "fetched_at": "2026-11-14T05:49:53.883714+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 143.0,
+    "inline": [
+     {
+      "path": "cases/mongoose_01/lib/schema.js",
+      "line": 41,
+      "start_line": null,
+      "original_line": 41,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T01:39:58Z",
+      "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/major-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Major** \u00b7 **Security & Privacy** \u00b7 **Quick win**\n\n**Restore the segment check before the virtual name reaches the tree.**\n\nThe removed loop rejected name segments in `utils.specialProperties` before `virtual` created any tree node. Without it, a name such as `safe.__proto__.polluted` makes the reducer write a `VirtualType` onto `Object.prototype`. The reference branch also reaches the s"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T01:39:59Z",
+      "chars": 3901
+     },
+     {
+      "kind": "comment",
+      "at": "2026-11-14T01:37:48Z",
+      "chars": 12211
+     }
+    ],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 36.0,
+    "inline": [
+     {
+      "path": "cases/mongoose_01/lib/schema.js",
+      "line": 38,
+      "start_line": null,
+      "original_line": 38,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T01:38:11Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 Removed special-property guard in Schema.prototype.virtual enables prototype pollution\n\nThe diff deletes the loop that rejected path segments in utils.specialProperties (such as __proto__, constructor, prototype) before a virtual is defined. The diff does not show any replacement check, so a virtual name like '__proto__.polluted' or 'constructor.prototype.x' is now split into parts and passed on. Later code in the function, which is not shown in the diff, probably walks those parts to build nested objects on this.virtuals. If it does, a schema-controll"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T01:38:11Z",
+      "chars": 462
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "mongoose_02",
+  "pr": 87,
+  "created_at": "2026-11-14T04:35:31Z",
+  "fetched_at": "2026-11-14T05:51:02.716753+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 20.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T04:35:51Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "nodefetch_01",
+  "pr": 38,
+  "created_at": "2026-11-14T00:26:33Z",
+  "fetched_at": "2026-11-14T05:49:26.444212+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 45.0,
+    "inline": [
+     {
+      "path": "cases/nodefetch_01/src/utils/referrer.js",
+      "line": 41,
+      "start_line": null,
+      "original_line": 41,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T00:27:18Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 ReDoS: nested quantifier in localhost host regex causes exponential backtracking\n\nThe new regex `/^(.+\\.)*localhost$/` nests `.+` inside `(...)*`, and `.+` can also match dots. On a host that does not end in `localhost`, the engine can split the dotted string into groups in exponentially many ways before it fails. A host like `a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a` can block the event loop for a long time. The diff does not show where `url.host` comes from. I assume it is derived from a request referrer URL that an attacker ca"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T00:27:18Z",
+      "chars": 491
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "nodejsonwebtoken_01",
+  "pr": 34,
+  "created_at": "2026-11-14T00:06:17Z",
+  "fetched_at": "2026-11-14T05:49:18.887295+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 38.0,
+    "inline": [
+     {
+      "path": "cases/nodejsonwebtoken_01/index.js",
+      "line": 40,
+      "start_line": null,
+      "original_line": 40,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T00:06:55Z",
+      "body": "**\ud83d\udea8 CRITICAL \u00b7 security** \u2014 Removal of algorithm whitelist in jwt.verify enables algorithm confusion / alg downgrade\n\nThe diff removes the default `options.algorithms` selection, which picked RS*/ES* algorithms for certificate keys and HS* algorithms otherwise. It also removes the later check that `header.alg` is in that list. Verification now trusts the `alg` in the attacker-controlled token header. If the application verifies with an RSA/EC public key, an attacker can forge a token with `alg: HS256` signed using the public key as the HMAC secret, and it will verify. The deleted code is the o"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T00:06:55Z",
+      "chars": 546
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "nodetar_01",
+  "pr": 54,
+  "created_at": "2026-11-14T01:47:52Z",
+  "fetched_at": "2026-11-14T05:49:57.700576+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 24.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T01:48:16Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "nodetar_02",
+  "pr": 29,
+  "created_at": "2026-11-13T23:40:52Z",
+  "fetched_at": "2026-11-14T05:49:09.271135+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 32.0,
+    "inline": [
+     {
+      "path": "cases/nodetar_02/src/unpack.ts",
+      "line": 121,
+      "start_line": null,
+      "original_line": 121,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T23:41:24Z",
+      "body": "**\u25c8 MEDIUM \u00b7 tests** \u2014 Possible issue \u2014 Path-join change in tar traversal guard has no test change\n\nThe diff changes the path passed to path.posix.join from parts.join('/') to p. This line feeds the '../' escape check that rejects tar entries leaving the extraction root, so it is security-relevant. The PR touches no test files, and the diff shows no test covering the changed resolution. The shown hunk also does not define p, so the behavior change cannot be verified from the diff alone. Entries containing '..' segments or absolute-like paths are the cases this change could affect.\n\n> **Evidenc"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T23:41:24Z",
+      "chars": 516
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "nunjucks_01",
+  "pr": 58,
+  "created_at": "2026-11-14T02:08:23Z",
+  "fetched_at": "2026-11-14T05:50:05.331965+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 27.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T02:08:50Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "pillow_01",
+  "pr": 60,
+  "created_at": "2026-11-14T02:18:32Z",
+  "fetched_at": "2026-11-14T05:50:09.262371+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 24.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T02:18:56Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "pip_01",
+  "pr": 73,
+  "created_at": "2026-11-14T03:24:27Z",
+  "fetched_at": "2026-11-14T05:50:35.034777+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 21.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T03:24:48Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "pydantic_01",
+  "pr": 46,
+  "created_at": "2026-11-14T01:07:11Z",
+  "fetched_at": "2026-11-14T05:49:42.049582+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 34.0,
+    "inline": [
+     {
+      "path": "cases/pydantic_01/pydantic/datetime_parse.py",
+      "line": 56,
+      "start_line": null,
+      "original_line": 56,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T01:07:45Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 correctness** \u2014 Infinite loop on float('inf') after removing the MAX_NUMBER guard\n\nThe removed guard returned datetime.max for seconds > MAX_NUMBER, so an infinite input never reached the loop. Now from_unix_seconds(float('inf')) enters `while abs(seconds) > MS_WATERSHED: seconds /= 1000`. inf / 1000 is still inf, so the condition stays true and the loop never terminates. Any untrusted numeric input that can be inf (for example a JSON float or a parsed string such as 'inf') can hang the process. NaN is a related regression: abs(nan) > MS_WATERSHED is False, so the code reaches time"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T01:07:45Z",
+      "chars": 515
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "pydantic_02",
+  "pr": 40,
+  "created_at": "2026-11-14T00:36:41Z",
+  "fetched_at": "2026-11-14T05:49:30.587510+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 23.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T00:37:04Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "pythonmultipart_01",
+  "pr": 66,
+  "created_at": "2026-11-14T02:48:59Z",
+  "fetched_at": "2026-11-14T05:50:21.877470+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 34.0,
+    "inline": [
+     {
+      "path": "cases/pythonmultipart_01/python_multipart/multipart.py",
+      "line": 42,
+      "start_line": null,
+      "original_line": 42,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T02:49:33Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 Removal of os.path.basename lets client-supplied filename carry directory components (path traversal)\n\nThe diff removes the basename step that stripped directory components from the uploaded file name, and now passes the raw file_name to os.path.splitext. splitext does not strip directories, so a name like '../../etc/cron.d/x.py' keeps its path in self._file_base, with only the extension split off. If _file_base or the combined name is later used to build an on-disk path (for example, when the File object writes to an upload directory, which this diff "
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T02:49:33Z",
+      "chars": 507
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "qs_01",
+  "pr": 32,
+  "created_at": "2026-11-13T23:56:07Z",
+  "fetched_at": "2026-11-14T05:49:14.909709+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 27.0,
+    "inline": [
+     {
+      "path": "cases/qs_01/lib/stringify.js",
+      "line": 62,
+      "start_line": null,
+      "original_line": 62,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T23:56:35Z",
+      "body": "**\u25c8 MEDIUM \u00b7 correctness** \u2014 Possible issue \u2014 Null/undefined array elements now reach the encoder, changing comma-format output\n\nThe removed wrapper returned null/undefined elements unchanged and only passed non-null values to encoder. The new code passes every element straight to encoder. Whether this changes output depends on the encoder: if it stringifies its input (as qs's utils.encode does with String(str)), a null element becomes the literal text 'null' in the output instead of an empty segment. For example, stringify({a: [null, 'x']}, {arrayFormat: 'comma', encodeValuesOnly: true}) woul"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T23:56:34Z",
+      "chars": 567
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "qs_02",
+  "pr": 45,
+  "created_at": "2026-11-14T01:02:04Z",
+  "fetched_at": "2026-11-14T05:49:40.047457+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 23.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T01:02:27Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "qs_03",
+  "pr": 71,
+  "created_at": "2026-11-14T03:14:19Z",
+  "fetched_at": "2026-11-14T05:50:31.277173+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 39.0,
+    "inline": [
+     {
+      "path": "cases/qs_03/lib/parse.js",
+      "line": 40,
+      "start_line": null,
+      "original_line": 40,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T03:14:58Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 Removal of __proto__ guard in query string parser enables prototype pollution\n\nThe diff removes the `cleanRoot !== '__proto__'` check, so `obj[cleanRoot] = parseObject(...)` now runs even when `cleanRoot` is `__proto__`. In the qs library this check blocks prototype pollution from attacker-controlled query strings such as `?__proto__[admin]=1`. The diff itself shows only the removed condition and the unconditional assignment. I am assuming `cleanRoot` is derived from user-supplied keys and that `obj` is a plain object, which is the usual structure of t"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T03:14:58Z",
+      "chars": 559
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "qs_04",
+  "pr": 31,
+  "created_at": "2026-11-13T23:51:02Z",
+  "fetched_at": "2026-11-14T05:49:13.058552+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 28.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T23:51:30Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "requests_01",
+  "pr": 13,
+  "created_at": "2026-11-13T22:19:11Z",
+  "fetched_at": "2026-11-14T05:48:37.637448+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 37.0,
+    "inline": [
+     {
+      "path": "cases/requests_01/requests/sessions.py",
+      "line": 121,
+      "start_line": null,
+      "original_line": 121,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T22:19:48Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Proxy-Authorization header now added for HTTPS (TLS-tunneled) requests, risking credential leak\n\nThe diff removes the `not scheme.startswith('https')` guard and the comment explaining it. `Proxy-Authorization` is now set from proxy credentials whenever username and password exist, including for https destinations. The removed comment says urllib3 already handles proxy auth in the standard adapter and that adding the header to TLS-tunneled requests may leak it. If this header ends up in the request headers sent to the origin server (rather than only in the CONNECT reque"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T22:19:48Z",
+      "chars": 580
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "requests_02",
+  "pr": 86,
+  "created_at": "2026-11-14T04:30:27Z",
+  "fetched_at": "2026-11-14T05:51:00.818010+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 20.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T04:30:47Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "requests_03",
+  "pr": 62,
+  "created_at": "2026-11-14T02:28:41Z",
+  "fetched_at": "2026-11-14T05:50:13.714914+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 37.0,
+    "inline": [
+     {
+      "path": "cases/requests_03/src/requests/utils.py",
+      "line": 44,
+      "start_line": null,
+      "original_line": 44,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T02:29:18Z",
+      "body": "**\ud83d\udea8 CRITICAL \u00b7 security** \u2014 netrc host derived from raw netloc.split(':') can leak credentials to another host\n\nThe diff replaces `ri.hostname` with `ri.netloc.split(':')[0]`. `netloc` includes any userinfo (`user:pass@`), so splitting on the first colon does not reliably give the host. For a URL like ` `netloc` is `trusted.example:.com`, so the lookup host becomes `trusted.example`. `get_netrc_auth` then returns the netrc credentials for `trusted.example`, and the request is actually sent to `evil.com`. An attacker who controls a URL, such as a redirect target or user-supplied input, can use "
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T02:29:18Z",
+      "chars": 526
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "restrictedpython_01",
+  "pr": 84,
+  "created_at": "2026-11-14T04:20:11Z",
+  "fetched_at": "2026-11-14T05:50:57.051811+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 32.0,
+    "inline": [
+     {
+      "path": "cases/restrictedpython_01/src/RestrictedPython/Guards.py",
+      "line": 254,
+      "start_line": null,
+      "original_line": 254,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T04:20:43Z",
+      "body": "**\ud83d\udea8 CRITICAL \u00b7 security** \u2014 Removal of string.Formatter guards in safer_getattr re-enables format-string attribute traversal sandbox escape\n\nThe diff deletes the checks in safer_getattr that blocked access to `string.Formatter` and to the Formatter methods `format`, `get_field`, `get_value` and `vformat`. The remaining check only blocks the format*() methods of `str`. Restricted code can therefore reach `string.Formatter` (if `string` is exposed to it) and call `Formatter().format(...)` or `vformat(...)`. Those calls resolve `{0.__class__.__init__.__globals__}`-style field names through the un"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T04:20:43Z",
+      "chars": 559
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "sanitizehtml_01",
+  "pr": 70,
+  "created_at": "2026-11-14T03:09:15Z",
+  "fetched_at": "2026-11-14T05:50:29.294145+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 28.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T03:09:43Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "scrapy_01",
+  "pr": 77,
+  "created_at": "2026-11-14T03:44:43Z",
+  "fetched_at": "2026-11-14T05:50:43.390613+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 34.0,
+    "inline": [
+     {
+      "path": "cases/scrapy_01/scrapy/settings/__init__.py",
+      "line": 139,
+      "start_line": null,
+      "original_line": 139,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T03:45:17Z",
+      "body": "**\u25c8 MEDIUM \u00b7 tests** \u2014 Possible issue \u2014 New JSON-list parsing branch in getlist has no visible test coverage\n\ngetlist now JSON-decodes string settings and only falls back to comma splitting when the result is not a list. This changes behavior for every string value that happens to be valid JSON, for example '[\"a\", 1]' now yields integer 1 instead of the string '1', and '[]' yields an empty list. The diff contains only the source file and no test changes, so nothing exercises the JSON branch, the ValueError fallback, or the non-list JSON fallback (e.g. '5' or '\"x\"' still go through split). Sett"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T03:45:17Z",
+      "chars": 432
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "scrapy_02",
+  "pr": 28,
+  "created_at": "2026-11-13T23:35:46Z",
+  "fetched_at": "2026-11-14T05:49:07.303399+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 41.0,
+    "inline": [
+     {
+      "path": "cases/scrapy_02/scrapy/core/downloader/handlers/s3.py",
+      "line": 41,
+      "start_line": null,
+      "original_line": 41,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T23:36:27Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 correctness** \u2014 Missing is_secure now defaults to plain HTTP instead of HTTPS\n\nThe original expression `\"http\" if request.meta.get(\"is_secure\") is False else \"https\"` only chose http when is_secure was explicitly False, so an absent or None key still produced https. The new expression `\"https\" if request.meta.get(\"is_secure\") else \"http\"` is truthy-based, so any request without the meta key (None) now falls through to http. The diff alone shows this change in default scheme. S3 requests that previously went over TLS by default will now be sent in plaintext unless the caller explici"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T23:36:27Z",
+      "chars": 476
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "send_01",
+  "pr": 36,
+  "created_at": "2026-11-14T00:16:25Z",
+  "fetched_at": "2026-11-14T05:49:22.713076+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 42.0,
+    "inline": [
+     {
+      "path": "cases/send_01/lib/send.js",
+      "line": 41,
+      "start_line": null,
+      "original_line": 41,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T00:17:07Z",
+      "body": "**\ud83d\udea8 CRITICAL \u00b7 security** \u2014 Path traversal: root prefix check no longer anchored at a directory boundary\n\nThe diff removes the trailing separator from the normalized root (`root = normalize(root)` instead of `normalize(root + sep)`). The containment check `path.substr(0, root.length) !== root` is therefore a plain string prefix comparison. A request path that resolves to a sibling directory sharing the root as a name prefix passes the check. For example, with root `/var/www/public`, a request for `../public-secret/key.txt` normalizes to `/var/www/public-secret/key.txt`, whose first `root.lengt"
+     },
+     {
+      "path": "cases/send_01/lib/send.js",
+      "line": 50,
+      "start_line": null,
+      "original_line": 50,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T00:17:07Z",
+      "body": "**\u2022 LOW \u00b7 correctness** \u2014 Possible issue \u2014 Hard-coded `+ 1` slice assumes root has no trailing separator\n\n`parts = path.substr(root.length + 1)` skips one character after the root. That is only correct if the normalized path has a separator at `root.length`. If `root` ends with a separator (e.g. `/var/www/`), `normalize` keeps it, and `path.substr(root.length + 1)` drops the first character of the relative path (`/var/www/file.txt` yields `ile.txt`). The file lookup then targets the wrong file or fails.\n\n> **Evidence**\n> parts = path.substr(root.length + 1).split(sep)\n\n**Verifier**: If root is"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T00:17:07Z",
+      "chars": 658
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "sequelize_01",
+  "pr": 6,
+  "created_at": "2026-11-13T21:43:37Z",
+  "fetched_at": "2026-11-14T05:48:22.565087+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 21.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T21:43:58Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "sequelize_02",
+  "pr": 79,
+  "created_at": "2026-11-14T03:54:51Z",
+  "fetched_at": "2026-11-14T05:50:47.208573+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 35.0,
+    "inline": [
+     {
+      "path": "cases/sequelize_02/lib/dialects/abstract/query-generator.js",
+      "line": 121,
+      "start_line": null,
+      "original_line": 121,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T03:55:26Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 SQL injection: JSON path escaping removed in #>> key construction\n\nThe diff replaces `self.escape('{' + path.join(', ') + '}')` with manual string concatenation that wraps the path in single quotes without escaping. The path elements come from the key being split into a JSON path (the surrounding code manipulates `path`, which is derived from the where-object key). A path element containing a single quote, such as `a'}' OR 1=1 --`, closes the SQL string literal and injects arbitrary SQL into the WHERE clause. The previous code used `escape`, which doub"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T03:55:26Z",
+      "chars": 616
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "servestatic_01",
+  "pr": 69,
+  "created_at": "2026-11-14T03:04:11Z",
+  "fetched_at": "2026-11-14T05:50:27.439412+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 21.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T03:04:32Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "setuptools_01",
+  "pr": 12,
+  "created_at": "2026-11-13T22:14:07Z",
+  "fetched_at": "2026-11-14T05:48:35.500584+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 34.0,
+    "inline": [
+     {
+      "path": "cases/setuptools_01/setuptools/package_index.py",
+      "line": 135,
+      "start_line": null,
+      "original_line": 135,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T22:14:41Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Path traversal guard removed from download filename resolution\n\nThe diff deletes the check that ensured the computed download path stays inside tmpdir, and the function now returns os.path.join(tmpdir, name) directly. The name comes from the URL via egg_info_for_url. The removed doctest used a URL with %2f-encoded slashes (' which shows that a URL-derived name can contain path separators. If name is or decodes to an absolute path, os.path.join discards tmpdir. If it contains '..', the result escapes tmpdir. A malicious or compromised package index or link could then ma"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T22:14:41Z",
+      "chars": 536
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "shellquote_01",
+  "pr": 76,
+  "created_at": "2026-11-14T03:39:39Z",
+  "fetched_at": "2026-11-14T05:50:41.035972+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 99.0,
+    "inline": [
+     {
+      "path": "cases/shellquote_01/index.js",
+      "line": 13,
+      "start_line": null,
+      "original_line": 13,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T03:41:18Z",
+      "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/major-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Major** \u00b7 **Data Integrity & Integration** \u00b7 **Quick win**\n\n**Restrict the prefix to letters.**\n\n`A-z` also matches backslash and backtick, which the replacement preserves without escaping. For input `\\:#`, the shell receives `\\:\\#` and passes `:#`, losing the backslash. For input `` `:# ``, the output contains an unmatched backtick and the shell command fails. Use `[A-Za-z]` to restore"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T03:41:18Z",
+      "chars": 3759
+     },
+     {
+      "kind": "comment",
+      "at": "2026-11-14T03:39:49Z",
+      "chars": 11056
+     }
+    ],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 53.0,
+    "inline": [
+     {
+      "path": "cases/shellquote_01/index.js",
+      "line": 13,
+      "start_line": null,
+      "original_line": 13,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T03:40:32Z",
+      "body": "**\ud83d\udea8 CRITICAL \u00b7 security** \u2014 Regex range [A-z] weakens shell quoting and allows unescaped backtick (command injection)\n\nThe drive-letter prefix was changed from [A-Za-z] to [A-z]. In ASCII, A-z also covers the characters [ \\ ] ^ _ and `. The optional group ([A-z]:)? is re-emitted verbatim as $1, so any of those characters followed by ':' and then a special character is no longer escaped. For example, in the input \"`:;\" the group consumes \"`:\" and only the \";\" is escaped, so the backtick passes through raw. An attacker-controlled argument such as \"`:;cmd;`:;\" produces output with two unescaped b"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T03:40:32Z",
+      "chars": 471
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "socketioparser_01",
+  "pr": 33,
+  "created_at": "2026-11-14T00:01:13Z",
+  "fetched_at": "2026-11-14T05:49:16.936970+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 24.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T00:01:37Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "sqlparse_01",
+  "pr": 41,
+  "created_at": "2026-11-14T00:41:47Z",
+  "fetched_at": "2026-11-14T05:49:32.440773+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 21.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T00:42:08Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "sqlparse_02",
+  "pr": 44,
+  "created_at": "2026-11-14T00:57:00Z",
+  "fetched_at": "2026-11-14T05:49:38.141083+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 37.0,
+    "inline": [
+     {
+      "path": "cases/sqlparse_02/sqlparse/lexer.py",
+      "line": 42,
+      "start_line": null,
+      "original_line": 42,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T00:57:37Z",
+      "body": "**\u25c8 MEDIUM \u00b7 tests** \u2014 Possible issue \u2014 String-literal regex change alters tokenization of escaped backslashes with no test coverage\n\nThe PR removes the `\\\\\\\\` alternative (two literal backslashes) from the single-quoted string regex and leaves a TODO. The new pattern `'(''\\|\\\\'\\|[^'])*'` no longer consumes an escaped backslash as a unit. For input ending in an escaped backslash, such as `'a\\\\' b 'c'`, the second backslash now pairs with the following quote as `\\'`, so the string literal runs past its real closing quote. The lexer then mis-tokenizes the rest of the statement. This is a parsing"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T00:57:37Z",
+      "chars": 414
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "starlette_01",
+  "pr": 9,
+  "created_at": "2026-11-13T21:58:53Z",
+  "fetched_at": "2026-11-14T05:48:28.967157+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 35.0,
+    "inline": [
+     {
+      "path": "cases/starlette_01/starlette/staticfiles.py",
+      "line": 121,
+      "start_line": null,
+      "original_line": 121,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T21:59:28Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 commonpath replaced with string-based commonprefix, allowing static-directory escape\n\nos.path.commonpath compares path components, so a resolved path outside the static directory is rejected. os.path.commonprefix compares characters, so a sibling directory whose name starts with the static directory's name passes the check. For example, with directory '/srv/app/static' a request resolving to '/srv/app/static_secret/key.pem' gives a common prefix equal to '/srv/app/static', which equals directory, so the traversal guard does not reject it and the file is served. This re"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T21:59:28Z",
+      "chars": 658
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "starlette_02",
+  "pr": 81,
+  "created_at": "2026-11-14T04:04:59Z",
+  "fetched_at": "2026-11-14T05:50:51.006775+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 20.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T04:05:19Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "starlette_03",
+  "pr": 7,
+  "created_at": "2026-11-13T21:48:43Z",
+  "fetched_at": "2026-11-14T05:48:24.450928+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 21.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T21:49:04Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "tornado_01",
+  "pr": 3,
+  "created_at": "2026-11-13T21:28:25Z",
+  "fetched_at": "2026-11-14T05:48:16.608590+00:00",
+  "rerequests": [
+   {
+    "triggered_at": "2026-11-13T22:27:37.446979+00:00",
+    "status": "rate_limited_reply",
+    "cmd": null
+   },
+   {
+    "triggered_at": "2026-11-14T05:44:00.390145+00:00",
+    "status": "reviewed",
+    "cmd": "@coderabbitai review"
+   }
+  ],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": true,
+    "not_reviewed_notes": [
+     "command reply"
+    ],
+    "first_review_s": 203.6,
+    "inline": [
+     {
+      "path": "cases/tornado_01/tornado/curl_httpclient.py",
+      "line": 124,
+      "start_line": null,
+      "original_line": 124,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T05:47:24Z",
+      "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/amber-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Minor** \u00b7 **Functional Correctness** \u00b7 **Quick win**\n\n**Keep the generated `Expect` value out of reused `HTTPRequest` headers.**\n\n`_curl_setup_request` writes `Expect: 100-continue` into `request.headers` when `expect_100_continue` is true. `AsyncHTTPClient.fetch` keeps the headers object on the same `HTTPRequest`. The generated value therefore remains after the first call.\n\nIf the call"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T05:47:25Z",
+      "chars": 3881
+     },
+     {
+      "kind": "comment",
+      "at": "2026-11-13T21:28:32Z",
+      "chars": 9798
+     }
+    ],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 23.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T21:28:48Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "tornado_02",
+  "pr": 25,
+  "created_at": "2026-11-13T23:20:30Z",
+  "fetched_at": "2026-11-14T05:49:01.293262+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 33.0,
+    "inline": [
+     {
+      "path": "cases/tornado_02/tornado/web.py",
+      "line": 43,
+      "start_line": null,
+      "original_line": 43,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T23:21:03Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Open redirect guard removed from RedirectHandler\n\nThe diff deletes the check that raised ValueError when the computed redirect target begins with '//' while the configured URL template does not. The target is built from the template and request-derived values, and is then passed to self.redirect(). Without the check, a request whose substituted path value starts with '//' (for example a path like /\\/evil.com or a captured group of '/evil.com') can produce a protocol-relative URL such as '//evil.com'. Browsers treat that as an off-site redirect, which enables open redir"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T23:21:03Z",
+      "chars": 485
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "twisted_01",
+  "pr": 16,
+  "created_at": "2026-11-13T22:34:26Z",
+  "fetched_at": "2026-11-14T05:48:43.564456+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 33.0,
+    "inline": [
+     {
+      "path": "cases/twisted_01/src/twisted/mail/imap4.py",
+      "line": 40,
+      "start_line": null,
+      "original_line": 40,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T22:35:00Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Removed negative literal size check in IMAP parser allows malformed slicing and parser position manipulation\n\nThe diff deletes the `if literalSize < 0: raise ValueError(\"Illegal literal size\")` guard in parseNestedParens. `literalSize` is parsed from attacker-controlled network input via `int(s[i + 1 : end])`, and int() accepts negative values such as b\"-5\". With a negative size, `s[end + 3 : end + 3 + literalSize]` yields a wrong or truncated slice (the end index moves backwards, so the literal content is empty or misaligned). `i = end + 3 + literalSize` then moves th"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T22:34:59Z",
+      "chars": 461
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "undici_01",
+  "pr": 64,
+  "created_at": "2026-11-14T02:38:51Z",
+  "fetched_at": "2026-11-14T05:50:18.113853+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 178.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "comment",
+      "at": "2026-11-14T02:39:04Z",
+      "chars": 13130
+     }
+    ],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 37.0,
+    "inline": [
+     {
+      "path": "cases/undici_01/lib/dispatcher/agent.js",
+      "line": 43,
+      "start_line": null,
+      "original_line": 43,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-14T02:39:28Z",
+      "body": "**\u25c8 MEDIUM \u00b7 correctness** \u2014 Possible issue \u2014 tls option now deep-cloned via util.deepClone, losing non-JSON values\n\nThe explicit tls handling was removed, so `tls` now stays in `...options` and is stored as `{ ...util.deepClone(options), ... }`. Previously tls was kept out of deepClone and only shallow-copied (or passed through as a function). If util.deepClone is JSON-based (as in upstream undici; not visible in this diff, so this is an assumption), tls values such as Buffer certificates/keys become `{type:'Buffer',data:[...]}` and function-valued options such as `checkServerIdentity` are si"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T02:39:28Z",
+      "chars": 638
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "urllib3_01",
+  "pr": 37,
+  "created_at": "2026-11-14T00:21:29Z",
+  "fetched_at": "2026-11-14T05:49:24.591568+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 30.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T00:21:59Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "urllib3_02",
+  "pr": 49,
+  "created_at": "2026-11-14T01:22:23Z",
+  "fetched_at": "2026-11-14T05:49:48.117824+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 21.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T01:22:44Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "urlparse_01",
+  "pr": 19,
+  "created_at": "2026-11-13T22:49:52Z",
+  "fetched_at": "2026-11-14T05:48:49.417824+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 38.0,
+    "inline": [
+     {
+      "path": "cases/urlparse_01/index.js",
+      "line": 9,
+      "start_line": null,
+      "original_line": 9,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T22:50:30Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 Leading C0 control characters no longer trimmed, allowing parser differential / protocol and host confusion\n\nThe diff narrows the leading-trim regex from `[\\x00-\\x20...]` to `[ \\f\\n\\r\\t\\v...]`. Control characters \\x00-\\x08, \\x0e-\\x1f and similar are no longer stripped. The WHATWG URL parser and browsers strip leading C0 controls and spaces. An input like \"\\x01javascript:alert(1)\" or \"\\x01//evil.com/\" therefore keeps its leading control character here. `protocolre` requires `[a-z]` as the first character, so the protocol is not recognised and the string"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T22:50:30Z",
+      "chars": 509
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "vite_01",
+  "pr": 26,
+  "created_at": "2026-11-13T23:25:37Z",
+  "fetched_at": "2026-11-14T05:49:03.182850+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 36.0,
+    "inline": [
+     {
+      "path": "cases/vite_01/packages/vite/src/node/server/middlewares/static.ts",
+      "line": 41,
+      "start_line": null,
+      "original_line": 41,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T23:26:13Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 fsDenyGlob check no longer normalizes trailing slash, allowing deny-list bypass\n\nThe diff removes the logic that stripped a trailing '/' before calling config.fsDenyGlob. The removed comment states that `fs.readFile('/foo.png/')` resolves to `/foo.png`. So a request path such as `/.env/` or `/secret.pem/` will not match deny globs like `.env` or `*.pem`, since those patterns match the exact filename without the trailing slash, yet the file is still read from disk. This re-opens the known Vite server.fs.deny bypass (CVE-2025-30208 / trailing-slash varia"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T23:26:13Z",
+      "chars": 511
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "wagtail_01",
+  "pr": 17,
+  "created_at": "2026-11-13T22:39:32Z",
+  "fetched_at": "2026-11-14T05:48:45.476387+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 26.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T22:39:58Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "werkzeug_01",
+  "pr": 55,
+  "created_at": "2026-11-14T01:53:08Z",
+  "fetched_at": "2026-11-14T05:49:59.576252+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 23.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T01:53:31Z",
+      "chars": 137
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "werkzeug_02",
+  "pr": 24,
+  "created_at": "2026-11-13T23:15:26Z",
+  "fetched_at": "2026-11-14T05:48:59.405536+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 29.0,
+    "inline": [
+     {
+      "path": "cases/werkzeug_02/werkzeug/debug/tbtools.py",
+      "line": 121,
+      "start_line": null,
+      "original_line": 121,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T23:15:55Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 Traceback plaintext no longer HTML-escaped in debugger page (XSS, CWE-79)\n\nThe diff removes escape() around self.plaintext when building the debugger page template variables. The plaintext traceback contains exception messages, source lines and values that can be attacker-influenced (e.g. a request parameter echoed into an exception message such as a KeyError or ValueError). If the template inserts 'plaintext' into the HTML body, such as inside a textarea or pre block, unescaped content like '...' breaks out of the element and runs script in the debugg"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T23:15:55Z",
+      "chars": 520
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ },
+ {
+  "case_id": "werkzeug_03",
+  "pr": 23,
+  "created_at": "2026-11-13T23:10:17Z",
+  "fetched_at": "2026-11-14T05:48:57.462765+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 27.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T23:10:44Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "ws_01",
+  "pr": 56,
+  "created_at": "2026-11-14T01:58:12Z",
+  "fetched_at": "2026-11-14T05:50:01.452720+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 25.0,
+    "inline": [],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-14T01:58:37Z",
+      "chars": 234
+     }
+    ],
+    "ido_footer": "reviewer prompt n/a \u00b7 multi"
+   }
+  }
+ },
+ {
+  "case_id": "ws_02",
+  "pr": 8,
+  "created_at": "2026-11-13T21:53:49Z",
+  "fetched_at": "2026-11-14T05:48:26.861536+00:00",
+  "rerequests": [],
+  "tools": {
+   "CodeRabbit": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "rate limited (free OSS plan: about 1 review per hour)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "GitHub Copilot": {
+    "reviewed": false,
+    "not_reviewed_notes": [
+     "unable to review (insufficient quota)"
+    ],
+    "first_review_s": null,
+    "inline": [],
+    "summary_posts": [],
+    "ido_footer": null
+   },
+   "Ido": {
+    "reviewed": true,
+    "not_reviewed_notes": [],
+    "first_review_s": 32.0,
+    "inline": [
+     {
+      "path": "cases/ws_02/lib/websocket-server.js",
+      "line": 121,
+      "start_line": null,
+      "original_line": 121,
+      "original_start_line": null,
+      "side": "RIGHT",
+      "subject_type": "line",
+      "created_at": "2026-11-13T21:54:22Z",
+      "body": "**\u26a0\ufe0f HIGH \u00b7 security** \u2014 Possible issue \u2014 Removed undefined check on Upgrade header lets a remote request crash the server (DoS)\n\nThe diff removes the `upgrade === undefined` guard and calls `req.headers.upgrade.toLowerCase()` directly. If a client sends a request without an Upgrade header, `req.headers.upgrade` is undefined and the call throws a TypeError. `handleUpgrade` is normally invoked from the HTTP server's 'upgrade' event. Node only emits that event when the request has an Upgrade header, but a caller can also invoke `handleUpgrade` directly, for example from a custom routing layer or"
+     }
+    ],
+    "summary_posts": [
+     {
+      "kind": "review",
+      "at": "2026-11-13T21:54:21Z",
+      "chars": 522
+     }
+    ],
+    "ido_footer": "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   }
+  }
+ }
+]

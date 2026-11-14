@@ -1,0 +1,2290 @@
+{
+ "dataset": "real_v1",
+ "repository": "AVPthegreat/ido-benchmark",
+ "prs": 87,
+ "opened_first": "2026-11-13T21:23:20Z",
+ "opened_last": "2026-11-14T04:40:35Z",
+ "fetched_last": "2026-11-14T05:51:04.719955+00:00",
+ "tools_seen": [
+  "Ido",
+  "CodeRabbit",
+  "GitHub Copilot"
+ ],
+ "tools_measured": [
+  "Ido",
+  "CodeRabbit"
+ ],
+ "common_prs": 11,
+ "common_case_ids": [
+  "django_01",
+  "djangorestframework_01",
+  "jinja_01",
+  "jsonpath_01",
+  "jupyterserver_02",
+  "lxml_01",
+  "mistune_01",
+  "mongoose_01",
+  "shellquote_01",
+  "tornado_01",
+  "undici_01"
+ ],
+ "tools": {
+  "Ido": {
+   "prs_reviewed": 87,
+   "not_reviewed": {},
+   "inline_comments": 51,
+   "inline_left_side_moved": 0,
+   "inline_unplaced": 0,
+   "comments_per_reviewed_pr": 0.59,
+   "summary_only_prs": 38,
+   "first_review_s_p50": 30.0,
+   "first_review_s_max": 53.0,
+   "all": {
+    "cases": 87,
+    "bugs": 60,
+    "posted": 51,
+    "tp": 44,
+    "fp": 7,
+    "fn": 16,
+    "precision": 0.8627,
+    "recall": 0.7333,
+    "f1": 0.7928,
+    "clean_prs": 27,
+    "fpr_clean_prs": 0.1481,
+    "false_discovery": 0.1373,
+    "line_grounding": 1.0
+   },
+   "all_strict": {
+    "cases": 87,
+    "bugs": 60,
+    "posted": 51,
+    "tp": 44,
+    "fp": 7,
+    "fn": 16,
+    "precision": 0.8627,
+    "recall": 0.7333,
+    "f1": 0.7928,
+    "clean_prs": 27,
+    "fpr_clean_prs": 0.1481,
+    "false_discovery": 0.1373,
+    "line_grounding": 1.0
+   },
+   "reviewed": {
+    "cases": 87,
+    "bugs": 60,
+    "posted": 51,
+    "tp": 44,
+    "fp": 7,
+    "fn": 16,
+    "precision": 0.8627,
+    "recall": 0.7333,
+    "f1": 0.7928,
+    "clean_prs": 27,
+    "fpr_clean_prs": 0.1481,
+    "false_discovery": 0.1373,
+    "line_grounding": 1.0
+   },
+   "common": {
+    "cases": 11,
+    "bugs": 9,
+    "posted": 8,
+    "tp": 8,
+    "fp": 0,
+    "fn": 1,
+    "precision": 1.0,
+    "recall": 0.8889,
+    "f1": 0.9412,
+    "clean_prs": 2,
+    "fpr_clean_prs": 0.0,
+    "false_discovery": 0.0,
+    "line_grounding": 1.0
+   },
+   "common_strict": {
+    "cases": 11,
+    "bugs": 9,
+    "posted": 8,
+    "tp": 8,
+    "fp": 0,
+    "fn": 1,
+    "precision": 1.0,
+    "recall": 0.8889,
+    "f1": 0.9412,
+    "clean_prs": 2,
+    "fpr_clean_prs": 0.0,
+    "false_discovery": 0.0,
+    "line_grounding": 1.0
+   },
+   "by_area_all": {
+    "security": {
+     "bugs": 47,
+     "caught": 37,
+     "recall": 0.7872
+    },
+    "logic": {
+     "bugs": 7,
+     "caught": 4,
+     "recall": 0.5714
+    },
+    "quality": {
+     "bugs": 6,
+     "caught": 3,
+     "recall": 0.5
+    }
+   },
+   "by_area_common": {
+    "security": {
+     "bugs": 9,
+     "caught": 8,
+     "recall": 0.8889
+    },
+    "logic": {
+     "bugs": 0,
+     "caught": 0,
+     "recall": null
+    },
+    "quality": {
+     "bugs": 0,
+     "caught": 0,
+     "recall": null
+    }
+   },
+   "by_language_all": {
+    "javascript": {
+     "cases": 36,
+     "bugs": 26,
+     "caught": 20,
+     "posted": 22,
+     "fp": 2,
+     "clean_prs": 10,
+     "flagged": 1,
+     "recall": 0.7692,
+     "precision": 0.9091,
+     "fpr_clean_prs": 0.1
+    },
+    "python": {
+     "cases": 43,
+     "bugs": 29,
+     "caught": 22,
+     "posted": 26,
+     "fp": 4,
+     "clean_prs": 14,
+     "flagged": 2,
+     "recall": 0.7586,
+     "precision": 0.8462,
+     "fpr_clean_prs": 0.1429
+    },
+    "typescript": {
+     "cases": 8,
+     "bugs": 5,
+     "caught": 2,
+     "posted": 3,
+     "fp": 1,
+     "clean_prs": 3,
+     "flagged": 1,
+     "recall": 0.4,
+     "precision": 0.6667,
+     "fpr_clean_prs": 0.3333
+    }
+   },
+   "per_case": {
+    "aiohttp_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "axios_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "axios_02": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "axios_03": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "bleach_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "django_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "django_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "django_03": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "djangoallauth_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 2,
+     "tp": 1,
+     "fp": 1
+    },
+    "djangorestframework_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "dompurify_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "express_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "express_02": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 1,
+     "tp": 0,
+     "fp": 1
+    },
+    "fastify_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "fastify_02": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "fastify_03": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "fastify_04": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "flask_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "followredirects_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "gunicorn_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "handlebarsjs_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "hono_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 1,
+     "tp": 0,
+     "fp": 1
+    },
+    "hono_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "httpx_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "jinja_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "jinja_02": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 1,
+     "tp": 0,
+     "fp": 1
+    },
+    "jsonpath_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "jupyterserver_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "jupyterserver_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "lodash_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "lxml_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "mako_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "marked_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "marked_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "minimist_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "mistune_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "moment_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "moment_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "mongoose_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "mongoose_02": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "nodefetch_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "nodejsonwebtoken_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "nodetar_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "nodetar_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "nunjucks_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pillow_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pip_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pydantic_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "pydantic_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pythonmultipart_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "qs_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "qs_02": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "qs_03": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "qs_04": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "requests_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "requests_02": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "requests_03": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "restrictedpython_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "sanitizehtml_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "scrapy_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 1,
+     "tp": 0,
+     "fp": 1
+    },
+    "scrapy_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "send_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 2,
+     "tp": 1,
+     "fp": 1
+    },
+    "sequelize_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "sequelize_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "servestatic_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "setuptools_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 0,
+     "fp": 1
+    },
+    "shellquote_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "socketioparser_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "sqlparse_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "sqlparse_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "starlette_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "starlette_02": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "starlette_03": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "tornado_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "tornado_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "twisted_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "undici_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "urllib3_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "urllib3_02": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "urlparse_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "vite_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "wagtail_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "werkzeug_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "werkzeug_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "werkzeug_03": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "ws_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "ws_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    }
+   },
+   "ido_configs_seen": [
+    "reviewer prompt n/a \u00b7 multi",
+    "reviewer prompt v1 \u00b7 anthropic/claude-haiku-5-5"
+   ]
+  },
+  "CodeRabbit": {
+   "prs_reviewed": 11,
+   "not_reviewed": {
+    "rate limited (free OSS plan: about 1 review per hour)": 76
+   },
+   "inline_comments": 7,
+   "inline_left_side_moved": 0,
+   "inline_unplaced": 0,
+   "comments_per_reviewed_pr": 0.64,
+   "summary_only_prs": 4,
+   "first_review_s_p50": 145.0,
+   "first_review_s_max": 232.0,
+   "all": {
+    "cases": 87,
+    "bugs": 60,
+    "posted": 7,
+    "tp": 6,
+    "fp": 1,
+    "fn": 54,
+    "precision": 0.8571,
+    "recall": 0.1,
+    "f1": 0.1791,
+    "clean_prs": 27,
+    "fpr_clean_prs": 0.037,
+    "false_discovery": 0.1429,
+    "line_grounding": 1.0
+   },
+   "all_strict": {
+    "cases": 87,
+    "bugs": 60,
+    "posted": 7,
+    "tp": 6,
+    "fp": 1,
+    "fn": 54,
+    "precision": 0.8571,
+    "recall": 0.1,
+    "f1": 0.1791,
+    "clean_prs": 27,
+    "fpr_clean_prs": 0.037,
+    "false_discovery": 0.1429,
+    "line_grounding": 1.0
+   },
+   "reviewed": {
+    "cases": 11,
+    "bugs": 9,
+    "posted": 7,
+    "tp": 6,
+    "fp": 1,
+    "fn": 3,
+    "precision": 0.8571,
+    "recall": 0.6667,
+    "f1": 0.75,
+    "clean_prs": 2,
+    "fpr_clean_prs": 0.5,
+    "false_discovery": 0.1429,
+    "line_grounding": 1.0
+   },
+   "common": {
+    "cases": 11,
+    "bugs": 9,
+    "posted": 7,
+    "tp": 6,
+    "fp": 1,
+    "fn": 3,
+    "precision": 0.8571,
+    "recall": 0.6667,
+    "f1": 0.75,
+    "clean_prs": 2,
+    "fpr_clean_prs": 0.5,
+    "false_discovery": 0.1429,
+    "line_grounding": 1.0
+   },
+   "common_strict": {
+    "cases": 11,
+    "bugs": 9,
+    "posted": 7,
+    "tp": 6,
+    "fp": 1,
+    "fn": 3,
+    "precision": 0.8571,
+    "recall": 0.6667,
+    "f1": 0.75,
+    "clean_prs": 2,
+    "fpr_clean_prs": 0.5,
+    "false_discovery": 0.1429,
+    "line_grounding": 1.0
+   },
+   "by_area_all": {
+    "security": {
+     "bugs": 47,
+     "caught": 6,
+     "recall": 0.1277
+    },
+    "logic": {
+     "bugs": 7,
+     "caught": 0,
+     "recall": 0.0
+    },
+    "quality": {
+     "bugs": 6,
+     "caught": 0,
+     "recall": 0.0
+    }
+   },
+   "by_area_common": {
+    "security": {
+     "bugs": 9,
+     "caught": 6,
+     "recall": 0.6667
+    },
+    "logic": {
+     "bugs": 0,
+     "caught": 0,
+     "recall": null
+    },
+    "quality": {
+     "bugs": 0,
+     "caught": 0,
+     "recall": null
+    }
+   },
+   "by_language_all": {
+    "javascript": {
+     "cases": 36,
+     "bugs": 26,
+     "caught": 2,
+     "posted": 2,
+     "fp": 0,
+     "clean_prs": 10,
+     "flagged": 0,
+     "recall": 0.0769,
+     "precision": 1.0,
+     "fpr_clean_prs": 0.0
+    },
+    "python": {
+     "cases": 43,
+     "bugs": 29,
+     "caught": 4,
+     "posted": 5,
+     "fp": 1,
+     "clean_prs": 14,
+     "flagged": 1,
+     "recall": 0.1379,
+     "precision": 0.8,
+     "fpr_clean_prs": 0.0714
+    },
+    "typescript": {
+     "cases": 8,
+     "bugs": 5,
+     "caught": 0,
+     "posted": 0,
+     "fp": 0,
+     "clean_prs": 3,
+     "flagged": 0,
+     "recall": 0.0,
+     "precision": null,
+     "fpr_clean_prs": 0.0
+    }
+   },
+   "per_case": {
+    "aiohttp_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "axios_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "axios_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "axios_03": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "bleach_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "django_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "django_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "django_03": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "djangoallauth_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "djangorestframework_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "dompurify_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "express_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "express_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "fastify_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "fastify_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "fastify_03": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "fastify_04": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "flask_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "followredirects_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "gunicorn_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "handlebarsjs_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "hono_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "hono_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "httpx_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "jinja_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "jinja_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "jsonpath_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "jupyterserver_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "jupyterserver_02": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "lodash_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "lxml_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "mako_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "marked_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "marked_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "minimist_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "mistune_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "moment_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "moment_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "mongoose_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "mongoose_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "nodefetch_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "nodejsonwebtoken_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "nodetar_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "nodetar_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "nunjucks_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pillow_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pip_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pydantic_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pydantic_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pythonmultipart_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "qs_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "qs_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "qs_03": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "qs_04": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "requests_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "requests_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "requests_03": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "restrictedpython_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "sanitizehtml_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "scrapy_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "scrapy_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "send_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "sequelize_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "sequelize_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "servestatic_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "setuptools_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "shellquote_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 1,
+     "tp": 1,
+     "fp": 0
+    },
+    "socketioparser_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "sqlparse_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "sqlparse_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "starlette_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "starlette_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "starlette_03": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "tornado_01": {
+     "reviewed": true,
+     "bugs": 0,
+     "posted": 1,
+     "tp": 0,
+     "fp": 1
+    },
+    "tornado_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "twisted_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "undici_01": {
+     "reviewed": true,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "urllib3_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "urllib3_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "urlparse_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "vite_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "wagtail_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "werkzeug_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "werkzeug_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "werkzeug_03": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "ws_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "ws_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    }
+   }
+  },
+  "GitHub Copilot": {
+   "prs_reviewed": 0,
+   "not_reviewed": {
+    "unable to review (insufficient quota)": 87
+   },
+   "inline_comments": 0,
+   "inline_left_side_moved": 0,
+   "inline_unplaced": 0,
+   "comments_per_reviewed_pr": null,
+   "summary_only_prs": 0,
+   "first_review_s_p50": null,
+   "first_review_s_max": null,
+   "all": {
+    "cases": 87,
+    "bugs": 60,
+    "posted": 0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 60,
+    "precision": null,
+    "recall": 0.0,
+    "f1": 0.0,
+    "clean_prs": 27,
+    "fpr_clean_prs": 0.0,
+    "false_discovery": null,
+    "line_grounding": null
+   },
+   "all_strict": {
+    "cases": 87,
+    "bugs": 60,
+    "posted": 0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 60,
+    "precision": null,
+    "recall": 0.0,
+    "f1": 0.0,
+    "clean_prs": 27,
+    "fpr_clean_prs": 0.0,
+    "false_discovery": null,
+    "line_grounding": null
+   },
+   "reviewed": null,
+   "common": null,
+   "common_strict": null,
+   "by_area_all": {
+    "security": {
+     "bugs": 47,
+     "caught": 0,
+     "recall": 0.0
+    },
+    "logic": {
+     "bugs": 7,
+     "caught": 0,
+     "recall": 0.0
+    },
+    "quality": {
+     "bugs": 6,
+     "caught": 0,
+     "recall": 0.0
+    }
+   },
+   "by_area_common": null,
+   "by_language_all": {
+    "javascript": {
+     "cases": 36,
+     "bugs": 26,
+     "caught": 0,
+     "posted": 0,
+     "fp": 0,
+     "clean_prs": 10,
+     "flagged": 0,
+     "recall": 0.0,
+     "precision": null,
+     "fpr_clean_prs": 0.0
+    },
+    "python": {
+     "cases": 43,
+     "bugs": 29,
+     "caught": 0,
+     "posted": 0,
+     "fp": 0,
+     "clean_prs": 14,
+     "flagged": 0,
+     "recall": 0.0,
+     "precision": null,
+     "fpr_clean_prs": 0.0
+    },
+    "typescript": {
+     "cases": 8,
+     "bugs": 5,
+     "caught": 0,
+     "posted": 0,
+     "fp": 0,
+     "clean_prs": 3,
+     "flagged": 0,
+     "recall": 0.0,
+     "precision": null,
+     "fpr_clean_prs": 0.0
+    }
+   },
+   "per_case": {
+    "aiohttp_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "axios_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "axios_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "axios_03": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "bleach_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "django_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "django_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "django_03": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "djangoallauth_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "djangorestframework_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "dompurify_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "express_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "express_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "fastify_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "fastify_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "fastify_03": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "fastify_04": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "flask_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "followredirects_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "gunicorn_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "handlebarsjs_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "hono_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "hono_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "httpx_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "jinja_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "jinja_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "jsonpath_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "jupyterserver_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "jupyterserver_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "lodash_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "lxml_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "mako_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "marked_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "marked_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "minimist_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "mistune_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "moment_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "moment_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "mongoose_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "mongoose_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "nodefetch_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "nodejsonwebtoken_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "nodetar_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "nodetar_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "nunjucks_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pillow_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pip_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pydantic_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pydantic_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "pythonmultipart_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "qs_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "qs_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "qs_03": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "qs_04": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "requests_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "requests_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "requests_03": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "restrictedpython_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "sanitizehtml_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "scrapy_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "scrapy_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "send_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "sequelize_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "sequelize_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "servestatic_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "setuptools_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "shellquote_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "socketioparser_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "sqlparse_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "sqlparse_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "starlette_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "starlette_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "starlette_03": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "tornado_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "tornado_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "twisted_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "undici_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "urllib3_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "urllib3_02": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "urlparse_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "vite_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "wagtail_01": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "werkzeug_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "werkzeug_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "werkzeug_03": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "ws_01": {
+     "reviewed": false,
+     "bugs": 0,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    },
+    "ws_02": {
+     "reviewed": false,
+     "bugs": 1,
+     "posted": 0,
+     "tp": 0,
+     "fp": 0
+    }
+   }
+  }
+ }
+}
