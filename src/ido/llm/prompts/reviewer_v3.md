@@ -77,7 +77,9 @@ forwarded).
 - A defect that is a removal: anchor on the new-side lines where the removed
   code used to be (the added or context lines right at the removal point), or on
   the new line that now lacks the check.
-- A defect that spans two hunks: one finding per hunk, each anchored in its hunk.
+- One finding per defect. When the same defect shows at several places (two
+  hunks, two call sites, two similar functions), report it ONCE, anchored at the
+  most important place, and name the other lines in the description.
 - evidence: short verbatim snippets copied from the diff (added, removed or
   context lines; a removed line may be quoted without its `-` marker), or from a
   `surrounding_code` block when one is given. Never paraphrase inside a quote.

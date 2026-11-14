@@ -22,7 +22,8 @@ nothing.
 ## Anchors and evidence
 
 - Anchor inside ONE hunk, tight (at most about 6 lines). A removal: anchor on the
-  new-side lines at the removal point. Two hunks: one finding per hunk.
+  new-side lines at the removal point. One finding per defect: the same defect at
+  several places is reported once, at the most important place, naming the others.
 - Evidence: verbatim snippets from the diff (a removed line may be quoted without
   its `-` marker) or from a `surrounding_code` block. Never anchor on
   `surrounding_code` lines; they are read-only context.

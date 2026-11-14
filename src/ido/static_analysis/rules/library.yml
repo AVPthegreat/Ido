@@ -1,0 +1,106 @@
+# Ido curated Semgrep rules: library-level defect patterns (quality v2, Nov 2026).
+#
+# The OWASP sink rules in the other files target application code (a request
+# value reaching eval/SQL/shell). On real_v2 they found nothing: real bugs in
+# libraries are regexes, URL attributes, archive extraction and object copies.
+# These rules are deliberately few and narrow (high precision first); each one
+# only reports on lines the PR adds.
+rules:
+  - id: ido.js.redos.nested-quantifier
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Regular expression with a quantified group whose body also ends in a
+      quantifier (for example `(a+)+` or `(\s*x)*`). On a crafted input this
+      backtracks exponentially (ReDoS). Make the inner and outer repetitions
+      unable to match the same text, or bound them.
+    metadata:
+      cwe: "CWE-1333: Inefficient Regular Expression Complexity"
+      ido_category: performance
+      confidence: MEDIUM
+    pattern-either:
+      - pattern-regex: '/(?:[^/\n\\]|\\.)*\((?:\?:)?(?:[^()\n\\]|\\.)*[+*]\)[+*](?:[^/\n\\]|\\.)*/[dgimsuy]*'
+      - pattern-regex: 'new RegExp\(\s*[''"`](?:[^''"`\n\\]|\\.)*\((?:\?:)?(?:[^()\n\\]|\\.)*[+*]\)[+*]'
+
+  - id: ido.python.redos.nested-quantifier
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Regular expression with a quantified group whose body also ends in a
+      quantifier (for example `(a+)+`). On a crafted input this backtracks
+      exponentially (ReDoS). Make the repetitions unambiguous or bound them.
+    metadata:
+      cwe: "CWE-1333: Inefficient Regular Expression Complexity"
+      ido_category: performance
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: re.$F($RE, ...)
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(compile|match|search|fullmatch|findall|finditer|sub|subn|split)$
+      - metavariable-regex:
+          metavariable: $RE
+          regex: '.*\((?:\?:)?(?:[^()\n\\]|\\.)*[+*]\)[+*]'
+
+  - id: ido.js.xss.url-into-href
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      A value is concatenated into an href/src attribute. HTML-escaping does
+      not stop `javascript:` or `data:` URLs there; check the scheme (or avoid
+      building the link) before writing it into the page.
+    metadata:
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation"
+      ido_category: security
+      confidence: MEDIUM
+    pattern-either:
+      - pattern-regex: '(?:href|src)=\\?[''"]\s*[''"`]\s*\+\s*[A-Za-z_$]'
+      - pattern-regex: '(?:href|src)=\\?[''"]\$\{[A-Za-z_$]'
+
+  - id: ido.python.path-traversal.archive-extractall
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Archive extracted with extractall() and no member filter. Entries named
+      `../x` or `/etc/x` (or links pointing there) are written outside the
+      target directory. Use `filter="data"` (Python 3.12+) or check every
+      member's resolved path first.
+    metadata:
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory"
+      ido_category: security
+      confidence: HIGH
+    patterns:
+      - pattern: $ARCHIVE.extractall(...)
+      - pattern-not: $ARCHIVE.extractall(..., filter=$F, ...)
+      - pattern-not: $ARCHIVE.extractall(..., members=$M, ...)
+
+  - id: ido.js.prototype-pollution.for-in-copy
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Every enumerable key of one object (inherited ones included) is copied
+      into another without an own-property or `__proto__`/`constructor` check.
+      With attacker-controlled input this can pollute Object.prototype.
+    metadata:
+      cwe: "CWE-1321: Prototype Pollution"
+      ido_category: security
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: |
+              for (const $K in $SRC) { ... $DST[$K] = $SRC[$K]; ... }
+          - pattern: |
+              for (let $K in $SRC) { ... $DST[$K] = $SRC[$K]; ... }
+          - pattern: |
+              for (var $K in $SRC) { ... $DST[$K] = $SRC[$K]; ... }
+          - pattern: |
+              for ($K in $SRC) { ... $DST[$K] = $SRC[$K]; ... }
+      - pattern-not-inside: |
+          for ($K in $SRC) { ... if (<... $K ...>) { ... } ... }
+      - pattern-not-inside: |
+          for (const $K in $SRC) { ... if (<... $K ...>) { ... } ... }
+      - pattern-not-inside: |
+          for (let $K in $SRC) { ... if (<... $K ...>) { ... } ... }
+      - pattern-not-inside: |
+          for (var $K in $SRC) { ... if (<... $K ...>) { ... } ... }

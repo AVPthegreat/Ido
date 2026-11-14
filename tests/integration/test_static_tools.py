@@ -63,6 +63,14 @@ SEMGREP_EXPECTED = {
     "java_sqli": {("ido.java.sql-injection.string-built-query", "UserDao.java", 15)},
     "go_path_traversal": {("ido.go.path-traversal.request-to-file", "main.go", 11)},
     "clean": set(),
+    # library-level rules (rules/library.yml, quality v2): one hit each, safe twins silent
+    "lib_patterns": {
+        ("ido.js.redos.nested-quantifier", "util.js", 2),
+        ("ido.js.xss.url-into-href", "util.js", 6),
+        ("ido.js.prototype-pollution.for-in-copy", "util.js", 11),
+        ("ido.python.redos.nested-quantifier", "unpack.py", 4),
+        ("ido.python.path-traversal.archive-extractall", "unpack.py", 10),
+    },
 }
 
 

@@ -196,3 +196,72 @@ class TestPolicies:
         v3, ver3 = reviewer_system(ctx, "v3")
         assert ver2 == "v2" and "Language checklists" not in v2
         assert ver3 == "v3" and "### JavaScript" in v3 and "Policy 1" in v3
+
+
+class TestMultiPolicyV2:
+    def _ctx(self):  # type: ignore[no-untyped-def]
+        return build_context(
+            repo_full_name="o/r",
+            pr_number=1,
+            title="t",
+            description="",
+            head_sha="abc",
+            files=[_fd()],
+            max_files=10,
+            max_changed_lines=100,
+        )
+
+    def _settings(self, monkeypatch, value: str) -> None:  # type: ignore[no-untyped-def]
+        from ido.core.config import get_settings
+
+        monkeypatch.setenv("IDO_MULTI_POLICY", value)
+        get_settings.cache_clear()
+
+    def test_triage_adds_security_and_correctness_on_code(self, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        from ido.llm.schema import LLMUsage, TriageOutput
+        from ido.review.triage import TriageResult, selected_specialists
+
+        tri = TriageResult(
+            output=TriageOutput(pr_type="code", run_specialists=["tests"]),
+            prompt_version="v1",
+            usage=LLMUsage(),
+        )
+        self._settings(monkeypatch, "v1")
+        assert selected_specialists(tri, self._ctx()) == ["tests"]
+        self._settings(monkeypatch, "v2")
+        assert selected_specialists(tri, self._ctx()) == ["correctness", "security", "tests"]
+        docs = TriageResult(
+            output=TriageOutput(pr_type="docs", run_specialists=[]),
+            prompt_version="v1",
+            usage=LLMUsage(),
+        )
+        assert selected_specialists(docs, self._ctx()) == []
+
+    def test_specialist_prompt_keeps_base_prefix(self, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        from ido.review.specialists import _render_system, specialist_system
+
+        self._settings(monkeypatch, "v1")
+        assert specialist_system("security", self._ctx()) == _render_system("security")
+        self._settings(monkeypatch, "v2")
+        text, version = specialist_system("security", self._ctx())
+        assert text.startswith(_render_system("security")[0])
+        assert "Removed lines are code too" in text and "### JavaScript" in text
+        assert version.endswith("+v3")
+
+    def test_verifier_prompt_switch(self, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        from ido.llm.schema import LLMUsage, VerifierOutput
+        from ido.verify.verifier import run_verifier
+
+        seen: list[str] = []
+
+        class Spy:
+            def structured(self, *, system, user, schema, temperature=None):  # type: ignore[no-untyped-def]
+                seen.append(system)
+                return VerifierOutput(verdicts=[]), LLMUsage()
+
+        self._settings(monkeypatch, "v2")
+        run_verifier(Spy(), self._ctx(), [])  # type: ignore[arg-type]
+        self._settings(monkeypatch, "v1")
+        run_verifier(Spy(), self._ctx(), [])  # type: ignore[arg-type]
+        assert "rejecting a real defect" in seen[0]
+        assert "rejecting a real defect" not in seen[1]
