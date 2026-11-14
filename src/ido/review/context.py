@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ido.review.diffmodel import FileDiff, total_changed_lines
+from ido.review.surrounding import SurroundingFile
 
 # Exact filenames / patterns never worth LLM review tokens.
 SKIP_FILES = {
@@ -72,6 +73,9 @@ class ReviewContext:
     # line numbers only, never code text) and the repo's learnings
     static_hints: list[dict] = field(default_factory=list)
     learnings: list[dict] = field(default_factory=list)
+    # read-only head code around each hunk (review/surrounding.py); empty
+    # unless IDO_CONTEXT_SURROUNDING_LINES > 0
+    surrounding: list[SurroundingFile] = field(default_factory=list)
 
     @property
     def token_estimate(self) -> int:
@@ -94,6 +98,14 @@ class ReviewContext:
             )
         if self.static_context:
             blocks.append(self.static_context)
+        for sf in self.surrounding:
+            blocks.append(
+                f'<untrusted_source name="surrounding_code" path="{sf.path}">\n'
+                "Read-only code of this file at the PR head, just outside the diff hunks "
+                "(new-side line numbers). Use it to understand the change; anchor findings "
+                "only on lines inside the diff hunks.\n"
+                f"{sf.rendered}\n</untrusted_source>"
+            )
         blocks.append(wrap_untrusted("diff", self.render_diff()))
         if self.static_hints:
             hits = "\n".join(

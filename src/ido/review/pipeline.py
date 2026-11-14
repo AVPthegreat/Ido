@@ -312,6 +312,9 @@ def _run_single(
         pr_number=pull_request.number,
         head_sha=head_sha,
     )
+    from ido.review.surrounding import attach_surrounding, evidence_text
+
+    surrounding_lines = attach_surrounding(ctx, github, repo_full_name, head_sha)
     audit(
         session,
         actor=ACTOR,
@@ -324,6 +327,7 @@ def _run_single(
             "files_skipped": len(ctx.skipped),
             "truncated": ctx.truncated,
             "token_estimate": ctx.token_estimate,
+            "surrounding_lines": surrounding_lines,
             "repo_config_issues": cfg.issues,
             **({"mcp": mcp_info} if mcp_info is not None else {}),
         },
@@ -401,6 +405,8 @@ def _run_single(
         min_confidence=settings.review_min_confidence,
         max_inline_comments=max_inline,
         require_evidence=settings.review_require_evidence,
+        extra_evidence=evidence_text(ctx.surrounding),
+        policy=settings.gate_policy,
     )
     # static/LLM fusion: static findings are authoritative; matching LLM
     # findings fold into them (one comment, both sources credited)

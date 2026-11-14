@@ -36,11 +36,16 @@ def normalize(text: str) -> str:
     return _WS.sub(" ", text).strip()
 
 
-def _strip_markers(quote: str) -> str:
+def _strip_markers(quote: str, *, any_marker: bool = False) -> str:
+    """Drop a copied diff marker from each quoted line. By default only a
+    marker followed by whitespace ("+ foo", "-\tbar"). With `any_marker`, also
+    a marker glued to the code, which is how a diff shows an unindented line
+    ("-function f() {", "-const LIMIT = 10"): quoting a removed top-level line
+    verbatim is real evidence, not a hallucination."""
     out = []
     for line in quote.splitlines():
         stripped = line.lstrip()
-        if stripped[:1] in ("+", "-") and stripped[1:2] in (" ", "\t", ""):
+        if stripped[:1] in ("+", "-") and (any_marker or stripped[1:2] in (" ", "\t", "")):
             stripped = stripped[1:]
         out.append(stripped)
     return "\n".join(out)
@@ -56,8 +61,11 @@ def _found_in_order(fragments: list[str], haystack: str) -> bool:
     return True
 
 
-def _quote_matches(quote: str, haystack: str) -> bool:
-    for candidate in (quote, _strip_markers(quote)):
+def _quote_matches(quote: str, haystack: str, *, any_marker: bool = False) -> bool:
+    candidates = [quote, _strip_markers(quote)]
+    if any_marker:
+        candidates.append(_strip_markers(quote, any_marker=True))
+    for candidate in candidates:
         fragments = [normalize(f) for f in _ELLIPSIS.split(candidate)]
         fragments = [f for f in fragments if f]
         if fragments and _found_in_order(fragments, haystack):
@@ -86,13 +94,19 @@ def hunk_haystack(fdiff: FileDiff) -> str:
     return normalize("\n".join(line for h in fdiff.hunks for line in h.lines))
 
 
-def check_evidence(evidence: list[str], fdiff: FileDiff) -> EvidenceResult:
+def check_evidence(
+    evidence: list[str], fdiff: FileDiff, extra: str = "", *, any_marker: bool = False
+) -> EvidenceResult:
+    """`extra`: other real head code the model was shown for this file (the
+    surrounding-code window); a quote found there is evidence too."""
     haystack = hunk_haystack(fdiff)
+    if extra:
+        haystack = haystack + "\n" + normalize(extra)
     result = EvidenceResult(ok=False)
     for quote in evidence:
         if len(normalize(quote).replace(" ", "")) < MIN_QUOTE_CHARS:
             result.ignored.append(quote)
-        elif _quote_matches(quote, haystack):
+        elif _quote_matches(quote, haystack, any_marker=any_marker):
             result.matched.append(quote)
         else:
             result.missing.append(quote)

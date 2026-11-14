@@ -1,8 +1,12 @@
-"""ReviewerAgent v1 — the whole brain of the vertical slice (plan 8.2).
+"""ReviewerAgent — the single-pipeline brain (plan 8.2).
 
 One model, one structured call: budgeted diff + PR metadata (untrusted-wrapped)
-→ ReviewerOutput (FindingDraft[]). Correct scope for Phase 1: the slice's goal
-is the loop, not the brain. Triage/specialists/judge arrive in Phase 4.
+→ ReviewerOutput (FindingDraft[]).
+
+`IDO_REVIEW_PROMPT` picks the system prompt: "v2" (default, `reviewer.md`) or
+"v3" (`reviewer_v3.md`: removed-safeguard policy, calibrated confidence,
+anchoring for removals, plus per-language checklists for the languages in the
+diff, `ido.llm.policies`).
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from ido.llm.schema import LLMUsage, ReviewerOutput
 from ido.review.context import ReviewContext
 
 PROMPT_NAME = "reviewer"
+PROMPT_NAMES = {"v2": "reviewer", "v3": "reviewer_v3"}
 
 
 @dataclass
@@ -24,8 +29,24 @@ class AgentResult:
     usage: LLMUsage
 
 
+def reviewer_system(ctx: ReviewContext, prompt: str | None = None) -> tuple[str, str]:
+    """(system prompt, version) for the configured reviewer prompt."""
+    if prompt is None:
+        from ido.core.config import get_settings
+
+        prompt = get_settings().review_prompt
+    system, version = load_prompt(PROMPT_NAMES.get(prompt, PROMPT_NAME))
+    if prompt == "v3":
+        from ido.llm.policies import policy_block
+
+        block = policy_block([f.new_path for f in ctx.included])
+        if block:
+            system = system + "\n\n" + block
+    return system, version
+
+
 def run_reviewer(client: LLMClient, ctx: ReviewContext) -> AgentResult:
-    system, version = load_prompt(PROMPT_NAME)
+    system, version = reviewer_system(ctx)
     output, usage = client.structured(
         system=system,
         user=ctx.render_user_payload(),

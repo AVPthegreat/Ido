@@ -48,7 +48,12 @@ def run_verifier(
     ctx: ReviewContext,
     findings: list[GatedFinding],
 ) -> VerifierResult:
-    system, version = load_prompt(PROMPT_NAME)
+    from ido.core.config import get_settings
+
+    # IDO_MULTI_POLICY=v2: the calibrated verifier (reject only what the code
+    # contradicts); v1 is the original skeptical prompt
+    name = "verifier_v2" if get_settings().multi_policy == "v2" else PROMPT_NAME
+    system, version = load_prompt(name)
     user = "\n\n".join(
         [
             ctx.render_user_payload(),

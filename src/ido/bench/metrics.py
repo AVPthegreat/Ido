@@ -67,6 +67,11 @@ class CaseResult:
     error: str = ""
     # per pipeline stage: {"calls", "prompt_tokens", "completion_tokens", "cost_usd"}
     stages: dict[str, dict] = field(default_factory=dict)
+    # stored but not posted findings, with the reason (diagnosis only; never scored)
+    dropped: list[dict] = field(default_factory=list)
+    # every raw draft the LLM agents produced, with its stage (offline gate
+    # simulation: the gate can be re-run on these without new LLM calls)
+    drafts: list[dict] = field(default_factory=list)
     matches: list[tuple[int, int]] = field(default_factory=list)  # (bug_idx, posted_idx)
     grounded: list[bool] = field(default_factory=list)
     evidence_grounded: list[bool | None] = field(default_factory=list)

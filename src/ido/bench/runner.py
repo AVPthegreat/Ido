@@ -239,6 +239,7 @@ def run_pipeline_case(
     llm.reset()
     error = ""
     posted: list[dict] = []
+    dropped: list[dict] = []
     start = time.perf_counter()
     try:
         inst = Installation(installation_id=uid, account_login="bench", account_type="User")
@@ -285,6 +286,30 @@ def run_pipeline_case(
             )
         )
         keys = set((planned.payload or {}).get("post", [])) if planned else set()
+        # every stored finding that was NOT posted, with why (gate, verifier,
+        # judge, budget): the diagnosis data for recall work (a dropped
+        # finding on the bug's lines is a filter problem, not a finding one)
+        all_rows = list(session.scalars(select(Finding).where(Finding.review_id == review.id)))
+        records_now = list(llm.records)
+        for r in all_rows:
+            if r.external_key in keys:
+                continue
+            reason = (r.gate_reason or {}).get("rejection") or (
+                "not planned (judge or comment budget)" if r.gate_status == "passed" else ""
+            )
+            dropped.append(
+                {
+                    "file_path": r.file_path,
+                    "line_start": r.line_start,
+                    "line_end": r.line_end,
+                    "category": r.category,
+                    "title": r.title,
+                    "confidence": float(r.confidence) if r.confidence is not None else None,
+                    "agent": _attribute(r, records_now),
+                    "reason": str(reason)[:240],
+                    "evidence": list((r.evidence or {}).get("quotes") or [])[:6],
+                }
+            )
         rows = [r for r in rows if r.external_key in keys]
         if config == "static":
             ran = session.scalar(
@@ -341,6 +366,8 @@ def run_pipeline_case(
         completion_tokens=completion,
         error=error,
         stages=stages,
+        dropped=dropped,
+        drafts=[{"stage": rec.stage, **d} for rec in records for d in rec.drafts],
     )
 
 
@@ -373,6 +400,8 @@ def _summarise(results: list[CaseResult], cases: list[BenchCase]) -> dict:
                 "tokens": r.prompt_tokens + r.completion_tokens,
                 "error": r.error,
                 "posted": r.posted,
+                "dropped": r.dropped,
+                "drafts": r.drafts,
                 "missed": [b for i, b in enumerate(r.bugs) if i not in {bi for bi, _ in r.matches}],
             }
             for r in results
