@@ -44,4 +44,15 @@ def selected_specialists(triage: TriageResult, ctx: ReviewContext) -> list[str]:
         if triage.output.pr_type != "docs":
             return sorted(SPECIALIST_ROLES)
         return []
-    return [r for r in SPECIALIST_ROLES if r in chosen]
+    roles = [r for r in SPECIALIST_ROLES if r in chosen]
+    from ido.core.config import get_settings
+
+    if get_settings().multi_policy == "v2" and triage.output.pr_type in ("code", "mixed"):
+        # real_v2 tuning: the cheap triage skipped the security specialist on
+        # ~43% of code PRs, including removed escapes, limits and permission
+        # checks; on code, correctness and security always run
+        for must in ("correctness", "security"):
+            if must not in roles:
+                roles.append(must)
+        roles = [r for r in SPECIALIST_ROLES if r in roles]
+    return roles

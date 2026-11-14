@@ -164,6 +164,9 @@ def run_multi_pipeline(
         pr_number=pull_request.number,
         head_sha=head_sha,
     )
+    from ido.review.surrounding import attach_surrounding, evidence_text
+
+    surrounding_lines = attach_surrounding(ctx, github, repo_full_name, head_sha)
     if mcp_info is None and settings.context_version == "v1":
         from ido.review.context_v1 import build_related_context
 
@@ -186,6 +189,7 @@ def run_multi_pipeline(
             "files_skipped": len(ctx.skipped),
             "truncated": ctx.truncated,
             "token_estimate": ctx.token_estimate,
+            "surrounding_lines": surrounding_lines,
             "repo_config_issues": cfg.issues,
             "pipeline": "multi",
             "context_version": settings.context_version,
@@ -316,9 +320,11 @@ def run_multi_pipeline(
     gate = run_gate(
         drafts,
         ctx.included,
-        min_confidence=settings.review_min_confidence,
+        min_confidence=settings.min_confidence_for("multi"),
         max_inline_comments=max_inline,
         require_evidence=settings.review_require_evidence,
+        extra_evidence=evidence_text(ctx.surrounding),
+        policy=settings.gate_policy,
     )
     for g in list(gate.postable):
         if not cfg.severity_allowed(g.draft.severity):

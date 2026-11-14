@@ -168,6 +168,15 @@ def test_fake_run_writes_labelled_reports_and_never_touches_latest_for_llm(
     # the multi pipeline really ran its specialists (per-agent attribution works)
     agents = set(out["configs"]["multi"]["by_agent"])
     assert agents and all(a.startswith("specialist:") for a in agents)
+    # diagnosis data: raw drafts with their stage, and not-posted findings with a reason
+    multi_cases = out["configs"]["multi"]["cases"]
+    assert all("drafts" in c and "dropped" in c for c in multi_cases)
+    drafts = [d for c in multi_cases for d in c["drafts"]]
+    assert drafts and all(d["stage"].startswith("specialist:") for d in drafts)
+    for c in multi_cases:
+        for d in c["dropped"]:
+            assert d["reason"] and isinstance(d["confidence"], float)
+    json.dumps(out["configs"])  # the report must serialise (Decimal confidences once broke it)
     md = Path(out["paths"]["markdown"]).read_text()
     assert "FAKE PROVIDER: plumbing check, not a measurement" in md
     assert "-FAKE" in out["paths"]["json"]

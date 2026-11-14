@@ -64,8 +64,28 @@ def _render_system(role: str) -> tuple[str, str]:
     return base.replace("{ROLE}", role).replace("{FOCUS}", focus), version
 
 
-def run_specialist(client: LLMClient, role: str, ctx: ReviewContext) -> AgentResult:
+def specialist_system(role: str, ctx: ReviewContext) -> tuple[str, str]:
+    """System prompt for a specialist. IDO_MULTI_POLICY=v2 appends the v3
+    addendum (removed safeguards, calibrated confidence, anchoring) and the
+    language checklists for the diff (ido.llm.policies); the base text stays
+    first, so the prompt still starts with `_render_system(role)`."""
+    from ido.core.config import get_settings
+
     system, version = _render_system(role)
+    if get_settings().multi_policy != "v2":
+        return system, version
+    from ido.llm.policies import policy_block
+
+    addendum, add_version = load_prompt("specialist_addendum_v3")
+    parts = [system, addendum]
+    block = policy_block([f.new_path for f in ctx.included])
+    if block:
+        parts.append(block)
+    return "\n\n".join(parts), f"{version}+{add_version}"
+
+
+def run_specialist(client: LLMClient, role: str, ctx: ReviewContext) -> AgentResult:
+    system, version = specialist_system(role, ctx)
     output, usage = client.structured(
         system=system, user=ctx.render_user_payload(), schema=ReviewerOutput
     )

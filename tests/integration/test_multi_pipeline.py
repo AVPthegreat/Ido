@@ -61,7 +61,7 @@ WEAK_FINDING = {
     "title": "Continue could be clearer",
     "description": "The continue statement skips the rest of the loop body.",
     "evidence": ["continue"],
-    "confidence": 0.6,
+    "confidence": 0.7,  # above both floors (0.55 v1, 0.65 calibrated): the verifier must reject it
 }
 
 
@@ -179,7 +179,9 @@ class TestMultiPipeline:
         assert "off-by-one" in review.summary
         assert review.models["pipeline"] == "multi"
         assert set(review.models["specialists"]) == {"correctness", "security"}
-        assert review.models["verifier"]["prompt_version"] == "v1"
+        assert (
+            review.models["verifier"]["prompt_version"] == "v2"
+        )  # verifier_v2.md is the default since quality v2
         assert review.models["judge"]["prompt_version"] == "v1"
 
         # full multi audit sequence

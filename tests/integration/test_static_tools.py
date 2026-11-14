@@ -63,6 +63,21 @@ SEMGREP_EXPECTED = {
     "java_sqli": {("ido.java.sql-injection.string-built-query", "UserDao.java", 15)},
     "go_path_traversal": {("ido.go.path-traversal.request-to-file", "main.go", 11)},
     "clean": set(),
+    # regression (live review, 14 Nov 2026): a template literal passed to a prepared
+    # statement's .run()/.get() is a bound parameter, not SQL; test files are skipped.
+    # Only the two real string-built queries are reported.
+    "js_sql_params": {
+        ("ido.js.sql-injection.string-built-query", "src/store.ts", 9),
+        ("ido.js.sql-injection.string-built-query", "src/store.ts", 12),
+    },
+    # library-level rules (rules/library.yml, quality v2): one hit each, safe twins silent
+    "lib_patterns": {
+        ("ido.js.redos.nested-quantifier", "util.js", 2),
+        ("ido.js.xss.url-into-href", "util.js", 6),
+        ("ido.js.prototype-pollution.for-in-copy", "util.js", 11),
+        ("ido.python.redos.nested-quantifier", "unpack.py", 4),
+        ("ido.python.path-traversal.archive-extractall", "unpack.py", 10),
+    },
 }
 
 

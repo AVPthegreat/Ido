@@ -72,20 +72,40 @@ class Settings(BaseSettings):
     # Review pipeline: "multi" (default: triage -> security/logic/quality
     # specialists -> G0 -> G2 verifier -> judge) or "single" (one reviewer).
     pipeline: str = "multi"  # env: IDO_PIPELINE
+    # Reviewer system prompt: "v2" (reviewer.md) or "v3" (reviewer_v3.md +
+    # per-language checklists for the languages in the diff)
+    review_prompt: str = "v3"  # env: IDO_REVIEW_PROMPT
+    # Multi-agent policy: "v1" original; "v2" = specialists get the v3
+    # addendum + language checklists, correctness and security always run on
+    # code PRs, and the calibrated verifier (verifier_v2.md)
+    multi_policy: str = "v2"  # env: IDO_MULTI_POLICY
 
     # GitHub: App credentials, or a PAT for local dev (installation auth skipped)
     github_token: str = ""
 
     # Review knobs (plan Section 8/9)
-    review_min_confidence: float = 0.55
+    # G0 confidence floor. Unset = by prompt calibration: 0.65 for the
+    # calibrated prompts (single reviewer v3, multi policy v2; chosen on the
+    # real_v2 tuning split), 0.55 for the original ones. A set value wins.
+    review_min_confidence: float | None = None  # env: IDO_REVIEW_MIN_CONFIDENCE
     review_max_inline_comments: int = 8
     # G0: reject findings whose quoted evidence is not in the changed hunks
     review_require_evidence: bool = True
+    # G0 policy: "v1" original; "v2" clamps an anchor that spills outside its
+    # hunk to the overlap (instead of rejecting a real finding over two
+    # hunks) and accepts removed top-level lines quoted with their "-" marker
+    gate_policy: str = "v2"  # env: IDO_GATE_POLICY
 
     # Context builder (Phase 6): v0 = diff only; v1 adds related-file
     # tracing (imports of changed modules fetched at head, budgeted)
     context_version: str = "v0"
     related_files_max: int = 3
+    # Surrounding code (review/surrounding.py): lines of the head file shown
+    # above and below each hunk, read-only, as extra context for every agent.
+    # 0 = off (the diff's 3 context lines only). Total capped per review.
+    # Defaults 12/120 since quality v2 (docs/report/improvements.md).
+    context_surrounding_lines: int = 12  # env: IDO_CONTEXT_SURROUNDING_LINES
+    context_surrounding_max_lines: int = 120  # env: IDO_CONTEXT_SURROUNDING_MAX_LINES
 
     # MCP context layer (spec TRD "Agent tooling: MCP"). When on, the agents'
     # context (related files, static hits, repo learnings) is gathered through
@@ -159,6 +179,15 @@ class Settings(BaseSettings):
     api_auth_failures_per_minute: int = 20  # per client IP, bad/missing keys
     api_max_body_bytes: int = 64 * 1024  # /api/v1 JSON bodies (webhooks excluded)
     cors_origins: str = ""  # comma-separated dashboard origins, e.g. https://ido.example
+
+    def min_confidence_for(self, pipeline: str) -> float:
+        """The G0 confidence floor for a pipeline ("single" or "multi")."""
+        if self.review_min_confidence is not None:
+            return self.review_min_confidence
+        calibrated = (
+            self.review_prompt == "v3" if pipeline == "single" else self.multi_policy == "v2"
+        )
+        return 0.65 if calibrated else 0.55
 
 
 @lru_cache

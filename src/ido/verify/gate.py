@@ -111,6 +111,37 @@ def _hunk_header_for(fdiff: FileDiff, line_start: int, line_end: int) -> str | N
     return None
 
 
+def clamp_to_hunk(fdiff: FileDiff, line_start: int, line_end: int) -> tuple[int, int] | None:
+    """Gate v2: a range that overlaps a hunk but spills outside it (a claim
+    about two hunks, or one that starts a few lines above the hunk) is clamped
+    to its overlap with the first hunk it touches. None when it touches no
+    hunk: that anchor stays rejected."""
+    for hunk in fdiff.hunks:
+        lo, hi = hunk.new_start, hunk.new_start + max(hunk.new_lines, 1) - 1
+        if line_start <= hi and line_end >= lo:
+            return max(line_start, lo), min(line_end, hi)
+    return None
+
+
+def _anchor_header(g: GatedFinding, fdiff: FileDiff, *, clamp: bool) -> str | None:
+    draft = g.draft
+    header = _hunk_header_for(fdiff, draft.line_start, draft.line_end)
+    if header is not None or not clamp:
+        return header
+    clamped = clamp_to_hunk(fdiff, draft.line_start, draft.line_end)
+    if clamped is None:
+        return None
+    g.checks.append(
+        CheckRecord(
+            "anchor_clamped",
+            CheckResult.warn,
+            {"from": [draft.line_start, draft.line_end], "to": list(clamped)},
+        )
+    )
+    draft.line_start, draft.line_end = clamped
+    return _hunk_header_for(fdiff, draft.line_start, draft.line_end)
+
+
 def run_gate(
     drafts: list[FindingDraft],
     files: list[FileDiff],
@@ -118,8 +149,19 @@ def run_gate(
     min_confidence: float,
     max_inline_comments: int,
     require_evidence: bool = True,
+    extra_evidence: dict[str, str] | None = None,
+    policy: str = "v1",
 ) -> GateResult:
+    """`extra_evidence`: {path: head code shown to the model outside the hunks}
+    (surrounding-code window); quotes from it pass the evidence check. Anchors
+    must still sit inside a hunk.
+
+    `policy` "v2" (IDO_GATE_POLICY): clamp a range that spills outside its
+    hunk instead of rejecting it, and accept removed top-level lines quoted
+    with their diff marker. "v1" is the original behaviour."""
     by_path = {f.new_path: f for f in files}
+    extra_evidence = extra_evidence or {}
+    v2 = policy == "v2"
     accepted: list[GatedFinding] = []
     result = GateResult(gated=[])
 
@@ -138,8 +180,8 @@ def run_gate(
             )
             g.gate_status = "rejected"
             g.rejection_reason = "file not in diff"
-        # 2. anchor inside a changed hunk (new side)
-        elif (header := _hunk_header_for(fdiff, draft.line_start, draft.line_end)) is None:
+        # 2. anchor inside a changed hunk (new side); v2 clamps a spilling range first
+        elif (header := _anchor_header(g, fdiff, clamp=v2)) is None:
             g.checks.append(
                 CheckRecord(
                     "anchor_in_hunk",
@@ -160,7 +202,9 @@ def run_gate(
             g.hunk_header = header
             g.checks.append(CheckRecord("file_in_diff", CheckResult.pass_))
             g.checks.append(CheckRecord("anchor_in_hunk", CheckResult.pass_, {"hunk": header}))
-            evidence = check_evidence(draft.evidence, fdiff)
+            evidence = check_evidence(
+                draft.evidence, fdiff, extra_evidence.get(draft.file_path, ""), any_marker=v2
+            )
 
             # 3. quoted evidence must exist in the changed hunks
             if require_evidence and not evidence.ok:

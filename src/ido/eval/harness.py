@@ -178,7 +178,7 @@ def config_hash(model: str, prompt_version: str) -> str:
         {
             "model": model,
             "prompt_version": prompt_version,
-            "min_confidence": settings.review_min_confidence,
+            "min_confidence": settings.min_confidence_for(settings.pipeline),
             "max_inline": settings.review_max_inline_comments,
             "max_files": settings.max_files,
             "max_changed_lines": settings.max_changed_lines,

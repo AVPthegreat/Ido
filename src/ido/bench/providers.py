@@ -66,7 +66,7 @@ def stage_of(system: str, schema: type) -> str:
         from ido.review.specialists import ROLES, _render_system
 
         for role in ROLES:
-            if system == _render_system(role)[0]:
+            if system.startswith(_render_system(role)[0]):
                 return f"specialist:{role}"
         return "reviewer"
     return schema.__name__.lower()
