@@ -1,0 +1,52 @@
+[
+ {
+  "label": "static",
+  "config": "static",
+  "what": "Semgrep with Ido's rules, no LLM",
+  "json": "eval/results/real_v2/runs/base-static.json"
+ },
+ {
+  "label": "single Sonnet",
+  "config": "single",
+  "what": "one reviewer agent on Sonnet 5.5 (current default model)",
+  "ido": true,
+  "json": "eval/results/real_v2/runs/base-single.json"
+ },
+ {
+  "label": "single Haiku",
+  "config": "single",
+  "what": "one reviewer agent on Haiku 5.5",
+  "ido": true,
+  "variant": "single Haiku",
+  "json": "eval/results/real_v2/runs/v-single-haiku.json"
+ },
+ {
+  "label": "single Haiku r2",
+  "config": "single",
+  "what": "repeat of single Haiku",
+  "ido": true,
+  "variant": "single Haiku",
+  "json": "eval/results/real_v2/runs/v-single-haiku-r2.json"
+ },
+ {
+  "label": "multi",
+  "config": "multi",
+  "what": "triage, specialists, verifier, judge; security + verifier on Sonnet, rest Haiku (current default routing)",
+  "ido": true,
+  "variant": "multi",
+  "json": "eval/results/real_v2/runs/base-multi.json"
+ },
+ {
+  "label": "multi all-Haiku",
+  "config": "multi",
+  "what": "multi with every agent on Haiku",
+  "ido": true,
+  "json": "eval/results/real_v2/runs/v-multi-haiku.json"
+ },
+ {
+  "label": "PR-Agent",
+  "config": "pragent",
+  "what": "PR-Agent 0.49 /review on Sonnet 5.5 (external baseline)",
+  "json": "eval/results/real_v2/runs/base-pragent.json"
+ }
+]

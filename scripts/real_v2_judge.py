@@ -75,6 +75,8 @@ def main() -> None:
     spent = 0.0
     todo = {}
     for run in json.loads(Path(args.runs).read_text()):
+        if run["config"] in ("pragent", "static"):
+            continue  # PR-Agent titles are generic categories (see real_v2_analysis.py)
         for _cid, why, titles in pairs(str(ROOT / run["json"]), run["config"]):
             k = key_of(why, titles)
             if k not in cache:

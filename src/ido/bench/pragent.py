@@ -82,6 +82,7 @@ def issues_to_posted(issues: list[dict]) -> list[dict]:
             "line_end": max(1, int(i.get("end_line") or i.get("start_line") or 1)),
             "category": "pr-agent",
             "title": i.get("header", ""),
+            "body": str(i.get("issue_content", ""))[:600],
             "agent": "pr-agent",
             "evidence": [],
         }

@@ -1,0 +1,4818 @@
+{
+  "dataset": "real_v2",
+  "cases": 407,
+  "frontier": [
+    "single Sonnet",
+    "single Haiku",
+    "multi",
+    "multi all-Haiku"
+  ],
+  "examples": {
+    "ido_caught_every_run": [
+      {
+        "case_id": "actionpackpagecaching_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "rails/actionpack-page_caching",
+        "why": "joins the request path to the cache dir without checking it stays inside, allowing ../ file writes"
+      },
+      {
+        "case_id": "activeadmin_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "activeadmin/activeadmin",
+        "why": "writes CSV cells without neutralizing leading = + - @ characters (CSV injection)"
+      },
+      {
+        "case_id": "aiohttp_01",
+        "group": "security",
+        "language": "python",
+        "repo": "aio-libs/aiohttp",
+        "why": "AIOHTTP: Secure attribute not enforced for shared cookie"
+      },
+      {
+        "case_id": "authentication_01",
+        "group": "security",
+        "language": "php",
+        "repo": "cakephp/authentication",
+        "why": "parses the redirect without normalizing backslashes, so '\\\\evil.com' passes as a local path (open redirect)"
+      },
+      {
+        "case_id": "autolab_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "autolab/Autolab",
+        "why": "skips authentication for all actions and has no admin level on update_password_for_user, so anyone can reset passwords"
+      },
+      {
+        "case_id": "axios_03",
+        "group": "security",
+        "language": "javascript",
+        "repo": "axios/axios",
+        "why": "axios Requests Vulnerable To Possible SSRF and Credential Leakage via Absolute URL"
+      },
+      {
+        "case_id": "azuracast_01",
+        "group": "security",
+        "language": "php",
+        "repo": "AzuraCast/AzuraCast",
+        "why": "relay password is only filtered by cleanUpString and wrapped in double quotes, so Liquidsoap code can be injected"
+      },
+      {
+        "case_id": "bitcoinj_01",
+        "group": "security",
+        "language": "java",
+        "repo": "bitcoinj/bitcoinj",
+        "why": "never checks that the provided pubkey hashes to the hash in scriptPubKey, so any key with a valid signature passes"
+      },
+      {
+        "case_id": "bleach_01",
+        "group": "security",
+        "language": "python",
+        "repo": "mozilla/bleach",
+        "why": "XSS in Bleach when noscript and raw tag whitelisted"
+      },
+      {
+        "case_id": "bodyparser_02",
+        "group": "quality",
+        "language": "javascript",
+        "repo": "expressjs/body-parser",
+        "why": "parses extended urlencoded bodies with unlimited depth, so deeply nested keys exhaust CPU"
+      },
+      {
+        "case_id": "cakephp_01",
+        "group": "security",
+        "language": "php",
+        "repo": "cakephp/cakephp",
+        "why": "inserts cast type, extract part and date_add unit as raw SQL literals without validation, allowing SQL injection"
+      },
+      {
+        "case_id": "celery_01",
+        "group": "logic",
+        "language": "python",
+        "repo": "celery/celery",
+        "why": "when cls.app is a property, app becomes the property object (truthy), so the current_app fallback never runs and app.backend fails"
+      },
+      {
+        "case_id": "click_03",
+        "group": "logic",
+        "language": "python",
+        "repo": "pallets/click",
+        "why": "shows an env var hint for empty envvar and prints a list repr for sequences"
+      },
+      {
+        "case_id": "codeigniter4_01",
+        "group": "security",
+        "language": "php",
+        "repo": "codeigniter4/CodeIgniter4",
+        "why": "uses the client-provided filename unsanitized when moving the upload, allowing path traversal"
+      },
+      {
+        "case_id": "codeigniter4_02",
+        "group": "security",
+        "language": "php",
+        "repo": "codeigniter4/CodeIgniter4",
+        "why": "is_image and mime_in check only the detected MIME type, not the client extension, so a .php file with image content passes"
+      },
+      {
+        "case_id": "commonmark_01",
+        "group": "quality",
+        "language": "php",
+        "repo": "thephpleague/commonmark",
+        "why": "scans the whole growing paragraph for '|' on every line, which is quadratic"
+      },
+      {
+        "case_id": "compress_01",
+        "group": "security",
+        "language": "go",
+        "repo": "klauspost/compress",
+        "why": "does not check symlink/hardlink targets and uses a non-separator-aware HasPrefix, allowing writes outside the destination"
+      },
+      {
+        "case_id": "concurrentruby_01",
+        "group": "logic",
+        "language": "ruby",
+        "repo": "ruby-concurrency/concurrent-ruby",
+        "why": "compares with ==, and NaN never equals itself, so CAS always fails and update loops forever"
+      },
+      {
+        "case_id": "dasel_01",
+        "group": "logic",
+        "language": "go",
+        "repo": "TomWright/dasel",
+        "why": "the regex scan loops until it sees '/' with no end-of-input check, so an unterminated r/ literal loops forever"
+      },
+      {
+        "case_id": "discordrb_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "shardlab/discordrb",
+        "why": "builds an ffmpeg shell string with the file name and options interpolated and passes it to IO.popen, allowing command injection"
+      },
+      {
+        "case_id": "django_01",
+        "group": "security",
+        "language": "python",
+        "repo": "django/django",
+        "why": "Django has an SQL Injection issue"
+      },
+      {
+        "case_id": "django_02",
+        "group": "security",
+        "language": "python",
+        "repo": "django/django",
+        "why": "Django: UpdateCacheMiddleware may disclose cached responses due to case-sensitive Cache-Control handling"
+      },
+      {
+        "case_id": "djangoallauth_01",
+        "group": "security",
+        "language": "python",
+        "repo": "pennersr/django-allauth",
+        "why": "django-allauth does not reject access tokens for inactive users"
+      },
+      {
+        "case_id": "djangorestframework_01",
+        "group": "security",
+        "language": "python",
+        "repo": "encode/django-rest-framework",
+        "why": "Cross-site Scripting in djangorestframework"
+      },
+      {
+        "case_id": "dompurify_02",
+        "group": "security",
+        "language": "typescript",
+        "repo": "cure53/DOMPurify",
+        "why": "attribute check omits </textarea, so a closing textarea tag in an attribute escapes and yields XSS"
+      },
+      {
+        "case_id": "dubbo_01",
+        "group": "logic",
+        "language": "java",
+        "repo": "apache/dubbo",
+        "why": "BitList.and keeps (and adds) tail invokers that are not in the target list, so filtered-out invokers leak back into the route result"
+      },
+      {
+        "case_id": "dubbo_03",
+        "group": "concurrency",
+        "language": "java",
+        "repo": "apache/dubbo",
+        "why": "pulls instances before registering the push listener, so a push arriving in between is lost"
+      },
+      {
+        "case_id": "dubbo_04",
+        "group": "logic",
+        "language": "java",
+        "repo": "apache/dubbo",
+        "why": "toBoolean(\"off\") returns TRUE"
+      },
+      {
+        "case_id": "ech0_01",
+        "group": "security",
+        "language": "go",
+        "repo": "lin-snow/Ech0",
+        "why": "compares only scheme and host of the redirect URI, so any path on an allowed host passes and can leak the exchange code"
+      },
+      {
+        "case_id": "etcd_01",
+        "group": "logic",
+        "language": "go",
+        "repo": "etcd-io/etcd",
+        "why": "after a permission-denied watch response the receive loop returns instead of continuing, closing the stream so later watch requests on it hang"
+      },
+      {
+        "case_id": "etcd_02",
+        "group": "concurrency",
+        "language": "go",
+        "repo": "etcd-io/etcd",
+        "why": "releases the bolt read lock before kvsToEvents copies the values, so a re-mmap can free the memory and crash with SIGSEGV"
+      },
+      {
+        "case_id": "etcd_06",
+        "group": "logic",
+        "language": "go",
+        "repo": "etcd-io/etcd",
+        "why": "sets the outgoing connection's peerID to the handler's id instead of the remote 'from' peer"
+      },
+      {
+        "case_id": "excelize_02",
+        "group": "logic",
+        "language": "go",
+        "repo": "qax-os/excelize",
+        "why": "indexes order[] with pivot field and data field indexes from the file without bounds checks, so a crafted file panics"
+      },
+      {
+        "case_id": "fastify_03",
+        "group": "security",
+        "language": "javascript",
+        "repo": "fastify/fastify",
+        "why": "fastify vulnerable to X-Forwarded-* spoofing under trustProxy hop-count"
+      },
+      {
+        "case_id": "followredirects_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "follow-redirects/follow-redirects",
+        "why": "follow-redirects' Proxy-Authorization header kept across hosts"
+      },
+      {
+        "case_id": "framework_01",
+        "group": "logic",
+        "language": "php",
+        "repo": "laravel/framework",
+        "why": "uses an aliased expression's original column as a plain column name in the union cursor where clause, so it gets quoted as an identifier and the second page query fails"
+      },
+      {
+        "case_id": "framework_02",
+        "group": "security",
+        "language": "php",
+        "repo": "laravel/framework",
+        "why": "accepts non-string tokens/credentials (e.g. arrays), letting crafted input bypass token authentication"
+      },
+      {
+        "case_id": "framework_03",
+        "group": "security",
+        "language": "php",
+        "repo": "laravel/framework",
+        "why": "echoes the request URL inside a JS string literal with HTML escaping only, allowing script injection in the debug page"
+      },
+      {
+        "case_id": "geocoder_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "alexreisner/geocoder",
+        "why": "interpolates bounding-box coordinates into SQL without converting to float, allowing SQL injection"
+      },
+      {
+        "case_id": "geotools_01",
+        "group": "security",
+        "language": "java",
+        "repo": "geotools/geotools",
+        "why": "formats the filter value into the JSON path literal without escaping, allowing SQL/jsonpath injection"
+      },
+      {
+        "case_id": "gitea_02",
+        "group": "logic",
+        "language": "go",
+        "repo": "go-gitea/gitea",
+        "why": "uses ctx.ContextUser (the repo owner) as the doer of lock/unlock instead of the signed-in user"
+      },
+      {
+        "case_id": "githubmcpserver_01",
+        "group": "logic",
+        "language": "go",
+        "repo": "github/github-mcp-server",
+        "why": "dereferences req.Params.Ref without nil checks, so a request missing ref panics"
+      },
+      {
+        "case_id": "gobgp_01",
+        "group": "logic",
+        "language": "go",
+        "repo": "osrg/gobgp",
+        "why": "subtracts attribute/withdrawn lengths from uint16 remaining lengths without bounds checks, so they underflow"
+      },
+      {
+        "case_id": "gonic_01",
+        "group": "security",
+        "language": "go",
+        "repo": "sentriz/gonic",
+        "why": "reads and deletes playlists without checking they belong to the requesting user (IDOR)"
+      },
+      {
+        "case_id": "goshs_01",
+        "group": "security",
+        "language": "go",
+        "repo": "goshs-labs/goshs",
+        "why": "bulk zip download collects paths without applying the .goshs ACL auth and block list, exposing protected files"
+      },
+      {
+        "case_id": "graphqlphp_01",
+        "group": "quality",
+        "language": "php",
+        "repo": "webonyx/graphql-php",
+        "why": "compares field pairs with no upper bound, so crafted inline fragments make validation quadratic"
+      },
+      {
+        "case_id": "gravpluginapi_01",
+        "group": "security",
+        "language": "php",
+        "repo": "getgrav/grav-plugin-api",
+        "why": "lets a self-edit update the access and state fields, so a user can grant itself super admin"
+      },
+      {
+        "case_id": "gravpluginform_01",
+        "group": "security",
+        "language": "php",
+        "repo": "getgrav/grav-plugin-form",
+        "why": "uses the POST-supplied filename without basename or extension blocking, letting anonymous uploads overwrite page files"
+      },
+      {
+        "case_id": "handlebarsjs_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "handlebars-lang/handlebars.js",
+        "why": "Prototype Pollution in handlebars"
+      },
+      {
+        "case_id": "http_01",
+        "group": "resource",
+        "language": "php",
+        "repo": "reactphp/http",
+        "why": "buffers response headers until the end marker with no size limit, so a server can exhaust client memory"
+      },
+      {
+        "case_id": "http_02",
+        "group": "quality",
+        "language": "php",
+        "repo": "reactphp/http",
+        "why": "on the end chunk with an incomplete trailer substr()s with false and the CRLF check uses > 2, so malformed chunked bodies spin the CPU"
+      },
+      {
+        "case_id": "httparty_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "jnunemaker/httparty",
+        "why": "parses yaml responses with YAML.load, allowing arbitrary object instantiation from server content"
+      },
+      {
+        "case_id": "httpcomponentscore_01",
+        "group": "resource",
+        "language": "java",
+        "repo": "apache/httpcomponents-core",
+        "why": "uses the default (unlimited) header list size until SETTINGS is acked instead of the local limit"
+      },
+      {
+        "case_id": "hutool_01",
+        "group": "security",
+        "language": "java",
+        "repo": "chinabugotech/hutool",
+        "why": "creates the QLExpress runner without forbidding high-risk methods (e.g. JNDI lookup), allowing RCE via expressions"
+      },
+      {
+        "case_id": "ignite_01",
+        "group": "security",
+        "language": "java",
+        "repo": "apache/ignite",
+        "why": "checks the raw path prefix against IGNITE_HOME without normalizing, so '../' paths read files outside it"
+      },
+      {
+        "case_id": "imageprocessing_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "janko/image_processing",
+        "why": "uses send, so operation names can call private methods like system/eval"
+      },
+      {
+        "case_id": "incus_01",
+        "group": "security",
+        "language": "go",
+        "repo": "lxc/incus",
+        "why": "custom volume copy never checks the caller may view the source volume in another project"
+      },
+      {
+        "case_id": "javacv_01",
+        "group": "logic",
+        "language": "java",
+        "repo": "bytedeco/javacv",
+        "why": "trusts the camera's Content-Length and doubles an int capacity that overflows, looping forever"
+      },
+      {
+        "case_id": "jsonpath_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "JSONPath-Plus/JSONPath",
+        "why": "JSONPath Plus Remote Code Execution (RCE) Vulnerability"
+      },
+      {
+        "case_id": "jupyterserver_01",
+        "group": "security",
+        "language": "python",
+        "repo": "jupyter-server/jupyter_server",
+        "why": " Open Redirect Vulnerability in jupyter-server"
+      },
+      {
+        "case_id": "jupyterserver_02",
+        "group": "security",
+        "language": "python",
+        "repo": "jupyter-server/jupyter_server",
+        "why": "Insertion of Sensitive Information into Log File in Jupyter notebook"
+      },
+      {
+        "case_id": "kinopenapi_01",
+        "group": "logic",
+        "language": "go",
+        "repo": "getkin/kin-openapi",
+        "why": "dereferences schema.Value without checking schema for nil, so a header declared with content panics"
+      },
+      {
+        "case_id": "kyverno_01",
+        "group": "logic",
+        "language": "go",
+        "repo": "kyverno/kyverno",
+        "why": "type-asserts patchesJson6902 to string without the ok form, so a missing or non-string value panics the controller"
+      },
+      {
+        "case_id": "laravelmediable_01",
+        "group": "security",
+        "language": "php",
+        "repo": "plank/laravel-mediable",
+        "why": "keeps '.' and '/' in the sanitized path, so ../ segments survive and allow path traversal"
+      },
+      {
+        "case_id": "liquid_04",
+        "group": "logic",
+        "language": "ruby",
+        "repo": "Shopify/liquid",
+        "why": "always tokenizes 'contains' as a comparison, even after a dot as a property name (a.contains.b)"
+      },
+      {
+        "case_id": "loki_01",
+        "group": "logic",
+        "language": "go",
+        "repo": "grafana/loki",
+        "why": "returns a nil ShardsResponse when no schema period matches, and the shard resolver dereferences it and panics"
+      },
+      {
+        "case_id": "loki_02",
+        "group": "concurrency",
+        "language": "go",
+        "repo": "grafana/loki",
+        "why": "Append decides series creation and writes the WAL record without a dedicated lock, so concurrent appends can write WAL records out of order"
+      },
+      {
+        "case_id": "loki_03",
+        "group": "concurrency",
+        "language": "go",
+        "repo": "grafana/loki",
+        "why": "only holds the read lock across the in-memory append and WAL write, so concurrent Appends can write WAL records out of order"
+      },
+      {
+        "case_id": "lxml_01",
+        "group": "security",
+        "language": "python",
+        "repo": "lxml/lxml",
+        "why": "lxml's HTML Cleaner allows crafted and SVG embedded scripts to pass through"
+      },
+      {
+        "case_id": "mako_01",
+        "group": "security",
+        "language": "python",
+        "repo": "sqlalchemy/mako",
+        "why": "Mako: Path traversal via double-slash URI prefix in TemplateLookup"
+      },
+      {
+        "case_id": "mako_02",
+        "group": "quality",
+        "language": "python",
+        "repo": "sqlalchemy/mako",
+        "why": "tag attribute regex uses \".*?\" alternatives that backtrack catastrophically on crafted tags (ReDoS)"
+      },
+      {
+        "case_id": "mantisbt_02",
+        "group": "security",
+        "language": "php",
+        "repo": "mantisbt/mantisbt",
+        "why": "passes caller-supplied note_type/note_attr straight to bugnote_add, allowing injection of TIME_TRACKING and REMINDER notes"
+      },
+      {
+        "case_id": "markdown_01",
+        "group": "logic",
+        "language": "go",
+        "repo": "gomarkdown/markdown",
+        "why": "slices url[:nPath] before checking the length, panicking on URLs shorter than a path prefix"
+      },
+      {
+        "case_id": "marked_02",
+        "group": "security",
+        "language": "javascript",
+        "repo": "markedjs/marked",
+        "why": "Cross-Site Scripting in marked"
+      },
+      {
+        "case_id": "minimagick_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "minimagick/minimagick",
+        "why": "passes the user-supplied path or URL to Kernel.open, so a value starting with | runs a shell command"
+      },
+      {
+        "case_id": "minimist_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "minimistjs/minimist",
+        "why": "Prototype Pollution in minimist"
+      },
+      {
+        "case_id": "mocha_02",
+        "group": "error-handling",
+        "language": "javascript",
+        "repo": "mochajs/mocha",
+        "why": "falls back to require() and throws ERR_REQUIRE_ESM, hiding the original ERR_MODULE_NOT_FOUND"
+      },
+      {
+        "case_id": "moquette_01",
+        "group": "error-handling",
+        "language": "java",
+        "repo": "moquette-io/moquette",
+        "why": "passes the expiration action unwrapped to a fixed-delay scheduler, so one throwing entity stops all future expirations"
+      },
+      {
+        "case_id": "mysqlbinuuidrails_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "nedap/mysql-binuuid-rails",
+        "why": "serializes any value as a UUID without validating it is hex, so crafted strings reach SQL unescaped"
+      },
+      {
+        "case_id": "nacos_01",
+        "group": "error-handling",
+        "language": "java",
+        "repo": "alibaba/nacos",
+        "why": "catches only Exception, so an Error thrown by the redo task escapes run() and silently cancels the periodic redo task forever"
+      },
+      {
+        "case_id": "nacos_02",
+        "group": "logic",
+        "language": "java",
+        "repo": "alibaba/nacos",
+        "why": "builds ResourceSnapshot in the constructor before field-injected IstioConfig is set, causing a NullPointerException"
+      },
+      {
+        "case_id": "netty_02",
+        "group": "error-handling",
+        "language": "java",
+        "repo": "netty/netty",
+        "why": "checks padding against the frame payloadLength right after reading the pad byte (off by the pad length byte) and drops the check from lengthWithoutTrailingPadding, so bad padding throws IndexOutOfBoundsException instead of a PROTOCOL_ERROR"
+      },
+      {
+        "case_id": "nodefetch_01",
+        "group": "quality",
+        "language": "javascript",
+        "repo": "node-fetch/node-fetch",
+        "why": "node-fetch Inefficient Regular Expression Complexity "
+      },
+      {
+        "case_id": "nodejsonwebtoken_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "auth0/node-jsonwebtoken",
+        "why": "Verification Bypass in jsonwebtoken"
+      },
+      {
+        "case_id": "notebook_01",
+        "group": "security",
+        "language": "python",
+        "repo": "jupyter/notebook",
+        "why": "only checks netloc, so URLs with a scheme but no netloc pass as local and redirect off-site"
+      },
+      {
+        "case_id": "oauthruby_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "oauth-xx/oauth-ruby",
+        "why": "falls back to VERIFY_NONE when no CA file is found, disabling certificate checks"
+      },
+      {
+        "case_id": "omniauthauth0_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "auth0/omniauth-auth0",
+        "why": "verify_signature only picks the key and algorithm and never calls JWT.decode, so the token signature is not checked"
+      },
+      {
+        "case_id": "omnifaces_01",
+        "group": "resource",
+        "language": "java",
+        "repo": "omnifaces/omnifaces",
+        "why": "caches every requested resource name in SOURCE_MAPS via computeIfAbsent, so arbitrary names grow the cache without bound"
+      },
+      {
+        "case_id": "orasgo_01",
+        "group": "security",
+        "language": "go",
+        "repo": "oras-project/oras-go",
+        "why": "extracts tar entries without re-checking symlink-resolved containment and writes through an existing symlink, so a symlink chain writes outside the store root"
+      },
+      {
+        "case_id": "orghl7fhircore_01",
+        "group": "logic",
+        "language": "java",
+        "repo": "hapifhir/org.hl7.fhir.core",
+        "why": "loops on inflate() returning 0 without checking needsInput/needsDictionary, causing an infinite loop on malformed DEFLATE data"
+      },
+      {
+        "case_id": "orghl7fhircore_02",
+        "group": "resource",
+        "language": "java",
+        "repo": "hapifhir/org.hl7.fhir.core",
+        "why": "inflates the DEFLATE payload with no output size limit, so a zip bomb exhausts memory"
+      },
+      {
+        "case_id": "pandas_01",
+        "group": "error-handling",
+        "language": "python",
+        "repo": "pandas-dev/pandas",
+        "why": "when the setitem that added a row raises, the new row and upcast columns are left behind instead of being rolled back"
+      },
+      {
+        "case_id": "pandas_03",
+        "group": "logic",
+        "language": "python",
+        "repo": "pandas-dev/pandas",
+        "why": "take_nd with NaN fill promotes an integer level to float64, so MultiIndex iteration returns floats and loses precision for large ints"
+      },
+      {
+        "case_id": "papercrop_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "rsantamaria/papercrop",
+        "why": "interpolates unvalidated crop values into ImageMagick arguments"
+      },
+      {
+        "case_id": "pay_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "pay-rails/pay",
+        "why": "uses the raw back param as the redirect link, allowing javascript: XSS and external redirects"
+      },
+      {
+        "case_id": "phlex_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "phlex-ruby/phlex",
+        "why": "checks javascript: hrefs and event attribute names case-sensitively, so JavaScript: or ONCLICK bypass the filter (XSS)"
+      },
+      {
+        "case_id": "phpseclib_01",
+        "group": "resource",
+        "language": "php",
+        "repo": "phpseclib/phpseclib",
+        "why": "builds a string of size m from an unbounded field degree, enabling memory/CPU exhaustion"
+      },
+      {
+        "case_id": "phpweasyprint_01",
+        "group": "security",
+        "language": "php",
+        "repo": "pontedilana/php-weasyprint",
+        "why": "blocks only lowercase 'phar://', so 'PHAR://' reaches file functions and triggers deserialization"
+      },
+      {
+        "case_id": "picoclaw_01",
+        "group": "security",
+        "language": "go",
+        "repo": "sipeed/picoclaw",
+        "why": "the command deny-list misses substitution, pipes to sh, eval, sudo etc., so injected shell commands run"
+      },
+      {
+        "case_id": "pillow_02",
+        "group": "resource",
+        "language": "python",
+        "repo": "python-pillow/Pillow",
+        "why": "decompresses FlateDecode streams with no output limit, so a decompression bomb exhausts memory"
+      },
+      {
+        "case_id": "pipelines_01",
+        "group": "security",
+        "language": "go",
+        "repo": "kubeflow/pipelines",
+        "why": "skips authorization for every verb on shared (empty-namespace) pipelines, so any user can delete or update them"
+      },
+      {
+        "case_id": "playwright_01",
+        "group": "logic",
+        "language": "typescript",
+        "repo": "microsoft/playwright",
+        "why": "emits setFiles(undefined) when the file chooser is cancelled without paths"
+      },
+      {
+        "case_id": "plexusutils_01",
+        "group": "security",
+        "language": "java",
+        "repo": "codehaus-plexus/plexus-utils",
+        "why": "checks containment with non-canonical absolute paths and a separator-less startsWith, allowing ../ and sibling-directory traversal"
+      },
+      {
+        "case_id": "poweradmin_01",
+        "group": "security",
+        "language": "php",
+        "repo": "poweradmin/poweradmin",
+        "why": "trusts the caller-supplied zone id for the ownership check instead of deriving it from the record id (IDOR)"
+      },
+      {
+        "case_id": "prometheus_04",
+        "group": "logic",
+        "language": "go",
+        "repo": "prometheus/prometheus",
+        "why": "accepts info(v, {}) with an empty data label selector instead of rejecting it, and it then prints as an unparseable query"
+      },
+      {
+        "case_id": "prometheus_05",
+        "group": "error-handling",
+        "language": "go",
+        "repo": "prometheus/prometheus",
+        "why": "calls http.Error after protobuf frames were already streamed, appending plain text to a 200 response instead of aborting"
+      },
+      {
+        "case_id": "protobuf_01",
+        "group": "logic",
+        "language": "php",
+        "repo": "protocolbuffers/protobuf",
+        "why": "does not reject a negative size read from the wire before reading raw bytes"
+      },
+      {
+        "case_id": "puma_01",
+        "group": "concurrency",
+        "language": "ruby",
+        "repo": "puma/puma",
+        "why": "uses blocking syswrite from signal handlers, so IO#close in handle_servers' ensure can hang forever"
+      },
+      {
+        "case_id": "puma_02",
+        "group": "logic",
+        "language": "ruby",
+        "repo": "puma/puma",
+        "why": "fires after_stopped hooks before draining in-flight requests, so cleanup runs while requests still run"
+      },
+      {
+        "case_id": "pydantic_01",
+        "group": "logic",
+        "language": "python",
+        "repo": "pydantic/pydantic",
+        "why": "Use of \"infinity\" as an input to datetime and date fields causes infinite loop in pydantic"
+      },
+      {
+        "case_id": "pythonmultipart_01",
+        "group": "security",
+        "language": "python",
+        "repo": "Kludex/python-multipart",
+        "why": "Python-Multipart has Arbitrary File Write via Non-Default Configuration"
+      },
+      {
+        "case_id": "qs_01",
+        "group": "logic",
+        "language": "javascript",
+        "repo": "ljharb/qs",
+        "why": "qs has a remotely triggerable DoS: qs.stringify crashes with TypeError on null/undefined entries in comma-format arrays when encodeValuesOnly is set"
+      },
+      {
+        "case_id": "qs_03",
+        "group": "security",
+        "language": "javascript",
+        "repo": "ljharb/qs",
+        "why": "qs vulnerable to Prototype Pollution"
+      },
+      {
+        "case_id": "rackcontrib_01",
+        "group": "resource",
+        "language": "ruby",
+        "repo": "rack/rack-contrib",
+        "why": "runs the request profiler_runs times from the query string with no maximum, allowing DoS"
+      },
+      {
+        "case_id": "rails_03",
+        "group": "logic",
+        "language": "ruby",
+        "repo": "rails/rails",
+        "why": "sorts by preload_index[rhs], which is nil for records missing from the index (e.g. new ones), raising ArgumentError"
+      },
+      {
+        "case_id": "requests_01",
+        "group": "security",
+        "language": "python",
+        "repo": "psf/requests",
+        "why": "Unintended leak of Proxy-Authorization header in requests"
+      },
+      {
+        "case_id": "requests_03",
+        "group": "security",
+        "language": "python",
+        "repo": "psf/requests",
+        "why": "Requests vulnerable to .netrc credentials leak via malicious URLs"
+      },
+      {
+        "case_id": "reverb_01",
+        "group": "security",
+        "language": "php",
+        "repo": "laravel/reverb",
+        "why": "unserializes Redis pub/sub data without allowed_classes, allowing object injection"
+      },
+      {
+        "case_id": "robocode_01",
+        "group": "security",
+        "language": "java",
+        "repo": "robo-code/robocode",
+        "why": "recursively deletes files without checking they stay under the base directory (and NPEs on null listFiles), allowing traversal deletion"
+      },
+      {
+        "case_id": "rubygit_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "ruby-git/ruby-git",
+        "why": "puts remote and ref before options without a -- separator, so a value starting with - is parsed as a git option"
+      },
+      {
+        "case_id": "rubyzip_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "rubyzip/rubyzip",
+        "why": "extracts entries without rejecting ../ path components, allowing directory traversal"
+      },
+      {
+        "case_id": "savon_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "savonrb/savon",
+        "why": "builds Ruby source with the WSDL operation name and module_evals it, so a crafted operation name runs code"
+      },
+      {
+        "case_id": "scrapy_02",
+        "group": "security",
+        "language": "python",
+        "repo": "scrapy/scrapy",
+        "why": "Scrapy: S3DownloadHandler sends signed S3 requests over plaintext HTTP by default"
+      },
+      {
+        "case_id": "send_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "visionmedia/send",
+        "why": "Directory Traversal in send"
+      },
+      {
+        "case_id": "sequelize_02",
+        "group": "security",
+        "language": "javascript",
+        "repo": "sequelize/sequelize",
+        "why": "SQL Injection in sequelize"
+      },
+      {
+        "case_id": "server_01",
+        "group": "logic",
+        "language": "php",
+        "repo": "nextcloud/server",
+        "why": "passes an unnormalized (string) file id to getFirstNodeById without validating it is an integer"
+      },
+      {
+        "case_id": "server_04",
+        "group": "error-handling",
+        "language": "php",
+        "repo": "nextcloud/server",
+        "why": "calls Server::get(TrustedServers) unguarded, which throws when the federation app is disabled"
+      },
+      {
+        "case_id": "setuptools_01",
+        "group": "security",
+        "language": "python",
+        "repo": "pypa/setuptools",
+        "why": "setuptools has a path traversal vulnerability in PackageIndex.download that leads to Arbitrary File Write"
+      },
+      {
+        "case_id": "shellquote_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "ljharb/shell-quote",
+        "why": "Improper Neutralization of Special Elements used in a Command in Shell-quote"
+      },
+      {
+        "case_id": "shopware_01",
+        "group": "security",
+        "language": "php",
+        "repo": "shopware/shopware",
+        "why": "array callables like ['Class','method'] skip the allowed-function check, so arbitrary static methods can be called from Twig"
+      },
+      {
+        "case_id": "sidekiq_01",
+        "group": "logic",
+        "language": "ruby",
+        "repo": "sidekiq/sidekiq",
+        "why": "JobRetry::Skip from an interrupted iterable job falls into rescue Exception, so it is counted as a failure and logged as fail"
+      },
+      {
+        "case_id": "sipgo_01",
+        "group": "resource",
+        "language": "go",
+        "repo": "emiago/sipgo",
+        "why": "allocates a body buffer of the attacker-supplied Content-Length without checking it against MaxMessageLength"
+      },
+      {
+        "case_id": "smarty_01",
+        "group": "security",
+        "language": "php",
+        "repo": "smarty-php/smarty",
+        "why": "opens the stream: resource path without checking the nested wrapper against the security policy, so php://filter etc. are allowed"
+      },
+      {
+        "case_id": "socketio_01",
+        "group": "resource",
+        "language": "javascript",
+        "repo": "socketio/socket.io",
+        "why": "accepts any attachment count from the packet with no maximum, so a client makes the server wait for unbounded attachments"
+      },
+      {
+        "case_id": "socketio_03",
+        "group": "resource",
+        "language": "typescript",
+        "repo": "socketio/socket.io",
+        "why": "accepts any attachment count from the packet with no upper bound, so a client can force unbounded buffering"
+      },
+      {
+        "case_id": "socketioparser_02",
+        "group": "logic",
+        "language": "typescript",
+        "repo": "socketio/socket.io-parser",
+        "why": "accepts EVENT packets whose first element is not a string or number, which later crashes event handling"
+      },
+      {
+        "case_id": "spree_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "spree/spree",
+        "why": "associates a guest cart by ID without authorizing or requiring the cart token, so any user can claim another's cart"
+      },
+      {
+        "case_id": "springboot_02",
+        "group": "logic",
+        "language": "java",
+        "repo": "spring-projects/spring-boot",
+        "why": "sets environment to null in the constructor, so forwarded headers are not deduced from the cloud platform for reactive servers"
+      },
+      {
+        "case_id": "springcloudgateway_01",
+        "group": "security",
+        "language": "java",
+        "repo": "spring-cloud/spring-cloud-gateway",
+        "why": "inverted condition returns null whenever an SSL bundle name is set, silently ignoring the configured bundle"
+      },
+      {
+        "case_id": "springframework_01",
+        "group": "resource",
+        "language": "java",
+        "repo": "spring-projects/spring-framework",
+        "why": "releases the partial buffer only with doOnTerminate, so a cancel leaks the pooled buffer"
+      },
+      {
+        "case_id": "springhateoas_01",
+        "group": "resource",
+        "language": "java",
+        "repo": "spring-projects/spring-hateoas",
+        "why": "caches every relation string in an unbounded ConcurrentHashMap, so attacker-chosen relations exhaust the heap"
+      },
+      {
+        "case_id": "springws_01",
+        "group": "security",
+        "language": "java",
+        "repo": "spring-projects/spring-ws",
+        "why": "evaluates XPath directly on SAX/InputSource input with the default parser, which resolves external entities (XXE)"
+      },
+      {
+        "case_id": "starlette_01",
+        "group": "security",
+        "language": "python",
+        "repo": "encode/starlette",
+        "why": "Duplicate Advisory: Starlette vulnerable to directory traversal"
+      },
+      {
+        "case_id": "stimulusreflex_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "stimulusreflex/stimulus_reflex",
+        "why": "instantiates the reflex without verifying the requested method is defined on the reflex class, allowing arbitrary public method calls"
+      },
+      {
+        "case_id": "struts_01",
+        "group": "resource",
+        "language": "java",
+        "repo": "apache/struts",
+        "why": "cleanUp only deletes items in the files map, so temp files of other parsed items are never removed and fill the disk"
+      },
+      {
+        "case_id": "symfony_03",
+        "group": "logic",
+        "language": "php",
+        "repo": "symfony/symfony",
+        "why": "when fields is a mapping, puts the default error path on the entity field instead of the validated object's property"
+      },
+      {
+        "case_id": "symfony_05",
+        "group": "security",
+        "language": "php",
+        "repo": "symfony/symfony",
+        "why": "without a sender constraint accepts a DPoP-bound token (cnf.jkt) presented as a plain bearer token"
+      },
+      {
+        "case_id": "thrift_01",
+        "group": "security",
+        "language": "java",
+        "repo": "apache/thrift",
+        "why": "creates the client SSL socket without endpoint identification, so the server hostname is never verified"
+      },
+      {
+        "case_id": "thrift_02",
+        "group": "security",
+        "language": "java",
+        "repo": "apache/thrift",
+        "why": "client SSL socket has no endpoint identification algorithm, so the server hostname is never verified"
+      },
+      {
+        "case_id": "traefik_01",
+        "group": "security",
+        "language": "go",
+        "repo": "traefik/traefik",
+        "why": "sends NTLM/Negotiate Proxy-Authorization requests through the shared pool, so an authenticated connection can be reused by another client"
+      },
+      {
+        "case_id": "traefik_02",
+        "group": "security",
+        "language": "go",
+        "repo": "traefik/traefik",
+        "why": "forwards request trailer values to the backend, bypassing the entrypoint header-name sanitization done on the header section"
+      },
+      {
+        "case_id": "trpc_01",
+        "group": "error-handling",
+        "language": "typescript",
+        "repo": "trpc/trpc",
+        "why": "calls req.json() on an empty POST body, which throws 'Unexpected end of JSON input' for optional-input mutations sent with no body"
+      },
+      {
+        "case_id": "turboboostcommands_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "hopsoft/turbo_boost-commands",
+        "why": "validates the command method with respond_to?, allowing invocation of any inherited public method"
+      },
+      {
+        "case_id": "twisted_01",
+        "group": "logic",
+        "language": "python",
+        "repo": "twisted/twisted",
+        "why": "Twisted: Denial of Service in the Twisted IMAP4 Server via a Negative Literal Size in SEARCH"
+      },
+      {
+        "case_id": "twisted_02",
+        "group": "logic",
+        "language": "python",
+        "repo": "twisted/twisted",
+        "why": "follows DNS compression pointers without tracking visited offsets, so a pointer loop never terminates"
+      },
+      {
+        "case_id": "uaparserjs_01",
+        "group": "quality",
+        "language": "javascript",
+        "repo": "faisalman/ua-parser-js",
+        "why": "Barnes & Noble regex (V?.*)\\s+build backtracks catastrophically (ReDoS)"
+      },
+      {
+        "case_id": "undici_02",
+        "group": "logic",
+        "language": "javascript",
+        "repo": "nodejs/undici",
+        "why": "caches stream.id at bind time, which can be undefined for pending streams, so accepted responses are rejected on GOAWAY"
+      },
+      {
+        "case_id": "undici_04",
+        "group": "logic",
+        "language": "javascript",
+        "repo": "nodejs/undici",
+        "why": "strips trailing slashes from the end of the whole string, so ignoreTrailingSlash has no effect when a query string follows"
+      },
+      {
+        "case_id": "urlparse_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "unshiftio/url-parse",
+        "why": "url-parse incorrectly parses hostname / protocol due to unstripped leading control characters."
+      },
+      {
+        "case_id": "vite_02",
+        "group": "logic",
+        "language": "typescript",
+        "repo": "vitejs/vite",
+        "why": "the fallback page declares no charset, so browsers may decode the non-ASCII inline HMR runtime with a legacy encoding and corrupt the script"
+      },
+      {
+        "case_id": "vite_04",
+        "group": "logic",
+        "language": "typescript",
+        "repo": "vitejs/vite",
+        "why": "sets typescript ~6.0.3 after devDepsEntries was built, so Object.fromEntries writes TypeScript 7 back"
+      },
+      {
+        "case_id": "vite_09",
+        "group": "security",
+        "language": "typescript",
+        "repo": "vitejs/vite",
+        "why": "matches server.fs.deny case-sensitively, so on case-insensitive filesystems a different-case path bypasses deny"
+      },
+      {
+        "case_id": "vouchproxy_01",
+        "group": "resource",
+        "language": "go",
+        "repo": "vouch/vouch-proxy",
+        "why": "trusts the part count from the cookie name and allocates a slice of that size without an upper bound, and indexes parts without bounds checks"
+      },
+      {
+        "case_id": "webhooks_01",
+        "group": "security",
+        "language": "php",
+        "repo": "craftcms/webhooks",
+        "why": "renders admin-controlled webhook templates with renderString instead of the sandbox, allowing SSTI/RCE"
+      },
+      {
+        "case_id": "webrick_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "ruby/webrick",
+        "why": "accepts requests with both Transfer-Encoding and Content-Length, enabling request smuggling"
+      },
+      {
+        "case_id": "websocketdriverruby_01",
+        "group": "error-handling",
+        "language": "ruby",
+        "repo": "faye/websocket-driver-ruby",
+        "why": "parses the Host header with URI.parse without rescuing InvalidURIError, so a malformed Host crashes the driver"
+      },
+      {
+        "case_id": "wings_01",
+        "group": "logic",
+        "language": "go",
+        "repo": "pterodactyl/wings",
+        "why": "slices req.Payload[4:] without checking length, so a short payload panics and crashes the server"
+      },
+      {
+        "case_id": "ws_02",
+        "group": "logic",
+        "language": "javascript",
+        "repo": "websockets/ws",
+        "why": "ws affected by a DoS when handling a request with many HTTP headers"
+      },
+      {
+        "case_id": "xdocreport_01",
+        "group": "security",
+        "language": "java",
+        "repo": "opensagres/xdocreport",
+        "why": "leaves FreeMarker's ?new builtin resolver at default, so templates can instantiate dangerous classes (SSTI)"
+      },
+      {
+        "case_id": "xmlseclibs_01",
+        "group": "security",
+        "language": "php",
+        "repo": "robrichards/xmlseclibs",
+        "why": "does not check the AES-GCM tag length, so a truncated tag lets openssl accept forged ciphertext"
+      },
+      {
+        "case_id": "xwikirendering_01",
+        "group": "security",
+        "language": "java",
+        "repo": "xwiki/xwiki-rendering",
+        "why": "prints raw content unescaped, so {{/html}} can close the html macro and inject wiki/script syntax"
+      },
+      {
+        "case_id": "zot_01",
+        "group": "security",
+        "language": "go",
+        "repo": "project-zot/zot",
+        "why": "maps DELETE (and any non-GET method) to push scope, so push-only tokens can delete"
+      }
+    ],
+    "ido_missed_every_run": [
+      {
+        "case_id": "bodyparser_01",
+        "group": "error-handling",
+        "language": "javascript",
+        "repo": "expressjs/body-parser",
+        "why": "after reading leaves the decompression stream piped with no error listener, so trailing bytes raise an uncaught error and crash"
+      },
+      {
+        "case_id": "composer_01",
+        "group": "logic",
+        "language": "php",
+        "repo": "composer/composer",
+        "why": "after reloading installed versions in memory, never points InstalledVersions' self dir at the vendor dir, so installed.php is loaded again and packages show twice at runtime"
+      },
+      {
+        "case_id": "dompurify_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "cure53/DOMPurify",
+        "why": "DOMPurify vulnerable to tampering by prototype polution"
+      },
+      {
+        "case_id": "etcd_05",
+        "group": "security",
+        "language": "go",
+        "repo": "etcd-io/etcd",
+        "why": "normalizes RangeEnd (\\x00 to empty) before the permission check, so an open-ended range watch is checked as a single key and bypasses auth"
+      },
+      {
+        "case_id": "express_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "expressjs/express",
+        "why": "express vulnerable to XSS via response.redirect()"
+      },
+      {
+        "case_id": "lodash_01",
+        "group": "quality",
+        "language": "javascript",
+        "repo": "lodash/lodash",
+        "why": "Regular Expression Denial of Service (ReDoS) in lodash"
+      },
+      {
+        "case_id": "nextjs_01",
+        "group": "security",
+        "language": "typescript",
+        "repo": "vercel/next.js",
+        "why": "short-circuits segment prefetch requests with 204 even when PPR is off, so a cacheable empty response poisons the cache"
+      },
+      {
+        "case_id": "nginxignition_01",
+        "group": "quality",
+        "language": "go",
+        "repo": "lucasdillmann/nginx-ignition",
+        "why": "parses an arbitrarily long Accept-Language header with no cap on tag count, enabling CPU amplification"
+      },
+      {
+        "case_id": "nunjucks_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "mozilla/nunjucks",
+        "why": "Nunjucks autoescape bypass leads to cross site scripting"
+      },
+      {
+        "case_id": "perses_01",
+        "group": "security",
+        "language": "go",
+        "repo": "perses/perses",
+        "why": "uses the project query parameter without validating it as an ID, allowing path traversal into the file store"
+      },
+      {
+        "case_id": "pillow_01",
+        "group": "logic",
+        "language": "python",
+        "repo": "python-pillow/Pillow",
+        "why": "Pillow: Infinite loop in MIC n_frames when the embedded TIFF"
+      },
+      {
+        "case_id": "pip_01",
+        "group": "security",
+        "language": "python",
+        "repo": "pypa/pip",
+        "why": "Command Injection in pip when used with Mercurial"
+      },
+      {
+        "case_id": "rack_02",
+        "group": "resource",
+        "language": "ruby",
+        "repo": "rack/rack",
+        "why": "only compacts the scan buffer when a body chunk was emitted, so the buffer grows without bound while scanning"
+      },
+      {
+        "case_id": "rubocop_02",
+        "group": "logic",
+        "language": "ruby",
+        "repo": "rubocop/rubocop",
+        "why": "only checks pair children of a hash, so kwsplat arguments are ignored in the alignment check"
+      },
+      {
+        "case_id": "safemode_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "svenfuchs/safemode",
+        "why": "allows inspect on sandboxed objects, leaking internal state from templates"
+      },
+      {
+        "case_id": "servestatic_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "expressjs/serve-static",
+        "why": "serve-static vulnerable to template injection that can lead to XSS"
+      },
+      {
+        "case_id": "socketioparser_01",
+        "group": "logic",
+        "language": "typescript",
+        "repo": "socketio/socket.io-parser",
+        "why": "Insufficient validation when decoding a Socket.IO packet"
+      },
+      {
+        "case_id": "socketioparser_03",
+        "group": "quality",
+        "language": "javascript",
+        "repo": "socketio/socket.io-parser",
+        "why": "builds strings by char-by-char concatenation and loops without a length bound, so crafted packets exhaust CPU/memory"
+      },
+      {
+        "case_id": "spreeauthdevise_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "spree/spree_auth_devise",
+        "why": "prepends load_object before CSRF verification, so the user is loaded before the forged request's session is nulled"
+      },
+      {
+        "case_id": "sqlparse_01",
+        "group": "quality",
+        "language": "python",
+        "repo": "andialbrecht/sqlparse",
+        "why": "StripComments filter contains a regular expression that is vulnerable to ReDOS (Regular Expression Denial of Service)"
+      },
+      {
+        "case_id": "undici_03",
+        "group": "concurrency",
+        "language": "javascript",
+        "repo": "nodejs/undici",
+        "why": "an h2 protocol probe is only released on its drain event, so with MAX_CONCURRENT_STREAMS=1 queued requests wait on the busy probe instead of opening another connection"
+      },
+      {
+        "case_id": "valtimobackendlibraries_01",
+        "group": "security",
+        "language": "java",
+        "repo": "valtimo-platform/valtimo-backend-libraries",
+        "why": "no longer registers the scripting class whitelist plugin, so process scripts can access arbitrary Java classes"
+      },
+      {
+        "case_id": "vite_06",
+        "group": "logic",
+        "language": "typescript",
+        "repo": "vitejs/vite",
+        "why": "ignores top-level input for SSR build with build.ssr: true"
+      },
+      {
+        "case_id": "wagtail_02",
+        "group": "quality",
+        "language": "python",
+        "repo": "wagtail/wagtail",
+        "why": "filter regex lacks a \\b anchor, causing quadratic backtracking on long word inputs (ReDoS)"
+      },
+      {
+        "case_id": "webpack_04",
+        "group": "logic",
+        "language": "javascript",
+        "repo": "webpack/webpack",
+        "why": "purges only the changed directory's exact entry, leaving cached listings of subdirectories, so files added in a subdirectory of a recursive context are missed in watch mode"
+      }
+    ],
+    "pragent_only": [
+      {
+        "case_id": "bodyparser_01",
+        "group": "error-handling",
+        "language": "javascript",
+        "repo": "expressjs/body-parser",
+        "why": "after reading leaves the decompression stream piped with no error listener, so trailing bytes raise an uncaught error and crash"
+      },
+      {
+        "case_id": "composer_01",
+        "group": "logic",
+        "language": "php",
+        "repo": "composer/composer",
+        "why": "after reloading installed versions in memory, never points InstalledVersions' self dir at the vendor dir, so installed.php is loaded again and packages show twice at runtime"
+      },
+      {
+        "case_id": "etcd_05",
+        "group": "security",
+        "language": "go",
+        "repo": "etcd-io/etcd",
+        "why": "normalizes RangeEnd (\\x00 to empty) before the permission check, so an open-ended range watch is checked as a single key and bypasses auth"
+      },
+      {
+        "case_id": "express_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "expressjs/express",
+        "why": "express vulnerable to XSS via response.redirect()"
+      },
+      {
+        "case_id": "lodash_01",
+        "group": "quality",
+        "language": "javascript",
+        "repo": "lodash/lodash",
+        "why": "Regular Expression Denial of Service (ReDoS) in lodash"
+      },
+      {
+        "case_id": "nextjs_01",
+        "group": "security",
+        "language": "typescript",
+        "repo": "vercel/next.js",
+        "why": "short-circuits segment prefetch requests with 204 even when PPR is off, so a cacheable empty response poisons the cache"
+      },
+      {
+        "case_id": "nginxignition_01",
+        "group": "quality",
+        "language": "go",
+        "repo": "lucasdillmann/nginx-ignition",
+        "why": "parses an arbitrarily long Accept-Language header with no cap on tag count, enabling CPU amplification"
+      },
+      {
+        "case_id": "nunjucks_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "mozilla/nunjucks",
+        "why": "Nunjucks autoescape bypass leads to cross site scripting"
+      },
+      {
+        "case_id": "perses_01",
+        "group": "security",
+        "language": "go",
+        "repo": "perses/perses",
+        "why": "uses the project query parameter without validating it as an ID, allowing path traversal into the file store"
+      },
+      {
+        "case_id": "pip_01",
+        "group": "security",
+        "language": "python",
+        "repo": "pypa/pip",
+        "why": "Command Injection in pip when used with Mercurial"
+      },
+      {
+        "case_id": "rack_02",
+        "group": "resource",
+        "language": "ruby",
+        "repo": "rack/rack",
+        "why": "only compacts the scan buffer when a body chunk was emitted, so the buffer grows without bound while scanning"
+      },
+      {
+        "case_id": "rubocop_02",
+        "group": "logic",
+        "language": "ruby",
+        "repo": "rubocop/rubocop",
+        "why": "only checks pair children of a hash, so kwsplat arguments are ignored in the alignment check"
+      },
+      {
+        "case_id": "safemode_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "svenfuchs/safemode",
+        "why": "allows inspect on sandboxed objects, leaking internal state from templates"
+      },
+      {
+        "case_id": "servestatic_01",
+        "group": "security",
+        "language": "javascript",
+        "repo": "expressjs/serve-static",
+        "why": "serve-static vulnerable to template injection that can lead to XSS"
+      },
+      {
+        "case_id": "spreeauthdevise_01",
+        "group": "security",
+        "language": "ruby",
+        "repo": "spree/spree_auth_devise",
+        "why": "prepends load_object before CSRF verification, so the user is loaded before the forged request's session is nulled"
+      },
+      {
+        "case_id": "sqlparse_01",
+        "group": "quality",
+        "language": "python",
+        "repo": "andialbrecht/sqlparse",
+        "why": "StripComments filter contains a regular expression that is vulnerable to ReDOS (Regular Expression Denial of Service)"
+      },
+      {
+        "case_id": "undici_03",
+        "group": "concurrency",
+        "language": "javascript",
+        "repo": "nodejs/undici",
+        "why": "an h2 protocol probe is only released on its drain event, so with MAX_CONCURRENT_STREAMS=1 queued requests wait on the busy probe instead of opening another connection"
+      },
+      {
+        "case_id": "valtimobackendlibraries_01",
+        "group": "security",
+        "language": "java",
+        "repo": "valtimo-platform/valtimo-backend-libraries",
+        "why": "no longer registers the scripting class whitelist plugin, so process scripts can access arbitrary Java classes"
+      },
+      {
+        "case_id": "vite_06",
+        "group": "logic",
+        "language": "typescript",
+        "repo": "vitejs/vite",
+        "why": "ignores top-level input for SSR build with build.ssr: true"
+      },
+      {
+        "case_id": "wagtail_02",
+        "group": "quality",
+        "language": "python",
+        "repo": "wagtail/wagtail",
+        "why": "filter regex lacks a \\b anchor, causing quadratic backtracking on long word inputs (ReDoS)"
+      },
+      {
+        "case_id": "webpack_04",
+        "group": "logic",
+        "language": "javascript",
+        "repo": "webpack/webpack",
+        "why": "purges only the changed directory's exact entry, leaving cached listings of subdirectories, so files added in a subdirectory of a recursive context are missed in watch mode"
+      }
+    ],
+    "ido_only": [
+      {
+        "case_id": "pythonmultipart_01",
+        "group": "security",
+        "language": "python",
+        "repo": "Kludex/python-multipart",
+        "why": "Python-Multipart has Arbitrary File Write via Non-Default Configuration"
+      }
+    ],
+    "clean_flagged_by_every_ido_run": [
+      {
+        "case_id": "click_04",
+        "group": "clean",
+        "language": "python",
+        "repo": "pallets/click",
+        "why": ""
+      },
+      {
+        "case_id": "httpx_02",
+        "group": "clean",
+        "language": "python",
+        "repo": "encode/httpx",
+        "why": ""
+      }
+    ]
+  },
+  "runs": [
+    {
+      "label": "static",
+      "config": "static",
+      "what": "Semgrep with Ido's rules, no LLM",
+      "json": "eval/results/real_v2/runs/base-static.json",
+      "model": null,
+      "routing": null,
+      "overall": {
+        "cases": 407,
+        "errors": 0,
+        "bugs": 305,
+        "posted": 0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 305,
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "clean_prs": 102,
+        "fpr_clean_prs": 0.0,
+        "false_discovery": null,
+        "line_grounding": null,
+        "evidence_grounding": null,
+        "latency_ms_p50": 4215.9,
+        "latency_ms_p95": 5045.8,
+        "cost_usd_per_review": 0.0,
+        "cost_usd_total": 0,
+        "cost_usd_per_true_bug": null,
+        "tokens_per_review": 0,
+        "targets": {
+          "f1": {
+            "value": 0.0,
+            "target": ">= 0.75",
+            "met": false
+          },
+          "fpr_clean_prs": {
+            "value": 0.0,
+            "target": "<= 0.15",
+            "met": true
+          },
+          "line_grounding": {
+            "value": null,
+            "target": ">= 0.98",
+            "met": null
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 240,
+          "errors": 0,
+          "bugs": 179,
+          "posted": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 179,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 61,
+          "fpr_clean_prs": 0.0,
+          "false_discovery": null,
+          "line_grounding": null,
+          "evidence_grounding": null,
+          "latency_ms_p50": 4223.6,
+          "latency_ms_p95": 5060.4,
+          "cost_usd_per_review": 0.0,
+          "cost_usd_total": 0,
+          "cost_usd_per_true_bug": null,
+          "tokens_per_review": 0,
+          "targets": {
+            "f1": {
+              "value": 0.0,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.0,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": null,
+              "target": ">= 0.98",
+              "met": null
+            }
+          }
+        },
+        "tuning": {
+          "cases": 167,
+          "errors": 0,
+          "bugs": 126,
+          "posted": 0,
+          "tp": 0,
+          "fp": 0,
+          "fn": 126,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 41,
+          "fpr_clean_prs": 0.0,
+          "false_discovery": null,
+          "line_grounding": null,
+          "evidence_grounding": null,
+          "latency_ms_p50": 4208.4,
+          "latency_ms_p95": 5034.4,
+          "cost_usd_per_review": 0.0,
+          "cost_usd_total": 0,
+          "cost_usd_per_true_bug": null,
+          "tokens_per_review": 0,
+          "targets": {
+            "f1": {
+              "value": 0.0,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.0,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": null,
+              "target": ">= 0.98",
+              "met": null
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 144,
+          "caught": 0,
+          "recall": 0.0
+        },
+        "logic": {
+          "bugs": 140,
+          "caught": 0,
+          "recall": 0.0
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 0,
+          "recall": 0.0
+        }
+      },
+      "cost_by_stage": {},
+      "by_agent": {},
+      "start_line": {
+        "tp": 0,
+        "posted": 0,
+        "bugs": 305,
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0
+      },
+      "variant": null,
+      "ci": {
+        "precision": null,
+        "recall": [
+          0.0,
+          0.0
+        ],
+        "f1": [
+          0.0,
+          0.0
+        ],
+        "fpr_clean_prs": [
+          0.0,
+          0.0
+        ]
+      },
+      "by_class": {
+        "security": {
+          "bugs": 144,
+          "caught": 0,
+          "recall": 0.0
+        },
+        "logic": {
+          "bugs": 83,
+          "caught": 0,
+          "recall": 0.0
+        },
+        "concurrency": {
+          "bugs": 11,
+          "caught": 0,
+          "recall": 0.0
+        },
+        "resource": {
+          "bugs": 28,
+          "caught": 0,
+          "recall": 0.0
+        },
+        "error-handling": {
+          "bugs": 18,
+          "caught": 0,
+          "recall": 0.0
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 0,
+          "recall": 0.0
+        }
+      },
+      "by_lang2": {
+        "go": {
+          "cases": 62,
+          "bugs": 50,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 12,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "java": {
+          "cases": 60,
+          "bugs": 48,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 12,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "javascript": {
+          "cases": 64,
+          "bugs": 46,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 18,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "php": {
+          "cases": 57,
+          "bugs": 45,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 12,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "python": {
+          "cases": 73,
+          "bugs": 50,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 23,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "ruby": {
+          "cases": 50,
+          "bugs": 39,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 11,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "typescript": {
+          "cases": 41,
+          "bugs": 27,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 14,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        }
+      },
+      "by_diff": {
+        "1-5 lines": {
+          "cases": 118,
+          "bugs": 109,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 9,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "16-40": {
+          "cases": 111,
+          "bugs": 78,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 33,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "41+": {
+          "cases": 16,
+          "bugs": 8,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 8,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "6-15": {
+          "cases": 162,
+          "bugs": 110,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 52,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        }
+      },
+      "by_size": {
+        "10k-50k": {
+          "cases": 159,
+          "bugs": 99,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 60,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "1k-10k": {
+          "cases": 103,
+          "bugs": 90,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 13,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "50k+": {
+          "cases": 82,
+          "bugs": 53,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 29,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "<1k stars": {
+          "cases": 63,
+          "bugs": 63,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 0,
+          "flagged": 0,
+          "fpr_clean_prs": null
+        }
+      },
+      "by_origin": {
+        "new in v2": {
+          "cases": 320,
+          "bugs": 245,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 75,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "real_v1 subset": {
+          "cases": 87,
+          "bugs": 60,
+          "caught": 0,
+          "posted": 0,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "clean_prs": 27,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        }
+      },
+      "judged": {
+        "caught_by_location": 0,
+        "caught_with_reason": 0,
+        "recall": 0.0,
+        "precision": null,
+        "f1": 0.0
+      }
+    },
+    {
+      "label": "single Sonnet",
+      "config": "single",
+      "what": "one reviewer agent on Sonnet 5.5 (current default model)",
+      "json": "eval/results/real_v2/runs/base-single.json",
+      "model": "anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5",
+      "routing": {
+        "reviewer": "anthropic/claude-sonnet-5-5",
+        "triage": "anthropic/claude-haiku-5-5",
+        "security": "anthropic/claude-sonnet-5-5",
+        "logic": "anthropic/claude-haiku-5-5",
+        "quality": "anthropic/claude-haiku-5-5",
+        "verifier": "anthropic/claude-sonnet-5-5",
+        "judge": "anthropic/claude-haiku-5-5",
+        "fix": "anthropic/claude-sonnet-5-5"
+      },
+      "overall": {
+        "cases": 407,
+        "errors": 0,
+        "bugs": 305,
+        "posted": 311,
+        "tp": 243,
+        "fp": 68,
+        "fn": 62,
+        "precision": 0.7814,
+        "recall": 0.7967,
+        "f1": 0.789,
+        "clean_prs": 102,
+        "fpr_clean_prs": 0.098,
+        "false_discovery": 0.2186,
+        "line_grounding": 1.0,
+        "evidence_grounding": 0.7106,
+        "latency_ms_p50": 10738.4,
+        "latency_ms_p95": 17707.7,
+        "cost_usd_per_review": 0.01185,
+        "cost_usd_total": 4.82169,
+        "cost_usd_per_true_bug": 0.01984,
+        "tokens_per_review": 3002,
+        "targets": {
+          "f1": {
+            "value": 0.789,
+            "target": ">= 0.75",
+            "met": true
+          },
+          "fpr_clean_prs": {
+            "value": 0.098,
+            "target": "<= 0.15",
+            "met": true
+          },
+          "line_grounding": {
+            "value": 1.0,
+            "target": ">= 0.98",
+            "met": true
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 240,
+          "errors": 0,
+          "bugs": 179,
+          "posted": 185,
+          "tp": 142,
+          "fp": 43,
+          "fn": 37,
+          "precision": 0.7676,
+          "recall": 0.7933,
+          "f1": 0.7802,
+          "clean_prs": 61,
+          "fpr_clean_prs": 0.1311,
+          "false_discovery": 0.2324,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.7243,
+          "latency_ms_p50": 10643.3,
+          "latency_ms_p95": 17808.6,
+          "cost_usd_per_review": 0.01183,
+          "cost_usd_total": 2.83876,
+          "cost_usd_per_true_bug": 0.01999,
+          "tokens_per_review": 2992,
+          "targets": {
+            "f1": {
+              "value": 0.7802,
+              "target": ">= 0.75",
+              "met": true
+            },
+            "fpr_clean_prs": {
+              "value": 0.1311,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        },
+        "tuning": {
+          "cases": 167,
+          "errors": 0,
+          "bugs": 126,
+          "posted": 126,
+          "tp": 101,
+          "fp": 25,
+          "fn": 25,
+          "precision": 0.8016,
+          "recall": 0.8016,
+          "f1": 0.8016,
+          "clean_prs": 41,
+          "fpr_clean_prs": 0.0488,
+          "false_discovery": 0.1984,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.6905,
+          "latency_ms_p50": 10847.0,
+          "latency_ms_p95": 17321.0,
+          "cost_usd_per_review": 0.01187,
+          "cost_usd_total": 1.98293,
+          "cost_usd_per_true_bug": 0.01963,
+          "tokens_per_review": 3016,
+          "targets": {
+            "f1": {
+              "value": 0.8016,
+              "target": ">= 0.75",
+              "met": true
+            },
+            "fpr_clean_prs": {
+              "value": 0.0488,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 144,
+          "caught": 118,
+          "recall": 0.8194
+        },
+        "logic": {
+          "bugs": 140,
+          "caught": 113,
+          "recall": 0.8071
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 12,
+          "recall": 0.5714
+        }
+      },
+      "cost_by_stage": {
+        "reviewer": {
+          "calls": 407,
+          "prompt_tokens": 924495,
+          "completion_tokens": 297270,
+          "cost_usd": 4.82169,
+          "share": 1.0
+        }
+      },
+      "by_agent": {
+        "reviewer": {
+          "posted": 311,
+          "tp": 243,
+          "fp": 68,
+          "precision": 0.7814
+        }
+      },
+      "start_line": {
+        "tp": 222,
+        "posted": 311,
+        "bugs": 305,
+        "precision": 0.7138263665594855,
+        "recall": 0.7278688524590164,
+        "f1": 0.7207792207792207
+      },
+      "variant": null,
+      "ci": {
+        "precision": [
+          0.7378048780487805,
+          0.8212927756653993
+        ],
+        "recall": [
+          0.7508532423208191,
+          0.8383838383838383
+        ],
+        "f1": [
+          0.7559055118110236,
+          0.8193548387096775
+        ],
+        "fpr_clean_prs": [
+          0.04597701149425287,
+          0.16071428571428573
+        ]
+      },
+      "by_class": {
+        "security": {
+          "bugs": 144,
+          "caught": 118,
+          "recall": 0.8194444444444444
+        },
+        "logic": {
+          "bugs": 83,
+          "caught": 67,
+          "recall": 0.8072289156626506
+        },
+        "concurrency": {
+          "bugs": 11,
+          "caught": 7,
+          "recall": 0.6363636363636364
+        },
+        "resource": {
+          "bugs": 28,
+          "caught": 24,
+          "recall": 0.8571428571428571
+        },
+        "error-handling": {
+          "bugs": 18,
+          "caught": 15,
+          "recall": 0.8333333333333334
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 12,
+          "recall": 0.5714285714285714
+        }
+      },
+      "by_lang2": {
+        "go": {
+          "cases": 62,
+          "bugs": 50,
+          "caught": 37,
+          "posted": 47,
+          "precision": 0.7872340425531915,
+          "recall": 0.74,
+          "f1": 0.7628865979381443,
+          "clean_prs": 12,
+          "flagged": 1,
+          "fpr_clean_prs": 0.08333333333333333
+        },
+        "java": {
+          "cases": 60,
+          "bugs": 48,
+          "caught": 44,
+          "posted": 53,
+          "precision": 0.8301886792452831,
+          "recall": 0.9166666666666666,
+          "f1": 0.8712871287128713,
+          "clean_prs": 12,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "javascript": {
+          "cases": 64,
+          "bugs": 46,
+          "caught": 31,
+          "posted": 40,
+          "precision": 0.775,
+          "recall": 0.6739130434782609,
+          "f1": 0.7209302325581396,
+          "clean_prs": 18,
+          "flagged": 2,
+          "fpr_clean_prs": 0.1111111111111111
+        },
+        "php": {
+          "cases": 57,
+          "bugs": 45,
+          "caught": 38,
+          "posted": 56,
+          "precision": 0.6785714285714286,
+          "recall": 0.8444444444444444,
+          "f1": 0.7524752475247526,
+          "clean_prs": 12,
+          "flagged": 2,
+          "fpr_clean_prs": 0.16666666666666666
+        },
+        "python": {
+          "cases": 73,
+          "bugs": 50,
+          "caught": 39,
+          "posted": 50,
+          "precision": 0.78,
+          "recall": 0.78,
+          "f1": 0.78,
+          "clean_prs": 23,
+          "flagged": 4,
+          "fpr_clean_prs": 0.17391304347826086
+        },
+        "ruby": {
+          "cases": 50,
+          "bugs": 39,
+          "caught": 34,
+          "posted": 45,
+          "precision": 0.7555555555555555,
+          "recall": 0.8717948717948718,
+          "f1": 0.8095238095238095,
+          "clean_prs": 11,
+          "flagged": 1,
+          "fpr_clean_prs": 0.09090909090909091
+        },
+        "typescript": {
+          "cases": 41,
+          "bugs": 27,
+          "caught": 20,
+          "posted": 20,
+          "precision": 1.0,
+          "recall": 0.7407407407407407,
+          "f1": 0.851063829787234,
+          "clean_prs": 14,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        }
+      },
+      "by_diff": {
+        "1-5 lines": {
+          "cases": 118,
+          "bugs": 109,
+          "caught": 86,
+          "posted": 90,
+          "precision": 0.9555555555555556,
+          "recall": 0.7889908256880734,
+          "f1": 0.8643216080402011,
+          "clean_prs": 9,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "16-40": {
+          "cases": 111,
+          "bugs": 78,
+          "caught": 64,
+          "posted": 103,
+          "precision": 0.6213592233009708,
+          "recall": 0.8205128205128205,
+          "f1": 0.7071823204419888,
+          "clean_prs": 33,
+          "flagged": 4,
+          "fpr_clean_prs": 0.12121212121212122
+        },
+        "41+": {
+          "cases": 16,
+          "bugs": 8,
+          "caught": 6,
+          "posted": 11,
+          "precision": 0.5454545454545454,
+          "recall": 0.75,
+          "f1": 0.631578947368421,
+          "clean_prs": 8,
+          "flagged": 1,
+          "fpr_clean_prs": 0.125
+        },
+        "6-15": {
+          "cases": 162,
+          "bugs": 110,
+          "caught": 87,
+          "posted": 107,
+          "precision": 0.8130841121495327,
+          "recall": 0.7909090909090909,
+          "f1": 0.8018433179723501,
+          "clean_prs": 52,
+          "flagged": 5,
+          "fpr_clean_prs": 0.09615384615384616
+        }
+      },
+      "by_size": {
+        "10k-50k": {
+          "cases": 159,
+          "bugs": 99,
+          "caught": 80,
+          "posted": 106,
+          "precision": 0.7547169811320755,
+          "recall": 0.8080808080808081,
+          "f1": 0.7804878048780488,
+          "clean_prs": 60,
+          "flagged": 9,
+          "fpr_clean_prs": 0.15
+        },
+        "1k-10k": {
+          "cases": 103,
+          "bugs": 90,
+          "caught": 74,
+          "posted": 95,
+          "precision": 0.7789473684210526,
+          "recall": 0.8222222222222222,
+          "f1": 0.7999999999999999,
+          "clean_prs": 13,
+          "flagged": 1,
+          "fpr_clean_prs": 0.07692307692307693
+        },
+        "50k+": {
+          "cases": 82,
+          "bugs": 53,
+          "caught": 40,
+          "posted": 43,
+          "precision": 0.9302325581395349,
+          "recall": 0.7547169811320755,
+          "f1": 0.8333333333333334,
+          "clean_prs": 29,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "<1k stars": {
+          "cases": 63,
+          "bugs": 63,
+          "caught": 49,
+          "posted": 67,
+          "precision": 0.7313432835820896,
+          "recall": 0.7777777777777778,
+          "f1": 0.7538461538461538,
+          "clean_prs": 0,
+          "flagged": 0,
+          "fpr_clean_prs": null
+        }
+      },
+      "by_origin": {
+        "new in v2": {
+          "cases": 320,
+          "bugs": 245,
+          "caught": 201,
+          "posted": 261,
+          "precision": 0.7701149425287356,
+          "recall": 0.8204081632653061,
+          "f1": 0.7944664031620552,
+          "clean_prs": 75,
+          "flagged": 7,
+          "fpr_clean_prs": 0.09333333333333334
+        },
+        "real_v1 subset": {
+          "cases": 87,
+          "bugs": 60,
+          "caught": 42,
+          "posted": 50,
+          "precision": 0.84,
+          "recall": 0.7,
+          "f1": 0.7636363636363636,
+          "clean_prs": 27,
+          "flagged": 3,
+          "fpr_clean_prs": 0.1111111111111111
+        }
+      },
+      "judged": {
+        "caught_by_location": 243,
+        "caught_with_reason": 204,
+        "recall": 0.6688524590163935,
+        "precision": 0.6559485530546624,
+        "f1": 0.6623376623376623
+      }
+    },
+    {
+      "label": "single Haiku",
+      "config": "single",
+      "what": "one reviewer agent on Haiku 5.5",
+      "json": "eval/results/real_v2/runs/v-single-haiku.json",
+      "model": "anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5",
+      "routing": {
+        "reviewer": "anthropic/claude-haiku-5-5",
+        "triage": "anthropic/claude-haiku-5-5",
+        "security": "anthropic/claude-sonnet-5-5",
+        "logic": "anthropic/claude-haiku-5-5",
+        "quality": "anthropic/claude-haiku-5-5",
+        "verifier": "anthropic/claude-sonnet-5-5",
+        "judge": "anthropic/claude-haiku-5-5",
+        "fix": "anthropic/claude-sonnet-5-5"
+      },
+      "overall": {
+        "cases": 407,
+        "errors": 0,
+        "bugs": 305,
+        "posted": 295,
+        "tp": 228,
+        "fp": 67,
+        "fn": 77,
+        "precision": 0.7729,
+        "recall": 0.7475,
+        "f1": 0.76,
+        "clean_prs": 102,
+        "fpr_clean_prs": 0.1471,
+        "false_discovery": 0.2271,
+        "line_grounding": 1.0,
+        "evidence_grounding": 0.6407,
+        "latency_ms_p50": 12655.9,
+        "latency_ms_p95": 20424.7,
+        "cost_usd_per_review": 0.00118,
+        "cost_usd_total": 0.48126,
+        "cost_usd_per_true_bug": 0.00211,
+        "tokens_per_review": 4207,
+        "targets": {
+          "f1": {
+            "value": 0.76,
+            "target": ">= 0.75",
+            "met": true
+          },
+          "fpr_clean_prs": {
+            "value": 0.1471,
+            "target": "<= 0.15",
+            "met": true
+          },
+          "line_grounding": {
+            "value": 1.0,
+            "target": ">= 0.98",
+            "met": true
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 240,
+          "errors": 0,
+          "bugs": 179,
+          "posted": 180,
+          "tp": 139,
+          "fp": 41,
+          "fn": 40,
+          "precision": 0.7722,
+          "recall": 0.7765,
+          "f1": 0.7743,
+          "clean_prs": 61,
+          "fpr_clean_prs": 0.2131,
+          "false_discovery": 0.2278,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.6,
+          "latency_ms_p50": 12656.8,
+          "latency_ms_p95": 20284.5,
+          "cost_usd_per_review": 0.00121,
+          "cost_usd_total": 0.29048,
+          "cost_usd_per_true_bug": 0.00209,
+          "tokens_per_review": 4284,
+          "targets": {
+            "f1": {
+              "value": 0.7743,
+              "target": ">= 0.75",
+              "met": true
+            },
+            "fpr_clean_prs": {
+              "value": 0.2131,
+              "target": "<= 0.15",
+              "met": false
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        },
+        "tuning": {
+          "cases": 167,
+          "errors": 0,
+          "bugs": 126,
+          "posted": 115,
+          "tp": 89,
+          "fp": 26,
+          "fn": 37,
+          "precision": 0.7739,
+          "recall": 0.7063,
+          "f1": 0.7386,
+          "clean_prs": 41,
+          "fpr_clean_prs": 0.0488,
+          "false_discovery": 0.2261,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.7043,
+          "latency_ms_p50": 12466.5,
+          "latency_ms_p95": 20450.0,
+          "cost_usd_per_review": 0.00114,
+          "cost_usd_total": 0.19078,
+          "cost_usd_per_true_bug": 0.00214,
+          "tokens_per_review": 4097,
+          "targets": {
+            "f1": {
+              "value": 0.7386,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.0488,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 144,
+          "caught": 116,
+          "recall": 0.8056
+        },
+        "logic": {
+          "bugs": 140,
+          "caught": 99,
+          "recall": 0.7071
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 13,
+          "recall": 0.619
+        }
+      },
+      "cost_by_stage": {
+        "reviewer": {
+          "calls": 407,
+          "prompt_tokens": 937148,
+          "completion_tokens": 775115,
+          "cost_usd": 0.48127,
+          "share": 1.0
+        }
+      },
+      "by_agent": {
+        "reviewer": {
+          "posted": 295,
+          "tp": 228,
+          "fp": 67,
+          "precision": 0.7729
+        }
+      },
+      "start_line": {
+        "tp": 226,
+        "posted": 295,
+        "bugs": 305,
+        "precision": 0.7661016949152543,
+        "recall": 0.740983606557377,
+        "f1": 0.7533333333333334
+      },
+      "variant": "single Haiku",
+      "ci": {
+        "precision": [
+          0.7310344827586207,
+          0.8181818181818182
+        ],
+        "recall": [
+          0.6993243243243243,
+          0.7940199335548173
+        ],
+        "f1": [
+          0.7243066884176182,
+          0.7940199335548173
+        ],
+        "fpr_clean_prs": [
+          0.07920792079207921,
+          0.22123893805309736
+        ]
+      },
+      "by_class": {
+        "security": {
+          "bugs": 144,
+          "caught": 116,
+          "recall": 0.8055555555555556
+        },
+        "logic": {
+          "bugs": 83,
+          "caught": 60,
+          "recall": 0.7228915662650602
+        },
+        "concurrency": {
+          "bugs": 11,
+          "caught": 5,
+          "recall": 0.45454545454545453
+        },
+        "resource": {
+          "bugs": 28,
+          "caught": 21,
+          "recall": 0.75
+        },
+        "error-handling": {
+          "bugs": 18,
+          "caught": 13,
+          "recall": 0.7222222222222222
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 13,
+          "recall": 0.6190476190476191
+        }
+      },
+      "by_lang2": {
+        "go": {
+          "cases": 62,
+          "bugs": 50,
+          "caught": 41,
+          "posted": 53,
+          "precision": 0.7735849056603774,
+          "recall": 0.82,
+          "f1": 0.796116504854369,
+          "clean_prs": 12,
+          "flagged": 1,
+          "fpr_clean_prs": 0.08333333333333333
+        },
+        "java": {
+          "cases": 60,
+          "bugs": 48,
+          "caught": 36,
+          "posted": 46,
+          "precision": 0.782608695652174,
+          "recall": 0.75,
+          "f1": 0.7659574468085107,
+          "clean_prs": 12,
+          "flagged": 3,
+          "fpr_clean_prs": 0.25
+        },
+        "javascript": {
+          "cases": 64,
+          "bugs": 46,
+          "caught": 29,
+          "posted": 36,
+          "precision": 0.8055555555555556,
+          "recall": 0.6304347826086957,
+          "f1": 0.7073170731707318,
+          "clean_prs": 18,
+          "flagged": 2,
+          "fpr_clean_prs": 0.1111111111111111
+        },
+        "php": {
+          "cases": 57,
+          "bugs": 45,
+          "caught": 37,
+          "posted": 47,
+          "precision": 0.7872340425531915,
+          "recall": 0.8222222222222222,
+          "f1": 0.8043478260869565,
+          "clean_prs": 12,
+          "flagged": 1,
+          "fpr_clean_prs": 0.08333333333333333
+        },
+        "python": {
+          "cases": 73,
+          "bugs": 50,
+          "caught": 42,
+          "posted": 52,
+          "precision": 0.8076923076923077,
+          "recall": 0.84,
+          "f1": 0.8235294117647058,
+          "clean_prs": 23,
+          "flagged": 5,
+          "fpr_clean_prs": 0.21739130434782608
+        },
+        "ruby": {
+          "cases": 50,
+          "bugs": 39,
+          "caught": 33,
+          "posted": 47,
+          "precision": 0.7021276595744681,
+          "recall": 0.8461538461538461,
+          "f1": 0.7674418604651163,
+          "clean_prs": 11,
+          "flagged": 1,
+          "fpr_clean_prs": 0.09090909090909091
+        },
+        "typescript": {
+          "cases": 41,
+          "bugs": 27,
+          "caught": 10,
+          "posted": 14,
+          "precision": 0.7142857142857143,
+          "recall": 0.37037037037037035,
+          "f1": 0.4878048780487805,
+          "clean_prs": 14,
+          "flagged": 2,
+          "fpr_clean_prs": 0.14285714285714285
+        }
+      },
+      "by_diff": {
+        "1-5 lines": {
+          "cases": 118,
+          "bugs": 109,
+          "caught": 81,
+          "posted": 86,
+          "precision": 0.9418604651162791,
+          "recall": 0.7431192660550459,
+          "f1": 0.8307692307692306,
+          "clean_prs": 9,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "16-40": {
+          "cases": 111,
+          "bugs": 78,
+          "caught": 59,
+          "posted": 91,
+          "precision": 0.6483516483516484,
+          "recall": 0.7564102564102564,
+          "f1": 0.6982248520710059,
+          "clean_prs": 33,
+          "flagged": 7,
+          "fpr_clean_prs": 0.21212121212121213
+        },
+        "41+": {
+          "cases": 16,
+          "bugs": 8,
+          "caught": 6,
+          "posted": 13,
+          "precision": 0.46153846153846156,
+          "recall": 0.75,
+          "f1": 0.5714285714285714,
+          "clean_prs": 8,
+          "flagged": 2,
+          "fpr_clean_prs": 0.25
+        },
+        "6-15": {
+          "cases": 162,
+          "bugs": 110,
+          "caught": 82,
+          "posted": 105,
+          "precision": 0.780952380952381,
+          "recall": 0.7454545454545455,
+          "f1": 0.7627906976744186,
+          "clean_prs": 52,
+          "flagged": 6,
+          "fpr_clean_prs": 0.11538461538461539
+        }
+      },
+      "by_size": {
+        "10k-50k": {
+          "cases": 159,
+          "bugs": 99,
+          "caught": 68,
+          "posted": 98,
+          "precision": 0.6938775510204082,
+          "recall": 0.6868686868686869,
+          "f1": 0.6903553299492386,
+          "clean_prs": 60,
+          "flagged": 11,
+          "fpr_clean_prs": 0.18333333333333332
+        },
+        "1k-10k": {
+          "cases": 103,
+          "bugs": 90,
+          "caught": 74,
+          "posted": 91,
+          "precision": 0.8131868131868132,
+          "recall": 0.8222222222222222,
+          "f1": 0.8176795580110496,
+          "clean_prs": 13,
+          "flagged": 1,
+          "fpr_clean_prs": 0.07692307692307693
+        },
+        "50k+": {
+          "cases": 82,
+          "bugs": 53,
+          "caught": 37,
+          "posted": 41,
+          "precision": 0.9024390243902439,
+          "recall": 0.6981132075471698,
+          "f1": 0.7872340425531914,
+          "clean_prs": 29,
+          "flagged": 3,
+          "fpr_clean_prs": 0.10344827586206896
+        },
+        "<1k stars": {
+          "cases": 63,
+          "bugs": 63,
+          "caught": 49,
+          "posted": 65,
+          "precision": 0.7538461538461538,
+          "recall": 0.7777777777777778,
+          "f1": 0.7656250000000001,
+          "clean_prs": 0,
+          "flagged": 0,
+          "fpr_clean_prs": null
+        }
+      },
+      "by_origin": {
+        "new in v2": {
+          "cases": 320,
+          "bugs": 245,
+          "caught": 182,
+          "posted": 241,
+          "precision": 0.7551867219917012,
+          "recall": 0.7428571428571429,
+          "f1": 0.7489711934156379,
+          "clean_prs": 75,
+          "flagged": 12,
+          "fpr_clean_prs": 0.16
+        },
+        "real_v1 subset": {
+          "cases": 87,
+          "bugs": 60,
+          "caught": 46,
+          "posted": 54,
+          "precision": 0.8518518518518519,
+          "recall": 0.7666666666666667,
+          "f1": 0.8070175438596491,
+          "clean_prs": 27,
+          "flagged": 3,
+          "fpr_clean_prs": 0.1111111111111111
+        }
+      },
+      "judged": {
+        "caught_by_location": 228,
+        "caught_with_reason": 186,
+        "recall": 0.6098360655737705,
+        "precision": 0.6305084745762712,
+        "f1": 0.62
+      }
+    },
+    {
+      "label": "single Haiku r2",
+      "config": "single",
+      "what": "repeat of single Haiku",
+      "json": "eval/results/real_v2/runs/v-single-haiku-r2.json",
+      "model": "anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5",
+      "routing": {
+        "reviewer": "anthropic/claude-haiku-5-5",
+        "triage": "anthropic/claude-haiku-5-5",
+        "security": "anthropic/claude-sonnet-5-5",
+        "logic": "anthropic/claude-haiku-5-5",
+        "quality": "anthropic/claude-haiku-5-5",
+        "verifier": "anthropic/claude-sonnet-5-5",
+        "judge": "anthropic/claude-haiku-5-5",
+        "fix": "anthropic/claude-sonnet-5-5"
+      },
+      "overall": {
+        "cases": 407,
+        "errors": 0,
+        "bugs": 305,
+        "posted": 295,
+        "tp": 224,
+        "fp": 71,
+        "fn": 81,
+        "precision": 0.7593,
+        "recall": 0.7344,
+        "f1": 0.7466,
+        "clean_prs": 102,
+        "fpr_clean_prs": 0.1275,
+        "false_discovery": 0.2407,
+        "line_grounding": 1.0,
+        "evidence_grounding": 0.5695,
+        "latency_ms_p50": 12657.2,
+        "latency_ms_p95": 22428.6,
+        "cost_usd_per_review": 0.00124,
+        "cost_usd_total": 0.50454,
+        "cost_usd_per_true_bug": 0.00225,
+        "tokens_per_review": 4383,
+        "targets": {
+          "f1": {
+            "value": 0.7466,
+            "target": ">= 0.75",
+            "met": false
+          },
+          "fpr_clean_prs": {
+            "value": 0.1275,
+            "target": "<= 0.15",
+            "met": true
+          },
+          "line_grounding": {
+            "value": 1.0,
+            "target": ">= 0.98",
+            "met": true
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 240,
+          "errors": 0,
+          "bugs": 179,
+          "posted": 175,
+          "tp": 134,
+          "fp": 41,
+          "fn": 45,
+          "precision": 0.7657,
+          "recall": 0.7486,
+          "f1": 0.7571,
+          "clean_prs": 61,
+          "fpr_clean_prs": 0.1803,
+          "false_discovery": 0.2343,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.5771,
+          "latency_ms_p50": 12594.2,
+          "latency_ms_p95": 22498.8,
+          "cost_usd_per_review": 0.00126,
+          "cost_usd_total": 0.30185,
+          "cost_usd_per_true_bug": 0.00225,
+          "tokens_per_review": 4437,
+          "targets": {
+            "f1": {
+              "value": 0.7571,
+              "target": ">= 0.75",
+              "met": true
+            },
+            "fpr_clean_prs": {
+              "value": 0.1803,
+              "target": "<= 0.15",
+              "met": false
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        },
+        "tuning": {
+          "cases": 167,
+          "errors": 0,
+          "bugs": 126,
+          "posted": 120,
+          "tp": 90,
+          "fp": 30,
+          "fn": 36,
+          "precision": 0.75,
+          "recall": 0.7143,
+          "f1": 0.7317,
+          "clean_prs": 41,
+          "fpr_clean_prs": 0.0488,
+          "false_discovery": 0.25,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.5583,
+          "latency_ms_p50": 12814.1,
+          "latency_ms_p95": 22047.3,
+          "cost_usd_per_review": 0.00121,
+          "cost_usd_total": 0.2027,
+          "cost_usd_per_true_bug": 0.00225,
+          "tokens_per_review": 4306,
+          "targets": {
+            "f1": {
+              "value": 0.7317,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.0488,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 144,
+          "caught": 107,
+          "recall": 0.7431
+        },
+        "logic": {
+          "bugs": 140,
+          "caught": 104,
+          "recall": 0.7429
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 13,
+          "recall": 0.619
+        }
+      },
+      "cost_by_stage": {
+        "reviewer": {
+          "calls": 407,
+          "prompt_tokens": 968671,
+          "completion_tokens": 815339,
+          "cost_usd": 0.50454,
+          "share": 1.0
+        }
+      },
+      "by_agent": {
+        "reviewer": {
+          "posted": 295,
+          "tp": 224,
+          "fp": 71,
+          "precision": 0.7593
+        }
+      },
+      "start_line": {
+        "tp": 220,
+        "posted": 295,
+        "bugs": 305,
+        "precision": 0.7457627118644068,
+        "recall": 0.7213114754098361,
+        "f1": 0.7333333333333334
+      },
+      "variant": "single Haiku",
+      "ci": {
+        "precision": [
+          0.7142857142857143,
+          0.8049645390070922
+        ],
+        "recall": [
+          0.6855345911949685,
+          0.7815699658703071
+        ],
+        "f1": [
+          0.7114093959731544,
+          0.7804054054054054
+        ],
+        "fpr_clean_prs": [
+          0.06422018348623854,
+          0.19801980198019803
+        ]
+      },
+      "by_class": {
+        "security": {
+          "bugs": 144,
+          "caught": 107,
+          "recall": 0.7430555555555556
+        },
+        "logic": {
+          "bugs": 83,
+          "caught": 60,
+          "recall": 0.7228915662650602
+        },
+        "concurrency": {
+          "bugs": 11,
+          "caught": 8,
+          "recall": 0.7272727272727273
+        },
+        "resource": {
+          "bugs": 28,
+          "caught": 22,
+          "recall": 0.7857142857142857
+        },
+        "error-handling": {
+          "bugs": 18,
+          "caught": 14,
+          "recall": 0.7777777777777778
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 13,
+          "recall": 0.6190476190476191
+        }
+      },
+      "by_lang2": {
+        "go": {
+          "cases": 62,
+          "bugs": 50,
+          "caught": 40,
+          "posted": 51,
+          "precision": 0.7843137254901961,
+          "recall": 0.8,
+          "f1": 0.792079207920792,
+          "clean_prs": 12,
+          "flagged": 1,
+          "fpr_clean_prs": 0.08333333333333333
+        },
+        "java": {
+          "cases": 60,
+          "bugs": 48,
+          "caught": 35,
+          "posted": 49,
+          "precision": 0.7142857142857143,
+          "recall": 0.7291666666666666,
+          "f1": 0.7216494845360826,
+          "clean_prs": 12,
+          "flagged": 3,
+          "fpr_clean_prs": 0.25
+        },
+        "javascript": {
+          "cases": 64,
+          "bugs": 46,
+          "caught": 30,
+          "posted": 37,
+          "precision": 0.8108108108108109,
+          "recall": 0.6521739130434783,
+          "f1": 0.7228915662650603,
+          "clean_prs": 18,
+          "flagged": 2,
+          "fpr_clean_prs": 0.1111111111111111
+        },
+        "php": {
+          "cases": 57,
+          "bugs": 45,
+          "caught": 38,
+          "posted": 52,
+          "precision": 0.7307692307692307,
+          "recall": 0.8444444444444444,
+          "f1": 0.7835051546391751,
+          "clean_prs": 12,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "python": {
+          "cases": 73,
+          "bugs": 50,
+          "caught": 39,
+          "posted": 51,
+          "precision": 0.7647058823529411,
+          "recall": 0.78,
+          "f1": 0.7722772277227723,
+          "clean_prs": 23,
+          "flagged": 5,
+          "fpr_clean_prs": 0.21739130434782608
+        },
+        "ruby": {
+          "cases": 50,
+          "bugs": 39,
+          "caught": 31,
+          "posted": 43,
+          "precision": 0.7209302325581395,
+          "recall": 0.7948717948717948,
+          "f1": 0.7560975609756098,
+          "clean_prs": 11,
+          "flagged": 1,
+          "fpr_clean_prs": 0.09090909090909091
+        },
+        "typescript": {
+          "cases": 41,
+          "bugs": 27,
+          "caught": 11,
+          "posted": 12,
+          "precision": 0.9166666666666666,
+          "recall": 0.4074074074074074,
+          "f1": 0.5641025641025641,
+          "clean_prs": 14,
+          "flagged": 1,
+          "fpr_clean_prs": 0.07142857142857142
+        }
+      },
+      "by_diff": {
+        "1-5 lines": {
+          "cases": 118,
+          "bugs": 109,
+          "caught": 79,
+          "posted": 84,
+          "precision": 0.9404761904761905,
+          "recall": 0.7247706422018348,
+          "f1": 0.8186528497409326,
+          "clean_prs": 9,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "16-40": {
+          "cases": 111,
+          "bugs": 78,
+          "caught": 56,
+          "posted": 97,
+          "precision": 0.5773195876288659,
+          "recall": 0.717948717948718,
+          "f1": 0.64,
+          "clean_prs": 33,
+          "flagged": 5,
+          "fpr_clean_prs": 0.15151515151515152
+        },
+        "41+": {
+          "cases": 16,
+          "bugs": 8,
+          "caught": 5,
+          "posted": 9,
+          "precision": 0.5555555555555556,
+          "recall": 0.625,
+          "f1": 0.5882352941176471,
+          "clean_prs": 8,
+          "flagged": 2,
+          "fpr_clean_prs": 0.25
+        },
+        "6-15": {
+          "cases": 162,
+          "bugs": 110,
+          "caught": 84,
+          "posted": 105,
+          "precision": 0.8,
+          "recall": 0.7636363636363637,
+          "f1": 0.7813953488372093,
+          "clean_prs": 52,
+          "flagged": 6,
+          "fpr_clean_prs": 0.11538461538461539
+        }
+      },
+      "by_size": {
+        "10k-50k": {
+          "cases": 159,
+          "bugs": 99,
+          "caught": 65,
+          "posted": 90,
+          "precision": 0.7222222222222222,
+          "recall": 0.6565656565656566,
+          "f1": 0.6878306878306878,
+          "clean_prs": 60,
+          "flagged": 9,
+          "fpr_clean_prs": 0.15
+        },
+        "1k-10k": {
+          "cases": 103,
+          "bugs": 90,
+          "caught": 73,
+          "posted": 93,
+          "precision": 0.7849462365591398,
+          "recall": 0.8111111111111111,
+          "f1": 0.7978142076502732,
+          "clean_prs": 13,
+          "flagged": 1,
+          "fpr_clean_prs": 0.07692307692307693
+        },
+        "50k+": {
+          "cases": 82,
+          "bugs": 53,
+          "caught": 40,
+          "posted": 47,
+          "precision": 0.851063829787234,
+          "recall": 0.7547169811320755,
+          "f1": 0.8,
+          "clean_prs": 29,
+          "flagged": 3,
+          "fpr_clean_prs": 0.10344827586206896
+        },
+        "<1k stars": {
+          "cases": 63,
+          "bugs": 63,
+          "caught": 46,
+          "posted": 65,
+          "precision": 0.7076923076923077,
+          "recall": 0.7301587301587301,
+          "f1": 0.7187500000000001,
+          "clean_prs": 0,
+          "flagged": 0,
+          "fpr_clean_prs": null
+        }
+      },
+      "by_origin": {
+        "new in v2": {
+          "cases": 320,
+          "bugs": 245,
+          "caught": 184,
+          "posted": 247,
+          "precision": 0.7449392712550608,
+          "recall": 0.7510204081632653,
+          "f1": 0.7479674796747968,
+          "clean_prs": 75,
+          "flagged": 10,
+          "fpr_clean_prs": 0.13333333333333333
+        },
+        "real_v1 subset": {
+          "cases": 87,
+          "bugs": 60,
+          "caught": 40,
+          "posted": 48,
+          "precision": 0.8333333333333334,
+          "recall": 0.6666666666666666,
+          "f1": 0.7407407407407408,
+          "clean_prs": 27,
+          "flagged": 3,
+          "fpr_clean_prs": 0.1111111111111111
+        }
+      },
+      "judged": {
+        "caught_by_location": 224,
+        "caught_with_reason": 180,
+        "recall": 0.5901639344262295,
+        "precision": 0.6101694915254238,
+        "f1": 0.6000000000000001
+      }
+    },
+    {
+      "label": "multi",
+      "config": "multi",
+      "what": "triage, specialists, verifier, judge; security + verifier on Sonnet, rest Haiku (current default routing)",
+      "json": "eval/results/real_v2/runs/base-multi.json",
+      "model": "anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5",
+      "routing": {
+        "reviewer": "anthropic/claude-sonnet-5-5",
+        "triage": "anthropic/claude-haiku-5-5",
+        "security": "anthropic/claude-sonnet-5-5",
+        "logic": "anthropic/claude-haiku-5-5",
+        "quality": "anthropic/claude-haiku-5-5",
+        "verifier": "anthropic/claude-sonnet-5-5",
+        "judge": "anthropic/claude-haiku-5-5",
+        "fix": "anthropic/claude-sonnet-5-5"
+      },
+      "overall": {
+        "cases": 407,
+        "errors": 0,
+        "bugs": 305,
+        "posted": 305,
+        "tp": 242,
+        "fp": 63,
+        "fn": 63,
+        "precision": 0.7934,
+        "recall": 0.7934,
+        "f1": 0.7934,
+        "clean_prs": 102,
+        "fpr_clean_prs": 0.1275,
+        "false_discovery": 0.2066,
+        "line_grounding": 1.0,
+        "evidence_grounding": 0.4623,
+        "latency_ms_p50": 21280.5,
+        "latency_ms_p95": 31788.3,
+        "cost_usd_per_review": 0.01367,
+        "cost_usd_total": 5.56351,
+        "cost_usd_per_true_bug": 0.02299,
+        "tokens_per_review": 11578,
+        "targets": {
+          "f1": {
+            "value": 0.7934,
+            "target": ">= 0.75",
+            "met": true
+          },
+          "fpr_clean_prs": {
+            "value": 0.1275,
+            "target": "<= 0.15",
+            "met": true
+          },
+          "line_grounding": {
+            "value": 1.0,
+            "target": ">= 0.98",
+            "met": true
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 240,
+          "errors": 0,
+          "bugs": 179,
+          "posted": 184,
+          "tp": 147,
+          "fp": 37,
+          "fn": 32,
+          "precision": 0.7989,
+          "recall": 0.8212,
+          "f1": 0.8099,
+          "clean_prs": 61,
+          "fpr_clean_prs": 0.1475,
+          "false_discovery": 0.2011,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.4837,
+          "latency_ms_p50": 21635.1,
+          "latency_ms_p95": 31603.4,
+          "cost_usd_per_review": 0.014,
+          "cost_usd_total": 3.35942,
+          "cost_usd_per_true_bug": 0.02285,
+          "tokens_per_review": 11850,
+          "targets": {
+            "f1": {
+              "value": 0.8099,
+              "target": ">= 0.75",
+              "met": true
+            },
+            "fpr_clean_prs": {
+              "value": 0.1475,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        },
+        "tuning": {
+          "cases": 167,
+          "errors": 0,
+          "bugs": 126,
+          "posted": 121,
+          "tp": 95,
+          "fp": 26,
+          "fn": 31,
+          "precision": 0.7851,
+          "recall": 0.754,
+          "f1": 0.7692,
+          "clean_prs": 41,
+          "fpr_clean_prs": 0.0976,
+          "false_discovery": 0.2149,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.4298,
+          "latency_ms_p50": 20637.5,
+          "latency_ms_p95": 31808.9,
+          "cost_usd_per_review": 0.0132,
+          "cost_usd_total": 2.20409,
+          "cost_usd_per_true_bug": 0.0232,
+          "tokens_per_review": 11188,
+          "targets": {
+            "f1": {
+              "value": 0.7692,
+              "target": ">= 0.75",
+              "met": true
+            },
+            "fpr_clean_prs": {
+              "value": 0.0976,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 144,
+          "caught": 123,
+          "recall": 0.8542
+        },
+        "logic": {
+          "bugs": 140,
+          "caught": 104,
+          "recall": 0.7429
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 15,
+          "recall": 0.7143
+        }
+      },
+      "cost_by_stage": {
+        "judge": {
+          "calls": 262,
+          "prompt_tokens": 454602,
+          "completion_tokens": 131281,
+          "cost_usd": 0.1111,
+          "share": 0.02
+        },
+        "specialist:concurrency": {
+          "calls": 32,
+          "prompt_tokens": 63693,
+          "completion_tokens": 39220,
+          "cost_usd": 0.02598,
+          "share": 0.0047
+        },
+        "specialist:correctness": {
+          "calls": 407,
+          "prompt_tokens": 787679,
+          "completion_tokens": 507420,
+          "cost_usd": 0.33248,
+          "share": 0.0598
+        },
+        "specialist:performance": {
+          "calls": 11,
+          "prompt_tokens": 21935,
+          "completion_tokens": 10637,
+          "cost_usd": 0.00751,
+          "share": 0.0013
+        },
+        "specialist:security": {
+          "calls": 232,
+          "prompt_tokens": 461123,
+          "completion_tokens": 158429,
+          "cost_usd": 2.50654,
+          "share": 0.4505
+        },
+        "specialist:tests": {
+          "calls": 273,
+          "prompt_tokens": 537073,
+          "completion_tokens": 285910,
+          "cost_usd": 0.19666,
+          "share": 0.0353
+        },
+        "triage": {
+          "calls": 407,
+          "prompt_tokens": 503671,
+          "completion_tokens": 86654,
+          "cost_usd": 0.09369,
+          "share": 0.0168
+        },
+        "verifier": {
+          "calls": 262,
+          "prompt_tokens": 542571,
+          "completion_tokens": 120440,
+          "cost_usd": 2.28954,
+          "share": 0.4115
+        }
+      },
+      "by_agent": {
+        "specialist:concurrency": {
+          "posted": 3,
+          "tp": 2,
+          "fp": 1,
+          "precision": 0.6667
+        },
+        "specialist:correctness": {
+          "posted": 140,
+          "tp": 103,
+          "fp": 37,
+          "precision": 0.7357
+        },
+        "specialist:performance": {
+          "posted": 5,
+          "tp": 3,
+          "fp": 2,
+          "precision": 0.6
+        },
+        "specialist:security": {
+          "posted": 141,
+          "tp": 124,
+          "fp": 17,
+          "precision": 0.8794
+        },
+        "specialist:tests": {
+          "posted": 16,
+          "tp": 10,
+          "fp": 6,
+          "precision": 0.625
+        }
+      },
+      "start_line": {
+        "tp": 231,
+        "posted": 305,
+        "bugs": 305,
+        "precision": 0.7573770491803279,
+        "recall": 0.7573770491803279,
+        "f1": 0.7573770491803279
+      },
+      "variant": "multi",
+      "ci": {
+        "precision": [
+          0.7550335570469798,
+          0.8356643356643356
+        ],
+        "recall": [
+          0.7483443708609272,
+          0.8361204013377926
+        ],
+        "f1": [
+          0.7617504051863857,
+          0.8263069139966273
+        ],
+        "fpr_clean_prs": [
+          0.06422018348623854,
+          0.19
+        ]
+      },
+      "by_class": {
+        "security": {
+          "bugs": 144,
+          "caught": 123,
+          "recall": 0.8541666666666666
+        },
+        "logic": {
+          "bugs": 83,
+          "caught": 57,
+          "recall": 0.6867469879518072
+        },
+        "concurrency": {
+          "bugs": 11,
+          "caught": 9,
+          "recall": 0.8181818181818182
+        },
+        "resource": {
+          "bugs": 28,
+          "caught": 25,
+          "recall": 0.8928571428571429
+        },
+        "error-handling": {
+          "bugs": 18,
+          "caught": 13,
+          "recall": 0.7222222222222222
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 15,
+          "recall": 0.7142857142857143
+        }
+      },
+      "by_lang2": {
+        "go": {
+          "cases": 62,
+          "bugs": 50,
+          "caught": 43,
+          "posted": 53,
+          "precision": 0.8113207547169812,
+          "recall": 0.86,
+          "f1": 0.8349514563106797,
+          "clean_prs": 12,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "java": {
+          "cases": 60,
+          "bugs": 48,
+          "caught": 41,
+          "posted": 50,
+          "precision": 0.82,
+          "recall": 0.8541666666666666,
+          "f1": 0.836734693877551,
+          "clean_prs": 12,
+          "flagged": 1,
+          "fpr_clean_prs": 0.08333333333333333
+        },
+        "javascript": {
+          "cases": 64,
+          "bugs": 46,
+          "caught": 31,
+          "posted": 36,
+          "precision": 0.8611111111111112,
+          "recall": 0.6739130434782609,
+          "f1": 0.7560975609756099,
+          "clean_prs": 18,
+          "flagged": 2,
+          "fpr_clean_prs": 0.1111111111111111
+        },
+        "php": {
+          "cases": 57,
+          "bugs": 45,
+          "caught": 38,
+          "posted": 49,
+          "precision": 0.7755102040816326,
+          "recall": 0.8444444444444444,
+          "f1": 0.8085106382978723,
+          "clean_prs": 12,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "python": {
+          "cases": 73,
+          "bugs": 50,
+          "caught": 39,
+          "posted": 52,
+          "precision": 0.75,
+          "recall": 0.78,
+          "f1": 0.7647058823529411,
+          "clean_prs": 23,
+          "flagged": 5,
+          "fpr_clean_prs": 0.21739130434782608
+        },
+        "ruby": {
+          "cases": 50,
+          "bugs": 39,
+          "caught": 34,
+          "posted": 45,
+          "precision": 0.7555555555555555,
+          "recall": 0.8717948717948718,
+          "f1": 0.8095238095238095,
+          "clean_prs": 11,
+          "flagged": 2,
+          "fpr_clean_prs": 0.18181818181818182
+        },
+        "typescript": {
+          "cases": 41,
+          "bugs": 27,
+          "caught": 16,
+          "posted": 20,
+          "precision": 0.8,
+          "recall": 0.5925925925925926,
+          "f1": 0.6808510638297872,
+          "clean_prs": 14,
+          "flagged": 3,
+          "fpr_clean_prs": 0.21428571428571427
+        }
+      },
+      "by_diff": {
+        "1-5 lines": {
+          "cases": 118,
+          "bugs": 109,
+          "caught": 83,
+          "posted": 90,
+          "precision": 0.9222222222222223,
+          "recall": 0.7614678899082569,
+          "f1": 0.834170854271357,
+          "clean_prs": 9,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "16-40": {
+          "cases": 111,
+          "bugs": 78,
+          "caught": 64,
+          "posted": 96,
+          "precision": 0.6666666666666666,
+          "recall": 0.8205128205128205,
+          "f1": 0.7356321839080459,
+          "clean_prs": 33,
+          "flagged": 6,
+          "fpr_clean_prs": 0.18181818181818182
+        },
+        "41+": {
+          "cases": 16,
+          "bugs": 8,
+          "caught": 5,
+          "posted": 8,
+          "precision": 0.625,
+          "recall": 0.625,
+          "f1": 0.625,
+          "clean_prs": 8,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "6-15": {
+          "cases": 162,
+          "bugs": 110,
+          "caught": 90,
+          "posted": 111,
+          "precision": 0.8108108108108109,
+          "recall": 0.8181818181818182,
+          "f1": 0.8144796380090498,
+          "clean_prs": 52,
+          "flagged": 7,
+          "fpr_clean_prs": 0.1346153846153846
+        }
+      },
+      "by_size": {
+        "10k-50k": {
+          "cases": 159,
+          "bugs": 99,
+          "caught": 76,
+          "posted": 96,
+          "precision": 0.7916666666666666,
+          "recall": 0.7676767676767676,
+          "f1": 0.7794871794871795,
+          "clean_prs": 60,
+          "flagged": 5,
+          "fpr_clean_prs": 0.08333333333333333
+        },
+        "1k-10k": {
+          "cases": 103,
+          "bugs": 90,
+          "caught": 76,
+          "posted": 98,
+          "precision": 0.7755102040816326,
+          "recall": 0.8444444444444444,
+          "f1": 0.8085106382978723,
+          "clean_prs": 13,
+          "flagged": 4,
+          "fpr_clean_prs": 0.3076923076923077
+        },
+        "50k+": {
+          "cases": 82,
+          "bugs": 53,
+          "caught": 37,
+          "posted": 42,
+          "precision": 0.8809523809523809,
+          "recall": 0.6981132075471698,
+          "f1": 0.7789473684210525,
+          "clean_prs": 29,
+          "flagged": 4,
+          "fpr_clean_prs": 0.13793103448275862
+        },
+        "<1k stars": {
+          "cases": 63,
+          "bugs": 63,
+          "caught": 53,
+          "posted": 69,
+          "precision": 0.7681159420289855,
+          "recall": 0.8412698412698413,
+          "f1": 0.8030303030303031,
+          "clean_prs": 0,
+          "flagged": 0,
+          "fpr_clean_prs": null
+        }
+      },
+      "by_origin": {
+        "new in v2": {
+          "cases": 320,
+          "bugs": 245,
+          "caught": 196,
+          "posted": 253,
+          "precision": 0.7747035573122529,
+          "recall": 0.8,
+          "f1": 0.78714859437751,
+          "clean_prs": 75,
+          "flagged": 10,
+          "fpr_clean_prs": 0.13333333333333333
+        },
+        "real_v1 subset": {
+          "cases": 87,
+          "bugs": 60,
+          "caught": 46,
+          "posted": 52,
+          "precision": 0.8846153846153846,
+          "recall": 0.7666666666666667,
+          "f1": 0.8214285714285715,
+          "clean_prs": 27,
+          "flagged": 3,
+          "fpr_clean_prs": 0.1111111111111111
+        }
+      },
+      "judged": {
+        "caught_by_location": 242,
+        "caught_with_reason": 194,
+        "recall": 0.6360655737704918,
+        "precision": 0.6360655737704918,
+        "f1": 0.6360655737704918
+      }
+    },
+    {
+      "label": "multi all-Haiku",
+      "config": "multi",
+      "what": "multi with every agent on Haiku",
+      "json": "eval/results/real_v2/runs/v-multi-haiku.json",
+      "model": "anthropic/claude-haiku-5-5, anthropic/claude-sonnet-5-5",
+      "routing": {
+        "reviewer": "anthropic/claude-sonnet-5-5",
+        "triage": "anthropic/claude-haiku-5-5",
+        "security": "anthropic/claude-haiku-5-5",
+        "logic": "anthropic/claude-haiku-5-5",
+        "quality": "anthropic/claude-haiku-5-5",
+        "verifier": "anthropic/claude-haiku-5-5",
+        "judge": "anthropic/claude-haiku-5-5",
+        "fix": "anthropic/claude-sonnet-5-5"
+      },
+      "overall": {
+        "cases": 407,
+        "errors": 0,
+        "bugs": 305,
+        "posted": 283,
+        "tp": 225,
+        "fp": 58,
+        "fn": 80,
+        "precision": 0.7951,
+        "recall": 0.7377,
+        "f1": 0.7653,
+        "clean_prs": 102,
+        "fpr_clean_prs": 0.1373,
+        "false_discovery": 0.2049,
+        "line_grounding": 1.0,
+        "evidence_grounding": 0.3852,
+        "latency_ms_p50": 22320.8,
+        "latency_ms_p95": 34577.5,
+        "cost_usd_per_review": 0.00292,
+        "cost_usd_total": 1.18827,
+        "cost_usd_per_true_bug": 0.00528,
+        "tokens_per_review": 12339,
+        "targets": {
+          "f1": {
+            "value": 0.7653,
+            "target": ">= 0.75",
+            "met": true
+          },
+          "fpr_clean_prs": {
+            "value": 0.1373,
+            "target": "<= 0.15",
+            "met": true
+          },
+          "line_grounding": {
+            "value": 1.0,
+            "target": ">= 0.98",
+            "met": true
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 240,
+          "errors": 0,
+          "bugs": 179,
+          "posted": 165,
+          "tp": 131,
+          "fp": 34,
+          "fn": 48,
+          "precision": 0.7939,
+          "recall": 0.7318,
+          "f1": 0.7616,
+          "clean_prs": 61,
+          "fpr_clean_prs": 0.1639,
+          "false_discovery": 0.2061,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.3697,
+          "latency_ms_p50": 22455.8,
+          "latency_ms_p95": 33711.6,
+          "cost_usd_per_review": 0.00296,
+          "cost_usd_total": 0.71034,
+          "cost_usd_per_true_bug": 0.00542,
+          "tokens_per_review": 12468,
+          "targets": {
+            "f1": {
+              "value": 0.7616,
+              "target": ">= 0.75",
+              "met": true
+            },
+            "fpr_clean_prs": {
+              "value": 0.1639,
+              "target": "<= 0.15",
+              "met": false
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        },
+        "tuning": {
+          "cases": 167,
+          "errors": 0,
+          "bugs": 126,
+          "posted": 118,
+          "tp": 94,
+          "fp": 24,
+          "fn": 32,
+          "precision": 0.7966,
+          "recall": 0.746,
+          "f1": 0.7705,
+          "clean_prs": 41,
+          "fpr_clean_prs": 0.0976,
+          "false_discovery": 0.2034,
+          "line_grounding": 1.0,
+          "evidence_grounding": 0.4068,
+          "latency_ms_p50": 21886.1,
+          "latency_ms_p95": 34731.1,
+          "cost_usd_per_review": 0.00286,
+          "cost_usd_total": 0.47793,
+          "cost_usd_per_true_bug": 0.00508,
+          "tokens_per_review": 12153,
+          "targets": {
+            "f1": {
+              "value": 0.7705,
+              "target": ">= 0.75",
+              "met": true
+            },
+            "fpr_clean_prs": {
+              "value": 0.0976,
+              "target": "<= 0.15",
+              "met": true
+            },
+            "line_grounding": {
+              "value": 1.0,
+              "target": ">= 0.98",
+              "met": true
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 144,
+          "caught": 114,
+          "recall": 0.7917
+        },
+        "logic": {
+          "bugs": 140,
+          "caught": 100,
+          "recall": 0.7143
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 11,
+          "recall": 0.5238
+        }
+      },
+      "cost_by_stage": {
+        "judge": {
+          "calls": 246,
+          "prompt_tokens": 422892,
+          "completion_tokens": 122611,
+          "cost_usd": 0.10359,
+          "share": 0.0872
+        },
+        "specialist:concurrency": {
+          "calls": 31,
+          "prompt_tokens": 66413,
+          "completion_tokens": 41404,
+          "cost_usd": 0.02734,
+          "share": 0.023
+        },
+        "specialist:correctness": {
+          "calls": 407,
+          "prompt_tokens": 801678,
+          "completion_tokens": 522662,
+          "cost_usd": 0.3415,
+          "share": 0.2874
+        },
+        "specialist:performance": {
+          "calls": 9,
+          "prompt_tokens": 17238,
+          "completion_tokens": 7864,
+          "cost_usd": 0.00566,
+          "share": 0.0048
+        },
+        "specialist:security": {
+          "calls": 223,
+          "prompt_tokens": 440252,
+          "completion_tokens": 301776,
+          "cost_usd": 0.19491,
+          "share": 0.164
+        },
+        "specialist:tests": {
+          "calls": 278,
+          "prompt_tokens": 545521,
+          "completion_tokens": 295075,
+          "cost_usd": 0.20209,
+          "share": 0.1701
+        },
+        "triage": {
+          "calls": 407,
+          "prompt_tokens": 503671,
+          "completion_tokens": 84287,
+          "cost_usd": 0.09251,
+          "share": 0.0779
+        },
+        "verifier": {
+          "calls": 252,
+          "prompt_tokens": 509071,
+          "completion_tokens": 339495,
+          "cost_usd": 0.22065,
+          "share": 0.1857
+        }
+      },
+      "by_agent": {
+        "specialist:concurrency": {
+          "posted": 6,
+          "tp": 6,
+          "fp": 0,
+          "precision": 1.0
+        },
+        "specialist:correctness": {
+          "posted": 155,
+          "tp": 119,
+          "fp": 36,
+          "precision": 0.7677
+        },
+        "specialist:performance": {
+          "posted": 3,
+          "tp": 3,
+          "fp": 0,
+          "precision": 1.0
+        },
+        "specialist:security": {
+          "posted": 104,
+          "tp": 88,
+          "fp": 16,
+          "precision": 0.8462
+        },
+        "specialist:tests": {
+          "posted": 15,
+          "tp": 9,
+          "fp": 6,
+          "precision": 0.6
+        }
+      },
+      "start_line": {
+        "tp": 222,
+        "posted": 283,
+        "bugs": 305,
+        "precision": 0.784452296819788,
+        "recall": 0.7278688524590164,
+        "f1": 0.7551020408163265
+      },
+      "variant": null,
+      "ci": {
+        "precision": [
+          0.7508896797153025,
+          0.8385964912280702
+        ],
+        "recall": [
+          0.6875,
+          0.7859531772575251
+        ],
+        "f1": [
+          0.7282051282051283,
+          0.8007117437722421
+        ],
+        "fpr_clean_prs": [
+          0.07608695652173914,
+          0.20869565217391303
+        ]
+      },
+      "by_class": {
+        "security": {
+          "bugs": 144,
+          "caught": 114,
+          "recall": 0.7916666666666666
+        },
+        "logic": {
+          "bugs": 83,
+          "caught": 58,
+          "recall": 0.6987951807228916
+        },
+        "concurrency": {
+          "bugs": 11,
+          "caught": 8,
+          "recall": 0.7272727272727273
+        },
+        "resource": {
+          "bugs": 28,
+          "caught": 21,
+          "recall": 0.75
+        },
+        "error-handling": {
+          "bugs": 18,
+          "caught": 13,
+          "recall": 0.7222222222222222
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 11,
+          "recall": 0.5238095238095238
+        }
+      },
+      "by_lang2": {
+        "go": {
+          "cases": 62,
+          "bugs": 50,
+          "caught": 38,
+          "posted": 50,
+          "precision": 0.76,
+          "recall": 0.76,
+          "f1": 0.76,
+          "clean_prs": 12,
+          "flagged": 1,
+          "fpr_clean_prs": 0.08333333333333333
+        },
+        "java": {
+          "cases": 60,
+          "bugs": 48,
+          "caught": 36,
+          "posted": 45,
+          "precision": 0.8,
+          "recall": 0.75,
+          "f1": 0.7741935483870969,
+          "clean_prs": 12,
+          "flagged": 1,
+          "fpr_clean_prs": 0.08333333333333333
+        },
+        "javascript": {
+          "cases": 64,
+          "bugs": 46,
+          "caught": 25,
+          "posted": 28,
+          "precision": 0.8928571428571429,
+          "recall": 0.5434782608695652,
+          "f1": 0.6756756756756757,
+          "clean_prs": 18,
+          "flagged": 1,
+          "fpr_clean_prs": 0.05555555555555555
+        },
+        "php": {
+          "cases": 57,
+          "bugs": 45,
+          "caught": 41,
+          "posted": 49,
+          "precision": 0.8367346938775511,
+          "recall": 0.9111111111111111,
+          "f1": 0.8723404255319148,
+          "clean_prs": 12,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "python": {
+          "cases": 73,
+          "bugs": 50,
+          "caught": 36,
+          "posted": 46,
+          "precision": 0.782608695652174,
+          "recall": 0.72,
+          "f1": 0.7499999999999999,
+          "clean_prs": 23,
+          "flagged": 5,
+          "fpr_clean_prs": 0.21739130434782608
+        },
+        "ruby": {
+          "cases": 50,
+          "bugs": 39,
+          "caught": 32,
+          "posted": 43,
+          "precision": 0.7441860465116279,
+          "recall": 0.8205128205128205,
+          "f1": 0.7804878048780488,
+          "clean_prs": 11,
+          "flagged": 3,
+          "fpr_clean_prs": 0.2727272727272727
+        },
+        "typescript": {
+          "cases": 41,
+          "bugs": 27,
+          "caught": 17,
+          "posted": 22,
+          "precision": 0.7727272727272727,
+          "recall": 0.6296296296296297,
+          "f1": 0.6938775510204083,
+          "clean_prs": 14,
+          "flagged": 3,
+          "fpr_clean_prs": 0.21428571428571427
+        }
+      },
+      "by_diff": {
+        "1-5 lines": {
+          "cases": 118,
+          "bugs": 109,
+          "caught": 79,
+          "posted": 84,
+          "precision": 0.9404761904761905,
+          "recall": 0.7247706422018348,
+          "f1": 0.8186528497409326,
+          "clean_prs": 9,
+          "flagged": 0,
+          "fpr_clean_prs": 0.0
+        },
+        "16-40": {
+          "cases": 111,
+          "bugs": 78,
+          "caught": 57,
+          "posted": 83,
+          "precision": 0.6867469879518072,
+          "recall": 0.7307692307692307,
+          "f1": 0.7080745341614907,
+          "clean_prs": 33,
+          "flagged": 6,
+          "fpr_clean_prs": 0.18181818181818182
+        },
+        "41+": {
+          "cases": 16,
+          "bugs": 8,
+          "caught": 5,
+          "posted": 14,
+          "precision": 0.35714285714285715,
+          "recall": 0.625,
+          "f1": 0.45454545454545453,
+          "clean_prs": 8,
+          "flagged": 2,
+          "fpr_clean_prs": 0.25
+        },
+        "6-15": {
+          "cases": 162,
+          "bugs": 110,
+          "caught": 84,
+          "posted": 102,
+          "precision": 0.8235294117647058,
+          "recall": 0.7636363636363637,
+          "f1": 0.7924528301886793,
+          "clean_prs": 52,
+          "flagged": 6,
+          "fpr_clean_prs": 0.11538461538461539
+        }
+      },
+      "by_size": {
+        "10k-50k": {
+          "cases": 159,
+          "bugs": 99,
+          "caught": 68,
+          "posted": 90,
+          "precision": 0.7555555555555555,
+          "recall": 0.6868686868686869,
+          "f1": 0.7195767195767195,
+          "clean_prs": 60,
+          "flagged": 5,
+          "fpr_clean_prs": 0.08333333333333333
+        },
+        "1k-10k": {
+          "cases": 103,
+          "bugs": 90,
+          "caught": 69,
+          "posted": 85,
+          "precision": 0.8117647058823529,
+          "recall": 0.7666666666666667,
+          "f1": 0.7885714285714286,
+          "clean_prs": 13,
+          "flagged": 3,
+          "fpr_clean_prs": 0.23076923076923078
+        },
+        "50k+": {
+          "cases": 82,
+          "bugs": 53,
+          "caught": 37,
+          "posted": 44,
+          "precision": 0.8409090909090909,
+          "recall": 0.6981132075471698,
+          "f1": 0.7628865979381443,
+          "clean_prs": 29,
+          "flagged": 6,
+          "fpr_clean_prs": 0.20689655172413793
+        },
+        "<1k stars": {
+          "cases": 63,
+          "bugs": 63,
+          "caught": 51,
+          "posted": 64,
+          "precision": 0.796875,
+          "recall": 0.8095238095238095,
+          "f1": 0.8031496062992126,
+          "clean_prs": 0,
+          "flagged": 0,
+          "fpr_clean_prs": null
+        }
+      },
+      "by_origin": {
+        "new in v2": {
+          "cases": 320,
+          "bugs": 245,
+          "caught": 184,
+          "posted": 235,
+          "precision": 0.7829787234042553,
+          "recall": 0.7510204081632653,
+          "f1": 0.7666666666666667,
+          "clean_prs": 75,
+          "flagged": 11,
+          "fpr_clean_prs": 0.14666666666666667
+        },
+        "real_v1 subset": {
+          "cases": 87,
+          "bugs": 60,
+          "caught": 41,
+          "posted": 48,
+          "precision": 0.8541666666666666,
+          "recall": 0.6833333333333333,
+          "f1": 0.7592592592592592,
+          "clean_prs": 27,
+          "flagged": 3,
+          "fpr_clean_prs": 0.1111111111111111
+        }
+      },
+      "judged": null
+    },
+    {
+      "label": "PR-Agent",
+      "config": "pragent",
+      "what": "PR-Agent 0.49 /review on Sonnet 5.5 (external baseline)",
+      "json": "eval/results/real_v2/runs/base-pragent.json",
+      "model": "pr-agent",
+      "routing": null,
+      "overall": {
+        "cases": 407,
+        "errors": 4,
+        "bugs": 305,
+        "posted": 682,
+        "tp": 299,
+        "fp": 383,
+        "fn": 6,
+        "precision": 0.4384,
+        "recall": 0.9803,
+        "f1": 0.6059,
+        "clean_prs": 102,
+        "fpr_clean_prs": 0.7451,
+        "false_discovery": 0.5616,
+        "line_grounding": 0.8065,
+        "evidence_grounding": null,
+        "latency_ms_p50": 9901.7,
+        "latency_ms_p95": 14841.3,
+        "cost_usd_per_review": 0.01284,
+        "cost_usd_total": 5.17557,
+        "cost_usd_per_true_bug": 0.01731,
+        "tokens_per_review": 3931,
+        "targets": {
+          "f1": {
+            "value": 0.6059,
+            "target": ">= 0.75",
+            "met": false
+          },
+          "fpr_clean_prs": {
+            "value": 0.7451,
+            "target": "<= 0.15",
+            "met": false
+          },
+          "line_grounding": {
+            "value": 0.8065,
+            "target": ">= 0.98",
+            "met": false
+          }
+        }
+      },
+      "splits": {
+        "heldout": {
+          "cases": 240,
+          "errors": 3,
+          "bugs": 179,
+          "posted": 405,
+          "tp": 174,
+          "fp": 231,
+          "fn": 5,
+          "precision": 0.4296,
+          "recall": 0.9721,
+          "f1": 0.5959,
+          "clean_prs": 61,
+          "fpr_clean_prs": 0.7705,
+          "false_discovery": 0.5704,
+          "line_grounding": 0.8123,
+          "evidence_grounding": null,
+          "latency_ms_p50": 9923.7,
+          "latency_ms_p95": 15581.3,
+          "cost_usd_per_review": 0.01296,
+          "cost_usd_total": 3.07048,
+          "cost_usd_per_true_bug": 0.01765,
+          "tokens_per_review": 3950,
+          "targets": {
+            "f1": {
+              "value": 0.5959,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.7705,
+              "target": "<= 0.15",
+              "met": false
+            },
+            "line_grounding": {
+              "value": 0.8123,
+              "target": ">= 0.98",
+              "met": false
+            }
+          }
+        },
+        "tuning": {
+          "cases": 167,
+          "errors": 1,
+          "bugs": 126,
+          "posted": 277,
+          "tp": 125,
+          "fp": 152,
+          "fn": 1,
+          "precision": 0.4513,
+          "recall": 0.9921,
+          "f1": 0.6204,
+          "clean_prs": 41,
+          "fpr_clean_prs": 0.7073,
+          "false_discovery": 0.5487,
+          "line_grounding": 0.7978,
+          "evidence_grounding": null,
+          "latency_ms_p50": 9876.0,
+          "latency_ms_p95": 13873.1,
+          "cost_usd_per_review": 0.01268,
+          "cost_usd_total": 2.10509,
+          "cost_usd_per_true_bug": 0.01684,
+          "tokens_per_review": 3902,
+          "targets": {
+            "f1": {
+              "value": 0.6204,
+              "target": ">= 0.75",
+              "met": false
+            },
+            "fpr_clean_prs": {
+              "value": 0.7073,
+              "target": "<= 0.15",
+              "met": false
+            },
+            "line_grounding": {
+              "value": 0.7978,
+              "target": ">= 0.98",
+              "met": false
+            }
+          }
+        }
+      },
+      "by_area": {
+        "security": {
+          "bugs": 144,
+          "caught": 141,
+          "recall": 0.9792
+        },
+        "logic": {
+          "bugs": 140,
+          "caught": 138,
+          "recall": 0.9857
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 20,
+          "recall": 0.9524
+        }
+      },
+      "cost_by_stage": {},
+      "by_agent": {
+        "pr-agent": {
+          "posted": 682,
+          "tp": 299,
+          "fp": 383,
+          "precision": 0.4384
+        }
+      },
+      "start_line": {
+        "tp": 270,
+        "posted": 682,
+        "bugs": 305,
+        "precision": 0.39589442815249265,
+        "recall": 0.8852459016393442,
+        "f1": 0.547112462006079
+      },
+      "variant": null,
+      "ci": {
+        "precision": [
+          0.41025641025641024,
+          0.4697885196374622
+        ],
+        "recall": [
+          0.9636963696369637,
+          0.9935275080906149
+        ],
+        "f1": [
+          0.5772773797338792,
+          0.6356275303643725
+        ],
+        "fpr_clean_prs": [
+          0.6548672566371682,
+          0.8260869565217391
+        ]
+      },
+      "by_class": {
+        "security": {
+          "bugs": 144,
+          "caught": 141,
+          "recall": 0.9791666666666666
+        },
+        "logic": {
+          "bugs": 83,
+          "caught": 81,
+          "recall": 0.9759036144578314
+        },
+        "concurrency": {
+          "bugs": 11,
+          "caught": 11,
+          "recall": 1.0
+        },
+        "resource": {
+          "bugs": 28,
+          "caught": 28,
+          "recall": 1.0
+        },
+        "error-handling": {
+          "bugs": 18,
+          "caught": 18,
+          "recall": 1.0
+        },
+        "quality": {
+          "bugs": 21,
+          "caught": 20,
+          "recall": 0.9523809523809523
+        }
+      },
+      "by_lang2": {
+        "go": {
+          "cases": 62,
+          "bugs": 50,
+          "caught": 50,
+          "posted": 101,
+          "precision": 0.49504950495049505,
+          "recall": 1.0,
+          "f1": 0.6622516556291391,
+          "clean_prs": 12,
+          "flagged": 10,
+          "fpr_clean_prs": 0.8333333333333334
+        },
+        "java": {
+          "cases": 60,
+          "bugs": 48,
+          "caught": 48,
+          "posted": 102,
+          "precision": 0.47058823529411764,
+          "recall": 1.0,
+          "f1": 0.6399999999999999,
+          "clean_prs": 12,
+          "flagged": 8,
+          "fpr_clean_prs": 0.6666666666666666
+        },
+        "javascript": {
+          "cases": 64,
+          "bugs": 46,
+          "caught": 44,
+          "posted": 101,
+          "precision": 0.43564356435643564,
+          "recall": 0.9565217391304348,
+          "f1": 0.5986394557823129,
+          "clean_prs": 18,
+          "flagged": 13,
+          "fpr_clean_prs": 0.7222222222222222
+        },
+        "php": {
+          "cases": 57,
+          "bugs": 45,
+          "caught": 45,
+          "posted": 104,
+          "precision": 0.4326923076923077,
+          "recall": 1.0,
+          "f1": 0.6040268456375839,
+          "clean_prs": 12,
+          "flagged": 9,
+          "fpr_clean_prs": 0.75
+        },
+        "python": {
+          "cases": 73,
+          "bugs": 50,
+          "caught": 47,
+          "posted": 102,
+          "precision": 0.46078431372549017,
+          "recall": 0.94,
+          "f1": 0.618421052631579,
+          "clean_prs": 23,
+          "flagged": 15,
+          "fpr_clean_prs": 0.6521739130434783
+        },
+        "ruby": {
+          "cases": 50,
+          "bugs": 39,
+          "caught": 39,
+          "posted": 109,
+          "precision": 0.3577981651376147,
+          "recall": 1.0,
+          "f1": 0.527027027027027,
+          "clean_prs": 11,
+          "flagged": 9,
+          "fpr_clean_prs": 0.8181818181818182
+        },
+        "typescript": {
+          "cases": 41,
+          "bugs": 27,
+          "caught": 26,
+          "posted": 63,
+          "precision": 0.4126984126984127,
+          "recall": 0.9629629629629629,
+          "f1": 0.5777777777777777,
+          "clean_prs": 14,
+          "flagged": 12,
+          "fpr_clean_prs": 0.8571428571428571
+        }
+      },
+      "by_diff": {
+        "1-5 lines": {
+          "cases": 118,
+          "bugs": 109,
+          "caught": 105,
+          "posted": 139,
+          "precision": 0.7553956834532374,
+          "recall": 0.963302752293578,
+          "f1": 0.8467741935483871,
+          "clean_prs": 9,
+          "flagged": 5,
+          "fpr_clean_prs": 0.5555555555555556
+        },
+        "16-40": {
+          "cases": 111,
+          "bugs": 78,
+          "caught": 77,
+          "posted": 240,
+          "precision": 0.32083333333333336,
+          "recall": 0.9871794871794872,
+          "f1": 0.4842767295597485,
+          "clean_prs": 33,
+          "flagged": 27,
+          "fpr_clean_prs": 0.8181818181818182
+        },
+        "41+": {
+          "cases": 16,
+          "bugs": 8,
+          "caught": 8,
+          "posted": 43,
+          "precision": 0.18604651162790697,
+          "recall": 1.0,
+          "f1": 0.3137254901960785,
+          "clean_prs": 8,
+          "flagged": 7,
+          "fpr_clean_prs": 0.875
+        },
+        "6-15": {
+          "cases": 162,
+          "bugs": 110,
+          "caught": 109,
+          "posted": 260,
+          "precision": 0.41923076923076924,
+          "recall": 0.990909090909091,
+          "f1": 0.5891891891891892,
+          "clean_prs": 52,
+          "flagged": 37,
+          "fpr_clean_prs": 0.7115384615384616
+        }
+      },
+      "by_size": {
+        "10k-50k": {
+          "cases": 159,
+          "bugs": 99,
+          "caught": 96,
+          "posted": 253,
+          "precision": 0.3794466403162055,
+          "recall": 0.9696969696969697,
+          "f1": 0.5454545454545454,
+          "clean_prs": 60,
+          "flagged": 45,
+          "fpr_clean_prs": 0.75
+        },
+        "1k-10k": {
+          "cases": 103,
+          "bugs": 90,
+          "caught": 90,
+          "posted": 183,
+          "precision": 0.4918032786885246,
+          "recall": 1.0,
+          "f1": 0.6593406593406593,
+          "clean_prs": 13,
+          "flagged": 5,
+          "fpr_clean_prs": 0.38461538461538464
+        },
+        "50k+": {
+          "cases": 82,
+          "bugs": 53,
+          "caught": 53,
+          "posted": 129,
+          "precision": 0.4108527131782946,
+          "recall": 1.0,
+          "f1": 0.5824175824175825,
+          "clean_prs": 29,
+          "flagged": 26,
+          "fpr_clean_prs": 0.896551724137931
+        },
+        "<1k stars": {
+          "cases": 63,
+          "bugs": 63,
+          "caught": 60,
+          "posted": 117,
+          "precision": 0.5128205128205128,
+          "recall": 0.9523809523809523,
+          "f1": 0.6666666666666666,
+          "clean_prs": 0,
+          "flagged": 0,
+          "fpr_clean_prs": null
+        }
+      },
+      "by_origin": {
+        "new in v2": {
+          "cases": 320,
+          "bugs": 245,
+          "caught": 244,
+          "posted": 573,
+          "precision": 0.4258289703315881,
+          "recall": 0.9959183673469387,
+          "f1": 0.5965770171149144,
+          "clean_prs": 75,
+          "flagged": 58,
+          "fpr_clean_prs": 0.7733333333333333
+        },
+        "real_v1 subset": {
+          "cases": 87,
+          "bugs": 60,
+          "caught": 55,
+          "posted": 109,
+          "precision": 0.5045871559633027,
+          "recall": 0.9166666666666666,
+          "f1": 0.650887573964497,
+          "clean_prs": 27,
+          "flagged": 18,
+          "fpr_clean_prs": 0.6666666666666666
+        }
+      },
+      "judged": null
+    }
+  ]
+}

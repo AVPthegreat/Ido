@@ -1,0 +1,49 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='860' height='410' viewBox='0 0 860 410' role='img' aria-label='Cost per review vs F1 (real_v2, 407 cases; ringed = cost/quality frontier)'>
+<title>Cost per review vs F1 (real_v2, 407 cases; ringed = cost/quality frontier)</title>
+<rect width='100%' height='100%' fill='#fcfcfb'/>
+<text x='16' y='26' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='15' font-weight='600' fill='#0b0b0b'>Cost per review vs F1 (real_v2, 407 cases; ringed = cost/quality frontier)</text>
+<line x1='70' x2='630' y1='350.0' y2='350.0' stroke='#e4e3df'/>
+<text x='62' y='354.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>0.00</text>
+<line x1='70' x2='630' y1='275.0' y2='275.0' stroke='#e4e3df'/>
+<text x='62' y='279.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>0.25</text>
+<line x1='70' x2='630' y1='200.0' y2='200.0' stroke='#e4e3df'/>
+<text x='62' y='204.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>0.50</text>
+<line x1='70' x2='630' y1='125.0' y2='125.0' stroke='#e4e3df'/>
+<text x='62' y='129.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>0.75</text>
+<line x1='70' x2='630' y1='50.0' y2='50.0' stroke='#e4e3df'/>
+<text x='62' y='54.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='end'>1.00</text>
+<line x1='70.0' x2='70.0' y1='50' y2='350' stroke='#e4e3df'/>
+<text x='70.0' y='368' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='middle'>$0.0001</text>
+<line x1='256.66666666666663' x2='256.66666666666663' y1='50' y2='350' stroke='#e4e3df'/>
+<text x='256.66666666666663' y='368' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='middle'>$0.001</text>
+<line x1='443.3333333333333' x2='443.3333333333333' y1='50' y2='350' stroke='#e4e3df'/>
+<text x='443.3333333333333' y='368' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='middle'>$0.01</text>
+<line x1='630.0' x2='630.0' y1='50' y2='350' stroke='#e4e3df'/>
+<text x='630.0' y='368' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='11' fill='#52514e' text-anchor='middle'>$0.1</text>
+<text x='350.0' y='390' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e' text-anchor='middle'>USD per review (log scale)</text>
+<text x='18' y='200.0' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#52514e' transform='rotate(-90 18 200.0)' text-anchor='middle'>F1 (95% CI)</text>
+<line x1='457.1' x2='457.1' y1='123.2' y2='104.2' stroke='#2a78d6' stroke-width='2' opacity='0.5'/>
+<circle cx='457.1' cy='113.3' r='6' fill='#2a78d6' stroke='#0b0b0b' stroke-width='2'><title>single Sonnet: F1 0.789, $0.0118/review</title></circle>
+<circle cx='652' cy='60' r='5' fill='#2a78d6'/>
+<text x='662' y='64' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b'>single Sonnet (frontier)</text>
+<line x1='270.1' x2='270.1' y1='132.7' y2='111.8' stroke='#eb6834' stroke-width='2' opacity='0.5'/>
+<circle cx='270.1' cy='122.0' r='6' fill='#eb6834' stroke='#0b0b0b' stroke-width='2'><title>single Haiku: F1 0.760, $0.0012/review</title></circle>
+<circle cx='652' cy='80' r='5' fill='#eb6834'/>
+<text x='662' y='84' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b'>single Haiku (frontier)</text>
+<line x1='274.1' x2='274.1' y1='136.6' y2='115.9' stroke='#1baf7a' stroke-width='2' opacity='0.5'/>
+<circle cx='274.1' cy='126.0' r='6' fill='#1baf7a' stroke='#fcfcfb' stroke-width='2'><title>single Haiku r2: F1 0.747, $0.0012/review</title></circle>
+<circle cx='652' cy='100' r='5' fill='#1baf7a'/>
+<text x='662' y='104' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b'>single Haiku r2</text>
+<line x1='468.7' x2='468.7' y1='121.5' y2='102.1' stroke='#eda100' stroke-width='2' opacity='0.5'/>
+<circle cx='468.7' cy='112.0' r='6' fill='#eda100' stroke='#0b0b0b' stroke-width='2'><title>multi: F1 0.793, $0.0137/review</title></circle>
+<circle cx='652' cy='120' r='5' fill='#eda100'/>
+<text x='662' y='124' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b'>multi (frontier)</text>
+<line x1='343.5' x2='343.5' y1='131.5' y2='109.8' stroke='#e87ba4' stroke-width='2' opacity='0.5'/>
+<circle cx='343.5' cy='120.4' r='6' fill='#e87ba4' stroke='#0b0b0b' stroke-width='2'><title>multi all-Haiku: F1 0.765, $0.0029/review</title></circle>
+<circle cx='652' cy='140' r='5' fill='#e87ba4'/>
+<text x='662' y='144' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b'>multi all-Haiku (frontier)</text>
+<line x1='463.6' x2='463.6' y1='176.8' y2='159.3' stroke='#008300' stroke-width='2' opacity='0.5'/>
+<circle cx='463.6' cy='168.2' r='6' fill='#008300' stroke='#fcfcfb' stroke-width='2'><title>PR-Agent: F1 0.606, $0.0128/review</title></circle>
+<circle cx='652' cy='160' r='5' fill='#008300'/>
+<text x='662' y='164' font-family='system-ui, -apple-system, Segoe UI, sans-serif' font-size='12' fill='#0b0b0b'>PR-Agent</text>
+</svg>

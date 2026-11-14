@@ -37,6 +37,7 @@ SIZE_BUCKETS = [(0, 5, "1-5 lines"), (6, 15, "6-15"), (16, 40, "16-40"), (41, 10
 STAR_BUCKETS = [(0, 999, "<1k stars"), (1000, 9999, "1k-10k"), (10000, 49999, "10k-50k")]
 STAR_BUCKETS.append((50000, 10**9, "50k+"))
 pct, num = v1.pct, v1.num
+PRS_PER_DEV_MONTH = 60  # assumption for the per-developer-month cost
 
 
 def case_meta() -> dict[str, dict]:
@@ -282,6 +283,18 @@ def matrix(rows: list[dict], summary_runs: dict) -> dict:
         cells = dict(tool["cells"])
         if name == "Ido":
             cells.update(measured(ido, pub["ido_run"]))
+            if ido:
+                per = ido["overall"]["cost_usd_per_review"]
+                cells["price"] = {
+                    "status": "measured",
+                    "text": "No list price (not sold yet). Cost-to-serve (LLM tokens at API list "
+                    f"prices, run '{pub['ido_run']}'): ${per:.4f} per review, "
+                    f"${per * PRS_PER_DEV_MONTH:.2f} per developer-month at "
+                    f"{PRS_PER_DEV_MONTH} reviews; server cost not included.",
+                    "usd_per_review": per,
+                    "usd_per_dev_month": per * PRS_PER_DEV_MONTH,
+                    "assumption_reviews_per_dev_month": PRS_PER_DEV_MONTH,
+                }
         if name == "Qodo (PR-Agent / Qodo Merge)":
             cells.update(
                 {
@@ -301,7 +314,9 @@ def main() -> None:
     verdicts = json.loads(jpath.read_text()) if jpath.is_file() else {}
     for r in rows:
         r["start_line"] = v1.start_line_rescore(r)
-        r["judged"] = judged(r, verdicts)
+        # PR-Agent's issue titles are generic categories ("Possible Bug"); our driver
+        # stored no explanation text, so a titles-only judgement would be unfair to it.
+        r["judged"] = None if r["config"] == "pragent" else judged(r, verdicts)
         r["ci"] = bootstrap(r["cases"])
         r["by_class"] = by_class(r["cases"], meta)
         r["by_lang2"] = breakdown(r["cases"], meta, "language")
@@ -480,7 +495,12 @@ def main() -> None:
                 f"{pct(j['recall'])} | {pct(j['precision'])} | {num(j['f1'])} |"
             )
         else:
-            md.append(f"| {r['label']} | {r['overall']['tp']} | not judged | - | - | - |")
+            why = (
+                "not comparable: its titles are generic categories and its explanation text was not stored"
+                if r["config"] == "pragent"
+                else "not judged"
+            )
+            md.append(f"| {r['label']} | {r['overall']['tp']} | {why} | - | - | - |")
 
     def table(title: str, key: str, cols: list[str], cell) -> None:
         md.extend(
