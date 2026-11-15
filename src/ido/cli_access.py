@@ -1,6 +1,7 @@
 """`ido users|keys|demo-seed`: API access administration + demo data (lane human).
 
-  ido users create <login> --role REVIEWER [--repos owner/a,owner/b]
+  ido users create <login> --role REVIEWER [--repos owner/a,owner/b] [--github-id N | --no-github]
+  ido users bind-github <login> [--github-id N]
   ido users list
   ido keys create <login> [--name dashboard] [--scopes read,resolve] [--days 90]
   ido keys list [<login>]
@@ -15,9 +16,10 @@ once and never stored.
 from __future__ import annotations
 
 import argparse
+import sys
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 
@@ -30,6 +32,13 @@ def register(sub: Any) -> None:
         "--role", default="VIEWER", choices=["REPO_ADMIN", "REVIEWER", "VIEWER"], type=str.upper
     )
     uc.add_argument("--repos", default=None, help="Comma-separated owner/name allowlist")
+    _github_args(uc, allow_skip=True)
+    ub = users_sub.add_parser(
+        "bind-github",
+        help="Link (or re-link) a user to their GitHub account id, for 'Sign in with GitHub'",
+    )
+    ub.add_argument("login")
+    _github_args(ub, allow_skip=False)
     users_sub.add_parser("list", help="List users")
 
     keys = sub.add_parser("keys", help="Manage API keys")
@@ -46,6 +55,53 @@ def register(sub: Any) -> None:
 
     sub.add_parser(
         "demo-seed", help="Load the labelled demo dataset (repos ido-demo/*) for the dashboard"
+    )
+
+
+def _github_args(parser: Any, *, allow_skip: bool) -> None:
+    parser.add_argument(
+        "--github-id",
+        type=int,
+        default=None,
+        help="GitHub's numeric account id (default: looked up from GitHub by the login)",
+    )
+    if allow_skip:
+        parser.add_argument(
+            "--no-github",
+            action="store_true",
+            help="Do not link a GitHub account now (GitHub sign-in stays off for this user)",
+        )
+
+
+def _link(session: Session, user: Any, given_id: int | None, *, relink: bool) -> None:
+    """Link `user` to a GitHub account id; prints what happened. Raises SystemExit on
+    failure only when `relink` (the explicit bind-github command)."""
+    from ido.api.v1 import github_link
+
+    if user.github_id is not None and not relink:
+        return
+    session.commit()  # keep the user/key work even if the link fails and rolls back
+    try:
+        gid = (
+            given_id
+            if given_id is not None
+            else github_link.lookup_github_account_id(user.github_username)
+        )
+        previous = user.github_id
+        github_link.bind_github_id(session, user, gid)
+    except github_link.GitHubLinkError as exc:
+        msg = (
+            f"GitHub account not linked for {user.github_username}: {exc}. GitHub sign-in stays "
+            f"off for this user until `ido users bind-github {user.github_username}` succeeds."
+        )
+        if relink:
+            raise SystemExit(msg) from None
+        print(f"warning: {msg}", file=sys.stderr)
+        return
+    change = f" (was {previous})" if previous not in (None, gid) else ""
+    print(
+        f"linked {user.github_username} to GitHub account id {gid}{change}: check this is "
+        f"https://github.com/{user.github_username} (GitHub sign-in matches this id)"
     )
 
 
@@ -84,11 +140,26 @@ def _users(session: Session, args: argparse.Namespace) -> None:
         user = create_user(session, args.login, args.role, repos)
         scope = ", ".join(user.allowed_repositories or []) or "all repositories"
         print(f"user {user.github_username}: role {user.role}, access: {scope}")
+        if not args.no_github:
+            _link(session, user, args.github_id, relink=False)
+    elif args.users_action == "bind-github":
+        user = _find_user(session, args.login)
+        _link(session, user, args.github_id, relink=True)
     else:
         for u in session.scalars(select(User).order_by(User.github_username)):
             scope = ", ".join(u.allowed_repositories or []) or "all"
             state = "active" if u.is_active else "disabled"
-            print(f"{u.github_username:24} {u.role:11} {state:8} repos: {scope}")
+            gh = f"github:{u.github_id}" if u.github_id is not None else "github:unlinked"
+            print(f"{u.github_username:24} {u.role:11} {state:8} {gh:18} repos: {scope}")
+
+
+def _find_user(session: Session, login: str) -> Any:
+    from ido.db.models_human import User
+
+    user = session.scalar(select(User).where(func.lower(User.github_username) == login.lower()))
+    if user is None:
+        raise SystemExit(f"no user {login!r}; run `ido users create` first")
+    return user
 
 
 def _keys(session: Session, args: argparse.Namespace) -> None:
@@ -96,9 +167,16 @@ def _keys(session: Session, args: argparse.Namespace) -> None:
     from ido.db.models_human import ApiKey, User
 
     if args.keys_action == "create":
-        user = session.scalar(select(User).where(User.github_username == args.login))
-        if user is None:
-            raise SystemExit(f"no user {args.login!r}; run `ido users create` first")
+        user = _find_user(session, args.login)
+        if user.github_id is None:
+            # Linking is deliberate (users create / bind-github), never a side effect of a key:
+            # a renamed login could by now belong to someone else.
+            print(
+                f"note: {user.github_username} has no linked GitHub account, so 'Sign in with "
+                f"GitHub' is off for them; link it with `ido users bind-github "
+                f"{user.github_username}`",
+                file=sys.stderr,
+            )
         scopes = [s.strip() for s in args.scopes.split(",")] if args.scopes else None
         try:
             key, token = create_api_key(
