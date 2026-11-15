@@ -61,9 +61,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime, nullable=False, server_default=sa.func.now()),
     )
     op.create_index("ix_tenants_installation_id", "tenants", ["installation_id"], unique=True)
-    op.create_index(
-        "ix_tenants_github_account_id", "tenants", ["github_account_id"], unique=True
-    )
+    op.create_index("ix_tenants_github_account_id", "tenants", ["github_account_id"], unique=True)
 
     op.create_table(
         "tenant_members",
@@ -106,9 +104,7 @@ def upgrade() -> None:
             nullable=True,
         ),
         sa.Column("revoked_at", sa.DateTime, nullable=True),
-        sa.Column(
-            "needs_confirmation", sa.Boolean, nullable=False, server_default=sa.false()
-        ),
+        sa.Column("needs_confirmation", sa.Boolean, nullable=False, server_default=sa.false()),
     )
     op.create_index("ix_tenant_invites_tenant_id", "tenant_invites", ["tenant_id"])
     op.create_index("ix_tenant_invites_github_id", "tenant_invites", ["github_id"])
@@ -179,9 +175,7 @@ def upgrade() -> None:
         "billing_refunds",
         sa.Column("id", sa.Integer, primary_key=True),
         sa.Column("tenant_id", sa.Integer, sa.ForeignKey("tenants.id"), nullable=False),
-        sa.Column(
-            "subscription_id", sa.Integer, sa.ForeignKey("subscriptions.id"), nullable=False
-        ),
+        sa.Column("subscription_id", sa.Integer, sa.ForeignKey("subscriptions.id"), nullable=False),
         sa.Column("provider", sa.Text, nullable=False),
         sa.Column("reason", sa.Text, nullable=False),
         sa.Column("created_at", sa.DateTime, nullable=False, server_default=sa.func.now()),
