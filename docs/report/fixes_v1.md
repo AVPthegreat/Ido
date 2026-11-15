@@ -135,6 +135,14 @@ review; the marketing matrix row "fix PR via /ido fix" should say "suggested fix
 - **Failed pushes.** A GitHub error on creating the branch or opening the fix PR marks the fix failed
   instead of raising; if the PR could not be opened, the `ido/fix/*` branch Ido just created is deleted
   (only branches under the fix prefix can be deleted).
+- **FX keys scoped to their PR.** `/ido approve` and `/ido reject` looked a fix key up across every
+  repository; keys are public in comments, so a writer on another repository (their own fork, say) could
+  reject or approve another installation's fix from there. A key now resolves only among fixes whose
+  finding was reviewed on this PR (same installation, repository and PR number); otherwise "no such fix on
+  this PR", with no GitHub call made.
+- **Transient GitHub errors at approval are retryable.** A 5xx, 429 or network error while reading the PR,
+  reading the file, pushing or opening the fix PR now leaves the preview awaiting approval ("approve
+  again") instead of failing it for good; a branch created before the error is removed first.
 - Not done (optional item): reading the file mode with one contents-API call. The contents API reports
   files, symlinks and submodules but not the executable bit, so it cannot tell 100644 from 100755; the
   tree walk (one call per directory level) stays.

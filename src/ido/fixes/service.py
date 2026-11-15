@@ -174,6 +174,24 @@ def _post_and_audit(
     )
 
 
+def _fix_on_this_pr(
+    session: Session, pr: PullRequest, repository: Repository, key: str
+) -> FixRequest | None:
+    """The fix with this key only if its finding was reviewed on THIS PR.
+
+    The PR row is unique per (repository, number) and the repository belongs to
+    one installation, so this scopes the key to installation, repo and PR.
+    """
+    if pr.repository_id != repository.id:
+        return None
+    return session.scalar(
+        select(FixRequest)
+        .join(Finding, FixRequest.finding_id == Finding.id)
+        .join(Review, Finding.review_id == Review.id)
+        .where(FixRequest.external_key == key, Review.pull_request_id == pr.id)
+    )
+
+
 def _active_fix_for_finding(session: Session, finding_id: int) -> FixRequest | None:
     active = {
         FixStatus.preview_pending.value,
@@ -356,9 +374,11 @@ def _handle_fix_decision(
     if not command.target or command.target_kind != "FX":
         return {"status": "ignored", "reason": f"/ido {command.name} needs a fix key (FX-XXXXX)"}
 
-    fix = session.scalar(select(FixRequest).where(FixRequest.external_key == command.target))
+    fix = _fix_on_this_pr(session, pr, repository, command.target)
     if fix is None:
-        return {"status": "ignored", "reason": f"unknown fix {command.target}"}
+        # FX keys are public in PR comments: a key from another PR, repository or
+        # installation must not be approvable or rejectable from here
+        return {"status": "ignored", "reason": f"no such fix {command.target} on this PR"}
 
     if command.name == "reject":
         if not _is_authorized(github, repo_full_name, commenter, pr):
@@ -419,7 +439,12 @@ def _handle_fix_decision(
         session.commit()
         return {"status": "expired", "fix_key": fix.external_key}
 
-    pull = _live_pull(github, repo_full_name, pr.number)
+    try:
+        pull = github.get_pull(repo_full_name, pr.number) or {}
+    except Exception as exc:  # noqa: BLE001 - classified below
+        if _transient(exc):
+            return _retry_later(session, fix, exc)
+        pull = {}  # unreadable PR: treated as a fork (fail closed)
     if not _same_repo_head(pull, repo_full_name):
         fix.status = FixStatus.failed.value
         fix.error = "refused: the PR head is in a fork"
@@ -480,6 +505,8 @@ def _handle_fix_decision(
         original = github.get_file_contents(repo_full_name, finding.file_path, ref=fix.base_sha)
         new_content = apply_preview(original, fix.preview_diff)
     except Exception as exc:  # noqa: BLE001 - preview no longer applicable
+        if _transient(exc):
+            return _retry_later(session, fix, exc)
         fix.status = FixStatus.failed.value
         fix.error = f"preview no longer applies: {exc}"[:500]
         session.commit()
@@ -517,6 +544,8 @@ def _handle_fix_decision(
             fallback_suffix=fix.external_key,
         )
     except (IdoError, GitHubError) as exc:  # no branch was created
+        if _transient(exc):
+            return _retry_later(session, fix, exc)
         return _fail_apply(session, fix, f"fix not pushed: {exc}")
     try:
         fix_pr = github.create_pull(
@@ -533,6 +562,8 @@ def _handle_fix_decision(
     except GitHubError as exc:
         # do not leave an orphan ido/fix/* branch behind (only ours is deleted)
         cleaned = delete_fix_branch(github, repo_full_name, branch, settings.fix_branch_prefix)
+        if cleaned and _transient(exc):
+            return _retry_later(session, fix, exc)
         return _fail_apply(
             session,
             fix,
@@ -561,6 +592,33 @@ def _handle_fix_decision(
         "fix_key": fix.external_key,
         "branch": branch,
         "fix_pr_number": fix_pr["number"],
+    }
+
+
+def _transient(exc: BaseException) -> bool:
+    """A GitHub hiccup worth retrying: 5xx, 429 or a network/timeout error."""
+    import httpx
+
+    if isinstance(exc, GitHubError):
+        return exc.status >= 500 or exc.status == 429
+    return isinstance(exc, (httpx.TransportError, TimeoutError, ConnectionError))
+
+
+def _retry_later(session: Session, fix: FixRequest, exc: BaseException) -> dict:
+    """Keep the preview awaiting approval: nothing was changed, approve again."""
+    audit(
+        session,
+        actor=ACTOR,
+        action="fix_approve_retryable",
+        entity_type="fix_request",
+        entity_id=fix.id,
+        payload={"error": str(exc)[:300]},
+    )
+    session.commit()
+    return {
+        "status": "retry",
+        "fix_key": fix.external_key,
+        "reason": "GitHub API error; nothing was changed, approve again",
     }
 
 

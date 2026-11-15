@@ -568,3 +568,103 @@ class TestFixAuthorizationAndForks:
         db_session.expire_all()
         assert db_session.get(FixRequest, fix.id).status == FixStatus.failed.value
         assert not [c for c in gh.calls if c["op"] == "create_pull"]
+
+
+def _other_pr(db_session, repo, *, same_repo: bool):
+    """A PR somewhere else: another repository (e.g. the attacker's fork) or another PR."""
+    from ido.db.models import PullRequest, Repository
+
+    if same_repo:
+        target_repo = repo
+        number = 8
+    else:
+        target_repo = Repository(
+            github_repo_id=99, installation_id=repo.installation_id, full_name="evil/fork"
+        )
+        db_session.add(target_repo)
+        db_session.flush()
+        number = 7
+    other = PullRequest(
+        repository_id=target_repo.id,
+        number=number,
+        head_sha=PULL["head"]["sha"],
+        head_ref="feature/x",
+        author_login="evil",
+    )
+    db_session.add(other)
+    db_session.commit()
+    return target_repo, other
+
+
+class TestFixKeyScope:
+    """FX keys are public in comments: they must only work on their own PR."""
+
+    def _preview(self, db_session, gh, repo, pr, finding, monkeypatch) -> FixRequest:
+        _request(db_session, gh, repo, pr, finding, "writer-user")
+        fix = db_session.scalar(select(FixRequest))
+        _run_worker(db_session, monkeypatch, fix.id, gh)
+        db_session.expire_all()
+        return db_session.get(FixRequest, fix.id)
+
+    @pytest.mark.parametrize("same_repo", [False, True])
+    @pytest.mark.parametrize("name", ["approve", "reject"])
+    def test_key_from_another_pr_or_repo_changes_nothing(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch, name, same_repo
+    ) -> None:
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        fix = self._preview(db_session, gh, repo, pr, finding, monkeypatch)
+        other_repo, other_pr = _other_pr(db_session, repo, same_repo=same_repo)
+        gh._permissions["evil"] = "admin"  # noqa: SLF001 - writer on their own repo
+        before = len(gh.calls)
+        out = _decide(db_session, gh, other_repo, other_pr, name, fix.external_key, "evil")
+        assert out["status"] == "ignored"
+        assert "no such fix" in out["reason"]
+        db_session.expire_all()
+        assert db_session.get(FixRequest, fix.id).status == FixStatus.awaiting_approval.value
+        assert gh.calls[before:] == []  # no API call at all, let alone a write
+
+    def test_transient_github_error_at_approve_is_retryable(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.github.client import GitHubError
+
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        fix = self._preview(db_session, gh, repo, pr, finding, monkeypatch)
+        real_get_pull = gh.get_pull
+
+        def flaky(*_a, **_k):
+            raise GitHubError(502, "Bad Gateway")
+
+        monkeypatch.setattr(gh, "get_pull", flaky)
+        out = _decide(db_session, gh, repo, pr, "approve", fix.external_key, "writer-user")
+        assert out["status"] == "retry"
+        db_session.expire_all()
+        assert db_session.get(FixRequest, fix.id).status == FixStatus.awaiting_approval.value
+        assert _no_writes(gh)
+
+        monkeypatch.setattr(gh, "get_pull", real_get_pull)
+        out = _decide(db_session, gh, repo, pr, "approve", fix.external_key, "writer-user")
+        assert out["status"] == "applied"
+
+    def test_transient_error_opening_the_pr_is_retryable_and_cleans_up(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.github.client import GitHubError
+
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        fix = self._preview(db_session, gh, repo, pr, finding, monkeypatch)
+        real_create_pull = gh.create_pull
+
+        def flaky(*_a, **_k):
+            raise GitHubError(503, "Service Unavailable")
+
+        monkeypatch.setattr(gh, "create_pull", flaky)
+        out = _decide(db_session, gh, repo, pr, "approve", fix.external_key, "writer-user")
+        assert out["status"] == "retry"
+        assert [c for c in gh.calls if c["op"] == "delete_ref"]
+        monkeypatch.setattr(gh, "create_pull", real_create_pull)
+        out = _decide(db_session, gh, repo, pr, "approve", fix.external_key, "writer-user")
+        assert out["status"] == "applied"
