@@ -61,8 +61,11 @@ services:
 
   api:
     <<: *app
+    # X-Forwarded-For sets the client IP that the sign-in rate limits count, so it is
+    # trusted only from the reverse proxy. Default: nobody (no proxy in this file);
+    # deploy/docker-compose.prod.yml sets Caddy's fixed address.
     command: ["uvicorn", "ido.api.app:app", "--host", "0.0.0.0", "--port", "8000",
-              "--proxy-headers", "--forwarded-allow-ips", "*"]
+              "--proxy-headers", "--forwarded-allow-ips", "${IDO_FORWARDED_ALLOW_IPS:-127.0.0.1}"]
     ports:
       - "127.0.0.1:${IDO_API_PORT:-8000}:8000"
     depends_on:

@@ -12,6 +12,19 @@ export interface Paged<T> {
   pagination: Pagination;
 }
 
+export interface AuthMethods {
+  apiKey: boolean;
+  github: boolean;
+  githubStartUrl: string | null;
+}
+
+export interface GitHubSession {
+  token: string;
+  expiresAt: string;
+  login: string;
+  role: Me["role"];
+}
+
 export interface Me {
   login: string;
   role: "REPO_ADMIN" | "REVIEWER" | "VIEWER";

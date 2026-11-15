@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, Request
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ido.api.deps import get_session
@@ -88,7 +88,8 @@ def create_user(
     allowed_repositories: Iterable[str] | None = None,
 ) -> User:
     role = Role(role.upper()).value
-    user = session.scalar(select(User).where(User.github_username == login))
+    # case-insensitive, like GitHub logins (a unique index on lower(github_username))
+    user = session.scalar(select(User).where(func.lower(User.github_username) == login.lower()))
     repos = sorted(set(allowed_repositories)) if allowed_repositories is not None else None
     if user is None:
         user = User(github_username=login, role=role, allowed_repositories=repos)

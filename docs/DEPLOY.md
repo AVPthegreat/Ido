@@ -131,6 +131,29 @@ sudo docker compose ... exec api ido keys create <github-login>
 
 (`ido users --help` and `ido keys --help` list the options, including the per-user repository allowlist.)
 
+`ido users create` also looks up the login's numeric GitHub account id (public GitHub API) and
+links it, printing the id: check it is the right person. "Sign in with GitHub" signs people in by
+that id only. If the lookup fails (no network) or the user existed before, link it with
+`ido users bind-github <github-login>` (or `--github-id <n>`); `ido users list` shows
+`github:unlinked` for users without one.
+
+### Client IPs behind Caddy (`IDO_FORWARDED_ALLOW_IPS`)
+
+The API counts its sign-in and failed-key rate limits per client IP, read from Caddy's
+`X-Forwarded-For`. Uvicorn trusts that header only from `IDO_FORWARDED_ALLOW_IPS`:
+
+- `deploy/docker-compose.prod.yml` puts Caddy (`web`) alone on an `edge` network
+  (`172.30.250.0/24`) at the fixed address `172.30.250.10`, and that is the default trusted
+  address. Any other caller, including host processes using `127.0.0.1:8000`, counts as itself.
+- `docker-compose.yml` alone (no proxy) defaults to `127.0.0.1`, which trusts nobody useful.
+- If `172.30.250.0/24` collides with a network on the host, change the subnet and Caddy's
+  address in `deploy/docker-compose.prod.yml` and set `IDO_FORWARDED_ALLOW_IPS` to the new address.
+  Never set it to `*`: anyone could then claim any IP and step around the limits.
+
+Upgrading an install that ran the older file (`--forwarded-allow-ips "*"`): the next
+`docker compose ... up -d` creates the `edge` network and recreates `api` and `web`; check
+`/healthz` through Caddy afterwards.
+
 ## 5. Check it
 
 ```bash
