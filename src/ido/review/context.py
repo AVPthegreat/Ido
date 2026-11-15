@@ -82,6 +82,9 @@ class ReviewContext:
     # rendered untrusted block, empty when off or nothing relevant was found
     repo_context: str = ""
     repo_context_note: str = ""  # the trusted instruction naming the block's delimiter
+    # teaching mode (ido.teaching): the student's level, "" = review mode. Trusted:
+    # an enumerated .ido.yml value, never text from the PR
+    teaching_level: str = ""
 
     @property
     def token_estimate(self) -> int:

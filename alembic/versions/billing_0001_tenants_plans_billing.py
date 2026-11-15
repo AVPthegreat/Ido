@@ -1,10 +1,10 @@
 """Self-serve teams, plans and billing: tenants, tenant_members, tenant_invites, plans,
 subscriptions, billing_events, billing_refunds, plan_usage (docs/billing.md).
 
-Chained after oauth_0001 (main's head after PR #21).
+Chained after teaching_0001 (main's head after PR #23).
 
 Revision ID: billing_0001
-Revises: oauth_0001
+Revises: teaching_0001
 Create Date: 2026-11-15
 
 """
@@ -16,7 +16,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision: str = "billing_0001"
-down_revision: Union[str, None] = "oauth_0001"
+down_revision: Union[str, None] = "teaching_0001"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

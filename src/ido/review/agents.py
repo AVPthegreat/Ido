@@ -42,6 +42,12 @@ def reviewer_system(ctx: ReviewContext, prompt: str | None = None) -> tuple[str,
         block = policy_block([f.new_path for f in ctx.included])
         if block:
             system = system + "\n\n" + block
+    if ctx.teaching_level:
+        from ido.teaching.comments import PROMPT_VERSION as TEACH_VERSION
+        from ido.teaching.comments import teaching_addendum
+
+        system = system + "\n\n" + teaching_addendum(ctx.teaching_level)
+        version = f"{version}+{TEACH_VERSION}"
     return system, version
 
 

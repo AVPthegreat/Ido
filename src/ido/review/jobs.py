@@ -132,6 +132,23 @@ def run_review_job(job_id: str) -> None:
 
         github = build_github_client(session, repo)
         repo_config = load_repo_config_github(github, repo.full_name)
+        # teaching mode: the organisation's .github/.ido.yml wins, and an
+        # unreadable GitHub keeps the last known teaching settings (fail closed)
+        from ido.teaching.config import org_repo_installed, resolve_teaching, snapshot_of
+
+        resolve_teaching(
+            github,
+            repo.full_name,
+            repo_config,
+            snapshot_of(repo),
+            org_access=org_repo_installed(session, repo),
+        )
+        if repo_config.teaching is not None and repo_config.teaching.instructors:
+            # pin instructor logins to GitHub account ids now, at review time, so
+            # a later rename and re-registration of a login changes nothing
+            from ido.teaching.gating import instructor_ids
+
+            instructor_ids(repo, repo_config.teaching)
         if repo_config.issues:
             audit(
                 session,

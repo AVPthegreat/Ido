@@ -441,3 +441,71 @@ export interface Team {
   repositories: { id: number; fullName: string; isActive: boolean; covered: boolean }[];
   billing: BillingConfig;
 }
+
+// --- teaching mode (/api/v1/concepts, /api/v1/teaching/overview) -----------------
+
+export interface Concept {
+  id: string;
+  title: string;
+  category: string;
+  summary: string;
+  explanation: string;
+  question: string;
+  cwe: string[];
+  example: { language: string; risky: string; safer: string };
+}
+
+export interface TeachingHalf {
+  posted: number;
+  pullRequests: number;
+  findingsPerPr: number | null;
+  decided: number;
+  actedRate: number | null;
+}
+
+export interface StudentConcept {
+  concept: string;
+  title: string;
+  posted: number;
+  pullRequests: number;
+  repeat: boolean;
+  accepted: number;
+  fixed: number;
+  dismissed: number;
+  rejected: number;
+  ignored: number;
+  open: number;
+}
+
+export interface TeachingStudent {
+  login: string;
+  repositories: string[];
+  batches: string[];
+  pullRequests: number;
+  posted: number;
+  accepted: number;
+  fixed: number;
+  dismissed: number;
+  rejected: number;
+  ignored: number;
+  open: number;
+  decided: number;
+  actedRate: number | null;
+  concepts: StudentConcept[];
+  repeatConcepts: string[];
+  firstHalf: TeachingHalf;
+  secondHalf: TeachingHalf;
+  trend: "improving" | "steady" | "slipping" | null;
+}
+
+export interface TeachingOverview {
+  scope: "all" | "repositories" | "self";
+  days: number;
+  windowStartUtc: string;
+  midpointUtc: string;
+  generatedAtUtc: string;
+  repositories: { id: number; fullName: string; installationId: number; level: string; batch: string | null }[];
+  options: { installations: { id: number; account: string }[]; repositories: string[]; batches: string[] };
+  students: TeachingStudent[];
+  concepts: { concept: string; title: string; posted: number; students: number; repeatStudents: number }[];
+}

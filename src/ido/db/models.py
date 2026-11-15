@@ -123,6 +123,9 @@ class PullRequest(Base):
     base_ref: Mapped[str] = mapped_column(sa.Text, default="")
     state: Mapped[str] = mapped_column(sa.Text, default="open")
     author_login: Mapped[str] = mapped_column(sa.Text, default="")
+    # GitHub numeric account id of the author (stable across renames); None for
+    # rows ingested before teaching_0001 (the faculty view's "own PRs" excludes them)
+    author_github_id: Mapped[int | None] = mapped_column(sa.BigInteger, default=None)
     title: Mapped[str] = mapped_column(sa.Text, default="")
     opened_at: Mapped[datetime | None] = mapped_column(default=None)
     updated_at: Mapped[datetime] = mapped_column(server_default=sa.func.now(), onupdate=utcnow)
