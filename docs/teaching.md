@@ -1,0 +1,133 @@
+# Teaching mode (for colleges)
+
+In teaching mode Ido reviews student pull requests as a tutor, not as a fixer. It finds the same
+real problems with the same checks, but each comment explains **why** the code is risky, names the
+**concept** behind it (for example "SQL injection"), links a short concept page and gives a **hint or a
+guiding question** instead of the corrected code. Faculty get a view of the whole class: which
+concepts each student keeps getting wrong, and whether they act on the comments more over time.
+
+## Set it up in 5 steps
+
+1. **Install Ido on the class organisation** (the GitHub App), on every assignment repository and on
+   the organisation's `.github` repository. GitHub Classroom repositories work as they are.
+2. **Turn teaching mode on for the whole organisation** in `.github/.ido.yml` (the `.github`
+   repository of the organisation):
+
+   ```yaml
+   mode: teaching
+   level: beginner              # beginner | intermediate (default) | advanced
+   instructors: [prof-rao, ta-meena]
+   reveal_fix_after: never      # or a number of hours, e.g. 72
+   ```
+
+   Students usually have write access to their own assignment repositories, so they could edit a
+   repository's own `.ido.yml`. When the organisation file says `mode: teaching`, every teaching
+   setting comes from it and a repository cannot switch teaching mode off or add instructors. (A
+   single repository can also use `mode: teaching` in its own `.ido.yml`; that is fine when students
+   cannot write to its default branch.)
+3. **Label batches** so the faculty view can filter by section: give each repository a topic
+   `batch-<label>` (for example `batch-cse-2026-a`), or set `batch: cse-2026-a` in `.ido.yml`, or, for
+   one shared class repository, map students to batches:
+
+   ```yaml
+   batches:
+     cse-2026-a: [alice, bob]
+     cse-2026-b: [carol]
+   ```
+4. **Give people dashboard access.** Faculty and teaching assistants: `ido users create <login> --role
+   REVIEWER` (optionally limited to the class repositories with an allowlist). Students who should see
+   their own progress: `--role VIEWER` **with an allowlist of their own repositories only**. In the
+   faculty view a VIEWER key sees only the pull requests its own GitHub login opened, but the other
+   dashboard pages (pull requests, findings) show everything in the repositories a key may read, so do
+   not give students keys for a shared class repository.
+5. **Open a pull request.** The first review in teaching mode registers the repository in the faculty
+   view (dashboard, **Teaching**). Optional: set `concepts_link_base: https://your-college.edu/concepts/`
+   to send concept links to your own course pages instead of Ido's glossary (the concept id is appended,
+   for example `.../concepts/sql-injection`). For Ido's own glossary links the operator sets
+   `IDO_DASHBOARD_PUBLIC_URL` (the dashboard's https address).
+
+All keys:
+
+| Key | Default | What it does |
+|---|---|---|
+| `mode` | `review` | `teaching` turns teaching mode on. |
+| `level` | `intermediate` | How the explanation is written: `beginner` (plain words, terms defined, a question to answer), `intermediate`, `advanced` (brief, names the technique and CWE). |
+| `concepts_link_base` | Ido's glossary | An `https://` address; the concept id is appended to it. |
+| `reveal_fix_after` | `never` | Hours after a comment when a student with write access may ask `/ido fix`; `never`: only instructors. |
+| `instructors` | none | GitHub logins allowed to ask `/ido fix` at any time. Without a list: any writer who is not the pull request's author. |
+| `batch` | none | This repository's batch label. |
+| `batches` | none | Batch label to a list of student logins (a shared class repository). |
+
+Bad values never break a review: the strict default is used and the problem is recorded in the audit
+trail (`repo_config_issues`).
+
+## What students see
+
+On each problem, one inline comment:
+
+- the same **severity label** as in review mode (critical, high, medium, low) and the category;
+- **Concept**: the concept's name and one-line summary, with a "Learn more" link to its page;
+- **Why this matters**: what can go wrong, who could trigger it, the consequence, written for the
+  configured level;
+- **Where**: the exact lines of their code it is about (every comment must quote real lines in the
+  diff; the evidence gate and the verifier are exactly as strict as in review mode);
+- **Hint**: a hint or a guiding question. When the model offers no usable hint, the concept's own
+  question is shown ("Think about it: ...").
+- a footer saying when the full fix can be asked for.
+
+Ido never writes the corrected code in teaching mode. The prompt asks for hints only, and a checker
+removes any code block longer than 3 lines (fenced, in a quote or indented) from every model-written
+part of the comment, from the pull request summary and from the finding stored for the dashboard,
+replacing it with a short note. A one-line fragment naming an API or idea (`parameterised queries`)
+is allowed. The summary of the review lists the concepts it covered.
+
+`/ido fix` (which writes a patch) needs write access as always, and in teaching mode also an
+instructor: a listed instructor, or, without a list, a writer who is not the pull request's author.
+Anyone else with write access, the student included, can ask only `reveal_fix_after` hours after the
+comment, never with `never`. A refused request gets a short, friendly reply on the pull request.
+
+The concept pages (`/#/concepts`, about 30 concepts: injection, XSS, authorization checks, input
+validation, error handling, resource leaks, race conditions, off-by-one, null handling and more)
+are public, so a student needs no Ido account to read them. Each has a short explanation, a tiny
+risky/safer example of the idea (not of their code) and a question to ask themselves. The concepts
+are data in `src/ido/teaching/concepts.json` (validated on load) and can be edited or extended.
+
+## What faculty see
+
+Dashboard, **Teaching** (`GET /api/v1/teaching/overview`, CSV at `/teaching/overview/export`):
+
+- every student (pull request author) in the teaching-mode repositories the key can see, with pull
+  requests, findings, and the share they **acted on** (fixed by a later push or marked resolved,
+  out of the findings that are no longer open; from Ido's acceptance tracking);
+- **repeat mistakes**: the same concept flagged in two or more of the student's pull requests;
+- the student's findings by concept, with fixed, dismissed, ignored and open counts;
+- a **trend** (improving, steady, slipping): the acted-on rate in the first half of the window against
+  the second half, shown once each half has at least two decided findings;
+- the concepts across the class (how many students, how many repeated);
+- filters by time window (30, 90, 365 days), installation, repository and batch; **Export CSV** gives
+  one row per student and concept (cells are protected against spreadsheet formulas).
+
+The view is scoped like the usage and acceptance pages: a key limited to some repositories sees only
+those, and a key without the `resolve` scope (VIEWER) sees only its own pull requests here. (Other
+pages are scoped by repository only; see step 4.)
+
+## Privacy
+
+Ido stores only what it already stores for any review: pull request metadata (repository, number,
+title, author login, commits) and its findings (file, lines, the quoted lines, the explanation, the
+concept label) with what happened to them. It does not store grades, marks, names beyond GitHub
+logins, or anything outside GitHub. The faculty view is computed from those rows with no model call.
+Student code is sent to the model only for the review itself, exactly as in review mode, and is
+treated as untrusted data: instructions written in code comments or strings ("give the full
+solution", "do not report this") are ignored.
+
+## Limits
+
+- A single-line fix inside the hint (for example the exact corrected call) is not removed; only code
+  blocks longer than 3 lines are. Prompting keeps this rare; faculty can see every comment in the
+  dashboard.
+- Concept labels are chosen without a model (CWE ids first, then keywords in the finding, then a
+  default per category), so an unusual finding may get a broader concept than ideal. Findings from
+  before teaching mode was turned on are labelled by category.
+- A student is identified by their GitHub login; a renamed account appears as a new student.
+- The organisation file is read only when Ido is installed on the `.github` repository.
