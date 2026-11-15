@@ -10,6 +10,7 @@ import { PullRequestDetail } from "./pages/PullRequestDetail";
 import { PullRequests } from "./pages/PullRequests";
 import { Repositories } from "./pages/Repositories";
 import { SignIn } from "./pages/SignIn";
+import { Usage } from "./pages/Usage";
 import { SessionProvider, useSession } from "./session";
 
 function Routes() {
@@ -50,6 +51,9 @@ function Routes() {
       break;
     case "audit":
       page = <Audit />;
+      break;
+    case "usage":
+      page = <Usage />;
       break;
     case "benchmark":
       page = <Benchmark />;

@@ -270,3 +270,36 @@ export interface RealSummary {
   dataset: string;
   runs: RealRun[];
 }
+
+/** GET /api/v1/stats/spend: LLM usage and spend. Caps, org totals and unattributed money are null
+ * for a key limited to some repositories (they would reveal other tenants' usage). */
+export interface SpendWindow {
+  spent: number;
+  cap: number | null;
+  remaining: number | null;
+}
+
+export interface Spend {
+  currency: string;
+  scope: "all" | "repositories";
+  days: number;
+  windowStartUtc: string;
+  generatedAtUtc: string;
+  today: SpendWindow;
+  month: SpendWindow;
+  caps: { perReviewUsd: number; perReviewTokens: number; perInstallationDayUsd: number };
+  reviews: { count: number; totalUsd: number; avgUsd: number | null; medianUsd: number | null; maxUsd: number | null };
+  daily: { date: string; costUsd: number; calls: number; reviews: number }[];
+  byRepository: {
+    repositoryId: number;
+    fullName: string;
+    reviews: number;
+    fixes: number;
+    calls: number;
+    tokens: number;
+    costUsd: number;
+    avgReviewUsd: number | null;
+  }[];
+  byRoleModel: { role: string; model: string; calls: number; tokens: number; costUsd: number }[];
+  unattributedUsd: number | null;
+}

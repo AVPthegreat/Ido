@@ -8,7 +8,7 @@ Spec endpoints (Base URL /api/v1):
   POST /findings/{id}/resolve
 Additions (same auth and error rules): GET /me, /repositories/{id},
 /jobs/{id}, /findings, /findings/{id}, /findings/{id}/resolutions,
-/pull-requests/{id}/audit, /audit-events, /stats/summary, /stats/benchmark.
+/pull-requests/{id}/audit, /audit-events, /stats/summary, /stats/benchmark, /stats/spend.
 (/metrics/summary and /metrics/benchmark stay as deprecated aliases: ad blockers block
 URLs containing "metrics", so the dashboard uses the /stats paths.)
 
@@ -52,6 +52,7 @@ from ido.api.v1.schemas import (
     ResolutionList,
     ResolveRequest,
     ResolveResponse,
+    SpendOut,
     SummaryOut,
 )
 from ido.audit.service import audit
@@ -795,6 +796,22 @@ def metrics_summary(
         human_dismissal_rate_by_category=rates,
         recent_activity=[views.audit_out(e) for e in recent[:10]],
     )
+
+
+@router.get(
+    "/stats/spend",
+    response_model=SpendOut,
+    tags=["stats"],
+    summary="Usage and LLM spend: per day, per repository, per agent role, against the caps",
+)
+def stats_spend(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    days: int = Query(default=30, ge=1, le=90, description="Window in UTC days, today included"),
+) -> SpendOut:
+    from ido.api.v1.spend import spend_overview
+
+    return SpendOut.model_validate(spend_overview(session, principal, days=days))
 
 
 @router.get(

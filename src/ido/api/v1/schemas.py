@@ -321,6 +321,68 @@ class SummaryOut(ApiModel):
     recent_activity: list[AuditEventOut]
 
 
+class SpendWindow(ApiModel):
+    spent: float
+    cap: float | None = Field(description="Shared cap; null for a key limited to some repositories")
+    remaining: float | None
+
+
+class SpendCaps(ApiModel):
+    per_review_usd: float
+    per_review_tokens: int
+    per_installation_day_usd: float
+
+
+class SpendReviews(ApiModel):
+    count: int
+    total_usd: float
+    avg_usd: float | None
+    median_usd: float | None
+    max_usd: float | None
+
+
+class SpendDay(ApiModel):
+    date: str
+    cost_usd: float
+    calls: int
+    reviews: int
+
+
+class SpendRepository(ApiModel):
+    repository_id: int
+    full_name: str
+    reviews: int
+    fixes: int
+    calls: int
+    tokens: int
+    cost_usd: float
+    avg_review_usd: float | None
+
+
+class SpendRoleModel(ApiModel):
+    role: str
+    model: str
+    calls: int
+    tokens: int
+    cost_usd: float
+
+
+class SpendOut(ApiModel):
+    currency: str
+    scope: Literal["all", "repositories"]
+    days: int
+    window_start_utc: str
+    generated_at_utc: str
+    today: SpendWindow
+    month: SpendWindow
+    caps: SpendCaps
+    reviews: SpendReviews
+    daily: list[SpendDay]
+    by_repository: list[SpendRepository]
+    by_role_model: list[SpendRoleModel]
+    unattributed_usd: float | None
+
+
 class InstallCallbackRequest(ApiModel):
     installation_id: int = Field(gt=0)
     setup_action: str = Field(default="install", max_length=40)
