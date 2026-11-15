@@ -25,6 +25,19 @@ def _fmt(v: float | None, pct: bool = True) -> str:
     return f"{v:.0%}" if pct else f"{v:g}"
 
 
+def _fmt_ci(stat: dict, digits: int | None = None) -> str:
+    """'81.2% (79.0%-83.4%)' for a share, or '0.812 (0.790-0.834)' with `digits`,
+    for a mean_ci() result."""
+    if stat.get("mean") is None:
+        return "n/a"
+
+    def one(x: float) -> str:
+        return f"{x:.{digits}f}" if digits is not None else f"{x:.1%}"
+
+    ci = stat.get("ci95")
+    return f"{one(stat['mean'])} ({one(ci[0])}-{one(ci[1])})" if ci else one(stat["mean"])
+
+
 def _status(t: dict) -> str:
     return {True: "met", False: "NOT met", None: "n/a"}[t["met"]]
 
@@ -63,6 +76,30 @@ def render_markdown(payload: dict, chart_names: list[str]) -> str:
             f"{_fmt(o['latency_ms_p95'], False)} | {_fmt(o['cost_usd_per_review'], False)} | "
             f"{o['tokens_per_review']} |"
         )
+    repeated = {n: c for n, c in configs.items() if c.get("repeat_stats")}
+    if repeated:
+        lines += [
+            "",
+            "## Repeat runs: mean and 95% CI across runs",
+            "",
+            "Each configuration reviewed every case several times. The tables above and below "
+            "show run 1; here is the mean of the run-level values with a 95% confidence "
+            "interval (Student t, run-to-run noise only).",
+            "",
+            "| config | runs | split | precision | recall | F1 | FPR clean PRs | USD/review |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for name, c in repeated.items():
+            stats = c["repeat_stats"]
+            for split, row in [("all", stats["overall"]), *stats["splits"].items()]:
+                cells = [
+                    _fmt_ci(row["precision"]),
+                    _fmt_ci(row["recall"]),
+                    _fmt_ci(row["f1"], 3),
+                    _fmt_ci(row["fpr_clean_prs"]),
+                    _fmt_ci(row["cost_usd_per_review"], 4),
+                ]
+                lines.append(f"| {name} | {stats['runs']} | {split} | " + " | ".join(cells) + " |")
     lines += ["", "## Tuning vs held-out", "", "| config | split | cases | P | R | F1 | FPR |"]
     lines.append("|---|---|---|---|---|---|---|")
     for name, c in configs.items():

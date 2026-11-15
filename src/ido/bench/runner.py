@@ -26,7 +26,13 @@ Honesty rules baked in:
   - The ground truth never reaches any provider; the fake sees only prompts.
   - `--llm real` uses the worker's per-agent routing (`build_router()`, one
     model per agent) and stops once the run's recorded spend passes
-    `max_usd` (CLI `--max-usd`, default $10).
+    `max_usd` (CLI `--max-usd`, default $10), counting every repeat.
+
+Repeats (`--repeats N`): LLM configurations (and PR-Agent) review every case
+N times. The detailed summary (per case, per language, ...) is run 1's; the
+config also gets `repeat_runs` (each run's overall and per-split numbers) and
+`repeat_stats` (mean and 95% CI across runs, `ido.bench.metrics.mean_ci`).
+LLM-free configurations are deterministic and run once.
 """
 
 from __future__ import annotations
@@ -53,6 +59,7 @@ from ido.bench.metrics import (
     breakdown_by_agent,
     breakdown_by_area,
     cost_by_stage,
+    repeat_summary,
     score_case,
 )
 from ido.bench.pricing import cost_usd
@@ -90,6 +97,8 @@ def load_bench(dataset_dir: str | Path, split: str = "all") -> list[BenchCase]:
     cases = []
     for path in sorted(cases_dir.glob("*.json")):
         raw = json.loads(path.read_text(encoding="utf-8"))
+        if raw.get("exclude"):  # a person judged the case unusable (real_v3 label kit)
+            continue
         case = BenchCase(
             case_id=raw["case_id"],
             group=raw.get("group", "unknown"),
@@ -420,6 +429,7 @@ def run_bench(
     llm_factory: Any = None,
     pragent_python: str | None = None,
     max_usd: float = DEFAULT_MAX_USD,
+    repeats: int = 1,
 ) -> dict:
     """Run the configurations and write JSON + Markdown + SVG charts."""
     from ido.bench import report
@@ -455,50 +465,79 @@ def run_bench(
 
     started = datetime.now(UTC)
     out_configs: dict[str, dict] = {}
+    if repeats < 1:
+        raise ValueError("repeats must be at least 1")
+    spent_before: list[CaseResult] = []  # every finished LLM case, all configs and repeats
+
+    def run_llm_config(config: str, run_no: int) -> list[CaseResult]:
+        if routed is not None:
+            llm, router = recording_router(routed)
+        else:
+            assert inner is not None
+            llm = RecordingLLM(inner)
+            router = ModelRouter.single(llm)
+        env = {
+            "IDO_PIPELINE": "single" if config == "single" else "multi",
+            "IDO_CONTEXT_VIA_MCP": "true" if config == "multi-mcp" else "false",
+            "IDO_MCP_TRANSPORT": "inprocess",
+        }
+        results: list[CaseResult] = []
+        with settings_env(**env):
+            for i, c in enumerate(cases):
+                if llm_mode != "fake":
+                    spent = sum(_ceiling_cost(r) for r in spent_before + results)
+                    if spent > max_usd:
+                        raise SpendCeilingReached(
+                            f"benchmark stopped before case {c.case_id} of {config} "
+                            f"(run {run_no}): recorded spend ${spent:.2f} passed "
+                            f"--max-usd ${max_usd:.2f}"
+                        )
+                results.append(run_pipeline_case(c, llm, 900000 + i, config, router=router))
+        return results
+
     for config in configs:
-        results: list[CaseResult]
+        runs: list[list[CaseResult]] = []
         provider = "none"
         if config == "signals":
-            results = [run_signals_case(c) for c in cases]
+            runs = [[run_signals_case(c) for c in cases]]
         elif config == "static":
             from ido.llm.client import NoLLM
 
             llm = RecordingLLM(NoLLM())
             with settings_env(IDO_STATIC_ONLY="true", IDO_PIPELINE="single"):
-                results = [
-                    run_pipeline_case(c, llm, 800000 + i, config) for i, c in enumerate(cases)
+                runs = [
+                    [run_pipeline_case(c, llm, 800000 + i, config) for i, c in enumerate(cases)]
                 ]
         elif config == "pragent":
             from ido.bench.pragent import run_pragent_cases
 
             provider = "fake" if llm_mode == "fake" else "real"
-            results = run_pragent_cases(cases, python=pragent_python, fake=llm_mode == "fake")
+            for _ in range(repeats):
+                runs.append(
+                    run_pragent_cases(cases, python=pragent_python, fake=llm_mode == "fake")
+                )
+                spent_before.extend(runs[-1])
         else:
             provider = "fake" if llm_mode == "fake" else "real"
-            if routed is not None:
-                llm, router = recording_router(routed)
-            else:
-                assert inner is not None
-                llm = RecordingLLM(inner)
-                router = ModelRouter.single(llm)
-            env = {
-                "IDO_PIPELINE": "single" if config == "single" else "multi",
-                "IDO_CONTEXT_VIA_MCP": "true" if config == "multi-mcp" else "false",
-                "IDO_MCP_TRANSPORT": "inprocess",
+            for run_no in range(1, repeats + 1):
+                runs.append(run_llm_config(config, run_no))
+                spent_before.extend(runs[-1])
+        summary = _summarise(runs[0], cases)
+        if len(runs) > 1:
+            per_run = [summary] + [_summarise(r, cases) for r in runs[1:]]
+            summary["repeat_runs"] = [
+                {"run": n, "overall": p["overall"], "splits": p["splits"]}
+                for n, p in enumerate(per_run, start=1)
+            ]
+            summary["repeat_stats"] = {
+                "runs": len(per_run),
+                "overall": repeat_summary([p["overall"] for p in per_run]),
+                "splits": {
+                    split: repeat_summary([p["splits"][split] for p in per_run])
+                    for split in summary["splits"]
+                },
             }
-            results = []
-            with settings_env(**env):
-                for i, c in enumerate(cases):
-                    if provider == "real":
-                        done = [r for cfg in out_configs.values() for r in cfg["_results"]]
-                        spent = sum(_ceiling_cost(r) for r in done + results)
-                        if spent > max_usd:
-                            raise SpendCeilingReached(
-                                f"benchmark stopped before case {c.case_id} of {config}: "
-                                f"recorded spend ${spent:.2f} passed --max-usd ${max_usd:.2f}"
-                            )
-                    results.append(run_pipeline_case(c, llm, 900000 + i, config, router=router))
-        summary = _summarise(results, cases)
+        summary["repeats"] = len(runs)
         summary["provider"] = provider
         summary["model"] = (
             model if config in LLM_CONFIGS else ("pr-agent" if config == "pragent" else None)
@@ -506,10 +545,7 @@ def run_bench(
         summary["measurement"] = provider in ("none", "real")
         if routing is not None and config in LLM_CONFIGS:
             summary["routing"] = routing
-        summary["_results"] = results
         out_configs[config] = summary
-    for summary in out_configs.values():
-        summary.pop("_results", None)
 
     payload = {
         "bench_version": BENCH_VERSION,
@@ -517,6 +553,7 @@ def run_bench(
         "dataset": Path(dataset_dir).name,
         "split": split,
         "cases": len(cases),
+        "repeats": repeats,
         "llm": llm_mode,
         "model": model,
         "routing": routing,
