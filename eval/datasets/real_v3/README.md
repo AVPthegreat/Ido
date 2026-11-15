@@ -112,6 +112,16 @@ are refused; files are written atomically. A rebuild re-applies `human_labels.js
 
 ## Limitations
 
+- **The bug file is often the smallest change (a floor any score must beat).** The reversed fix is
+  small, so in 61 of 160 buggy PRs the file holding the bug has the fewest changed lines (a uniform
+  pick would give about 33). Two trivial baselines, no model calls, are built into the runner
+  (`ido eval run --dataset eval/datasets/real_v3 --config first-file,smallest-file`; one comment at
+  each hunk of the chosen file, same matcher). On real_v3: **smallest-file** picks the bug file
+  38% of the time (uniform 20%), line level precision 14%, recall 34%, **F1 0.20**, clean PRs
+  flagged 100%; **first-file** picks it 13%, F1 0.04. On real_v2 the same baselines score F1
+  0.53-0.54 at 92% recall, which is the leak real_v3 removes. Results:
+  `eval/results/real_v3/baselines.json`. Quote a reviewer's real_v3 score next to these floors;
+  recall near 34% with every clean PR flagged is what "comment on the smallest file" alone gives.
 - **Labels are still AI-read**, inherited from real_v2, until the kit is filled.
 - **Same bugs as real_v2**, only harder to find: real_v3 measures finding a known bug inside noise,
   not new bug kinds. A model tuned on real_v2's tuning split has seen the tuning bugs' code; that is

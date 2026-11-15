@@ -249,7 +249,12 @@ def write_reports(payload: dict, out_dir: Path) -> dict:
 
 
 def update_latest(payload: dict, out_dir: Path, report_file: str) -> Path | None:
-    measured = {k: v for k, v in payload["configs"].items() if v["measurement"]}
+    # trivial baselines are a floor for reading a dataset, not a reviewer
+    measured = {
+        k: v
+        for k, v in payload["configs"].items()
+        if v["measurement"] and k not in ("first-file", "smallest-file")
+    }
     if not measured:
         return None
     path = out_dir / "latest.json"

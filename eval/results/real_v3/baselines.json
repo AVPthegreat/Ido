@@ -1,0 +1,89 @@
+{
+ "note": "trivial location baselines, no model calls: `ido eval run --dataset eval/datasets/<ds> --config first-file,smallest-file --llm fake` (LLM-free; --llm is ignored for them). Run 15 Nov 2026.",
+ "datasets": {
+  "real_v3": {
+   "first-file": {
+    "file_level": {
+     "buggy_cases": 160,
+     "bug_file_chosen": 21,
+     "share": 0.1313,
+     "uniform_expectation": 0.204
+    },
+    "line_level": {
+     "precision": 0.0258,
+     "recall": 0.1,
+     "f1": 0.041,
+     "fpr_clean_prs": 1.0,
+     "posted": 621,
+     "tp": 16
+    },
+    "f1_by_split": {
+     "heldout": 0.0374,
+     "tuning": 0.0468
+    }
+   },
+   "smallest-file": {
+    "file_level": {
+     "buggy_cases": 160,
+     "bug_file_chosen": 61,
+     "share": 0.3812,
+     "uniform_expectation": 0.204
+    },
+    "line_level": {
+     "precision": 0.144,
+     "recall": 0.3375,
+     "f1": 0.2019,
+     "fpr_clean_prs": 1.0,
+     "posted": 375,
+     "tp": 54
+    },
+    "f1_by_split": {
+     "heldout": 0.2073,
+     "tuning": 0.1933
+    }
+   }
+  },
+  "real_v2": {
+   "first-file": {
+    "file_level": {
+     "buggy_cases": 305,
+     "bug_file_chosen": 301,
+     "share": 0.9869,
+     "uniform_expectation": 0.9836
+    },
+    "line_level": {
+     "precision": 0.3742,
+     "recall": 0.9213,
+     "f1": 0.5322,
+     "fpr_clean_prs": 1.0,
+     "posted": 751,
+     "tp": 281
+    },
+    "f1_by_split": {
+     "heldout": 0.5118,
+     "tuning": 0.5632
+    }
+   },
+   "smallest-file": {
+    "file_level": {
+     "buggy_cases": 305,
+     "bug_file_chosen": 301,
+     "share": 0.9869,
+     "uniform_expectation": 0.9836
+    },
+    "line_level": {
+     "precision": 0.3782,
+     "recall": 0.9213,
+     "f1": 0.5363,
+     "fpr_clean_prs": 1.0,
+     "posted": 743,
+     "tp": 281
+    },
+    "f1_by_split": {
+     "heldout": 0.5179,
+     "tuning": 0.5652
+    }
+   }
+  }
+ }
+}

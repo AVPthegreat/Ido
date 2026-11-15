@@ -61,7 +61,7 @@ def main() -> None:
         "--config",
         default="static,single,multi",
         help="Comma list of: static (Semgrep/CodeQL only), signals (built-in regexes), "
-        "single, multi, multi-mcp, pragent",
+        "single, multi, multi-mcp, pragent, first-file, smallest-file (trivial baselines)",
     )
     eval_run.add_argument(
         "--split", choices=["all", "tuning", "heldout"], default="all", help="Dataset split"

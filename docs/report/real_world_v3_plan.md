@@ -25,6 +25,21 @@ customers' PRs, and what does that cost?
   configuration and reports, per metric and split, the mean and a 95% CI across runs (Student t;
   `ido.bench.metrics.mean_ci`). LLM-free configurations run once. `--max-usd` counts every repeat.
 
+## Floors any reported score must beat (no model calls)
+
+Two trivial baselines run in the bench (`--config first-file,smallest-file`, one comment at each
+hunk of the chosen file, same matcher; `eval/results/real_v3/baselines.json`):
+
+| baseline | bug file chosen | precision | recall | F1 | clean PRs flagged |
+|---|---|---|---|---|---|
+| smallest-change file | 61 / 160 (38%; uniform 20%) | 14% | 34% | 0.20 | 100% |
+| first file | 21 / 160 (13%) | 3% | 10% | 0.04 | 100% |
+| (same baselines on real_v2) | 301 / 305 | 37-38% | 92% | 0.53-0.54 | 100% |
+
+Known limitation: the reversed fix is a small edit, so the bug's file is the smallest change more
+often than chance. A reviewer's real_v3 result is only meaningful well above the smallest-file row
+(and at a clean-PR rate far below 100%).
+
 ## Cost of a full run (estimate)
 
 Measured cost per review on real_v2 (`real_world_v2.md`, `improvements.md`) scaled to real_v3's

@@ -326,3 +326,41 @@ def test_label_kit_subset_import_and_conflicts(tmp_path, monkeypatch: pytest.Mon
         )
         with pytest.raises(SystemExit):
             kit.merge_answers(local, [f1], {})
+
+
+# --- trivial baselines -------------------------------------------------------
+
+
+def test_trivial_baselines_pick_files_and_post_one_comment_per_hunk() -> None:
+    from ido.bench.baselines import chosen_file, posted_for
+
+    patch = "@@ -1,2 +1,2 @@\n a\n-b\n+c\n@@ -10,1 +10,2 @@\n x\n+y\n"
+    files = [
+        {"filename": "big.py", "additions": 9, "deletions": 9, "patch": patch},
+        {"filename": "small.py", "additions": 1, "deletions": 1, "patch": patch},
+    ]
+    assert chosen_file(files, "first-file") == "big.py"
+    assert chosen_file(files, "smallest-file") == "small.py"
+    posted = posted_for(files, "smallest-file")
+    assert [(p["file_path"], p["line_start"]) for p in posted] == [
+        ("small.py", 2),
+        ("small.py", 11),
+    ]
+    with pytest.raises(ValueError):
+        chosen_file(files, "largest-file")
+
+
+def test_real_v3_trivial_baselines_stay_a_low_floor(tmp_path) -> None:
+    out = run_bench(
+        dataset_dir=DATASET,
+        configs=["first-file", "smallest-file"],
+        llm_mode="fake",
+        results_dir=tmp_path,
+    )
+    first, small = out["configs"]["first-file"], out["configs"]["smallest-file"]
+    assert first["file_level"]["share"] <= first["file_level"]["uniform_expectation"] + 0.1
+    # known limitation: the bug file is often the smallest change; the floor is documented
+    assert small["file_level"]["share"] < 0.5
+    assert small["overall"]["f1"] < 0.3 and first["overall"]["f1"] < 0.1
+    assert small["overall"]["fpr_clean_prs"] == 1.0
+    assert not (tmp_path / "latest.json").exists()  # baselines never reach the dashboard

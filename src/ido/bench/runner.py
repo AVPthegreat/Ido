@@ -17,6 +17,9 @@ against the ground truth:
   multi      triage -> specialists -> G0 -> verifier -> judge (IDO_PIPELINE=multi)
   multi-mcp  multi, with agent context gathered through Ido's MCP server
   pragent    PR-Agent 0.49 `/review` as the external baseline (ido.bench.pragent)
+  first-file, smallest-file
+             trivial location baselines, no model (ido.bench.baselines): what a
+             score must beat (file order / change size can point at the bug)
 
 Honesty rules baked in:
   - `--llm fake` runs are plumbing checks. Reports say so on every page and
@@ -52,6 +55,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from ido import __version__
+from ido.bench.baselines import BASELINES, file_level, posted_for
 from ido.bench.metrics import (
     CaseResult,
     aggregate,
@@ -69,7 +73,16 @@ BENCH_VERSION = "2.0.0"
 HEAD_SHA = "e" * 40
 BASE_SHA = "f" * 40
 LLM_CONFIGS = {"single", "multi", "multi-mcp"}
-ALL_CONFIGS = ["static", "signals", "single", "multi", "multi-mcp", "pragent"]
+ALL_CONFIGS = [
+    "static",
+    "signals",
+    "single",
+    "multi",
+    "multi-mcp",
+    "pragent",
+    "first-file",
+    "smallest-file",
+]
 DEFAULT_MAX_USD = 10.0
 
 
@@ -498,7 +511,22 @@ def run_bench(
     for config in configs:
         runs: list[list[CaseResult]] = []
         provider = "none"
-        if config == "signals":
+        if config in BASELINES:
+            runs = [
+                [
+                    CaseResult(
+                        case_id=c.case_id,
+                        split=c.split,
+                        group=c.group,
+                        bugs=c.ground_truth,
+                        posted=posted_for(c.files, config),
+                        latency_ms=0.0,
+                        cost_usd=0.0,
+                    )
+                    for c in cases
+                ]
+            ]
+        elif config == "signals":
             runs = [[run_signals_case(c) for c in cases]]
         elif config == "static":
             from ido.llm.client import NoLLM
@@ -537,6 +565,8 @@ def run_bench(
                     for split in summary["splits"]
                 },
             }
+        if config in BASELINES:
+            summary["file_level"] = file_level(cases, config)
         summary["repeats"] = len(runs)
         summary["provider"] = provider
         summary["model"] = (
