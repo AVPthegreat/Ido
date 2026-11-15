@@ -27,7 +27,7 @@ from ido.api.deps import get_session
 from ido.api.v1.auth import Principal, require
 from ido.api.v1.errors import ApiError, ErrorResponse
 from ido.api.v1.schemas import ApiModel
-from ido.db.models_human import Scope
+from ido.db.models_human import Role, Scope
 from ido.teaching.faculty import MAX_DAYS, faculty_overview, overview_csv
 from ido.teaching.glossary import glossary
 
@@ -173,6 +173,16 @@ def _overview(
     repository: str | None,
     batch: str | None,
 ) -> dict:
+    # A faculty key (REVIEWER) must be limited to its class repositories: without
+    # an allowlist it would read every college's students on this server. The
+    # operator's REPO_ADMIN keys and student (VIEWER, own PRs only) keys are exempt.
+    if principal.role == Role.reviewer.value and principal.allowed_repositories is None:
+        raise ApiError(
+            403,
+            "FORBIDDEN",
+            "Faculty keys must be limited to the class repositories "
+            "(ido users create <login> --role REVIEWER with a repository allowlist).",
+        )
     return faculty_overview(
         session,
         principal,

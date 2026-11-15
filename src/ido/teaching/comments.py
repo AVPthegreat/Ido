@@ -4,10 +4,13 @@ The checker is the hard guarantee behind "a hint, not the fix". The prompt
 asks the model for a hint, but a model can ignore instructions (or be talked
 out of them by text in the student's own code), so every piece of model text
 that reaches a teaching comment, the PR summary or the stored finding goes
-through `withhold_code()`: any code block longer than MAX_CODE_LINES lines
-(fenced with ``` or ~~~, also inside a blockquote, or indented by four
-spaces) is removed and replaced by a short note. A one-line inline code span
-naming an API or an idea is allowed.
+through `teaching_text()`: every code block (fenced with ``` or ~~~, a
+GitHub ```suggestion block included, also inside a blockquote, or indented by
+four spaces) is removed and replaced by a short note, whatever its length:
+several short blocks in a row add up to a fix, and a one-line suggestion block
+is a one-click "Commit suggestion". Inline code spans are allowed only to name
+an API or an idea: at most MAX_INLINE_SPANS per field, each at most
+MAX_INLINE_CHARS long; longer or extra spans are removed too.
 """
 
 from __future__ import annotations
@@ -23,7 +26,10 @@ from ido.teaching.glossary import Concept, classify, glossary
 if TYPE_CHECKING:
     from ido.verify.gate import GatedFinding
 
-MAX_CODE_LINES = 3
+MAX_CODE_LINES = 0  # teaching mode: no code block of any length
+MAX_INLINE_SPANS = 2
+MAX_INLINE_CHARS = 40
+INLINE_NOTE = "(code removed)"
 WITHHELD_NOTE = (
     "*(A code sample was removed: in teaching mode Ido gives hints, not the corrected code.)*"
 )
@@ -90,6 +96,33 @@ def withhold_code(text: str, *, max_lines: int = MAX_CODE_LINES) -> CheckResult:
         out.append(line)
         i += 1
     return CheckResult("\n".join(out), removed_blocks, removed_lines)
+
+
+_SPAN_RE = re.compile(r"(`+)(.+?)\1")
+
+
+def cap_inline(text: str) -> tuple[str, int]:
+    """Keep the first MAX_INLINE_SPANS inline code spans of at most MAX_INLINE_CHARS
+    characters; remove every other span. Returns (text, spans removed)."""
+    kept = removed = 0
+
+    def one(m: re.Match[str]) -> str:
+        nonlocal kept, removed
+        if kept < MAX_INLINE_SPANS and len(m.group(2).strip()) <= MAX_INLINE_CHARS:
+            kept += 1
+            return m.group(0)
+        removed += 1
+        return INLINE_NOTE
+
+    return _SPAN_RE.sub(one, text or ""), removed
+
+
+def teaching_text(text: str, *, max_chars: int = 1500) -> tuple[str, int]:
+    """Model text for a student: sanitized, every code block removed, inline
+    spans capped. Returns (text, number of removals)."""
+    blocks = withhold_code(sanitize_comment(text or "", max_chars=max_chars))
+    capped, spans = cap_inline(blocks.text)
+    return capped, blocks.removed_blocks + spans
 
 
 def has_long_code(text: str, *, max_lines: int = MAX_CODE_LINES) -> bool:
@@ -197,9 +230,8 @@ def reveal_note(t: TeachingConfig) -> str:
 
 
 def checked(text: str, limit: int) -> tuple[str, int]:
-    """sanitize, then withhold long code: (text, blocks removed)."""
-    result = withhold_code(sanitize_comment(text or "", max_chars=limit))
-    return result.text, result.removed_blocks
+    """teaching_text with a length limit: (text, removals)."""
+    return teaching_text(text, max_chars=limit)
 
 
 def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
@@ -217,7 +249,7 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
     concept = concept_for(g)
     title_prefix = "Possible issue — " if g.soften else ""
     description, _ = checked(d.description, 1500)
-    title = sanitize_comment(d.title, max_chars=200)
+    title, _ = checked(d.title, 200)
     lines = [f"**{icon} {sev.upper()} · {cat}** — {title_prefix}{title}"]
     link = concept_link(concept.id, t)
     concept_line = f"**Concept: {concept.title}.** {concept.summary}"
@@ -232,7 +264,7 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
         just, _ = checked(str(g.verifier["justification"]), 400)
         lines += ["", f"**Verifier**: {just}"]
     hint, _ = checked(d.suggested_fix, 600)
-    if hint.replace(WITHHELD_NOTE, "").strip():
+    if hint.replace(WITHHELD_NOTE, "").replace(INLINE_NOTE, "").strip(" .\n*"):
         lines += ["", f"**Hint**: {hint}"]
     else:  # no hint, or the "hint" was the fix and was withheld: ask the concept's question
         lines += ["", f"**Think about it**: {concept.question}"]

@@ -13,10 +13,12 @@ from ido.github.client import GitHubError
 from ido.github.fake import FakeGitHubClient
 from ido.repo_config import RepoConfig, load_repo_config_github, parse_repo_config
 from ido.teaching.comments import (
+    INLINE_NOTE,
     MAX_CODE_LINES,
     WITHHELD_NOTE,
     has_long_code,
     teaching_addendum,
+    teaching_text,
     withhold_code,
 )
 from ido.teaching.config import (
@@ -26,7 +28,7 @@ from ido.teaching.config import (
     resolve_teaching,
 )
 from ido.teaching.faculty import _cell
-from ido.teaching.gating import decide_fix
+from ido.teaching.gating import decide_fix, instructor_ids
 from ido.teaching.glossary import classify, glossary, parse_glossary
 
 
@@ -110,26 +112,40 @@ class TestGlossary:
 
 
 class TestChecker:
-    def test_short_snippet_kept_long_block_removed(self) -> None:
-        short = "Use a placeholder:\n```python\ncur.execute(q, (name,))\n```\nDone."
-        assert withhold_code(short).text == short
-        long = "Fix:\n```python\n" + "\n".join(f"line{i} = {i}" for i in range(6)) + "\n```\nok"
-        res = withhold_code(long)
-        assert res.removed_blocks == 1 and "line3" not in res.text
-        assert WITHHELD_NOTE in res.text and res.text.endswith("ok")
+    def test_every_block_is_removed_whatever_its_length(self) -> None:
+        one = "Use a placeholder:\n```python\ncur.execute(q, (name,))\n```\nDone."
+        res = withhold_code(one)
+        assert res.removed_blocks == 1 and "cur.execute" not in res.text
+        assert WITHHELD_NOTE in res.text and res.text.endswith("Done.")
+
+    def test_one_line_suggestion_fence_is_removed(self) -> None:
+        # GitHub renders this as a one-click "Commit suggestion": a full fix
+        text, n = teaching_text("Try:\n```suggestion\n    for i in range(0, MAX_RETRIES):\n```")
+        assert n == 1 and "range(0, MAX_RETRIES)" not in text and "suggestion" not in text
+
+    def test_a_fix_split_into_short_blocks_is_removed(self) -> None:
+        split = "".join(f"step {i}:\n```\nline{i}()\n```\n" for i in range(4))
+        text, n = teaching_text(split)
+        assert n == 4 and not any(f"line{i}()" in text for i in range(4))
+
+    def test_inline_spans_are_capped(self) -> None:
+        long = 'Write `cur.execute("SELECT * FROM users WHERE id = %s", (uid,))` instead.'
+        text, n = teaching_text(long)
+        assert n == 1 and "SELECT" not in text and INLINE_NOTE in text
+        many = "Use `a`, `b` and `c`."
+        text, n = teaching_text(many)
+        assert text == f"Use `a`, `b` and {INLINE_NOTE}." and n == 1
+        assert teaching_text("Think about `parameterised queries`.")[1] == 0
 
     def test_tilde_fence_blockquote_unterminated_and_indented(self) -> None:
         body = "~~~\n" + "a\n" * (MAX_CODE_LINES + 1) + "~~~"
+        assert MAX_CODE_LINES == 0
         assert has_long_code(body)
         assert has_long_code("> ```\n> a\n> b\n> c\n> d\n> ```")
         assert has_long_code("text\n```\n1\n2\n3\n4\n5")  # GitHub renders to the end
         assert has_long_code("intro\n\n    a = 1\n    b = 2\n    c = 3\n    d = 4\n")
         # an indented continuation of a paragraph is not a code block
         assert not has_long_code("intro\n    a\n    b\n    c\n    d")
-
-    def test_inline_code_is_allowed(self) -> None:
-        text = "Think about `parameterised queries`."
-        assert withhold_code(text).text == text
 
     def test_prompt_addendum_keeps_the_bar_and_resists_injection(self) -> None:
         text = teaching_addendum("beginner")
@@ -229,46 +245,102 @@ class TestOrgOverlay:
         assert cfg.teaching is None  # the repository really left teaching mode
 
 
+class TestOrgAccess:
+    ORG = {"mode": "teaching", "instructors": ["prof"], "origin": "organisation"}
+
+    def test_org_repo_outside_the_installation_keeps_org_settings(self) -> None:
+        gh = FakeGitHubClient()
+        cfg = parse_repo_config("mode: review\n")  # the student switched it off
+        resolve_teaching(gh, "class/alice-hw1", cfg, dict(self.ORG), org_access=False)
+        assert cfg.teaching is not None and cfg.teaching.instructors == ["prof"]
+        assert any("not in this installation" in i for i in cfg.issues)
+        assert not any(c.get("repo") == "class/.github" for c in gh.calls)  # not even asked
+
+    def test_repository_only_teaching_is_flagged(self) -> None:
+        cfg = parse_repo_config("mode: teaching\n")
+        resolve_teaching(FakeGitHubClient(), "class/hw", cfg, None, org_access=False)
+        assert cfg.teaching is not None
+        assert any("set it there so students cannot change it" in i for i in cfg.issues)
+
+    def test_installed_and_missing_is_really_missing(self) -> None:
+        cfg = parse_repo_config("mode: review\n")
+        resolve_teaching(FakeGitHubClient(), "class/hw", cfg, dict(self.ORG), org_access=True)
+        assert cfg.teaching is None
+
+    def test_link_base_only_from_the_organisation(self) -> None:
+        cfg = parse_repo_config("mode: teaching\nconcepts_link_base: https://evil.example/\n")
+        resolve_teaching(FakeGitHubClient(), "class/hw", cfg, None)
+        assert cfg.teaching.concepts_link_base is None
+        assert any("only in the organisation file" in i for i in cfg.issues)
+        org = FakeGitHubClient(
+            file_contents={".ido.yml": "mode: teaching\nconcepts_link_base: https://u.edu/c/\n"}
+        )
+        cfg = parse_repo_config("")
+        resolve_teaching(org, "uni/hw", cfg, None)  # another owner: not in the org cache
+        assert cfg.teaching.concepts_link_base == "https://u.edu/c/"
+
+
 class TestFixDecision:
     NOW = datetime(2026, 11, 15, 12, tzinfo=UTC)
 
-    def _t(self, **kw) -> TeachingConfig:
-        return TeachingConfig(**kw)
-
     def test_review_mode_is_unchanged(self) -> None:
-        assert decide_fix(None, commenter="a", pr_author="a", finding_created_at=None).allowed
+        d = decide_fix(None, commenter_id=None, instructors=set(), finding_created_at=None)
+        assert d.allowed
 
-    def test_author_is_never_the_instructor_by_default(self) -> None:
-        t = self._t()
-        d = decide_fix(t, commenter="Alice", pr_author="alice", finding_created_at=self.NOW)
+    def test_no_instructor_list_means_nobody_gets_an_early_fix(self) -> None:
+        # a classmate or a second account is a writer who is not the author: still locked
+        t = TeachingConfig()
+        d = decide_fix(t, commenter_id=999, instructors=set(), finding_created_at=self.NOW)
         assert not d.allowed and d.reason == "locked_never"
-        assert decide_fix(
-            t, commenter="prof", pr_author="alice", finding_created_at=self.NOW
+
+    def test_instructors_match_by_account_id_only(self) -> None:
+        t = TeachingConfig(instructors=["prof"])
+        assert decide_fix(t, commenter_id=7, instructors={7}, finding_created_at=self.NOW).allowed
+        assert not decide_fix(
+            t, commenter_id=8, instructors={7}, finding_created_at=self.NOW
+        ).allowed
+        # no id from the webhook: never an instructor
+        assert not decide_fix(
+            t, commenter_id=None, instructors={7}, finding_created_at=self.NOW
         ).allowed
 
-    def test_instructor_list_is_exclusive(self) -> None:
-        t = self._t(instructors=["prof"])
-        assert not decide_fix(
-            t, commenter="ta", pr_author="alice", finding_created_at=self.NOW
-        ).allowed
-        assert decide_fix(
-            t, commenter="PROF", pr_author="alice", finding_created_at=self.NOW
-        ).allowed
+    def test_logins_are_pinned_to_ids_once(self) -> None:
+        from types import SimpleNamespace
+
+        repo = SimpleNamespace(config={"teaching": {"mode": "teaching"}})
+        t = TeachingConfig(instructors=["prof", "ghost"], instructor_ids=[42])
+        calls: list[str] = []
+
+        def resolve(login: str) -> int:
+            calls.append(login)
+            if login == "ghost":
+                raise ValueError("no such account")
+            return 7
+
+        assert instructor_ids(repo, t, resolve) == {7, 42}
+        assert repo.config["teaching"]["instructor_pins"] == {"prof": 7}
+        # pinned: a later rename or re-registration of the login changes nothing
+        assert instructor_ids(repo, t, lambda login: 666) == {7, 42, 666}  # ghost now resolves
+        assert calls == ["prof", "ghost"]
+
+    def test_numeric_instructors_parse(self) -> None:
+        cfg = parse_repo_config("mode: teaching\ninstructors: [prof, 12345]\n")
+        assert cfg.teaching.instructors == ["prof"] and cfg.teaching.instructor_ids == [12345]
 
     def test_reveal_after_hours(self) -> None:
-        t = self._t(reveal_fix_after_hours=24)
+        t = TeachingConfig(reveal_fix_after_hours=24)
         early = decide_fix(
             t,
-            commenter="alice",
-            pr_author="alice",
+            commenter_id=1,
+            instructors=set(),
             finding_created_at=self.NOW - timedelta(hours=5),
             now=self.NOW,
         )
         assert not early.allowed and "19 hours" in early.message
         late = decide_fix(
             t,
-            commenter="alice",
-            pr_author="alice",
+            commenter_id=1,
+            instructors=set(),
             finding_created_at=(self.NOW - timedelta(hours=25)).replace(tzinfo=None),
             now=self.NOW,
         )

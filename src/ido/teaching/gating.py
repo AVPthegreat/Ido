@@ -2,13 +2,17 @@
 
 Outside teaching mode `/ido fix` already needs write access to the repository.
 In a course that is not enough: students usually have write access to their
-own assignment repositories, so in teaching mode a writer may request a fix
-only when they are an instructor:
+own assignment repositories (and a shared class repository has many writers),
+so in teaching mode:
 
-- the logins listed in `instructors` (organisation file first), or, when no
-  list is set, any writer who is not the author of the pull request;
-- anyone else with write access (the PR author included) only once the finding
-  is older than `reveal_fix_after` hours; with `never` (the default), never.
+- an instructor may ask at any time. Instructors are the `instructors` listed
+  in the settings, matched by GitHub numeric account id, never by login alone:
+  a numeric entry is used as is; a login is resolved to its id once and pinned
+  on the repository row, so a renamed login re-registered by someone else does
+  not become an instructor. The commenter's id comes from the webhook;
+- everyone else with write access (the PR author included) only once the
+  finding is older than `reveal_fix_after` hours; with `never` (the default),
+  never. With no `instructors` list nobody gets a fix early.
 
 Settings come from GitHub (organisation `.github/.ido.yml`, then the
 repository's `.ido.yml`); when GitHub cannot be read, from the repository's
@@ -17,11 +21,17 @@ last known teaching settings, so an outage never unlocks a fix.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from ido.teaching.config import TeachingConfig, resolve_teaching, snapshot_of
+from ido.teaching.config import (
+    TeachingConfig,
+    org_repo_installed,
+    resolve_teaching,
+    snapshot_of,
+)
 
 
 @dataclass
@@ -31,12 +41,57 @@ class FixDecision:
     message: str = ""
 
 
-def teaching_for(github: Any, repository: Any) -> TeachingConfig | None:
+def lookup_id(login: str) -> int:
+    from ido.api.v1.github_link import lookup_github_account_id
+
+    return lookup_github_account_id(login, timeout=5.0)
+
+
+def teaching_for(session: Any, github: Any, repository: Any) -> TeachingConfig | None:
     from ido.repo_config import load_repo_config_github
 
     cfg = load_repo_config_github(github, repository.full_name)
-    resolve_teaching(github, repository.full_name, cfg, snapshot_of(repository))
+    resolve_teaching(
+        github,
+        repository.full_name,
+        cfg,
+        snapshot_of(repository),
+        org_access=org_repo_installed(session, repository),
+    )
     return cfg.teaching
+
+
+def instructor_ids(
+    repository: Any, t: TeachingConfig, resolve: Callable[[str], int] | None = None
+) -> set[int]:
+    """Numeric ids of the configured instructors; logins resolved once and pinned
+    on the repository row (`teaching.instructor_pins`). A login that cannot be
+    resolved counts as nobody."""
+    resolve = resolve or lookup_id
+    ids = set(t.instructor_ids)
+    config = dict(repository.config or {})
+    snap = dict(config.get("teaching") or {}) if isinstance(config.get("teaching"), dict) else {}
+    pins = dict(snap.get("instructor_pins") or {})
+    changed = False
+    for login in t.instructors:
+        pinned = pins.get(login)
+        if isinstance(pinned, int):
+            ids.add(pinned)
+            continue
+        try:
+            uid = int(resolve(login))
+        except Exception:  # noqa: BLE001 - unresolvable: not an instructor
+            continue
+        pins[login] = uid
+        ids.add(uid)
+        changed = True
+    if changed:
+        snap["instructor_pins"] = pins
+        if "mode" not in snap:
+            snap["mode"] = "teaching"
+        config["teaching"] = snap
+        repository.config = config
+    return ids
 
 
 def _aware(at: datetime | None) -> datetime | None:
@@ -48,19 +103,14 @@ def _aware(at: datetime | None) -> datetime | None:
 def decide_fix(
     t: TeachingConfig | None,
     *,
-    commenter: str,
-    pr_author: str,
+    commenter_id: int | None,
+    instructors: set[int],
     finding_created_at: datetime | None,
     now: datetime | None = None,
 ) -> FixDecision:
     if t is None:
         return FixDecision(True, "not_teaching")
-    who = (commenter or "").lower()
-    author = (pr_author or "").lower()
-    if t.instructors:
-        if who in t.instructors:
-            return FixDecision(True, "instructor")
-    elif who and who != author:
+    if commenter_id is not None and commenter_id in instructors:
         return FixDecision(True, "instructor")
     if t.reveal_fix_after_hours is None:
         return FixDecision(

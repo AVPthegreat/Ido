@@ -629,7 +629,7 @@ def _run_single(
             # injection_flag is kept in the agent output and audit trail, not posted: on 13 Nov a
             # clean PR got the note because an agent flagged ordinary code.
             injection_flag=scan.detected,
-            model_summary=agent.output.summary,
+            model_summary=teaching.model_text(cfg, agent.output.summary),
             prompt_version=agent.prompt_version,
             model_id=agent.usage.model,
             degraded_note=degraded_note,

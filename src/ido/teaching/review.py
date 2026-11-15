@@ -20,7 +20,12 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy.orm import Session
 
 from ido.db.models import CheckResult, Finding, GateCheck
-from ido.teaching.comments import PROMPT_VERSION, teaching_summary_note, withhold_code
+from ido.teaching.comments import (
+    PROMPT_VERSION,
+    teaching_summary_note,
+    teaching_text,
+    withhold_code,
+)
 from ido.teaching.config import save_snapshot
 from ido.teaching.glossary import classify, glossary
 
@@ -44,15 +49,25 @@ def annotate(session: Session, cfg: RepoConfig, rows: dict[str, Finding]) -> Non
     for row in rows.values():
         cid = classify(category=row.category, title=row.title, description=row.description or "")
         removed = 0
-        for attr in ("description", "suggested_fix"):
-            result = withhold_code(getattr(row, attr) or "")
-            if result.removed_blocks:
-                setattr(row, attr, result.text)
-                removed += result.removed_blocks
-        row.evidence = {
-            **(row.evidence or {}),
-            "teaching": {"concept": cid, "level": cfg.teaching.level},
+        for attr, limit in (("title", 200), ("description", 2000), ("suggested_fix", 2000)):
+            text, n = teaching_text(getattr(row, attr) or "", max_chars=limit)
+            if n:
+                setattr(row, attr, text)
+                removed += n
+        evidence = dict(row.evidence or {})
+        verifier = evidence.get("verifier")
+        if isinstance(verifier, dict) and verifier.get("justification"):
+            text, n = teaching_text(str(verifier["justification"]), max_chars=1000)
+            if n:
+                evidence["verifier"] = {**verifier, "justification": text}
+                removed += n
+        evidence["teaching"] = {
+            "concept": cid,
+            "level": cfg.teaching.level,
+            # the API hides suggested_fix until then (None = never)
+            "reveal_fix_after_hours": cfg.teaching.reveal_fix_after_hours,
         }
+        row.evidence = evidence
         if removed:
             session.add(
                 GateCheck(
@@ -62,6 +77,13 @@ def annotate(session: Session, cfg: RepoConfig, rows: dict[str, Finding]) -> Non
                     detail={"blocks": removed},
                 )
             )
+
+
+def model_text(cfg: RepoConfig, text: str) -> str:
+    """A model-written summary, filtered for students in teaching mode."""
+    if cfg.teaching is None:
+        return text
+    return teaching_text(text, max_chars=1000)[0]
 
 
 def finish_summary(cfg: RepoConfig, summary: str, posted: list[GatedFinding]) -> str:
@@ -77,3 +99,23 @@ def finish_summary(cfg: RepoConfig, summary: str, posted: list[GatedFinding]) ->
             names.append(concept.title)
     checked = withhold_code(summary).text
     return f"{checked}\n\n*{teaching_summary_note(cfg.teaching, names)}*"
+
+
+def visible_suggested_fix(finding: Finding) -> str:
+    """What the API may return as a finding's suggested fix: in teaching mode
+    nothing until the reveal window has passed (never with `never`)."""
+    from datetime import UTC, datetime, timedelta
+
+    ev = finding.evidence if isinstance(finding.evidence, dict) else {}
+    teach = ev.get("teaching")
+    if not isinstance(teach, dict):
+        return finding.suggested_fix or ""
+    hours = teach.get("reveal_fix_after_hours")
+    created = finding.created_at
+    if not isinstance(hours, int | float) or created is None:
+        return ""
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    if datetime.now(UTC) - created < timedelta(hours=float(hours)):
+        return ""
+    return finding.suggested_fix or ""

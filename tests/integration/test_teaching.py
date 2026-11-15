@@ -130,14 +130,18 @@ class TestTeachingReview:
         assert "Off-by-one errors" in post["body"]
 
         f = db_session.scalar(select(Finding).where(Finding.gate_status == "passed"))
-        assert f.evidence["teaching"] == {"concept": "off-by-one", "level": "beginner"}
+        assert f.evidence["teaching"] == {
+            "concept": "off-by-one",
+            "level": "beginner",
+            "reveal_fix_after_hours": None,
+        }
         assert not has_long_code(f.suggested_fix) and not has_long_code(f.description)
         check = db_session.scalar(
             select(GateCheck).where(
                 GateCheck.finding_id == f.id, GateCheck.check_name == "teaching_code_withheld"
             )
         )
-        assert check is not None and check.detail == {"blocks": 2}
+        assert check is not None and check.detail["blocks"] >= 2
         rejected = db_session.scalar(
             select(Finding).where(Finding.title == "SQL injection somewhere imaginary")
         )
@@ -164,6 +168,46 @@ class TestTeachingReview:
         assert "**Hint**: Which value does `range` stop at?" in body
         assert WITHHELD_NOTE not in body
         assert "[Learn more](https://learn.example.edu/c/off-by-one)" in body
+
+    def test_short_fixes_never_reach_the_student(self, db_session, monkeypatch) -> None:
+        sneaky = {
+            **TEACH_FINDING,
+            # code in the title, a fix split over short blocks, a long inline span
+            "title": "Off-by-one: use `for i in range(0, MAX_RETRIES): return task()` here",
+            "description": "One too many.\n```\nfor i in range(0, MAX_RETRIES):\n```\nthen\n"
+            "```\n    return task()\n```",
+            "suggested_fix": "```suggestion\n    for i in range(0, MAX_RETRIES):\n```",
+        }
+        post, _, _ = _single(
+            db_session,
+            "mode: teaching\nreveal_fix_after: 48\n",
+            monkeypatch,
+            response={"findings": [sneaky], "injection_flag": False, "summary": ""},
+        )
+        body = post["comments"][0]["body"]
+        assert "range(0, MAX_RETRIES)" not in body and "```" not in body
+        assert "suggestion" not in body
+        f = db_session.scalar(select(Finding).where(Finding.gate_status == "passed"))
+        for text in (f.title, f.description, f.suggested_fix):
+            assert "range(0, MAX_RETRIES)" not in text
+
+    def test_api_hides_the_suggested_fix_until_reveal(self, db_session, monkeypatch) -> None:
+        from ido.teaching.review import visible_suggested_fix
+
+        _single(db_session, "mode: teaching\nreveal_fix_after: 24\n", monkeypatch)
+        f = db_session.scalar(select(Finding).where(Finding.gate_status == "passed"))
+        f.suggested_fix = "a stored hint"
+        db_session.commit()
+        assert visible_suggested_fix(f) == ""
+        f.created_at = utcnow_naive() - timedelta(hours=25)
+        assert visible_suggested_fix(f) == "a stored hint"
+        f.evidence = {
+            **f.evidence,
+            "teaching": {**f.evidence["teaching"], "reveal_fix_after_hours": None},
+        }
+        assert visible_suggested_fix(f) == ""  # never
+        f.evidence = {"quotes": []}  # review mode: unchanged
+        assert visible_suggested_fix(f) == "a stored hint"
 
     def test_review_mode_is_unchanged(self, db_session, monkeypatch) -> None:
         post, llm, repo = _single(db_session, "", monkeypatch)
@@ -283,7 +327,16 @@ def _gh(ido_yml: str, org_yml: str | None = None) -> FakeGitHubClient:
     return gh
 
 
-def _fix(db_session, gh, pr, repo, finding, who: str) -> dict:
+IDS = {"alice": 101, "prof": 102, "ta": 103, "outsider": 104, "mallory": 105}
+
+
+@pytest.fixture(autouse=True)
+def _github_ids(monkeypatch):
+    # instructor logins resolve to GitHub account ids (no network in tests)
+    monkeypatch.setattr("ido.teaching.gating.lookup_id", lambda login: IDS[login])
+
+
+def _fix(db_session, gh, pr, repo, finding, who: str, *, uid: int | None = -1) -> dict:
     from ido.fixes.service import handle_fix_command
 
     return handle_fix_command(
@@ -293,23 +346,49 @@ def _fix(db_session, gh, pr, repo, finding, who: str) -> dict:
         repository=repo,
         pr=pr,
         commenter=who,
+        commenter_id=IDS.get(who) if uid == -1 else uid,
     )
 
 
+def _install_org_repo(s, repo: Repository) -> None:
+    owner = repo.full_name.split("/")[0]
+    s.add(
+        Repository(
+            github_repo_id=999_001,
+            installation_id=repo.installation_id,
+            full_name=f"{owner}/.github",
+        )
+    )
+    s.commit()
+
+
 class TestFixGate:
-    def test_student_writer_refused_instructor_allowed(self, db_session, seeded) -> None:
+    def test_no_list_means_no_early_fix_for_any_writer(self, db_session, seeded) -> None:
         pr, repo, finding = seeded
         gh = _gh("mode: teaching\n")
-        out = _fix(db_session, gh, pr, repo, finding, "alice")
-        assert out == {"status": "refused", "reason": "teaching"}
+        # the author, and a classmate who is a writer but not the author: both locked
+        for who in ("alice", "prof"):
+            assert _fix(db_session, gh, pr, repo, finding, who) == {
+                "status": "refused",
+                "reason": "teaching",
+            }
         note = next(c for c in gh.calls if c["op"] == "post_issue_comment")
         assert "only an instructor can ask for the full fix" in note["body"]
         assert db_session.scalar(select(FixRequest)) is None
         actions = [a.action for a in db_session.scalars(select(AuditEvent))]
         assert "fix_teaching_locked" in actions
 
-        out = _fix(db_session, gh, pr, repo, finding, "prof")
-        assert out["status"] == "enqueued"
+    def test_instructor_by_account_id(self, db_session, seeded) -> None:
+        pr, repo, finding = seeded
+        gh = _gh("mode: teaching\ninstructors: [prof]\n")
+        # someone who took over the login "prof" has another account id
+        assert _fix(db_session, gh, pr, repo, finding, "prof", uid=IDS["mallory"])["reason"] == (
+            "teaching"
+        )
+        assert _fix(db_session, gh, pr, repo, finding, "prof", uid=None)["reason"] == "teaching"
+        assert _fix(db_session, gh, pr, repo, finding, "prof")["status"] == "enqueued"
+        db_session.refresh(repo)
+        assert repo.config["teaching"]["instructor_pins"] == {"prof": IDS["prof"]}
 
     def test_instructor_list_and_reveal_window(self, db_session, seeded) -> None:
         pr, repo, finding = seeded
@@ -323,9 +402,25 @@ class TestFixGate:
         self, db_session, seeded
     ) -> None:
         pr, repo, finding = seeded
+        _install_org_repo(db_session, repo)
         # the student switched teaching off and named themself instructor
-        gh = _gh("mode: review\n", org_yml="mode: teaching\ninstructors: [prof]\n")
+        gh = _gh(
+            "mode: review\ninstructors: [alice]\n", org_yml="mode: teaching\ninstructors: [prof]\n"
+        )
         assert _fix(db_session, gh, pr, repo, finding, "alice")["reason"] == "teaching"
+
+    def test_org_repo_not_installed_keeps_the_organisation_settings(
+        self, db_session, seeded
+    ) -> None:
+        pr, repo, finding = seeded
+        repo.config = {
+            "teaching": {"mode": "teaching", "origin": "organisation", "instructors": ["prof"]}
+        }
+        db_session.commit()
+        # .github not in the installation; the student's repository file says review
+        gh = _gh("mode: review\n", org_yml="mode: review\n")
+        assert _fix(db_session, gh, pr, repo, finding, "alice")["reason"] == "teaching"
+        assert not any(c.get("repo", "").endswith("/.github") for c in gh.calls)
 
     def test_non_writer_still_refused_as_before(self, db_session, seeded) -> None:
         pr, repo, finding = seeded
@@ -336,6 +431,13 @@ class TestFixGate:
         pr, repo, finding = seeded
         gh = _gh("")
         assert _fix(db_session, gh, pr, repo, finding, "alice")["status"] == "enqueued"
+
+    def test_webhook_passes_the_commenter_account_id(self) -> None:
+        from ido.api.routers.webhooks import _account_id
+
+        assert _account_id({"comment": {"user": {"login": "prof", "id": 102}}}) == 102
+        assert _account_id({"comment": {"user": {"login": "prof", "id": True}}}) is None
+        assert _account_id({}) is None
 
 
 # --- faculty view and glossary API ---------------------------------------------------
@@ -352,10 +454,15 @@ def api(db_session):
     limiter.reset()
 
 
-def _key(s, login: str, role: str, repos=None) -> dict[str, str]:
+CLASS = ["uni/cs101", "uni/cs102", "uni/website"]
+AUTHOR_IDS = {"alice": 201, "bob": 202, "Carol": 203, "dave": 204, "erin": 205}
+
+
+def _key(s, login: str, role: str, repos=None, *, gid: int | None = None) -> dict[str, str]:
     from ido.api.v1.auth import create_api_key, create_user
 
     user = create_user(s, login, role, repos)
+    user.github_id = gid
     _, token = create_api_key(s, user)
     s.commit()
     return {"Authorization": f"Bearer {token}"}
@@ -381,8 +488,14 @@ def _repo(s, name: str, *, teaching: dict | None, inst_id: int = 1) -> Repositor
     return repo
 
 
-def _pr(s, repo: Repository, author: str) -> PullRequest:
-    pr = PullRequest(repository_id=repo.id, number=next(_N), head_sha="a" * 40, author_login=author)
+def _pr(s, repo: Repository, author: str, gid: int | None = -1) -> PullRequest:
+    pr = PullRequest(
+        repository_id=repo.id,
+        number=next(_N),
+        head_sha="a" * 40,
+        author_login=author,
+        author_github_id=AUTHOR_IDS.get(author) if gid == -1 else gid,
+    )
     s.add(pr)
     s.flush()
     return pr
@@ -463,11 +576,11 @@ class TestFacultyView:
     def test_aggregates_repeats_and_trend(self, api) -> None:
         c, s = api
         _seed_class(s)
-        h = _key(s, "prof", "REVIEWER")
+        h = _key(s, "prof", "REVIEWER", CLASS)
         r = c.get("/api/v1/teaching/overview", headers=h, params={"days": 90})
         assert r.status_code == 200, r.text
         data = r.json()
-        assert data["scope"] == "all"
+        assert data["scope"] == "repositories"
         names = [x["fullName"] for x in data["repositories"]]
         assert names == ["uni/cs101", "uni/cs102"]  # the review-mode repository is excluded
         assert data["options"]["batches"] == ["cse-a", "cse-b", "cse-c"]
@@ -506,7 +619,7 @@ class TestFacultyView:
     def test_filters(self, api) -> None:
         c, s = api
         _seed_class(s)
-        h = _key(s, "prof", "REVIEWER")
+        h = _key(s, "prof", "REVIEWER", CLASS)
         by_batch = c.get("/api/v1/teaching/overview", headers=h, params={"batch": "cse-b"}).json()
         assert [x["login"] for x in by_batch["students"]] == ["Carol"]
         by_repo = c.get(
@@ -522,10 +635,20 @@ class TestFacultyView:
     def test_student_sees_only_their_own_pull_requests(self, api) -> None:
         c, s = api
         _seed_class(s)
-        h = _key(s, "alice", "VIEWER")
+        # another account that once used the login "alice", in another repository
+        impostor_repo = _repo(s, "uni/cs103", teaching={"mode": "teaching", "batch": "cse-z"})
+        _finding(s, _pr(s, impostor_repo, "alice", gid=999), "xss")
+        _finding(s, _pr(s, impostor_repo, "zoe", gid=998), "xss")
+        s.commit()
+        h = _key(s, "alice", "VIEWER", gid=AUTHOR_IDS["alice"])
         data = c.get("/api/v1/teaching/overview", headers=h).json()
         assert data["scope"] == "self"
         assert [x["login"] for x in data["students"]] == ["alice"]
+        assert data["students"][0]["repositories"] == ["uni/cs101"]
+        # filter choices come from the student's own pull requests only
+        assert data["options"]["repositories"] == ["uni/cs101"]
+        assert data["options"]["batches"] == ["cse-a"]  # not cse-b, cse-c or cse-z
+        assert [r["fullName"] for r in data["repositories"]] == ["uni/cs101"]
         assert {x["concept"] for x in data["concepts"]} <= {
             "sql-injection",
             "xss",
@@ -534,7 +657,30 @@ class TestFacultyView:
             "error-handling",
         }
         csv_text = c.get("/api/v1/teaching/overview/export", headers=h).text
-        assert "bob" not in csv_text and "Carol" not in csv_text and "dave" not in csv_text
+        for other in ("bob", "Carol", "dave", "zoe", "cs103"):
+            assert other not in csv_text
+
+    def test_student_without_a_linked_github_account_sees_nothing(self, api) -> None:
+        c, s = api
+        _seed_class(s)
+        h = _key(s, "alice", "VIEWER", gid=None)
+        data = c.get("/api/v1/teaching/overview", headers=h).json()
+        assert data["students"] == [] and data["options"]["repositories"] == []
+
+    def test_faculty_keys_need_an_allowlist(self, api) -> None:
+        c, s = api
+        _seed_class(s)
+        r = c.get("/api/v1/teaching/overview", headers=_key(s, "prof", "REVIEWER"))
+        assert r.status_code == 403 and "allowlist" in r.json()["error"]["message"]
+        assert (
+            c.get(
+                "/api/v1/teaching/overview/export", headers=_key(s, "prof2", "REVIEWER")
+            ).status_code
+            == 403
+        )
+        # the operator's admin key is not a faculty key
+        admin = c.get("/api/v1/teaching/overview", headers=_key(s, "ops", "REPO_ADMIN")).json()
+        assert admin["scope"] == "all"
 
     def test_repository_allowlist_is_respected(self, api) -> None:
         c, s = api
@@ -553,7 +699,7 @@ class TestFacultyView:
     def test_csv_export(self, api) -> None:
         c, s = api
         _seed_class(s)
-        h = _key(s, "prof", "REVIEWER")
+        h = _key(s, "prof", "REVIEWER", CLASS)
         r = c.get("/api/v1/teaching/overview/export", headers=h)
         assert r.status_code == 200
         assert r.headers["content-type"].startswith("text/csv")

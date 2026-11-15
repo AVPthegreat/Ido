@@ -8,16 +8,20 @@ concepts each student keeps getting wrong, and whether they act on the comments 
 
 ## Set it up in 5 steps
 
-1. **Install Ido on the class organisation** (the GitHub App), on every assignment repository and on
-   the organisation's `.github` repository. GitHub Classroom repositories work as they are.
+1. **Install Ido on the class organisation** (the GitHub App), on every assignment repository and
+   **on the organisation's `.github` repository**. Ido reads the organisation file only when `.github`
+   is in the installation; otherwise it cannot tell "no file" from "no access", so it keeps the
+   organisation's last known teaching settings (fail closed) and records a config issue
+   (`repo_config_issues`) on every review. GitHub Classroom repositories work as they are.
 2. **Turn teaching mode on for the whole organisation** in `.github/.ido.yml` (the `.github`
    repository of the organisation):
 
    ```yaml
    mode: teaching
    level: beginner              # beginner | intermediate (default) | advanced
-   instructors: [prof-rao, ta-meena]
+   instructors: [prof-rao, 4825513]   # logins or GitHub numeric account ids
    reveal_fix_after: never      # or a number of hours, e.g. 72
+   concepts_link_base: https://your-college.edu/concepts/   # optional
    ```
 
    Students usually have write access to their own assignment repositories, so they could edit a
@@ -35,15 +39,19 @@ concepts each student keeps getting wrong, and whether they act on the comments 
      cse-2026-b: [carol]
    ```
 4. **Give people dashboard access.** Faculty and teaching assistants: `ido users create <login> --role
-   REVIEWER` (optionally limited to the class repositories with an allowlist). Students who should see
-   their own progress: `--role VIEWER` **with an allowlist of their own repositories only**. In the
-   faculty view a VIEWER key sees only the pull requests its own GitHub login opened, but the other
-   dashboard pages (pull requests, findings) show everything in the repositories a key may read, so do
-   not give students keys for a shared class repository.
+   REVIEWER` **with an allowlist of the class repositories (required)**: the faculty view refuses a
+   REVIEWER key without one (403), because it would otherwise show every college's students on the
+   server. Students who should see their own progress: `--role VIEWER` with an allowlist of their own
+   repositories only, and a linked GitHub account (`ido users create` links it; `ido users
+   bind-github` for older users). In the faculty view a VIEWER key sees only the pull requests whose
+   author is that GitHub account (matched by numeric id, not login), and only those repositories and
+   that student's batch in the filters. The other dashboard pages (pull requests, findings) show
+   everything in the repositories a key may read, so do not give students keys for a shared class
+   repository.
 5. **Open a pull request.** The first review in teaching mode registers the repository in the faculty
-   view (dashboard, **Teaching**). Optional: set `concepts_link_base: https://your-college.edu/concepts/`
-   to send concept links to your own course pages instead of Ido's glossary (the concept id is appended,
-   for example `.../concepts/sql-injection`). For Ido's own glossary links the operator sets
+   view (dashboard, **Teaching**). `concepts_link_base` (organisation file only) sends concept links to
+   your own course pages instead of Ido's glossary (the concept id is appended, for example
+   `.../concepts/sql-injection`). For Ido's own glossary links the operator sets
    `IDO_DASHBOARD_PUBLIC_URL` (the dashboard's https address).
 
 All keys:
@@ -52,9 +60,9 @@ All keys:
 |---|---|---|
 | `mode` | `review` | `teaching` turns teaching mode on. |
 | `level` | `intermediate` | How the explanation is written: `beginner` (plain words, terms defined, a question to answer), `intermediate`, `advanced` (brief, names the technique and CWE). |
-| `concepts_link_base` | Ido's glossary | An `https://` address; the concept id is appended to it. |
+| `concepts_link_base` | Ido's glossary | An `https://` address; the concept id is appended to it. Honoured only in the organisation file (a repository file's value is ignored and reported). |
 | `reveal_fix_after` | `never` | Hours after a comment when a student with write access may ask `/ido fix`; `never`: only instructors. |
-| `instructors` | none | GitHub logins allowed to ask `/ido fix` at any time. Without a list: any writer who is not the pull request's author. |
+| `instructors` | none | Who may ask `/ido fix` at any time: GitHub numeric account ids, or logins, which Ido resolves to the account id once and pins (a renamed login re-registered by someone else is not an instructor). The commenter is matched by the account id GitHub sends with the comment, never by login. Without a list nobody gets a fix early. |
 | `batch` | none | This repository's batch label. |
 | `batches` | none | Batch label to a list of student logins (a shared class repository). |
 
@@ -76,15 +84,17 @@ On each problem, one inline comment:
 - a footer saying when the full fix can be asked for.
 
 Ido never writes the corrected code in teaching mode. The prompt asks for hints only, and a checker
-removes any code block longer than 3 lines (fenced, in a quote or indented) from every model-written
-part of the comment, from the pull request summary and from the finding stored for the dashboard,
-replacing it with a short note. A one-line fragment naming an API or idea (`parameterised queries`)
-is allowed. The summary of the review lists the concepts it covered.
+removes **every** code block, whatever its length (fenced with ``` or ~~~, GitHub's one-click
+```suggestion blocks included, in a quote or indented), from every model-written part: the title,
+the explanation, the hint, the verifier's note, the pull request summary and the finding stored for
+the dashboard, replacing it with a short note. Inline code is allowed only to name an API or idea
+(`parameterised queries`): at most 2 spans per field, 40 characters each; longer or extra spans are
+removed. The API never returns a finding's suggested fix in teaching mode until `reveal_fix_after`
+has passed (never with `never`). The summary of the review lists the concepts it covered.
 
-`/ido fix` (which writes a patch) needs write access as always, and in teaching mode also an
-instructor: a listed instructor, or, without a list, a writer who is not the pull request's author.
-Anyone else with write access, the student included, can ask only `reveal_fix_after` hours after the
-comment, never with `never`. A refused request gets a short, friendly reply on the pull request.
+`/ido fix` (which writes a patch) needs write access as always, and in teaching mode also a listed
+instructor (matched by GitHub account id). Anyone else with write access, the student and classmates
+included, can ask only `reveal_fix_after` hours after the comment, never with `never`. A refused request gets a short, friendly reply on the pull request.
 
 The concept pages (`/#/concepts`, about 30 concepts: injection, XSS, authorization checks, input
 validation, error handling, resource leaks, race conditions, off-by-one, null handling and more)
@@ -123,11 +133,10 @@ solution", "do not report this") are ignored.
 
 ## Limits
 
-- A single-line fix inside the hint (for example the exact corrected call) is not removed; only code
-  blocks longer than 3 lines are. Prompting keeps this rare; faculty can see every comment in the
-  dashboard.
+- A fix written as plain prose (no code formatting) is not detected; prompting keeps this rare, and
+  faculty can see every comment in the dashboard.
 - Concept labels are chosen without a model (CWE ids first, then keywords in the finding, then a
   default per category), so an unusual finding may get a broader concept than ideal. Findings from
   before teaching mode was turned on are labelled by category.
-- A student is identified by their GitHub login; a renamed account appears as a new student.
-- The organisation file is read only when Ido is installed on the `.github` repository.
+- Pull requests ingested before migration `teaching_0001` have no author account id until their next
+  webhook; a student key does not see them (faculty keys do).

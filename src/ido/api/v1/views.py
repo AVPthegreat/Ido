@@ -43,6 +43,7 @@ from ido.db.models import (
     ReviewJob,
 )
 from ido.db.models_human import FindingState, FindingStatus, Resolution
+from ido.teaching.review import visible_suggested_fix
 
 STATIC_TOOLS = {"semgrep", "codeql"}
 
@@ -541,7 +542,8 @@ def findings_out(session: Session, findings: Sequence[Finding]) -> list[FindingO
                 line_end=f.line_end,
                 line_range=[f.line_start, f.line_end],
                 explanation=f.description,
-                suggested_fix=f.suggested_fix,
+                # teaching mode: hidden until the reveal window (ido.teaching)
+                suggested_fix=visible_suggested_fix(f),
                 evidence=Evidence(
                     quotes=[str(q) for q in (ev.get("quotes") or [])],
                     hunk_header=f.hunk_header,

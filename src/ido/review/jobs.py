@@ -134,9 +134,15 @@ def run_review_job(job_id: str) -> None:
         repo_config = load_repo_config_github(github, repo.full_name)
         # teaching mode: the organisation's .github/.ido.yml wins, and an
         # unreadable GitHub keeps the last known teaching settings (fail closed)
-        from ido.teaching.config import resolve_teaching, snapshot_of
+        from ido.teaching.config import org_repo_installed, resolve_teaching, snapshot_of
 
-        resolve_teaching(github, repo.full_name, repo_config, snapshot_of(repo))
+        resolve_teaching(
+            github,
+            repo.full_name,
+            repo_config,
+            snapshot_of(repo),
+            org_access=org_repo_installed(session, repo),
+        )
         if repo_config.issues:
             audit(
                 session,

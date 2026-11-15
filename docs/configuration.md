@@ -34,7 +34,7 @@ mode: teaching                # tutor, not fixer, for student pull requests (doc
 | `rereview_max_per_hour` | server setting (6) | 1-60. AI reviews of one PR per rolling hour. Can only lower the server limit. |
 | `rereview_max_usd_per_pr` | server setting ($1.00) | Up to 1000. AI spend on one PR, in USD. Can only lower the server limit. |
 | `repo_context` | server setting (`false`) | `false`: the agents see only the diff and the surrounding window, no code from other files. Can only turn the server setting off, never on. |
-| `mode` | `review` | `teaching`: comments explain why, name and link a concept, give a hint instead of the fix; `/ido fix` needs an instructor. With `level`, `concepts_link_base`, `reveal_fix_after`, `instructors`, `batch`, `batches`. The organisation's `.github/.ido.yml` wins when it says `mode: teaching`. See [teaching.md](teaching.md). |
+| `mode` | `review` | `teaching`: comments explain why, name and link a concept, give a hint instead of the fix (no code blocks); `/ido fix` needs a listed instructor (by GitHub account id). With `level`, `concepts_link_base`, `reveal_fix_after`, `instructors`, `batch`, `batches`. The organisation's `.github/.ido.yml` wins when it says `mode: teaching`. See [teaching.md](teaching.md). |
 
 ## `skip_categories`
 

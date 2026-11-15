@@ -52,10 +52,12 @@ class TeachingConfig:
     level: str = "intermediate"
     concepts_link_base: str | None = None  # None = Ido's dashboard glossary
     reveal_fix_after_hours: float | None = None  # None = never
-    instructors: list[str] = field(default_factory=list)  # lowercase logins
+    instructors: list[str] = field(default_factory=list)  # lowercase logins (pinned to ids)
+    instructor_ids: list[int] = field(default_factory=list)  # GitHub numeric account ids
     batch: str | None = None
     batches: dict[str, str] = field(default_factory=dict)  # lowercase login -> batch
     source: str = "repository"  # repository | organisation | snapshot
+    origin: str = "repository"  # where the settings were written: repository | organisation
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -64,9 +66,11 @@ class TeachingConfig:
             "concepts_link_base": self.concepts_link_base,
             "reveal_fix_after_hours": self.reveal_fix_after_hours,
             "instructors": self.instructors,
+            "instructor_ids": self.instructor_ids,
             "batch": self.batch,
             "batches": self.batches,
             "source": self.source,
+            "origin": self.origin,
         }
 
     @classmethod
@@ -82,9 +86,17 @@ class TeachingConfig:
             else None,
             reveal_fix_after_hours=float(reveal) if isinstance(reveal, int | float) else None,
             instructors=[str(x).lower() for x in data.get("instructors") or []],
+            instructor_ids=[
+                int(x)
+                for x in data.get("instructor_ids") or []
+                if isinstance(x, int) and not isinstance(x, bool) and x > 0
+            ],
             batch=data.get("batch") if isinstance(data.get("batch"), str) else None,
             batches={str(k).lower(): str(v) for k, v in (data.get("batches") or {}).items()},
             source="snapshot",
+            origin="organisation"
+            if "organisation" in (data.get("origin"), data.get("source"))
+            else "repository",
         )
 
 
@@ -131,11 +143,14 @@ def parse_teaching(data: dict[str, Any], issues: list[str]) -> TeachingConfig | 
     if instructors is None:
         pass
     elif isinstance(instructors, list) and all(
-        isinstance(v, str) and _LOGIN_RE.match(v) for v in instructors
+        (isinstance(v, str) and _LOGIN_RE.match(v))
+        or (isinstance(v, int) and not isinstance(v, bool) and v > 0)
+        for v in instructors
     ):
-        t.instructors = sorted({v.lower() for v in instructors})
+        t.instructors = sorted({v.lower() for v in instructors if isinstance(v, str)})
+        t.instructor_ids = sorted({v for v in instructors if isinstance(v, int)})
     else:
-        issues.append("instructors must be a list of GitHub logins")
+        issues.append("instructors must be a list of GitHub logins or numeric account ids")
 
     batch = data.get("batch")
     if batch is None:
@@ -199,17 +214,65 @@ def _org_file(github: Any, owner: str) -> str | None:
     return raw
 
 
-def resolve_teaching(github: Any, repo_full_name: str, cfg: Any, snapshot: dict | None) -> None:
+def org_repo_installed(session: Any, repository: Any) -> bool:
+    """Is `<owner>/.github` an active repository of this repository's installation?
+    If not, Ido cannot read the organisation file: a 404 then means "no access",
+    not "no file"."""
+    from sqlalchemy import func, select
+
+    from ido.db.models import Repository
+
+    owner = repository.full_name.split("/", 1)[0]
+    found = session.scalar(
+        select(Repository.id).where(
+            func.lower(Repository.full_name) == f"{owner}/.github".lower(),
+            Repository.installation_id == repository.installation_id,
+            Repository.is_active.is_(True),
+        )
+    )
+    return found is not None
+
+
+def resolve_teaching(
+    github: Any,
+    repo_full_name: str,
+    cfg: Any,
+    snapshot: dict | None,
+    *,
+    org_access: bool | None = None,
+) -> None:
     """Set `cfg.teaching` from the organisation, the repository or the snapshot
-    (module docstring). Never raises: an unreadable source keeps the snapshot."""
+    (module docstring). Never raises: an unreadable source keeps the snapshot.
+
+    `org_access=False`: the organisation's `.github` repository is not in this
+    installation, so its file cannot be read. Teaching settings the organisation
+    set before are kept (fail closed) and the gap is recorded as a config issue.
+    """
     import yaml
 
     owner = repo_full_name.split("/", 1)[0]
     try:
-        raw = _org_file(github, owner)
-        org_failed = False
-    except Exception:  # noqa: BLE001 - unknown: fall back to the snapshot below
-        raw, org_failed = None, True
+        _apply(cfg, yaml, github, owner, snapshot, org_access)
+    finally:
+        t = cfg.teaching
+        if t is not None and t.origin != "organisation" and t.concepts_link_base:
+            # links printed into students' PRs: only the organisation may choose them
+            t.concepts_link_base = None
+            cfg.issues.append("concepts_link_base is honoured only in the organisation file")
+
+
+def _apply(
+    cfg: Any, yaml: Any, github: Any, owner: str, snapshot: dict | None, org_access: bool | None
+) -> None:
+    no_access = org_access is False
+    if no_access:
+        raw, org_failed = None, False
+    else:
+        try:
+            raw = _org_file(github, owner)
+            org_failed = False
+        except Exception:  # noqa: BLE001 - unknown: fall back to the snapshot below
+            raw, org_failed = None, True
     if raw:
         try:
             data = yaml.safe_load(raw) or {}
@@ -224,8 +287,23 @@ def resolve_teaching(github: Any, repo_full_name: str, cfg: Any, snapshot: dict 
                 if cfg.teaching is not None and cfg.teaching.batch and not org.batch:
                     org.batch = cfg.teaching.batch  # a label only; never loosens anything
                 org.source = "organisation"
+                org.origin = "organisation"
                 cfg.teaching = org
                 return
+    prior_snap = TeachingConfig.from_snapshot(snapshot or {})
+    if no_access:
+        if prior_snap is not None and prior_snap.origin == "organisation":
+            cfg.teaching = prior_snap
+            cfg.issues.append(
+                f"{owner}/.github is not in this installation: kept the organisation's "
+                "last known teaching settings"
+            )
+            return
+        if cfg.teaching is not None:
+            cfg.issues.append(
+                f"teaching mode is set only in this repository; install Ido on {owner}/.github "
+                "and set it there so students cannot change it"
+            )
     if (org_failed or getattr(cfg, "load_failed", False)) and snapshot:
         prior = TeachingConfig.from_snapshot(snapshot)
         if prior is not None and (cfg.teaching is None or org_failed):
@@ -256,6 +334,13 @@ def save_snapshot(repository: Any, teaching: TeachingConfig | None, topics: Any)
     else:
         snap = teaching.to_dict()
         snap["topic_batch"] = batch_from_topics(topics)
+        # instructor logins pinned to GitHub account ids (ido.teaching.gating): keep
+        # the pins of logins still listed, so a renamed login cannot be re-registered
+        prev = config.get("teaching")
+        old: dict[str, Any] = prev if isinstance(prev, dict) else {}
+        raw_pins = old.get("instructor_pins")
+        pins: dict[str, Any] = raw_pins if isinstance(raw_pins, dict) else {}
+        snap["instructor_pins"] = {k: v for k, v in pins.items() if k in teaching.instructors}
         config["teaching"] = snap
     repository.config = config
 

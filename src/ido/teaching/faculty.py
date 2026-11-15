@@ -9,7 +9,9 @@ Scope (the same rule as /stats/spend and /stats/acceptance, plus one more):
 - only repositories the caller's key may see, and only those in teaching mode
   (the snapshot the last review left on the repository row);
 - a key without the `resolve` scope (a VIEWER: how students are given access)
-  sees only the pull requests its own login authored, never classmates';
+  sees only the pull requests its linked GitHub account authored (matched by
+  numeric account id, never by login), never classmates', and only its own
+  repositories and batch in the filter choices;
 - optional filters: one installation, one repository, one batch.
 
 Cost: one GROUP BY query over the window (repository, author, PR, concept,
@@ -40,7 +42,7 @@ from ido.db.models import (
     ReviewStatus,
     utcnow_naive,
 )
-from ido.db.models_human import FindingState, Scope
+from ido.db.models_human import FindingState, Scope, User
 from ido.db.models_outcomes import FindingOutcome
 from ido.outcomes import OUTCOMES
 from ido.teaching.glossary import glossary
@@ -157,6 +159,28 @@ def faculty_overview(
     midpoint = (window_start + (now - window_start) / 2).date().isoformat()
     self_only = Scope.resolve.value not in principal.scopes
     every = _teaching_repos(session, principal)
+    own_id: int | None = None
+    if self_only:
+        # a student key: only pull requests whose author is this user's linked
+        # GitHub account (by numeric id, never by login), and only the
+        # repositories and batch labels of those pull requests
+        user = session.get(User, principal.user_id)
+        own_id = user.github_id if user is not None else None
+        own_repos = (
+            set(
+                session.scalars(
+                    select(PullRequest.repository_id)
+                    .where(
+                        PullRequest.author_github_id == own_id,
+                        PullRequest.repository_id.in_(list(every)),
+                    )
+                    .distinct()
+                )
+            )
+            if own_id is not None and every
+            else set()
+        )
+        every = {rid: r for rid, r in every.items() if rid in own_repos}
     repos = {
         rid: r
         for rid, r in every.items()
@@ -202,7 +226,7 @@ def faculty_overview(
             )
         )
         if self_only:
-            q = q.where(func.lower(PullRequest.author_login) == principal.login.lower())
+            q = q.where(PullRequest.author_github_id == own_id)
         for repo_id, author, pr_id, cid, category, out, day_v, n in session.execute(q).all():
             author = str(author or "").strip() or "(unknown)"
             name, snap = repos[int(repo_id)].name, repos[int(repo_id)].snap
@@ -307,7 +331,11 @@ def faculty_overview(
                 for i, a in sorted({(r.installation_id, r.installation) for r in every.values()})
             ],
             "repositories": sorted(r.name for r in every.values()),
-            "batches": sorted(set().union(*(_labels(r.snap) for r in every.values()))),
+            "batches": sorted(
+                {b for r in every.values() if (b := _batch_of(r.snap, principal.login))}
+                if self_only
+                else set().union(*(_labels(r.snap) for r in every.values()))
+            ),
         },
         "students": rows,
         "concepts": concept_rows,

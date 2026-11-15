@@ -747,7 +747,9 @@ def run_multi_pipeline(
             # injection_flag is kept in the agent output and audit trail, not posted: on 13 Nov a
             # clean PR got the note because an agent flagged ordinary code.
             injection_flag=scan.detected,
-            model_summary=(judge_result.output.summary if judge_result else ""),
+            model_summary=teaching.model_text(
+                cfg, (judge_result.output.summary if judge_result else "")
+            ),
             prompt_version=(judge_result.prompt_version if judge_result else "n/a"),
             model_id=(judge_result.usage.model if judge_result else "multi"),
             degraded_note=degraded_note,

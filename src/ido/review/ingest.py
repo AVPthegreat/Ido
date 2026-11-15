@@ -74,6 +74,11 @@ def upsert_repository(session: Session, payload: dict, installation: Installatio
     return repo
 
 
+def _account_id(user: object) -> int | None:
+    uid = user.get("id") if isinstance(user, dict) else None
+    return uid if isinstance(uid, int) and not isinstance(uid, bool) and uid > 0 else None
+
+
 def upsert_pull_request(session: Session, payload: dict, repository: Repository) -> PullRequest:
     pr_data = payload["pull_request"]
     number = pr_data["number"]
@@ -93,10 +98,13 @@ def upsert_pull_request(session: Session, payload: dict, repository: Repository)
             base_ref=pr_data.get("base", {}).get("ref", ""),
             state=pr_data.get("state", "open"),
             author_login=pr_data.get("user", {}).get("login", ""),
+            author_github_id=_account_id(pr_data.get("user")),
             title=pr_data.get("title", ""),
         )
         session.add(pr)
     else:
+        if pr.author_github_id is None:  # rows from before teaching_0001
+            pr.author_github_id = _account_id(pr_data.get("user"))
         pr.head_sha = head_sha or pr.head_sha
         pr.base_sha = pr_data.get("base", {}).get("sha", pr.base_sha)
         pr.state = pr_data.get("state", pr.state)
