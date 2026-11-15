@@ -64,3 +64,26 @@ class TestLoaders:
     def test_github_404_is_defaults(self) -> None:
         fake = FakeGitHubClient()  # nothing scripted
         assert load_repo_config_github(fake, "o/r").enabled
+
+
+class TestSkipCategories:
+    def test_parsed_and_applied(self) -> None:
+        cfg = parse_repo_config("skip_categories: [style, tests]\n")
+        assert cfg.skip_categories == ["tests", "style"]  # canonical order
+        assert not cfg.category_allowed("style")
+        assert cfg.category_allowed("security")
+        assert cfg.issues == []
+        assert cfg.to_dict()["skip_categories"] == ["tests", "style"]
+
+    def test_unknown_names_reported_known_ones_kept(self) -> None:
+        cfg = parse_repo_config("skip_categories: [style, nitpicks]\n")
+        assert cfg.skip_categories == ["style"]
+        assert len(cfg.issues) == 1 and "nitpicks" in cfg.issues[0]
+
+    def test_wrong_shape_is_an_issue_not_a_crash(self) -> None:
+        cfg = parse_repo_config("skip_categories: style\n")
+        assert cfg.skip_categories == [] and cfg.issues
+
+    def test_default_allows_everything(self) -> None:
+        cfg = parse_repo_config(None)
+        assert all(cfg.category_allowed(c) for c in ("security", "style", "tests"))

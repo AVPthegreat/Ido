@@ -240,6 +240,8 @@ def run_multi_pipeline(
                 budget.preflight()
             triage = run_triage(router.for_role("triage"), ctx)
             roles = selected_specialists(triage, ctx)
+            # a category turned off in .ido.yml: its specialist is not run (no cost)
+            roles = [r for r in roles if cfg.category_allowed(r)]
         except (BudgetExceeded, LLMError) as exc:
             triage = TriageResult(
                 output=TriageOutput(pr_type="code"),
@@ -368,6 +370,13 @@ def run_multi_pipeline(
             payload=fusion.audit_payload(),
         )
         session.commit()
+
+    # -- .ido.yml skip_categories: never posted, never sent to G2 ------------------
+    from ido.verify.repo_filters import apply_category_filter, categories_off_note
+
+    apply_category_filter(
+        session, cfg=cfg, job_id=job.id, findings=list(gate.postable) + list(fusion.static)
+    )
 
     # -- LEARNINGS v0: suppress repeat false positives before spending G2 ------
     # (verifier rejections and human dismissals; static findings too, so a
@@ -640,6 +649,7 @@ def run_multi_pipeline(
 
     def compose_summary(now_posted: list[GatedFinding]) -> str:
         return format_summary(
+            categories_off_note=categories_off_note(cfg),
             postable=now_posted,
             rejected_count=result.rejected_findings,
             truncated=ctx.truncated,

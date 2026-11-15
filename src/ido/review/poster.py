@@ -63,6 +63,7 @@ def format_inline_comment(g: GatedFinding) -> str:
 
 def format_summary(
     *,
+    categories_off_note: str = "",
     postable: list[GatedFinding],
     rejected_count: int,
     truncated: bool,
@@ -111,6 +112,8 @@ def format_summary(
         )
     if static_line:
         lines.append(f"\n*{static_line}*")
+    if categories_off_note:
+        lines.append(f"\n*{categories_off_note}*")
     lines.append(f"\n*reviewer prompt {prompt_version} · {model_id}*")
     return sanitize_comment("\n".join(lines))
 
