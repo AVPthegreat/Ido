@@ -67,6 +67,7 @@ logger = logging.getLogger("ido.repo_context")
 # code tokenises denser than prose (symbols, short identifiers): budget at 3
 # characters per token so the cap is not exceeded on real tokenizers
 _CHARS_PER_TOKEN = 3
+SYSTEM_PROMPT_ALLOWANCE = 4000  # tokens per agent call for the system prompt
 DEADLINE_SECONDS = 15.0  # wall clock for the whole context step
 CALL_TIMEOUT_SECONDS = 5.0  # one GitHub call (no retry, no sleep)
 MAX_LINE_CHARS = 200
@@ -165,12 +166,81 @@ _SECRET_TEXT_RE = re.compile(
     r"|django-insecure-"
     # credentials inside a URL: scheme://user:password@host
     r"|[a-zA-Z][a-zA-Z0-9+.-]*://[^:/\s\"'`]+:[^@\s\"'`/]+@"
-    # NAME = "literal" where NAME looks like a secret, any assignment style
-    # (=, :=, =>, :, Ruby/PHP/Go/JS/Python/YAML) and any quote style
-    r"|(?i:\b\w*(?:secret|passw(?:or)?d|passwd|pwd|token|api_?key|apikey|access_?key"
-    r"|private_?key|credential|dsn|auth|_url|database_url|conn(?:ection)?_?str)\w*"
-    r"[\"'`]?\s*(?::=|=>|[:=])\s*[rbuf]?[\"'`][^\"'`\s]{6,}[\"'`])"
 )
+# NAME = "literal" in any assignment style (=, :=, =>, :) and quote style;
+# judged by _secret_assignment (name segments + the value's shape)
+_ASSIGN_RE = re.compile(
+    r"(?P<name>[A-Za-z_$][\w$]*)[\"'`]?\s*(?::=|=>|[:=])\s*[rbuf]?"
+    r"(?P<q>[\"'`])(?P<val>[^\"'`\n]*)(?P=q)"
+)
+# whole name segments that mark a secret (after splitting on _ and camelCase)
+_SECRET_SEGMENTS = {
+    "secret",
+    "password",
+    "passwd",
+    "pwd",
+    "passphrase",
+    "token",
+    "apikey",
+    "credential",
+    "credentials",
+    "dsn",
+    "privatekey",
+    "accesskey",
+    "secretkey",
+    "clientsecret",
+    "signingkey",
+    "connstr",
+    "connectionstring",
+}
+# a last segment that makes the name describe the secret rather than hold it
+_DESCRIPTOR_SEGMENTS = {
+    "type",
+    "field",
+    "fields",
+    "name",
+    "names",
+    "header",
+    "label",
+    "url",
+    "uri",
+    "path",
+    "file",
+    "backend",
+    "class",
+    "prefix",
+    "suffix",
+    "length",
+    "len",
+    "min",
+    "max",
+    "regex",
+    "pattern",
+    "param",
+    "column",
+    "attr",
+    "kind",
+    "format",
+    "mode",
+    "hint",
+    "placeholder",
+    "message",
+    "msg",
+    "error",
+    "input",
+    "policy",
+    "endpoint",
+    "id",
+    "key_name",
+    "scheme",
+    "template",
+    "view",
+    "route",
+    "env",
+    "var",
+}
+_SEGMENT_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\b|\d|_)|[A-Z]?[a-z]+|[A-Z]+|\d+")
+_WORDLIKE_RE = re.compile(r"^[A-Za-z]+(?:[_-][A-Za-z]+)*\d{0,2}$")
 # a long base64 / hex run: very likely key material, whatever it is called
 _HIGH_ENTROPY_RE = re.compile(r"[A-Za-z0-9+/_-]{32,}={0,2}")
 _SAFE_PATH_RE = re.compile(r"^[\w@+.-][\w@+./ -]{0,299}$")
@@ -240,6 +310,50 @@ def path_is_secret(path: str) -> bool:
     return bool(_SECRET_PATH_RE.search(path))
 
 
+def name_segments(name: str) -> list[str]:
+    """`AWS_SECRET_ACCESS_KEY` -> aws, secret, access, key; `apiKey` -> api, key."""
+    return [m.group(0).lower() for m in _SEGMENT_RE.finditer(name.replace("$", "_"))]
+
+
+def _secret_name(name: str) -> bool:
+    segs = name_segments(name)
+    if not segs or segs[-1] in _DESCRIPTOR_SEGMENTS:
+        return False
+    joined = set(segs) | {a + b for a, b in zip(segs, segs[1:], strict=False)}
+    return bool(joined & _SECRET_SEGMENTS)
+
+
+_STRONG_SEGMENTS = {"password", "passwd", "pwd", "passphrase", "secret", "clientsecret"}
+
+
+def _secret_value(val: str, *, strong: bool = False) -> bool:
+    """Does a literal look like a secret rather than a word, a path or a name?
+    `strong`: the name says password/secret, so a passphrase made of words
+    ("correct-horse-battery") counts too; a single bare word still does not."""
+    if len(val) < 8 or any(c.isspace() for c in val):
+        return False
+    if val.startswith(("/", "./", "../", "~", "{", "$", "%", "<")) or "://" in val:
+        return False  # a URL path, a template or placeholder (credential URLs: own rule)
+    if re.fullmatch(r"[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)+", val):
+        return False  # a dotted path: module.Class
+    if re.fullmatch(r"[\w.-]+(?:/[\w.-]+)+", val) and val.lower() == val:
+        return False  # a relative path or template name
+    if strong:
+        return not val.isalpha()
+    return not _WORDLIKE_RE.match(val)  # "bearer_token", "password1", "Authorization"
+
+
+def _secret_assignment(text: str) -> bool:
+    for m in _ASSIGN_RE.finditer(text):
+        name = m.group("name")
+        if not _secret_name(name):
+            continue
+        strong = bool(set(name_segments(name)) & _STRONG_SEGMENTS)
+        if _secret_value(m.group("val"), strong=strong):
+            return True
+    return False
+
+
 def _entropy(s: str) -> float:
     import math
 
@@ -250,31 +364,38 @@ def _entropy(s: str) -> float:
     return -sum(c / n * math.log2(c / n) for c in counts.values())
 
 
+# identifier-shaped runs: camelCase / PascalCase of real word parts, snake_case
+_IDENT_RE = re.compile(
+    r"^[a-z]{2,}(?:[A-Z][a-z]{2,})+\d{0,3}$|^(?:[A-Z][a-z]{2,})+\d{0,3}$"
+    r"|^[A-Za-z]{2,}(?:_[A-Za-z]{2,})+\d{0,3}$"
+)
+
+
 def _high_entropy(text: str) -> bool:
-    """A 32+ character base64/hex-like run with mixed character classes and
-    high Shannon entropy (identifiers like `very_long_function_name_here` are
-    low entropy and pass)."""
+    """A 32+ character base64-like run with upper case, lower case and digits
+    and high Shannon entropy. Not: hex hashes and UUIDs (no upper case), paths
+    (lower-case segments between `/`), dotted names, identifiers in camelCase
+    or snake_case (`AbstractSingletonProxyFactoryBean2`)."""
     for m in _HIGH_ENTROPY_RE.finditer(text):
         run = m.group(0)
-        if "_" in run and run.replace("_", "").isalpha():
-            continue  # snake_case words
-        classes = sum(
-            (
-                any(c.islower() for c in run),
-                any(c.isupper() for c in run),
-                any(c.isdigit() for c in run),
-            )
+        if _IDENT_RE.match(run):
+            continue
+        if "/" in run and all(seg == seg.lower() for seg in run.split("/")):
+            continue
+        has = (
+            any(c.islower() for c in run),
+            any(c.isupper() for c in run),
+            any(c.isdigit() for c in run),
         )
-        hexlike = all(c in "0123456789abcdefABCDEF" for c in run)
-        if hexlike and len(run) >= 32 and any(c.isdigit() for c in run) and _entropy(run) >= 3.0:
-            return True
-        if classes >= 2 and any(c.isdigit() for c in run) and _entropy(run) >= 4.0:
+        if all(has) and _entropy(run) >= 4.0:
             return True
     return False
 
 
 def has_secret(text: str) -> bool:
-    return bool(_SECRET_TEXT_RE.search(text)) or _high_entropy(text)
+    """Known limit: a short password ("hunter2!") or a secret passed as a
+    positional argument (`login("admin", "pw")`) is not recognised."""
+    return bool(_SECRET_TEXT_RE.search(text)) or _secret_assignment(text) or _high_entropy(text)
 
 
 # --------------------------------------------------------------------------- languages
@@ -1213,8 +1334,13 @@ def attach_repo_context(
     *,
     cfg: Any = None,
     pr_paths: list[str] | None = None,
+    agent_calls: int = 1,
 ) -> dict:
-    """Fill ctx.repo_context when enabled. Returns the audit/meta dict."""
+    """Fill ctx.repo_context when enabled. Returns the audit/meta dict.
+
+    The block counts against the per-review token cap (`max_tokens_per_run`):
+    with `agent_calls` agents each receiving the rest of the payload, the
+    block gets at most what is left after their prompts and outputs."""
     from ido.core.config import get_settings
 
     if not ctx.included:
@@ -1223,6 +1349,13 @@ def attach_repo_context(
         reason = "off in .ido.yml" if getattr(cfg, "repo_context", None) is False else "off"
         return {"enabled": False, "reason": reason}
     settings = get_settings()
+    calls = max(1, agent_calls)
+    payload = len(ctx.render_user_payload(with_repo_context=False)) // _CHARS_PER_TOKEN
+    per_call = payload + SYSTEM_PROMPT_ALLOWANCE + settings.llm_max_output_tokens
+    room = (settings.max_tokens_per_run - calls * per_call) // calls
+    max_tokens = min(settings.repo_context_max_tokens, max(0, room))
+    if max_tokens <= 0:
+        return {"enabled": True, "tokens": 0, "reason": "no room under the per-review token cap"}
     shown = {s.path: list(getattr(s, "numbers", [])) for s in getattr(ctx, "surrounding", [])}
     path_allowed = getattr(cfg, "path_allowed", None)
     try:
@@ -1234,7 +1367,7 @@ def attach_repo_context(
             pr_paths=pr_paths,
             surrounding_shown=shown,
             path_allowed=path_allowed,
-            max_tokens=settings.repo_context_max_tokens,
+            max_tokens=max_tokens,
             max_calls=settings.repo_context_max_calls,
             max_searches=settings.repo_context_max_searches,
             config_key=(

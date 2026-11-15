@@ -9,12 +9,19 @@ Thin on purpose — the review pipeline only needs a few operations. Handles:
 
 from __future__ import annotations
 
+import concurrent.futures
 from typing import Any
 
 import httpx
 
 from ido.github.auth import GITHUB_API, get_token_source
 from ido.github.backoff import request_with_backoff
+
+# bounded one-shot reads (repository context): a few threads shared by the
+# worker; an abandoned call keeps its thread only until httpx's own timeout
+_BOUNDED_POOL = concurrent.futures.ThreadPoolExecutor(
+    max_workers=4, thread_name_prefix="ido-gh-bounded"
+)
 
 
 class GitHubError(Exception):
@@ -124,13 +131,29 @@ class GitHubClient:
             return base64.b64decode(data["content"]).decode("utf-8")
         return data.get("content", "")
 
+    def _bounded(self, url: str, timeout: float) -> httpx.Response:
+        """Headers (which may mint an installation token) and the request, all
+        within `timeout` seconds of wall clock. httpx's own timeouts are per
+        operation (connect, each read), so a slow trickle or a slow token mint
+        could otherwise exceed it; the work runs on a small shared pool and is
+        abandoned at the deadline."""
+
+        def work() -> httpx.Response:
+            headers = self._headers()
+            return self.http.request("GET", url, headers=headers, timeout=httpx.Timeout(timeout))
+
+        future = _BOUNDED_POOL.submit(work)
+        try:
+            return future.result(timeout=timeout)
+        except concurrent.futures.TimeoutError as exc:
+            future.cancel()
+            raise GitHubError(599, f"no answer within {timeout:.1f}s") from exc
+
     def _get_once(self, path: str, *, timeout: float) -> Any:
-        """One GET with its own timeout: no retry, no rate-limit sleep. For
-        optional enrichment (repository context) that must never hold a review
-        up; a 403/429/5xx raises GitHubError at once."""
-        resp = self.http.request(
-            "GET", f"{self.base_url}{path}", headers=self._headers(), timeout=timeout
-        )
+        """One GET bounded by `timeout` in total: no retry, no rate-limit sleep.
+        For optional enrichment (repository context) that must never hold a
+        review up; a 403/429/5xx raises GitHubError at once."""
+        resp = self._bounded(f"{self.base_url}{path}", timeout)
         if resp.status_code >= 400:
             raise GitHubError(resp.status_code, resp.text[:200])
         return resp.json()
@@ -191,7 +214,7 @@ class GitHubClient:
 
         q = quote(f'"{term}" repo:{repo_full_name}', safe="")
         url = f"{self.base_url}/search/code?q={q}&per_page={max(1, min(per_page, 50))}"
-        resp = self.http.request("GET", url, headers=self._headers(), timeout=timeout)
+        resp = self._bounded(url, timeout)
         remaining = _int_header(resp, "X-RateLimit-Remaining")
         reset = _int_header(resp, "X-RateLimit-Reset")
         if resp.status_code >= 400:

@@ -580,3 +580,97 @@ class TestReviewFixes:
             assert out.tokens <= budget
             assert len(out.rendered) + len(out.note) <= budget * 3
             rc.clear_caches()
+
+
+class TestReviewFixesRound2:
+    """Second review of PR #21."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            'author: "John_Doe"',
+            'AUTH_HEADER = "Authorization"',
+            'auth_backend = "django.contrib.auth.backends.ModelBackend"',
+            'LOGIN_URL = "/accounts/login/"',
+            'token_type = "bearer_token"',
+            'password_field = "password1"',
+            "class AbstractSingletonProxyFactoryBean2:",
+            'template_name = "admin/auth/user/change_password_form_template.html"',
+            'sha = "3f786850e387550fdab836ed7e6dc881de23001b"',
+            'uid = "123e4567-e89b-12d3-a456-426614174000"',
+        ],
+    )
+    def test_1_false_positives_pass(self, text: str) -> None:
+        assert not has_secret(text)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            'password = "correct-horse-battery"',
+            'AWS_SECRET_ACCESS_KEY = "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY"',
+            'clientSecret: "Zx81kQ0pLm22"',
+            '$db_password = "s3cr3t-Pa55"',
+        ],
+    )
+    def test_1_more_true_positives(self, text: str) -> None:
+        assert has_secret(text)
+
+    def test_1_guard_code_with_auth_names_is_kept(self) -> None:
+        mod = (
+            "AUTH_HEADER = 'Authorization'\n"
+            "def check_token(request):\n"
+            "    token_type = 'bearer_token'\n"
+            "    require_admin(request.user)\n"
+        )
+        gh = _gh({f"app/tok.py@{SHA}": mod}, search_results={"require_admin": ["app/tok.py"]})
+        out = _build(gh)
+        assert "app/tok.py" in out.rendered and not out.dropped.get("secret")
+
+    def test_2_token_mint_and_slow_answer_bounded(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import time
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json={"encoding": "", "content": "x"})
+
+        gh = GitHubClient(
+            pat_token="t",
+            base_url="https://fake.local",
+            http=httpx.Client(transport=httpx.MockTransport(handler)),
+        )
+        real_headers = gh._headers
+
+        def slow_headers() -> dict[str, str]:
+            time.sleep(2.0)  # a stuck installation-token mint
+            return real_headers()
+
+        monkeypatch.setattr(gh, "_headers", slow_headers)
+        t0 = time.monotonic()
+        with pytest.raises(GitHubError) as info:
+            gh.get_file_contents_fast("o/r", "a.py", ref="x", timeout=0.3)
+        assert info.value.status == 599
+        assert time.monotonic() - t0 < 1.0
+        with pytest.raises(GitHubError):
+            gh.search_code("o/r", "term", timeout=0.3)
+        assert time.monotonic() - t0 < 1.5
+
+    def test_3_block_counts_against_the_run_token_cap(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.core.config import get_settings
+
+        ctx = TestPrompt()._ctx()
+        ctx.repo_context = ""
+        ctx.repo_context_note = ""
+        base = ctx.token_estimate
+        gh = _gh(search_results={"require_admin": ["app/auth.py", "app/admin.py"]})
+        monkeypatch.setenv("IDO_REPO_CONTEXT", "true")
+        monkeypatch.setenv("IDO_MAX_TOKENS_PER_RUN", "1000")  # no room at all
+        get_settings.cache_clear()
+        meta = rc.attach_repo_context(ctx, gh, "o/r", SHA, cfg=RepoConfig())
+        assert meta["tokens"] == 0 and ctx.repo_context == ""
+        # with room, the estimate grows by the block (and stays inside the cap)
+        monkeypatch.setenv("IDO_MAX_TOKENS_PER_RUN", "250000")
+        get_settings.cache_clear()
+        meta = rc.attach_repo_context(ctx, gh, "o/r", SHA, cfg=RepoConfig(), agent_calls=3)
+        assert meta["tokens"] > 0
+        assert ctx.token_estimate >= base + meta["tokens"] - 2

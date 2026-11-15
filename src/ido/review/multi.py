@@ -307,7 +307,13 @@ def run_multi_pipeline(
     repo_ctx_meta: dict = {"enabled": False, "reason": "no specialists"}
     if roles:
         repo_ctx_meta = attach_repo_context(
-            ctx, github, repo_full_name, head_sha, cfg=cfg, pr_paths=pr_paths
+            ctx,
+            github,
+            repo_full_name,
+            head_sha,
+            cfg=cfg,
+            pr_paths=pr_paths,
+            agent_calls=len(roles) + 1,  # every specialist + the verifier
         )
 
     # -- SPECIALISTS (parallel; skipped entirely for docs-only PRs) -----------

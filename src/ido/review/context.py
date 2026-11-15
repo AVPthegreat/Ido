@@ -85,7 +85,9 @@ class ReviewContext:
 
     @property
     def token_estimate(self) -> int:
-        return len(self.render_diff()) // _CHARS_PER_TOKEN
+        """The diff plus the repository-context block (code: ~3 chars/token)."""
+        extra = len(self.repo_context) + len(self.repo_context_note)
+        return len(self.render_diff()) // _CHARS_PER_TOKEN + (extra + 2) // 3
 
     def render_diff(self) -> str:
         parts = [f"diff --git a/{f.old_path} b/{f.new_path}\n{f.raw}" for f in self.included]
