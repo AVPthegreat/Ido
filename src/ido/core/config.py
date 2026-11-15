@@ -228,6 +228,12 @@ class Settings(BaseSettings):
     github_oauth_session_hours: int = 8  # env: IDO_GITHUB_OAUTH_SESSION_HOURS (1-168)
     github_oauth_attempts_per_minute: int = 30  # per client IP, start + callback + exchange
 
+    # Teaching mode (src/ido/teaching): the dashboard's public https address, used
+    # for the concept links in teaching comments (<url>/#/concepts/<id>) when a
+    # repository sets no concepts_link_base. Empty: falls back to an absolute
+    # IDO_GITHUB_OAUTH_DASHBOARD_URL, else comments carry no link.
+    dashboard_public_url: str = ""  # env: IDO_DASHBOARD_PUBLIC_URL
+
     def min_confidence_for(self, pipeline: str) -> float:
         """The G0 confidence floor for a pipeline ("single" or "multi")."""
         if self.review_min_confidence is not None:

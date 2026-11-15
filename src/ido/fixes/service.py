@@ -323,6 +323,38 @@ def _handle_fix_request(
     if finding is None:
         return {"status": "ignored", "reason": f"no passed finding {command.target} on this PR"}
 
+    # teaching mode: a hint first; the full fix is the instructor's call (ido.teaching.gating)
+    from ido.teaching.gating import decide_fix, teaching_for
+
+    teaching = teaching_for(github, repository)
+    decision = decide_fix(
+        teaching,
+        commenter=commenter,
+        pr_author=pr.author_login,
+        finding_created_at=finding.created_at,
+    )
+    if teaching is not None:
+        audit(
+            session,
+            actor=f"user:{commenter}",
+            action="fix_teaching_allowed" if decision.allowed else "fix_teaching_locked",
+            entity_type="finding",
+            entity_id=finding.external_key,
+            payload={"reason": decision.reason, "source": teaching.source},
+        )
+        session.commit()
+    if not decision.allowed:
+        _post_and_audit(
+            session,
+            github,
+            repo_full_name,
+            pr,
+            sanitize_comment(decision.message),
+            action="fix_teaching_locked_comment",
+        )
+        session.commit()
+        return {"status": "refused", "reason": "teaching"}
+
     existing = _active_fix_for_finding(session, finding.id)
     if existing is not None:
         return {

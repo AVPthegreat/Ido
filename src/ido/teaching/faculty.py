@@ -1,0 +1,350 @@
+"""The faculty view: what each student keeps getting wrong, and whether it improves.
+
+Input is what Ido already stores: pull requests (author login), the findings
+posted on them (category, the concept label from teaching mode) and their
+acceptance outcomes (ido.outcomes: accepted, fixed, dismissed, rejected,
+ignored, open). No model is called and no code is read.
+
+Scope (the same rule as /stats/spend and /stats/acceptance, plus one more):
+- only repositories the caller's key may see, and only those in teaching mode
+  (the snapshot the last review left on the repository row);
+- a key without the `resolve` scope (a VIEWER: how students are given access)
+  sees only the pull requests its own login authored, never classmates';
+- optional filters: one installation, one repository, one batch.
+
+Cost: one GROUP BY query over the window (repository, author, PR, concept,
+category, outcome, day); everything else is arithmetic on its rows.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ido.api.v1.acceptance import OUTCOME_SQL
+from ido.api.v1.auth import Principal
+from ido.api.v1.spend import _visible_repos
+from ido.db.models import Finding, PullRequest, Repository, Review, ReviewStatus, utcnow_naive
+from ido.db.models_human import FindingState, Scope
+from ido.db.models_outcomes import FindingOutcome
+from ido.outcomes import OUTCOMES
+from ido.teaching.glossary import glossary
+
+MAX_DAYS = 365
+CONCEPT_SQL = Finding.evidence[("teaching", "concept")].as_string()
+_DECIDED = ("accepted", "fixed", "dismissed", "rejected", "ignored")
+# a change in the acted-on rate of at least this much between the two halves
+# of the window is called a trend; smaller moves are "steady"
+TREND_DELTA = 0.15
+MIN_DECIDED_PER_HALF = 2
+
+
+def _counts() -> dict[str, int]:
+    return {k: 0 for k in ("posted", *OUTCOMES)}
+
+
+@dataclass
+class _Half:
+    posted: int = 0
+    acted: int = 0  # accepted + fixed
+    decided: int = 0
+    prs: set[int] = field(default_factory=set)
+
+    def out(self) -> dict[str, Any]:
+        return {
+            "posted": self.posted,
+            "pull_requests": len(self.prs),
+            "findings_per_pr": round(self.posted / len(self.prs), 2) if self.prs else None,
+            "decided": self.decided,
+            "acted_rate": round(self.acted / self.decided, 3) if self.decided else None,
+        }
+
+
+@dataclass
+class _Student:
+    login: str
+    repositories: set[str] = field(default_factory=set)
+    batches: set[str] = field(default_factory=set)
+    prs: set[int] = field(default_factory=set)
+    counts: dict[str, int] = field(default_factory=_counts)
+    concepts: dict[str, dict[str, Any]] = field(default_factory=dict)
+    first: _Half = field(default_factory=_Half)
+    second: _Half = field(default_factory=_Half)
+
+
+def _trend(first: _Half, second: _Half) -> str | None:
+    if first.decided < MIN_DECIDED_PER_HALF or second.decided < MIN_DECIDED_PER_HALF:
+        return None
+    delta = second.acted / second.decided - first.acted / first.decided
+    if delta >= TREND_DELTA:
+        return "improving"
+    if delta <= -TREND_DELTA:
+        return "slipping"
+    return "steady"
+
+
+def _batch_of(snapshot: dict[str, Any], author: str) -> str | None:
+    batches = snapshot.get("batches") or {}
+    label = batches.get(author.lower()) if isinstance(batches, dict) else None
+    return label or snapshot.get("batch") or snapshot.get("topic_batch") or None
+
+
+def _teaching_repos(
+    session: Session,
+    principal: Principal,
+    *,
+    installation_id: int | None,
+    repository: str | None,
+) -> dict[int, tuple[str, dict[str, Any]]]:
+    visible = _visible_repos(session, principal)
+    if not visible:
+        return {}
+    q = select(Repository.id, Repository.full_name, Repository.config, Repository.installation_id)
+    q = q.where(Repository.id.in_(list(visible)))
+    if installation_id is not None:
+        q = q.where(Repository.installation_id == installation_id)
+    if repository:
+        q = q.where(Repository.full_name == repository)
+    out: dict[int, tuple[str, dict[str, Any]]] = {}
+    for rid, name, config, _inst in session.execute(q).all():
+        snap = (config or {}).get("teaching") if isinstance(config, dict) else None
+        if isinstance(snap, dict) and snap.get("mode") == "teaching":
+            out[int(rid)] = (str(name), snap)
+    return out
+
+
+def faculty_overview(
+    session: Session,
+    principal: Principal,
+    *,
+    days: int = 90,
+    installation_id: int | None = None,
+    repository: str | None = None,
+    batch: str | None = None,
+) -> dict[str, Any]:
+    days = max(1, min(MAX_DAYS, days))
+    now = utcnow_naive()
+    window_start = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days - 1)
+    midpoint = (window_start + (now - window_start) / 2).date().isoformat()
+    self_only = Scope.resolve.value not in principal.scopes
+    repos = _teaching_repos(
+        session, principal, installation_id=installation_id, repository=repository
+    )
+    g = glossary()
+
+    students: dict[str, _Student] = {}
+    all_batches: set[str] = set()
+    for _name, snap in repos.values():
+        for label in (
+            *((snap.get("batches") or {}).values()),
+            snap.get("batch"),
+            snap.get("topic_batch"),
+        ):
+            if label:
+                all_batches.add(str(label))
+
+    if repos:
+        concept = CONCEPT_SQL.label("concept")
+        outcome = OUTCOME_SQL.label("outcome")
+        day = func.date(Review.created_at).label("day")
+        q = (
+            select(
+                PullRequest.repository_id,
+                PullRequest.author_login,
+                PullRequest.id,
+                concept,
+                Finding.category,
+                outcome,
+                day,
+                func.count(Finding.id),
+            )
+            .join(Review, Review.id == Finding.review_id)
+            .join(PullRequest, PullRequest.id == Review.pull_request_id)
+            .outerjoin(FindingState, FindingState.finding_id == Finding.id)
+            .outerjoin(FindingOutcome, FindingOutcome.finding_id == Finding.id)
+            .where(
+                PullRequest.repository_id.in_(list(repos)),
+                Review.status == ReviewStatus.posted.value,
+                Finding.comment_id.is_not(None),
+                Review.created_at >= window_start,
+            )
+            .group_by(
+                PullRequest.repository_id,
+                PullRequest.author_login,
+                PullRequest.id,
+                concept,
+                Finding.category,
+                outcome,
+                day,
+            )
+        )
+        if self_only:
+            q = q.where(func.lower(PullRequest.author_login) == principal.login.lower())
+        for repo_id, author, pr_id, cid, category, out, day_v, n in session.execute(q).all():
+            author = str(author or "").strip() or "(unknown)"
+            name, snap = repos[int(repo_id)]
+            label = _batch_of(snap, author)
+            if batch and label != batch:
+                continue
+            key = author.lower()
+            st = students.setdefault(key, _Student(login=author))
+            st.repositories.add(name)
+            if label:
+                st.batches.add(label)
+            st.prs.add(int(pr_id))
+            n = int(n)
+            out = str(out)
+            st.counts["posted"] += n
+            st.counts[out] += n
+            cid = cid if g.get(cid) else g.category_fallback.get(category, "readability")
+            c = st.concepts.setdefault(cid, {"posted": 0, "prs": set(), **_counts()})
+            c["posted"] += n
+            c[out] += n
+            c["prs"].add(int(pr_id))
+            half = st.first if str(day_v)[:10] < midpoint else st.second
+            half.posted += n
+            half.prs.add(int(pr_id))
+            if out in _DECIDED:
+                half.decided += n
+                if out in ("accepted", "fixed"):
+                    half.acted += n
+
+    concept_totals: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {"posted": 0, "students": 0, "repeat_students": 0}
+    )
+    rows: list[dict[str, Any]] = []
+    for st in students.values():
+        concepts = []
+        for cid, c in sorted(st.concepts.items(), key=lambda kv: (-kv[1]["posted"], kv[0])):
+            info = g.get(cid)
+            repeat = len(c["prs"]) >= 2
+            concepts.append(
+                {
+                    "concept": cid,
+                    "title": info.title if info else cid,
+                    "posted": c["posted"],
+                    "pull_requests": len(c["prs"]),
+                    "repeat": repeat,
+                    **{k: c[k] for k in OUTCOMES},
+                }
+            )
+            tot = concept_totals[cid]
+            tot["posted"] += c["posted"]
+            tot["students"] += 1
+            tot["repeat_students"] += 1 if repeat else 0
+        decided = sum(st.counts[k] for k in _DECIDED)
+        rows.append(
+            {
+                "login": st.login,
+                "repositories": sorted(st.repositories),
+                "batches": sorted(st.batches),
+                "pull_requests": len(st.prs),
+                **st.counts,
+                "decided": decided,
+                "acted_rate": round((st.counts["accepted"] + st.counts["fixed"]) / decided, 3)
+                if decided
+                else None,
+                "concepts": concepts,
+                "repeat_concepts": [c["concept"] for c in concepts if c["repeat"]],
+                "first_half": st.first.out(),
+                "second_half": st.second.out(),
+                "trend": _trend(st.first, st.second),
+            }
+        )
+    rows.sort(key=lambda r: (-len(r["repeat_concepts"]), -r["posted"], r["login"].lower()))
+    concept_rows = sorted(
+        (
+            {"concept": cid, "title": (g.get(cid).title if g.get(cid) else cid), **v}  # type: ignore[union-attr]
+            for cid, v in concept_totals.items()
+        ),
+        key=lambda r: (-r["posted"], r["concept"]),
+    )
+    return {
+        "scope": "self"
+        if self_only
+        else ("repositories" if principal.allowed_repositories is not None else "all"),
+        "days": days,
+        "window_start_utc": window_start.date().isoformat(),
+        "midpoint_utc": midpoint,
+        "generated_at_utc": now.replace(microsecond=0).isoformat() + "Z",
+        "repositories": [
+            {
+                "id": rid,
+                "full_name": name,
+                "level": snap.get("level") or "intermediate",
+                "batch": snap.get("batch") or snap.get("topic_batch"),
+            }
+            for rid, (name, snap) in sorted(repos.items(), key=lambda kv: kv[1][0])
+        ],
+        "batches": sorted(all_batches),
+        "students": rows,
+        "concepts": concept_rows,
+    }
+
+
+CSV_COLUMNS = [
+    "student",
+    "batches",
+    "repositories",
+    "concept",
+    "concept_title",
+    "posted",
+    "pull_requests",
+    "repeat",
+    "accepted",
+    "fixed",
+    "dismissed",
+    "rejected",
+    "ignored",
+    "open",
+    "student_acted_rate",
+    "student_trend",
+]
+
+
+def _cell(value: Any) -> str:
+    """Spreadsheet-safe: a cell starting with = + - @ (or a tab/CR) is a
+    formula in Excel and Sheets; batch labels and logins come from repositories."""
+    text = "" if value is None else str(value)
+    if text and text[0] in "=+-@\t\r":
+        return "'" + text
+    return text
+
+
+def overview_csv(data: dict[str, Any]) -> str:
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(CSV_COLUMNS)
+    for st in data["students"]:
+        for c in st["concepts"] or [{}]:
+            w.writerow(
+                [
+                    _cell(v)
+                    for v in (
+                        st["login"],
+                        ";".join(st["batches"]),
+                        ";".join(st["repositories"]),
+                        c.get("concept", ""),
+                        c.get("title", ""),
+                        c.get("posted", 0),
+                        c.get("pull_requests", 0),
+                        "yes" if c.get("repeat") else "no",
+                        c.get("accepted", 0),
+                        c.get("fixed", 0),
+                        c.get("dismissed", 0),
+                        c.get("rejected", 0),
+                        c.get("ignored", 0),
+                        c.get("open", 0),
+                        "" if st["acted_rate"] is None else st["acted_rate"],
+                        st["trend"] or "",
+                    )
+                ]
+            )
+    return buf.getvalue()

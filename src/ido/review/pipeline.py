@@ -263,6 +263,9 @@ def _run_single(
     pull_request.head_sha = head_sha
     pull_request.title = title
     job.commit_sha = head_sha
+    from ido.teaching import review as teaching
+
+    teaching.prepare(cfg, repository, pr_data)
     audit(
         session,
         actor=ACTOR,
@@ -334,6 +337,7 @@ def _run_single(
         path_allowed=cfg.path_allowed,
     )
     ctx.scope_note = plan.prompt_scope
+    ctx.teaching_level = cfg.teaching.level if cfg.teaching is not None else ""
     mcp_info = maybe_enrich(
         session,
         ctx,
@@ -592,6 +596,7 @@ def _run_single(
         commit_sha=head_sha,
         review_models=review.models,
     )
+    teaching.annotate(session, cfg, rows)
     session.commit()
     result.review_id = review.id
     result.stored_findings = len(gate.gated)
@@ -599,12 +604,20 @@ def _run_single(
 
     def build_inline(items: list[GatedFinding]) -> list[InlineComment]:
         return [
-            (g.draft.file_path, g.draft.line_start, format_inline_comment(g), g.external_key)
+            (
+                g.draft.file_path,
+                g.draft.line_start,
+                format_inline_comment(g, cfg.teaching),
+                g.external_key,
+            )
             for g in items[:max_inline]
         ]
 
     # -- 8. post (idempotent; skippable for review-local) -------------------
     def compose_summary(postable_now: list[GatedFinding]) -> str:
+        return teaching.finish_summary(cfg, _summary(postable_now), postable_now)
+
+    def _summary(postable_now: list[GatedFinding]) -> str:
         return format_summary(
             categories_off_note=categories_off_note(cfg),
             postable=postable_now,
