@@ -183,6 +183,22 @@ class Settings(BaseSettings):
     api_max_body_bytes: int = 64 * 1024  # /api/v1 JSON bodies (webhooks excluded)
     cors_origins: str = ""  # comma-separated dashboard origins, e.g. https://ido.example
 
+    # "Sign in with GitHub" on the dashboard (src/ido/api/v1/oauth.py). Off
+    # unless client id, client secret and callback URL are all set: the button
+    # is hidden and the /api/v1/auth/github/* routes answer 404. Only logins
+    # that already have an Ido user (`ido users create`) can sign in.
+    github_oauth_client_id: str = ""  # env: IDO_GITHUB_OAUTH_CLIENT_ID
+    github_oauth_client_secret: str = ""  # env: IDO_GITHUB_OAUTH_CLIENT_SECRET
+    # The OAuth app's "Authorization callback URL", exactly as registered, e.g.
+    # https://ido.example.com/api/v1/auth/github/callback
+    github_oauth_callback_url: str = ""  # env: IDO_GITHUB_OAUTH_CALLBACK_URL
+    # Where the browser returns after GitHub: a path on the API's host
+    # ("/dashboard") or an absolute https URL when the dashboard is hosted
+    # elsewhere. Config only; never taken from the request (no open redirect).
+    github_oauth_dashboard_url: str = "/dashboard"  # env: IDO_GITHUB_OAUTH_DASHBOARD_URL
+    github_oauth_session_hours: int = 8  # env: IDO_GITHUB_OAUTH_SESSION_HOURS (1-168)
+    github_oauth_attempts_per_minute: int = 30  # per client IP, start + callback + exchange
+
     def min_confidence_for(self, pipeline: str) -> float:
         """The G0 confidence floor for a pipeline ("single" or "multi")."""
         if self.review_min_confidence is not None:

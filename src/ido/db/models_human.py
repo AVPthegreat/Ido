@@ -81,6 +81,12 @@ class User(Base):
     allowed_repositories: Mapped[list | None] = mapped_column(JSONVariant, default=None)
     is_active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+    # GitHub's numeric account id, bound on the first "Sign in with GitHub".
+    # Logins can be renamed and then re-registered by someone else; the id
+    # cannot, so after binding a different account with the same login is refused.
+    github_id: Mapped[int | None] = mapped_column(
+        sa.BigInteger, unique=True, index=True, default=None
+    )
 
 
 class ApiKey(Base):
@@ -96,6 +102,34 @@ class ApiKey(Base):
     expires_at: Mapped[datetime | None] = mapped_column(default=None)
     last_used_at: Mapped[datetime | None] = mapped_column(default=None)
     revoked_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class OAuthLogin(Base):
+    """One "Sign in with GitHub" attempt (src/ido/api/v1/oauth.py).
+
+    Only hashes of the secrets are kept (state, browser nonce, one-time
+    exchange code); the PKCE verifier is cleared once the callback used it.
+    Rows are single-use: `callback_at` and `exchanged_at` are set with a
+    conditional UPDATE so a replayed state or code is refused.
+    """
+
+    __tablename__ = "oauth_logins"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    state_hash: Mapped[str] = mapped_column(sa.Text, unique=True, index=True)
+    browser_hash: Mapped[str] = mapped_column(sa.Text)
+    code_verifier: Mapped[str] = mapped_column(sa.Text, default="")
+    created_at: Mapped[datetime] = mapped_column()
+    expires_at: Mapped[datetime] = mapped_column()
+    callback_at: Mapped[datetime | None] = mapped_column(default=None)
+    user_id: Mapped[int | None] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), default=None
+    )
+    exchange_hash: Mapped[str | None] = mapped_column(
+        sa.Text, unique=True, index=True, default=None
+    )
+    exchange_expires_at: Mapped[datetime | None] = mapped_column(default=None)
+    exchanged_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class Resolution(Base):
