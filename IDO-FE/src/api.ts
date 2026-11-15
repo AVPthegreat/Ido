@@ -5,6 +5,7 @@
 // a URL. VITE_IDO_API_BASE points the build at the API (same origin if unset).
 
 import type {
+  Acceptance,
   AuditEvent,
   BenchLatest,
   Benchmark,
@@ -36,6 +37,7 @@ export const PATHS = {
   summary: "/stats/summary",
   benchmark: "/stats/benchmark",
   spend: "/stats/spend",
+  acceptance: "/stats/acceptance",
   benchLatest: "/api/eval/bench/latest",
   realSummary: "/api/eval/real/summary",
 } as const;
@@ -164,6 +166,7 @@ export const api = {
   audit: (query?: Query) => request<Paged<AuditEvent>>("/audit-events", { query }),
   benchmark: (query?: Query) => request<Benchmark>(PATHS.benchmark, { query }),
   spend: (days: number) => request<Spend>(PATHS.spend, { query: { days } }),
+  acceptance: (days: number) => request<Acceptance>(PATHS.acceptance, { query: { days } }),
   benchLatest,
   realSummary,
 };

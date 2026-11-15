@@ -303,3 +303,42 @@ export interface Spend {
   byRoleModel: { role: string; model: string; calls: number; tokens: number; costUsd: number }[];
   unattributedUsd: number | null;
 }
+
+export type AcceptanceOutcome = "fixed" | "accepted" | "dismissed" | "rejected" | "ignored";
+
+export interface AcceptanceCounts {
+  posted: number;
+  open: number;
+  fixed: number;
+  accepted: number;
+  dismissed: number;
+  rejected: number;
+  ignored: number;
+  decided: number;
+  acceptanceRate: number | null;
+  dismissalRate: number | null;
+}
+
+export interface Acceptance {
+  scope: "all" | "repositories";
+  days: number;
+  windowStartUtc: string;
+  generatedAtUtc: string;
+  totals: AcceptanceCounts;
+  byRepository: (AcceptanceCounts & { repositoryId: number; fullName: string })[];
+  byCategory: (AcceptanceCounts & { category: string })[];
+  bySeverity: (AcceptanceCounts & { severity: string })[];
+  byAgent: (AcceptanceCounts & { agent: string })[];
+  recent: {
+    findingKey: string;
+    title: string;
+    category: string;
+    severity: string;
+    repository: string;
+    pullRequestNumber: number;
+    outcome: AcceptanceOutcome;
+    reason: string;
+    decidedBy: string;
+    atUtc: string;
+  }[];
+}

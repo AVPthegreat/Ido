@@ -427,3 +427,6 @@ from ido.db.models_human import (  # noqa: E402,F401
     Resolution,
     User,
 )
+
+# Acceptance tracking (what happened to each posted finding).
+from ido.db.models_outcomes import FindingOutcome  # noqa: E402,F401

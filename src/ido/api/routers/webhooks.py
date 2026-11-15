@@ -90,6 +90,9 @@ async def github_webhook(
     if event == "issue_comment":
         return _handle_issue_comment(session, payload)
 
+    if event == "pull_request" and payload.get("action") in ("closed", "reopened"):
+        _track_pr_state(session, payload)
+
     try:
         job = ingest_webhook(session, payload=payload, delivery_guid=delivery)
     except IntegrityError:
@@ -111,6 +114,25 @@ async def github_webhook(
         return {"status": "ignored", "reason": "action or draft PR"}
 
     return JSONResponse(status_code=202, content={"status": "enqueued", "job_id": str(job.id)})
+
+
+def _track_pr_state(session: Session, payload: dict) -> None:
+    """Acceptance tracking (ido.outcomes): closed -> open findings `ignored`,
+    reopened -> back to `open`. In a savepoint: a failure here never loses the
+    delivery or a review job."""
+    from ido.outcomes import on_pull_request_state
+
+    for attempt in (1, 2):  # a review job may insert the same outcome rows at once
+        try:
+            with session.begin_nested():
+                on_pull_request_state(session, payload)
+            return
+        except IntegrityError:
+            if attempt == 2:
+                logger.exception("outcome tracking failed for a pull_request event")
+        except Exception:
+            logger.exception("outcome tracking failed for a pull_request event")
+            return
 
 
 def _handle_issue_comment(session: Session, payload: dict) -> JSONResponse | dict[str, str]:
