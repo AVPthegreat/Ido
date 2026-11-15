@@ -78,6 +78,9 @@ class ReviewContext:
     surrounding: list[SurroundingFile] = field(default_factory=list)
     # incremental re-review: which hunks are in scope (trusted, from Ido)
     scope_note: str = ""
+    # code from other files at the PR head (review/repo_context.py): the
+    # rendered untrusted block, empty when off or nothing relevant was found
+    repo_context: str = ""
 
     @property
     def token_estimate(self) -> int:
@@ -87,8 +90,11 @@ class ReviewContext:
         parts = [f"diff --git a/{f.old_path} b/{f.new_path}\n{f.raw}" for f in self.included]
         return "\n".join(parts)
 
-    def render_user_payload(self) -> str:
-        """The full user message body — everything untrusted is tagged."""
+    def render_user_payload(self, *, with_repo_context: bool = True) -> str:
+        """The full user message body — everything untrusted is tagged.
+
+        `with_repo_context=False` leaves the repository-context block out (the
+        triage and judge calls do not need it; it would only cost tokens)."""
         blocks = [
             wrap_untrusted("pr_title", self.title),
             wrap_untrusted("pr_description", self.description),
@@ -108,6 +114,11 @@ class ReviewContext:
                 "only on lines inside the diff hunks.\n"
                 f"{sf.rendered}\n</untrusted_source>"
             )
+        if self.repo_context and with_repo_context:
+            from ido.review.repo_context import TRUSTED_NOTE
+
+            blocks.append(self.repo_context)
+            blocks.append(TRUSTED_NOTE)
         if self.scope_note:
             blocks.append(self.scope_note + " (trusted instruction from Ido)")
         blocks.append(wrap_untrusted("diff", self.render_diff()))

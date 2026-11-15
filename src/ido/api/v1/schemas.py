@@ -348,6 +348,17 @@ class SpendReviews(ApiModel):
         default=0,
         description="Pushes not AI-reviewed (already reviewed, nothing new, or paused by a limit)",
     )
+    repo_context_reviews: int = Field(
+        default=0, description="Reviews that received repository context beyond the diff"
+    )
+    repo_context_tokens: int = Field(
+        default=0,
+        description="Extra input tokens sent as repository context (summed over agent calls)",
+    )
+    repo_context_usd: float = Field(
+        default=0.0,
+        description="Estimated AI cost of those extra input tokens, already inside total_usd",
+    )
 
 
 class SpendDay(ApiModel):

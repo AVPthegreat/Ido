@@ -225,6 +225,9 @@ def spend_overview(session: Session, principal: Principal, *, days: int = 30) ->
     saved_usd = 0.0
     incremental_reviews = 0
     skipped_pushes = 0
+    repo_context_tokens = 0
+    repo_context_usd = 0.0
+    repo_context_reviews = 0
     if repo_ids:
         for (models,) in session.execute(
             select(Review.models)
@@ -234,6 +237,13 @@ def spend_overview(session: Session, principal: Principal, *, days: int = 30) ->
                 PullRequest.repository_id.in_(repo_ids),
             )
         ).all():
+            rc = (models or {}).get("repo_context") if isinstance(models, dict) else None
+            if isinstance(rc, dict):
+                # repository context beyond the diff (review/repo_context.py)
+                repo_context_tokens += int(rc.get("extra_input_tokens") or 0)
+                repo_context_usd += float(rc.get("usd_estimate") or 0.0)
+                if int(rc.get("tokens") or 0) > 0:
+                    repo_context_reviews += 1
             meta = (models or {}).get("incremental") if isinstance(models, dict) else None
             if not isinstance(meta, dict):
                 continue
@@ -248,6 +258,9 @@ def spend_overview(session: Session, principal: Principal, *, days: int = 30) ->
         "saved_usd": _r(saved_usd),
         "incremental": incremental_reviews,
         "skipped_pushes": skipped_pushes,
+        "repo_context_reviews": repo_context_reviews,
+        "repo_context_tokens": repo_context_tokens,
+        "repo_context_usd": _r(repo_context_usd),
         "count": n,
         "total_usd": _r(sum(review_costs)),
         "avg_usd": _r(sum(review_costs) / n) if n else None,

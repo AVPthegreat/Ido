@@ -29,6 +29,11 @@ def _reset_caches() -> None:
     get_settings.cache_clear()
     db_session._engine = None
     db_session._session_factory = None
+    # per-process caches keyed by commit sha: tests reuse shas with other contents
+    from ido.review import content_cache, repo_context
+
+    content_cache.clear()
+    repo_context.clear_caches()
 
 
 @pytest.fixture(autouse=True)

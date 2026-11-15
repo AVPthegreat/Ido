@@ -297,6 +297,9 @@ def _run_single(
             plan=plan,
             post=post,
         )
+    # every file of the PR, before an incremental review narrows the list:
+    # repository context may read a caller in a PR file this push did not touch
+    pr_paths = [str(f.get("filename")) for f in files_data if f.get("filename")]
     files_data = plan.files_data
 
     # -- injection scan + neutralize (PR prose only; diffs stay intact) -----
@@ -391,6 +394,15 @@ def _run_single(
         max_lines=settings.full_review_max_lines,
         max_files=settings.full_review_max_files,
     )
+    # repository context beyond the diff (review/repo_context.py): only when
+    # the reviewer will really run, so a static-only review costs no calls
+    from ido.review.repo_context import attach_repo_context, extra_cost
+
+    repo_ctx_meta: dict = {"enabled": False, "reason": "static only"}
+    if not degraded_note:
+        repo_ctx_meta = attach_repo_context(
+            ctx, github, repo_full_name, head_sha, cfg=cfg, pr_paths=pr_paths
+        )
     if degraded_note:
         agent = empty_agent_result("static only")
     else:
@@ -417,6 +429,7 @@ def _run_single(
             "prompt_version": agent.prompt_version,
             "usage": agent.usage.cost_dict(),
             "injection_flag": agent.output.injection_flag,
+            "repo_context": repo_ctx_meta,
         },
     )
     session.commit()
@@ -520,6 +533,10 @@ def _run_single(
                 "truncated": ctx.truncated,
             },
             "degraded": "static_only" if degraded_note else None,
+            "repo_context": {
+                **repo_ctx_meta,
+                **extra_cost(int(repo_ctx_meta.get("tokens") or 0), [agent.usage]),
+            },
         },
         status=ReviewStatus.draft.value,
     )

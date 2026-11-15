@@ -21,6 +21,19 @@ class GitHubError(Exception):
     def __init__(self, status: int, message: str) -> None:
         super().__init__(f"{status}: {message}")
         self.status = status
+        # set by search_code: the rate-limit headers of the failed response
+        self.rate_remaining: int | None = None
+        self.rate_reset: float | None = None
+
+
+def _int_header(resp: httpx.Response, name: str) -> int | None:
+    raw = resp.headers.get(name)
+    if raw is None:
+        return None
+    try:
+        return int(float(raw))
+    except ValueError:
+        return None
 
 
 class GitHubClient:
@@ -110,6 +123,56 @@ class GitHubClient:
         if data.get("encoding") == "base64":
             return base64.b64decode(data["content"]).decode("utf-8")
         return data.get("content", "")
+
+    def list_directory(self, repo_full_name: str, path: str, ref: str = "") -> list[dict]:
+        """Entries of one directory at `ref`: [{name, path, type, size}]. 404 raises."""
+        from urllib.parse import quote
+
+        query = f"?ref={quote(ref, safe='')}" if ref else ""
+        data = self._request_json(
+            "GET", f"/repos/{repo_full_name}/contents/{quote(path.strip('/'), safe='/')}{query}"
+        )
+        if not isinstance(data, list):
+            return []  # a file, not a directory
+        return [
+            {
+                "name": str(e.get("name", "")),
+                "path": str(e.get("path", "")),
+                "type": str(e.get("type", "")),
+                "size": int(e.get("size") or 0),
+            }
+            for e in data
+            if isinstance(e, dict)
+        ]
+
+    def search_code(self, repo_full_name: str, term: str, *, per_page: int = 20) -> dict:
+        """GitHub code search for one term in one repository (default branch only).
+
+        One attempt, never a retry or a sleep: code search has its own small
+        rate limit (about 10 requests a minute) and is only an enrichment, so
+        a limited or failed search must not slow a review down. Returns
+        {"paths": [...], "remaining": int | None, "reset": float | None}; an
+        error raises GitHubError carrying `rate_remaining` and `rate_reset`."""
+        from urllib.parse import quote
+
+        q = quote(f'"{term}" repo:{repo_full_name}', safe="")
+        url = f"{self.base_url}/search/code?q={q}&per_page={max(1, min(per_page, 50))}"
+        resp = self.http.request("GET", url, headers=self._headers())
+        remaining = _int_header(resp, "X-RateLimit-Remaining")
+        reset = _int_header(resp, "X-RateLimit-Reset")
+        if resp.status_code >= 400:
+            err = GitHubError(resp.status_code, resp.text[:200])
+            err.rate_remaining = remaining
+            err.rate_reset = float(reset) if reset is not None else None
+            raise err
+        body = resp.json()
+        items = body.get("items") if isinstance(body, dict) else None
+        paths = [str(i["path"]) for i in (items or []) if isinstance(i, dict) and i.get("path")]
+        return {
+            "paths": paths,
+            "remaining": remaining,
+            "reset": float(reset) if reset is not None else None,
+        }
 
     # --- write side ------------------------------------------------------
 

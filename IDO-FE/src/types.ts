@@ -301,7 +301,17 @@ export interface Spend {
   today: SpendWindow;
   month: SpendWindow;
   caps: { perReviewUsd: number; perReviewTokens: number; perInstallationDayUsd: number };
-  reviews: { count: number; totalUsd: number; avgUsd: number | null; medianUsd: number | null; maxUsd: number | null };
+  reviews: {
+    count: number;
+    totalUsd: number;
+    avgUsd: number | null;
+    medianUsd: number | null;
+    maxUsd: number | null;
+    // repository context beyond the diff: extra input tokens and their estimated cost (inside totalUsd)
+    repoContextReviews?: number;
+    repoContextTokens?: number;
+    repoContextUsd?: number;
+  };
   daily: { date: string; costUsd: number; calls: number; reviews: number }[];
   byRepository: {
     repositoryId: number;
