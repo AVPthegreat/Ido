@@ -27,6 +27,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
+from ido.review.content_cache import fetch_text
 from ido.review.diffmodel import FileDiff
 
 logger = logging.getLogger("ido.surrounding")
@@ -39,6 +40,7 @@ class SurroundingFile:
     path: str
     rendered: str  # numbered lines + gap markers, for the prompt
     lines: list[str] = field(default_factory=list)  # raw text of the shown lines (evidence)
+    numbers: list[int] = field(default_factory=list)  # new-side line numbers shown
 
 
 def _hunk_ranges(fdiff: FileDiff) -> list[tuple[int, int]]:
@@ -82,7 +84,9 @@ def render_file(fdiff: FileDiff, content: str, window: int, budget: int) -> Surr
         out.append(f"{n:>6}| {line}")
         shown.append(line)
         prev = n
-    return SurroundingFile(path=fdiff.new_path, rendered="\n".join(out), lines=shown)
+    return SurroundingFile(
+        path=fdiff.new_path, rendered="\n".join(out), lines=shown, numbers=list(numbers)
+    )
 
 
 def build_surrounding(
@@ -103,7 +107,8 @@ def build_surrounding(
         if fdiff.status == "removed":
             continue
         try:
-            content = github.get_file_contents(repo_full_name, fdiff.new_path, ref=ref)
+            # shared per-commit cache: repo context reads the same files
+            content, _cached = fetch_text(github, repo_full_name, fdiff.new_path, ref)
         except Exception:  # noqa: BLE001 - enrichment never fails a review
             logger.info("surrounding code: could not fetch %s, skipping", fdiff.new_path)
             continue

@@ -30,7 +30,10 @@ class TriageResult:
 def run_triage(client: LLMClient, ctx: ReviewContext) -> TriageResult:
     system, version = load_prompt(PROMPT_NAME)
     output, usage = client.structured(
-        system=system, user=ctx.render_user_payload(), schema=TriageOutput, temperature=0.0
+        system=system,
+        user=ctx.render_user_payload(with_repo_context=False),
+        schema=TriageOutput,
+        temperature=0.0,
     )
     return TriageResult(output=output, prompt_version=version, usage=usage)
 

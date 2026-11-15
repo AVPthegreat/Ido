@@ -229,7 +229,11 @@ export function Usage() {
             <Stat
               label={`Reviews, last ${s.days} days`}
               value={s.reviews.count}
-              hint={`${usd(s.reviews.totalUsd)} in total`}
+              hint={
+                s.reviews.repoContextReviews
+                  ? `${usd(s.reviews.totalUsd)} in total, of which repository context about ${usd(s.reviews.repoContextUsd ?? 0)} (${(s.reviews.repoContextTokens ?? 0).toLocaleString()} extra input tokens)`
+                  : `${usd(s.reviews.totalUsd)} in total`
+              }
             />
             <Stat
               label="Average review"

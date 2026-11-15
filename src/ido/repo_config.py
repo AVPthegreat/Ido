@@ -45,6 +45,9 @@ class RepoConfig:
     incremental: bool | None = None  # None = server setting; False = full review on every push
     rereview_max_per_hour: int | None = None  # may only tighten the server limit
     rereview_max_usd_per_pr: float | None = None  # may only tighten the server limit
+    # False: no repository context beyond the diff for this repo (it can only
+    # turn the server setting off, never on: the operator pays for it)
+    repo_context: bool | None = None
     issues: list[str] = field(default_factory=list)  # config problems, audited
 
     def path_allowed(self, path: str) -> bool:
@@ -75,6 +78,7 @@ class RepoConfig:
             "incremental": self.incremental,
             "rereview_max_per_hour": self.rereview_max_per_hour,
             "rereview_max_usd_per_pr": self.rereview_max_usd_per_pr,
+            "repo_context": self.repo_context,
         }
 
 
@@ -161,6 +165,14 @@ def parse_repo_config(raw: str | None) -> RepoConfig:
         cfg.rereview_max_usd_per_pr = float(per_pr)
     else:
         cfg.issues.append("rereview_max_usd_per_pr must be a number in (0, 1000]")
+
+    repo_context = data.get("repo_context")
+    if repo_context is None:
+        pass
+    elif isinstance(repo_context, bool):
+        cfg.repo_context = repo_context
+    else:
+        cfg.issues.append("repo_context must be a boolean")
 
     for issue in cfg.issues:
         logger.warning(".ido.yml issue: %s", issue)

@@ -78,17 +78,26 @@ class ReviewContext:
     surrounding: list[SurroundingFile] = field(default_factory=list)
     # incremental re-review: which hunks are in scope (trusted, from Ido)
     scope_note: str = ""
+    # code from other files at the PR head (review/repo_context.py): the
+    # rendered untrusted block, empty when off or nothing relevant was found
+    repo_context: str = ""
+    repo_context_note: str = ""  # the trusted instruction naming the block's delimiter
 
     @property
     def token_estimate(self) -> int:
-        return len(self.render_diff()) // _CHARS_PER_TOKEN
+        """The diff plus the repository-context block (code: ~3 chars/token)."""
+        extra = len(self.repo_context) + len(self.repo_context_note)
+        return len(self.render_diff()) // _CHARS_PER_TOKEN + (extra + 2) // 3
 
     def render_diff(self) -> str:
         parts = [f"diff --git a/{f.old_path} b/{f.new_path}\n{f.raw}" for f in self.included]
         return "\n".join(parts)
 
-    def render_user_payload(self) -> str:
-        """The full user message body — everything untrusted is tagged."""
+    def render_user_payload(self, *, with_repo_context: bool = True) -> str:
+        """The full user message body — everything untrusted is tagged.
+
+        `with_repo_context=False` leaves the repository-context block out (the
+        triage and judge calls do not need it; it would only cost tokens)."""
         blocks = [
             wrap_untrusted("pr_title", self.title),
             wrap_untrusted("pr_description", self.description),
@@ -108,6 +117,10 @@ class ReviewContext:
                 "only on lines inside the diff hunks.\n"
                 f"{sf.rendered}\n</untrusted_source>"
             )
+        if self.repo_context and with_repo_context:
+            blocks.append(self.repo_context)
+            if self.repo_context_note:
+                blocks.append(self.repo_context_note)
         if self.scope_note:
             blocks.append(self.scope_note + " (trusted instruction from Ido)")
         blocks.append(wrap_untrusted("diff", self.render_diff()))

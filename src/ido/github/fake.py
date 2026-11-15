@@ -17,8 +17,13 @@ class FakeGitHubClient:
         file_contents: dict[str, str] | None = None,  # path -> text (.ido.yml tests)
         post_review_errors: list[Exception] | None = None,  # raised by post_review, in order
         compares: dict[str, dict] | None = None,  # "base...head" -> compare response
+        # code search: term -> paths (repo context); a missing term finds nothing
+        search_results: dict[str, list[str]] | None = None,
+        search_error: Exception | None = None,  # raised by every search_code call
         file_modes: dict[str, str] | None = None,  # path -> git mode (default 100644)
     ) -> None:
+        self._search_results = search_results or {}
+        self._search_error = search_error
         self._file_modes = file_modes or {}
         self._refs: set[str] = set()
         self._compares = compares or {}
@@ -195,3 +200,43 @@ class FakeGitHubClient:
         from ido.github.client import GitHubError
 
         raise GitHubError(404, "Not Found")
+
+    def get_file_contents_fast(
+        self, repo_full_name: str, path: str, ref: str = "", *, timeout: float = 5.0
+    ) -> str:
+        return self.get_file_contents(repo_full_name, path, ref=ref)
+
+    def list_directory(
+        self, repo_full_name: str, path: str, ref: str = "", *, timeout: float = 5.0
+    ) -> list[dict]:
+        """Directory entries derived from the scripted file contents."""
+        self.calls.append(
+            {"op": "list_directory", "repo": repo_full_name, "path": path, "ref": ref}
+        )
+        prefix = path.strip("/") + "/" if path.strip("/") else ""
+        names: dict[str, str] = {}
+        for key in self._file_contents:
+            file_path, _, key_ref = key.partition("@")
+            if ref and key_ref and key_ref != ref:
+                continue
+            if not file_path.startswith(prefix):
+                continue
+            rest = file_path[len(prefix) :]
+            head, sep, _tail = rest.partition("/")
+            names.setdefault(head, "dir" if sep else "file")
+        if not names:
+            from ido.github.client import GitHubError
+
+            raise GitHubError(404, "Not Found")
+        return [
+            {"name": n, "path": prefix + n, "type": t, "size": 0} for n, t in sorted(names.items())
+        ]
+
+    def search_code(
+        self, repo_full_name: str, term: str, *, per_page: int = 20, timeout: float = 5.0
+    ) -> dict:
+        self.calls.append({"op": "search_code", "repo": repo_full_name, "term": term})
+        if self._search_error is not None:
+            raise self._search_error
+        paths = list(self._search_results.get(term, []))[:per_page]
+        return {"paths": paths, "remaining": 9, "reset": None}

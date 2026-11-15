@@ -151,6 +151,9 @@ def run_multi_pipeline(
             plan=plan,
             post=post,
         )
+    # every file of the PR, before an incremental review narrows the list:
+    # repository context may read a caller in a PR file this push did not touch
+    pr_paths = [str(f.get("filename")) for f in files_data if f.get("filename")]
     files_data = plan.files_data
 
     scan = scan_injection(title + "\n" + description)
@@ -297,6 +300,22 @@ def run_multi_pipeline(
     )
     session.commit()
 
+    # -- REPOSITORY CONTEXT (review/repo_context.py): only when specialists
+    # run; triage and the judge never see it, specialists and the verifier do
+    from ido.review.repo_context import attach_repo_context, extra_cost
+
+    repo_ctx_meta: dict = {"enabled": False, "reason": "no specialists"}
+    if roles:
+        repo_ctx_meta = attach_repo_context(
+            ctx,
+            github,
+            repo_full_name,
+            head_sha,
+            cfg=cfg,
+            pr_paths=pr_paths,
+            agent_calls=len(roles) + 1,  # every specialist + the verifier
+        )
+
     # -- SPECIALISTS (parallel; skipped entirely for docs-only PRs) -----------
     specialist_results, specialist_stops = run_specialists_routed(router, ctx, roles)
     if specialist_stops:
@@ -337,6 +356,7 @@ def run_multi_pipeline(
             "drafts": len(drafts),
             "model_injection_flag": injection_flag,
             "usage": {role: a.usage.cost_dict() for role, a in specialist_results.items()},
+            "repo_context": repo_ctx_meta,
         },
     )
     session.commit()
@@ -618,6 +638,14 @@ def run_multi_pipeline(
                 if degraded_note
                 else None
             ),
+            "repo_context": {
+                **repo_ctx_meta,
+                **extra_cost(
+                    int(repo_ctx_meta.get("tokens") or 0),
+                    [a.usage for a in specialist_results.values()]
+                    + ([verifier_result.usage] if verifier_result is not None else []),
+                ),
+            },
         },
         status=ReviewStatus.draft.value,
     )

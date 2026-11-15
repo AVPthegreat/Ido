@@ -106,6 +106,20 @@ class Settings(BaseSettings):
     # Defaults 12/120 since quality v2 (docs/report/improvements.md).
     context_surrounding_lines: int = 12  # env: IDO_CONTEXT_SURROUNDING_LINES
     context_surrounding_max_lines: int = 120  # env: IDO_CONTEXT_SURROUNDING_MAX_LINES
+    # Repository context beyond the diff (review/repo_context.py): the
+    # definitions of symbols the diff calls or removes, and the callers of
+    # functions it changes or removes, from other files of the repository at
+    # the PR head. Read-only (findings still anchor on diff lines), budgeted
+    # in tokens and GitHub calls, cached per commit. `.ido.yml`
+    # `repo_context: false` turns it off for one repository. Off by default
+    # until the paired pilot (scripts/repo_context_pilot.py) has been run on
+    # real models: its effect on precision/recall is not measured yet.
+    repo_context: bool = False  # env: IDO_REPO_CONTEXT
+    repo_context_max_tokens: int = 3000  # env: IDO_REPO_CONTEXT_MAX_TOKENS (extra input tokens)
+    # GitHub contents/directory calls per review (cache hits are free)
+    repo_context_max_calls: int = 10  # env: IDO_REPO_CONTEXT_MAX_CALLS
+    # GitHub code-search calls per review (own ~10/min limit); 0 = never search
+    repo_context_max_searches: int = 2  # env: IDO_REPO_CONTEXT_MAX_SEARCHES
 
     # MCP context layer (spec TRD "Agent tooling: MCP"). When on, the agents'
     # context (related files, static hits, repo learnings) is gathered through

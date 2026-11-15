@@ -9,6 +9,7 @@ Thin on purpose — the review pipeline only needs a few operations. Handles:
 
 from __future__ import annotations
 
+import concurrent.futures
 from typing import Any
 
 import httpx
@@ -16,11 +17,30 @@ import httpx
 from ido.github.auth import GITHUB_API, get_token_source
 from ido.github.backoff import request_with_backoff
 
+# bounded one-shot reads (repository context): a few threads shared by the
+# worker; an abandoned call keeps its thread only until httpx's own timeout
+_BOUNDED_POOL = concurrent.futures.ThreadPoolExecutor(
+    max_workers=4, thread_name_prefix="ido-gh-bounded"
+)
+
 
 class GitHubError(Exception):
     def __init__(self, status: int, message: str) -> None:
         super().__init__(f"{status}: {message}")
         self.status = status
+        # set by search_code: the rate-limit headers of the failed response
+        self.rate_remaining: int | None = None
+        self.rate_reset: float | None = None
+
+
+def _int_header(resp: httpx.Response, name: str) -> int | None:
+    raw = resp.headers.get(name)
+    if raw is None:
+        return None
+    try:
+        return int(float(raw))
+    except ValueError:
+        return None
 
 
 class GitHubClient:
@@ -110,6 +130,106 @@ class GitHubClient:
         if data.get("encoding") == "base64":
             return base64.b64decode(data["content"]).decode("utf-8")
         return data.get("content", "")
+
+    def _bounded(self, url: str, timeout: float) -> httpx.Response:
+        """Headers (which may mint an installation token) and the request, all
+        within `timeout` seconds of wall clock. httpx's own timeouts are per
+        operation (connect, each read), so a slow trickle or a slow token mint
+        could otherwise exceed it; the work runs on a small shared pool and is
+        abandoned at the deadline."""
+
+        def work() -> httpx.Response:
+            headers = self._headers()
+            return self.http.request("GET", url, headers=headers, timeout=httpx.Timeout(timeout))
+
+        future = _BOUNDED_POOL.submit(work)
+        try:
+            return future.result(timeout=timeout)
+        except concurrent.futures.TimeoutError as exc:
+            future.cancel()
+            raise GitHubError(599, f"no answer within {timeout:.1f}s") from exc
+
+    def _get_once(self, path: str, *, timeout: float) -> Any:
+        """One GET bounded by `timeout` in total: no retry, no rate-limit sleep.
+        For optional enrichment (repository context) that must never hold a
+        review up; a 403/429/5xx raises GitHubError at once."""
+        resp = self._bounded(f"{self.base_url}{path}", timeout)
+        if resp.status_code >= 400:
+            raise GitHubError(resp.status_code, resp.text[:200])
+        return resp.json()
+
+    def get_file_contents_fast(
+        self, repo_full_name: str, path: str, ref: str = "", *, timeout: float = 5.0
+    ) -> str:
+        """Like get_file_contents, one attempt with a short timeout (see _get_once)."""
+        import base64
+        from urllib.parse import quote
+
+        query = f"?ref={quote(ref, safe='')}" if ref else ""
+        data = self._get_once(
+            f"/repos/{repo_full_name}/contents/{quote(path, safe='/')}{query}", timeout=timeout
+        )
+        if not isinstance(data, dict):
+            return ""  # a directory listing, not a file
+        if data.get("encoding") == "base64":
+            return base64.b64decode(data["content"]).decode("utf-8")
+        return str(data.get("content", ""))
+
+    def list_directory(
+        self, repo_full_name: str, path: str, ref: str = "", *, timeout: float = 5.0
+    ) -> list[dict]:
+        """Entries of one directory at `ref`: [{name, path, type, size}]. One
+        attempt, no retry or sleep (see _get_once). A 404 raises."""
+        from urllib.parse import quote
+
+        query = f"?ref={quote(ref, safe='')}" if ref else ""
+        data = self._get_once(
+            f"/repos/{repo_full_name}/contents/{quote(path.strip('/'), safe='/')}{query}",
+            timeout=timeout,
+        )
+        if not isinstance(data, list):
+            return []  # a file, not a directory
+        return [
+            {
+                "name": str(e.get("name", "")),
+                "path": str(e.get("path", "")),
+                "type": str(e.get("type", "")),
+                "size": int(e.get("size") or 0),
+            }
+            for e in data
+            if isinstance(e, dict)
+        ]
+
+    def search_code(
+        self, repo_full_name: str, term: str, *, per_page: int = 20, timeout: float = 5.0
+    ) -> dict:
+        """GitHub code search for one term in one repository (default branch only).
+
+        One attempt, never a retry or a sleep: code search has its own small
+        rate limit (about 10 requests a minute) and is only an enrichment, so
+        a limited or failed search must not slow a review down. Returns
+        {"paths": [...], "remaining": int | None, "reset": float | None}; an
+        error raises GitHubError carrying `rate_remaining` and `rate_reset`."""
+        from urllib.parse import quote
+
+        q = quote(f'"{term}" repo:{repo_full_name}', safe="")
+        url = f"{self.base_url}/search/code?q={q}&per_page={max(1, min(per_page, 50))}"
+        resp = self._bounded(url, timeout)
+        remaining = _int_header(resp, "X-RateLimit-Remaining")
+        reset = _int_header(resp, "X-RateLimit-Reset")
+        if resp.status_code >= 400:
+            err = GitHubError(resp.status_code, resp.text[:200])
+            err.rate_remaining = remaining
+            err.rate_reset = float(reset) if reset is not None else None
+            raise err
+        body = resp.json()
+        items = body.get("items") if isinstance(body, dict) else None
+        paths = [str(i["path"]) for i in (items or []) if isinstance(i, dict) and i.get("path")]
+        return {
+            "paths": paths,
+            "remaining": remaining,
+            "reset": float(reset) if reset is not None else None,
+        }
 
     # --- write side ------------------------------------------------------
 

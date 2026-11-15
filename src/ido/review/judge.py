@@ -45,7 +45,7 @@ def run_judge(client: LLMClient, ctx: ReviewContext, findings: list[GatedFinding
     system, version = load_prompt(PROMPT_NAME)
     user = "\n\n".join(
         [
-            ctx.render_user_payload(),
+            ctx.render_user_payload(with_repo_context=False),
             "---\nVERIFIED FINDINGS:\n" + render_findings_block(findings),
         ]
     )
