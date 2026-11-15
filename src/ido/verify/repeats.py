@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -56,6 +57,7 @@ class EarlierFinding:
     title: str
     fingerprint: str
     quotes: frozenset[str]
+    anchor_sha: str = ""  # the commit its line number belongs to
 
 
 @dataclass(frozen=True)
@@ -121,6 +123,7 @@ def open_posted_findings(
                 title=finding.title,
                 fingerprint=fingerprint(finding.title),
                 quotes=_quotes(finding.evidence),
+                anchor_sha=finding.anchor_sha or "",
             )
         )
     return out
@@ -193,10 +196,15 @@ def apply_repeat_suppression(
     job_id: uuid.UUID,
     findings: list[GatedFinding],
     actor: str = "ido-worker",
+    remap: Callable[[EarlierFinding], EarlierFinding] | None = None,
 ) -> list[Repeat]:
     """Mark candidates that repeat an earlier open finding as not postable
     (gate check `repeat_of_open`, audited). Returns the repeats, for the
-    summary. Never raises into the pipeline: a failure here posts as before."""
+    summary. Never raises into the pipeline: a failure here posts as before.
+
+    `remap` (incremental re-review) moves an earlier finding's line to the
+    current head before matching, so code added above it does not push it
+    out of LINE_SLACK."""
     from ido.audit.service import audit
     from ido.db.models import CheckResult
     from ido.verify.gate import CheckRecord
@@ -216,6 +224,8 @@ def apply_repeat_suppression(
         return []
     if not earlier:
         return []
+    if remap is not None:
+        earlier = [remap(e) for e in earlier]
     by_key = {g.external_key: g for g in candidates}
     repeats = match_all(candidates, earlier)
     for hit in repeats:

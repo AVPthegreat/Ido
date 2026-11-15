@@ -128,6 +128,15 @@ class Settings(BaseSettings):
     # Do not post again a finding already posted on an earlier commit of the
     # same PR that is still open (verify/repeats.py); listed in the summary.
     review_skip_repeats: bool = True  # env: IDO_REVIEW_SKIP_REPEATS
+    # Incremental re-review on push (review/incremental.py): a push to a PR
+    # that Ido already reviewed sends only the PR-diff hunks changed since the
+    # last reviewed commit to the agents. Full review on force-push, rebase,
+    # base change, or when the incremental diff is not smaller.
+    incremental_review: bool = True  # env: IDO_INCREMENTAL_REVIEW
+    # Per-PR cost guard for push-triggered reviews (0 = no limit). A forced
+    # `/ido review` (author or writer) or a manual re-analyze is not limited.
+    rereview_max_per_hour: int = 6  # env: IDO_REREVIEW_MAX_PER_HOUR
+    rereview_max_usd_per_pr: float = 1.00  # env: IDO_REREVIEW_MAX_USD_PER_PR
 
     # Fix workflow (plan Section 12)
     fix_max_patch_lines: int = 200  # size cap for generated patches

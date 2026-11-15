@@ -97,6 +97,12 @@ class GitHubClient:
             page += 1
         return files
 
+    def compare(self, repo_full_name: str, base: str, head: str) -> dict:
+        """GET /compare/{base}...{head}: status (ahead/behind/diverged/identical),
+        commits (max 250) and files with patches (max 300). 404 when `base` is
+        no longer reachable (force-push)."""
+        return self._request_json("GET", f"/repos/{repo_full_name}/compare/{base}...{head}")
+
     def get_file_contents(self, repo_full_name: str, path: str, ref: str = "") -> str:
         """Decoded text of a file (used for .ido.yml). 404 raises GitHubError."""
         import base64
