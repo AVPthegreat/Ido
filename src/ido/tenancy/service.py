@@ -177,12 +177,49 @@ def _reattach(
     sender: dict,
 ) -> dict[str, Any]:
     """The same GitHub account installed the App again (a new installation id): the
-    team comes back with its members, this month's usage and its subscription."""
+    team comes back with this month's usage and its subscription. People do NOT come
+    back on their own (they may have left): only the installer returns, as admin; every
+    former member becomes an invite a current admin must confirm, and open invites
+    made before the uninstall are revoked."""
+    now = utcnow_naive()
     old_installation = tenant.installation_id
     tenant.installation_id = installation.id
     tenant.status = "active"
     tenant.name = installation.account_login
     admin = _installer(session, sender)
+    for inv in session.scalars(
+        select(TenantInvite).where(
+            TenantInvite.tenant_id == tenant.id,
+            TenantInvite.accepted_at.is_(None),
+            TenantInvite.revoked_at.is_(None),
+        )
+    ):
+        inv.revoked_at = now
+    former: list[str] = []
+    for member, user in session.execute(
+        select(TenantMember, User)
+        .join(User, User.id == TenantMember.user_id)
+        .where(TenantMember.tenant_id == tenant.id)
+    ).all():
+        if admin is not None and user.id == admin.id:
+            member.role = TenantRole.admin.value
+            continue
+        session.delete(member)
+        if user.github_id is not None:
+            session.add(
+                TenantInvite(
+                    tenant_id=tenant.id,
+                    github_login=user.github_username,
+                    github_id=user.github_id,
+                    role=member.role,
+                    invited_by_user_id=None,
+                    created_at=now,
+                    expires_at=now + timedelta(days=max(1, min(get_settings().invite_days, 90))),
+                    needs_confirmation=True,
+                )
+            )
+        former.append(user.github_username)
+    session.flush()
     if admin is not None and membership(session, tenant.id, admin.id) is None:
         # installing on an account needs owner rights on it, so the installer is an admin
         session.add(TenantMember(tenant_id=tenant.id, user_id=admin.id, role=TenantRole.admin))
@@ -197,9 +234,47 @@ def _reattach(
             "github_installation_id": installation.installation_id,
             "previous_installation_row": old_installation,
             "installer_github_id": sender_id if isinstance(sender_id, int) else None,
+            "former_members_to_confirm": former,
         },
     )
     return {"tenant_id": tenant.id, "created": False, "reattached": True}
+
+
+def confirm_former_member(
+    session: Session, tenant: Tenant, invite_id: int, *, actor: str
+) -> TenantMember:
+    """An admin brings a former member back (after a reinstall)."""
+    invite = session.get(TenantInvite, invite_id)
+    now = utcnow_naive()
+    if (
+        invite is None
+        or invite.tenant_id != tenant.id
+        or not invite.needs_confirmation
+        or invite.accepted_at is not None
+        or invite.revoked_at is not None
+        or invite.expires_at <= now
+    ):
+        raise TenancyError("Nothing to confirm.", status=404, code="NOT_FOUND")
+    user = session.scalar(select(User).where(User.github_id == invite.github_id))
+    if user is None or not user.is_active:
+        raise TenancyError("That account no longer exists in Ido.", status=409, code="CONFLICT")
+    member = membership(session, tenant.id, user.id)
+    if member is None:
+        member = TenantMember(tenant_id=tenant.id, user_id=user.id, role=invite.role)
+        session.add(member)
+    invite.needs_confirmation = False
+    invite.accepted_at = now
+    invite.accepted_user_id = user.id
+    audit(
+        session,
+        actor=actor,
+        action="tenant_member_confirmed",
+        entity_type="tenant",
+        entity_id=tenant.id,
+        payload={"invite_id": invite.id, "login": user.github_username, "role": invite.role},
+    )
+    session.flush()
+    return member
 
 
 def on_installation_removed(session: Session, installation: Installation) -> Tenant | None:
@@ -327,6 +402,7 @@ def _open_invites_for(session: Session, github_id: int) -> list[TenantInvite]:
                 TenantInvite.accepted_at.is_(None),
                 TenantInvite.revoked_at.is_(None),
                 TenantInvite.expires_at > now,
+                TenantInvite.needs_confirmation.is_(False),
                 Tenant.status == "active",
             )
             .order_by(TenantInvite.id)

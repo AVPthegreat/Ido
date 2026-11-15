@@ -38,6 +38,8 @@ function team(over: Partial<Team> = {}): Team {
       currentPeriodEnd: null,
       cancelAtPeriodEnd: false,
       duplicateSubscription: false,
+      refundOwed: false,
+      canResume: false,
     },
     members: [{ userId: 1, login: "meera", role: "admin" }],
     invites: [],
@@ -132,6 +134,35 @@ describe("team page", () => {
     expect(await screen.findByText("Only a team admin can change the plan.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
     await waitFor(() => expect(screen.getByText("Not on the Free plan")).toBeTruthy());
+  });
+});
+
+describe("team page after a reinstall", () => {
+  it("offers to confirm former members and to resume an ending plan", async () => {
+    const t = team({
+      usage: {
+        ...team().usage,
+        plan: PLANS[1],
+        state: "active",
+        subscriptionStatus: "active",
+        subscriptionProvider: "stripe",
+        cancelAtPeriodEnd: true,
+        canResume: true,
+      },
+      invites: [{ id: 9, login: "bob", role: "member", expiresAt: "2026-12-01T00:00:00Z", status: "to_confirm" }],
+    });
+    const m = open((url) => {
+      if (url.pathname === "/api/v1/teams") return { body: { data: [{ id: 7, name: "acme", role: "admin", status: "active" }], selfServe: true } };
+      if (url.pathname === "/api/v1/teams/7") return { body: t };
+      if (url.pathname === "/api/v1/teams/7/invites/9/confirm") return { body: { ok: true } };
+      if (url.pathname === "/api/v1/teams/7/billing/resume") return { body: { ok: true, message: "The plan will renew as before.", url: null } };
+      return undefined;
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm bob" }));
+    expect(await screen.findByText("bob is back in the team.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Resume subscription" }));
+    expect(await screen.findByText("The plan will renew as before.")).toBeTruthy();
+    expect(m.calls.some((c) => c.url.pathname.endsWith("/billing/resume"))).toBe(true);
   });
 });
 

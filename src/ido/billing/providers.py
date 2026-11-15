@@ -83,7 +83,13 @@ class BillingProvider(Protocol):
     currency: str
     live: bool
 
-    def create_checkout(self, *, tenant_id: int, seats: int) -> CheckoutResult: ...
+    supports_resume: bool
+
+    def create_checkout(
+        self, *, tenant_id: int, seats: int, start_at: datetime | None = None
+    ) -> CheckoutResult: ...
+
+    def resume(self, subscription_id: str) -> None: ...
 
     def update_seats(self, subscription_id: str, item_id: str | None, seats: int) -> None: ...
 
@@ -146,6 +152,9 @@ _RAZORPAY_STATUS = {
 class RazorpayProvider:
     name = "razorpay"
     currency = "INR"
+    # Razorpay has no "undo cancel at cycle end": a new subscription starting at the
+    # end of the paid period is opened instead (ido.billing.service.resume).
+    supports_resume = False
 
     def __init__(self, settings: Settings, *, live: bool, http: httpx.Client | None = None):
         self._key_id = settings.razorpay_key_id
@@ -170,18 +179,19 @@ class RazorpayProvider:
             raise ProviderError("Razorpay sent an unreadable answer") from None
         return data if isinstance(data, dict) else {}
 
-    def create_checkout(self, *, tenant_id: int, seats: int) -> CheckoutResult:
-        data = self._call(
-            "POST",
-            "/subscriptions",
-            {
-                "plan_id": self._plan_id,
-                "total_count": 120,  # monthly, up to 10 years; cancel any time
-                "quantity": seats,
-                "customer_notify": 1,
-                "notes": {"ido_tenant_id": str(tenant_id)},
-            },
-        )
+    def create_checkout(
+        self, *, tenant_id: int, seats: int, start_at: datetime | None = None
+    ) -> CheckoutResult:
+        body: dict[str, Any] = {
+            "plan_id": self._plan_id,
+            "total_count": 120,  # monthly, up to 10 years; cancel any time
+            "quantity": seats,
+            "customer_notify": 1,
+            "notes": {"ido_tenant_id": str(tenant_id)},
+        }
+        if start_at is not None and start_at > datetime.now(UTC).replace(tzinfo=None):
+            body["start_at"] = int(start_at.replace(tzinfo=UTC).timestamp())
+        data = self._call("POST", "/subscriptions", body)
         sub_id, url = data.get("id"), data.get("short_url")
         if (
             not isinstance(sub_id, str)
@@ -190,6 +200,9 @@ class RazorpayProvider:
         ):
             raise ProviderError("Razorpay did not return a subscription link")
         return CheckoutResult(url=url, subscription_id=sub_id)
+
+    def resume(self, subscription_id: str) -> None:
+        raise ProviderError("Razorpay cannot undo a scheduled cancellation")
 
     def update_seats(self, subscription_id: str, item_id: str | None, seats: int) -> None:
         # applied at the next renewal: never a mid-cycle charge
@@ -257,6 +270,7 @@ _STRIPE_STATUS = {
 class StripeProvider:
     name = "stripe"
     currency = "USD"
+    supports_resume = True
 
     def __init__(self, settings: Settings, *, live: bool, http: httpx.Client | None = None):
         self._secret = settings.stripe_secret_key
@@ -284,7 +298,13 @@ class StripeProvider:
             raise ProviderError("Stripe sent an unreadable answer") from None
         return data if isinstance(data, dict) else {}
 
-    def create_checkout(self, *, tenant_id: int, seats: int) -> CheckoutResult:
+    def resume(self, subscription_id: str) -> None:
+        self._call(f"/subscriptions/{subscription_id}", {"cancel_at_period_end": "false"})
+
+    def create_checkout(
+        self, *, tenant_id: int, seats: int, start_at: datetime | None = None
+    ) -> CheckoutResult:
+        # (start_at unused: an ending Stripe subscription is resumed, never re-bought)
         data = self._call(
             "/checkout/sessions",
             {

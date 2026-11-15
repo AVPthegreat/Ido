@@ -252,6 +252,12 @@ export const api = {
       method: "POST",
       body: { seats },
     }),
+  resumePlan: (teamId: number) =>
+    request<{ ok: boolean; message: string; url: string | null }>(`/teams/${teamId}/billing/resume`, {
+      method: "POST",
+    }),
+  confirmMember: (teamId: number, inviteId: number) =>
+    request<{ ok: boolean }>(`/teams/${teamId}/invites/${inviteId}/confirm`, { method: "POST" }),
   cancelPlan: (teamId: number) =>
     request<{ ok: boolean; message: string }>(`/teams/${teamId}/billing/cancel`, { method: "POST" }),
 };

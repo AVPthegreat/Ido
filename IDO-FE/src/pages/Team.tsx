@@ -198,10 +198,30 @@ function PlanSection({ team, reload }: { team: Team; reload: () => void }) {
             <button type="submit" className="btn-secondary" disabled={act.busy || newSeats === u.seats}>
               Change seats
             </button>
+            {u.canResume && (
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={act.busy}
+                onClick={() =>
+                  void act.run(async () => {
+                    const out = await api.resumePlan(team.id);
+                    if (out.url) {
+                      const url = safeCheckoutUrl(out.url);
+                      if (!url) throw new Error("The payment page address was not recognised, so it was not opened.");
+                      window.location.assign(url);
+                    }
+                    return out.message;
+                  })
+                }
+              >
+                Resume subscription
+              </button>
+            )}
             <button
               type="button"
               className="btn-ghost text-danger"
-              disabled={act.busy}
+              disabled={act.busy || u.cancelAtPeriodEnd}
               onClick={() => {
                 if (window.confirm("Cancel the Team plan? It stays on until the end of the paid period, then the team moves to Free."))
                   void act.run(async () => (await api.cancelPlan(team.id)).message);
@@ -275,6 +295,7 @@ function People({ team, reload }: { team: Team; reload: () => void }) {
   const [login, setLogin] = useState("");
   const [role, setRole] = useState<"member" | "admin">("member");
   const open = team.invites.filter((i) => i.status === "open");
+  const toConfirm = team.invites.filter((i) => i.status === "to_confirm");
   return (
     <section aria-labelledby="people" className="mt-8">
       <h2 id="people" className="eyebrow mb-3">
@@ -349,6 +370,36 @@ function People({ team, reload }: { team: Team; reload: () => void }) {
               The invite is tied to that GitHub account itself, so it still works if they rename, and nobody else can use
               it. It expires after 14 days.
             </p>
+            {toConfirm.length > 0 && (
+              <div className="mt-4">
+                <p className="text-sm text-fg">
+                  Former members (the App was reinstalled). They come back only if you confirm:
+                </p>
+                <ul className="mt-1 space-y-1 text-sm">
+                  {toConfirm.map((i) => (
+                    <li key={i.id} className="flex items-center justify-between gap-3">
+                      <span>
+                        <span className="font-mono">{i.login}</span> · was {i.role}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-secondary text-xs"
+                        disabled={act.busy}
+                        aria-label={`Confirm ${i.login}`}
+                        onClick={() =>
+                          void act.run(async () => {
+                            await api.confirmMember(team.id, i.id);
+                            return `${i.login} is back in the team.`;
+                          })
+                        }
+                      >
+                        Confirm
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {open.length > 0 && (
               <ul className="mt-3 space-y-1 text-sm">
                 {open.map((i) => (

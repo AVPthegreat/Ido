@@ -14,7 +14,7 @@ import hmac
 import json
 import time
 import uuid
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 import httpx
 import pytest
@@ -223,7 +223,9 @@ def _rzp(c: TestClient, body: dict, *, event_id: str | None = None, secret=RZP_W
     )
 
 
-def _rzp_event(event: str, sub_id: str, status: str, *, created: int | None = None, qty=1):
+def _rzp_event(
+    event: str, sub_id: str, status: str, *, created: int | None = None, qty=1, hint=None
+):
     now = int(time.time())
     return {
         "entity": "event",
@@ -236,7 +238,7 @@ def _rzp_event(event: str, sub_id: str, status: str, *, created: int | None = No
                     "status": status,
                     "quantity": qty,
                     "current_end": now + 30 * 86400,
-                    "notes": {},
+                    "notes": {"ido_tenant_id": str(hint)} if hint else {},
                 }
             }
         },
@@ -1058,11 +1060,11 @@ class TestReviewFixes:
     def test_4_unmatched_event_is_not_stored_and_retry_applies(self, env) -> None:
         c, session, _, _ = env
         _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
-        body = _rzp_event("subscription.activated", "sub_later", "active")
-        resp = _rzp(c, body, event_id="evt_retry")
-        assert resp.status_code == 409
-        assert session.scalar(select(func.count(BillingEvent.id))) == 0
         tenant = _tenant(session, 101)
+        body = _rzp_event("subscription.activated", "sub_later", "active", hint=tenant.id)
+        resp = _rzp(c, body, event_id="evt_retry")
+        assert resp.status_code == 409  # ours and recent: retried
+        assert session.scalar(select(func.count(BillingEvent.id))) == 0
         session.add(
             Subscription(
                 tenant_id=tenant.id,
@@ -1077,6 +1079,23 @@ class TestReviewFixes:
         # an event about no subscription at all is acknowledged and stored
         other = {"entity": "event", "event": "payment.captured", "created_at": int(time.time())}
         assert _rzp(c, other).json() == {"status": "ignored"}
+
+    def test_9_foreign_or_old_unmatched_events_are_acked_never_retried_forever(self, env) -> None:
+        c, session, _, _ = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
+        tenant = _tenant(session, 101)
+        # a subscription made in the provider dashboard (no Ido metadata)
+        foreign = _rzp(c, _rzp_event("subscription.activated", "sub_manual", "active"))
+        assert foreign.status_code == 200 and foreign.json() == {"status": "ignored"}
+        # ours, but still unmatched two hours later: acknowledged + operator alert
+        old = int(time.time()) - 2 * 3600
+        late = _rzp_event("subscription.charged", "sub_lost", "active", created=old, hint=tenant.id)
+        resp = _rzp(c, late)
+        assert resp.status_code == 200 and resp.json() == {"status": "ignored"}
+        session.expire_all()
+        results = set(session.scalars(select(BillingEvent.result)))
+        assert {"ignored", "unmatched_alert"} <= results
+        assert "billing_unmatched_event" in set(session.scalars(select(AuditEvent.action)))
 
     def test_5_checkout_reused_and_a_second_paid_subscription_is_cancelled(self, env) -> None:
         c, session, _, api = env
@@ -1168,3 +1187,149 @@ class TestReviewFixes:
         session.expire_all()
         assert session.get(ReviewJob, job.id).status == JobStatus.succeeded.value
         assert session.scalar(select(func.count(PlanUsage.id))) == counted
+
+
+class TestRecheckFixes:
+    """The four problems found in the re-check of PR #24."""
+
+    def test_10_reinstall_brings_back_only_the_installer(self, env) -> None:
+        c, session, gh, _ = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")], account_id=777)
+        tenant = _tenant(session, 101)
+        h = _key(session, "alice")
+        c.post(f"/api/v1/teams/{tenant.id}/invites", json={"login": "bob"}, headers=h)
+        _sign_in_as(c, gh, "bob", 2002)
+        c.post(f"/api/v1/teams/{tenant.id}/invites", json={"login": "carol"}, headers=h)
+        _gh_webhook(
+            c,
+            "installation",
+            {"action": "deleted", "installation": {"id": 101, "account": {"login": "acme"}}},
+        )
+        _install(c, 303, "acme", ("alice", 1001), [(11, "acme/api")], account_id=777)
+        session.expire_all()
+        hb = _key(session, "bob")
+        assert c.get("/api/v1/repositories", headers=hb).json()["pagination"]["total"] == 0
+        assert c.get(f"/api/v1/teams/{tenant.id}", headers=hb).status_code == 404
+        team = c.get(f"/api/v1/teams/{tenant.id}", headers=h).json()
+        assert [m["login"] for m in team["members"]] == ["alice"]
+        states = {(i["login"], i["status"]) for i in team["invites"]}
+        assert ("bob", "to_confirm") in states and ("carol", "revoked") in states
+        path, _ = _sign_in_as(c, gh, "carol", 3003)  # the old invite no longer binds
+        assert path == "/signin"
+        _sign_in_as(c, gh, "bob", 2002)  # signing in alone does not bring bob back
+        assert c.get(f"/api/v1/teams/{tenant.id}", headers=hb).status_code == 404
+        inv = next(i for i in team["invites"] if i["status"] == "to_confirm")
+        assert c.post(f"/api/v1/teams/{tenant.id}/invites/{inv['id']}/confirm", headers=h).json()[
+            "ok"
+        ]
+        assert c.get("/api/v1/repositories", headers=hb).json()["pagination"]["total"] == 1
+
+    def test_11_duplicate_keeps_the_healthy_one_and_the_refund_stays_open(
+        self, env, monkeypatch
+    ) -> None:
+        c, session, _, api = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
+        tenant = _tenant(session, 101)
+        older = Subscription(
+            tenant_id=tenant.id,
+            provider="razorpay",
+            plan_code="team",
+            currency="INR",
+            status="past_due",
+            provider_subscription_id="sub_unpaid",
+            created_at=utcnow_naive() - timedelta(days=40),
+        )
+        newer = Subscription(
+            tenant_id=tenant.id,
+            provider="razorpay",
+            plan_code="team",
+            currency="INR",
+            provider_subscription_id="sub_paid",
+        )
+        session.add_all([older, newer])
+        session.commit()
+        from ido.billing import service
+
+        locked: list[int] = []
+        real_lock = service._lock_tenant
+        monkeypatch.setattr(
+            service, "_lock_tenant", lambda s, tid: locked.append(tid) or real_lock(s, tid)
+        )
+        _rzp(c, _rzp_event("subscription.activated", "sub_paid", "active"))
+        assert locked == [tenant.id]  # activations of a team are serialised
+        assert api.calls[-1][1].endswith("/subscriptions/sub_unpaid/cancel")  # past_due goes
+        h = _key(session, "alice")
+        usage = c.get(f"/api/v1/teams/{tenant.id}", headers=h).json()["usage"]
+        assert usage["refundOwed"] is True and "refunded" in usage["banner"]
+        from ido.api.v1.auth import create_user
+
+        create_user(session, "ops", "REPO_ADMIN", None)
+        session.commit()
+        ho = _key(session, "ops")
+        assert c.get("/api/v1/billing/refunds", headers=h).status_code == 403  # team admin
+        refunds = c.get("/api/v1/billing/refunds", headers=ho).json()
+        assert refunds[0]["subscriptionId"] == "sub_unpaid"
+        resp = c.post(
+            f"/api/v1/billing/refunds/{refunds[0]['id']}/handled",
+            json={"note": "refunded rfnd_1"},
+            headers=ho,
+        )
+        assert resp.json()["ok"] is True
+        usage = c.get(f"/api/v1/teams/{tenant.id}", headers=h).json()["usage"]
+        assert usage["refundOwed"] is False
+
+    def test_12_stripe_resume_instead_of_a_second_checkout(self, env) -> None:
+        c, session, _, api = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
+        tenant = _tenant(session, 101)
+        h = _key(session, "alice")
+        c.post(
+            f"/api/v1/teams/{tenant.id}/billing/checkout",
+            json={"currency": "USD", "seats": 2},
+            headers=h,
+        )
+        _stripe(c, _stripe_sub_event("customer.subscription.created", "sub_R", "active", tenant.id))
+        assert c.post(f"/api/v1/teams/{tenant.id}/billing/cancel", headers=h).json()["ok"]
+        usage = c.get(f"/api/v1/teams/{tenant.id}", headers=h).json()["usage"]
+        assert usage["canResume"] is True
+        resp = c.post(
+            f"/api/v1/teams/{tenant.id}/billing/checkout",
+            json={"currency": "USD", "seats": 2},
+            headers=h,
+        )
+        assert resp.status_code == 409 and resp.json()["error"]["code"] == "RESUME_AVAILABLE"
+        out = c.post(f"/api/v1/teams/{tenant.id}/billing/resume", headers=h).json()
+        assert out["ok"] and out["url"] is None
+        method, url, body = api.calls[-1]
+        assert url.endswith("/subscriptions/sub_R") and body == "cancel_at_period_end=false"
+        usage = c.get(f"/api/v1/teams/{tenant.id}", headers=h).json()["usage"]
+        assert usage["canResume"] is False
+
+    def test_13_razorpay_resume_starts_at_period_end_and_is_no_duplicate(self, env) -> None:
+        c, session, _, api = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
+        tenant = _tenant(session, 101)
+        h = _key(session, "alice")
+        sub = _activate_razorpay(c, session, tenant, h, seats=2)
+        c.post(f"/api/v1/teams/{tenant.id}/billing/cancel", headers=h)
+        out = c.post(f"/api/v1/teams/{tenant.id}/billing/resume", headers=h).json()
+        assert out["url"].startswith("https://rzp.io/")
+        sent = json.loads(api.calls[-1][2])
+        session.expire_all()
+        end = session.get(Subscription, sub.id).current_period_end
+        assert sent["quantity"] == 2
+        assert sent["start_at"] == int(end.replace(tzinfo=UTC).timestamp())
+        new_id = max(
+            r.provider_subscription_id or "" for r in session.scalars(select(Subscription))
+        )
+        calls = len(api.calls)
+        _rzp(c, _rzp_event("subscription.activated", new_id, "active", qty=2))
+        assert len(api.calls) == calls  # the ending one simply runs out: nothing cancelled
+        assert (
+            session.scalar(
+                select(func.count(AuditEvent.id)).where(
+                    AuditEvent.action == "billing_duplicate_subscription"
+                )
+            )
+            == 0
+        )

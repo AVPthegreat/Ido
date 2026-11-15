@@ -103,6 +103,10 @@ class TenantInvite(Base):
         sa.ForeignKey("users.id", ondelete="SET NULL"), default=None
     )
     revoked_at: Mapped[datetime | None] = mapped_column(default=None)
+    # A former member of a team that was uninstalled and reinstalled: they do not come
+    # back on their own; a current admin confirms them (and they never bind at sign-in
+    # until then).
+    needs_confirmation: Mapped[bool] = mapped_column(default=False)
 
 
 class Plan(Base):
@@ -181,3 +185,20 @@ class PlanUsage(Base):
     repository_id: Mapped[int] = mapped_column(sa.Integer)
     period: Mapped[str] = mapped_column(sa.Text)  # YYYY-MM (UTC)
     created_at: Mapped[datetime] = mapped_column(default=_now)
+
+
+class RefundOwed(Base):
+    """A charge Ido must refund (e.g. a duplicate subscription it cancelled). Stays open,
+    visible to the team's admins and to operators, until an operator marks it handled."""
+
+    __tablename__ = "billing_refunds"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(sa.ForeignKey("tenants.id"), index=True)
+    subscription_id: Mapped[int] = mapped_column(sa.ForeignKey("subscriptions.id"))
+    provider: Mapped[str] = mapped_column(sa.Text)
+    reason: Mapped[str] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    handled_at: Mapped[datetime | None] = mapped_column(default=None)
+    handled_by: Mapped[str | None] = mapped_column(sa.Text, default=None)
+    note: Mapped[str] = mapped_column(sa.Text, default="")

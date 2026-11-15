@@ -48,7 +48,7 @@ from ido.db.models import (
     Review,
     utcnow_naive,
 )
-from ido.db.models_billing import Tenant, TenantInvite, TenantMember, TenantRole
+from ido.db.models_billing import Subscription, Tenant, TenantInvite, TenantMember, TenantRole
 from ido.db.models_human import Scope, User
 from ido.tenancy import service as tenancy
 
@@ -56,6 +56,7 @@ logger = logging.getLogger("ido.api.teams")
 
 READ = require(Scope.read)
 WRITE = require(Scope.resolve, write=True)
+OPERATOR_WRITE = require(Scope.admin, write=True)
 
 _ERRORS: dict[int | str, dict[str, Any]] = {
     code: {"model": ErrorResponse} for code in (400, 401, 403, 404, 409, 422, 429, 503)
@@ -105,6 +106,8 @@ class UsageOut(ApiModel):
     current_period_end: str | None
     cancel_at_period_end: bool
     duplicate_subscription: bool
+    refund_owed: bool
+    can_resume: bool
 
 
 class MemberOut(ApiModel):
@@ -118,7 +121,7 @@ class InviteOut(ApiModel):
     login: str
     role: str
     expires_at: str | None
-    status: str  # open | accepted | revoked | expired
+    status: str  # open | to_confirm (a former member) | accepted | revoked | expired
 
 
 class TeamRepoOut(ApiModel):
@@ -270,6 +273,12 @@ def _usage(session: Session, tenant: Tenant) -> UsageOut:
         banner = "Payment failed and the grace period ended: the team is on the Free plan."
     elif eff.state == "ending" and sub is not None and sub.current_period_end is not None:
         banner = f"The Team plan was cancelled and ends on {sub.current_period_end:%d %b %Y}."
+    refund_owed = bool(billing.open_refunds(session, tenant.id))
+    if refund_owed:
+        banner = (
+            "This team was charged for two subscriptions. The extra one was cancelled and "
+            "its charge will be refunded; this note stays until the refund is issued."
+        )
     duplicate = billing.duplicate_subscriptions(session, tenant.id)
     if duplicate:
         banner = (
@@ -290,10 +299,19 @@ def _usage(session: Session, tenant: Tenant) -> UsageOut:
         current_period_end=iso(sub.current_period_end) if sub else None,
         cancel_at_period_end=bool(sub.cancel_at_period_end) if sub else False,
         duplicate_subscription=duplicate,
+        refund_owed=refund_owed,
+        can_resume=bool(
+            sub is not None
+            and sub.status in ("active", "past_due")
+            and sub.cancel_at_period_end
+            and tenant.status == "active"
+        ),
     )
 
 
 def _invite_status(inv: TenantInvite, now: datetime) -> str:
+    if inv.needs_confirmation and inv.accepted_at is None and inv.revoked_at is None:
+        return "to_confirm" if inv.expires_at > now else "expired"
     if inv.accepted_at is not None:
         return "accepted"
     if inv.revoked_at is not None:
@@ -476,6 +494,24 @@ def revoke_invite(
     return OkOut(ok=changed)
 
 
+@router.post("/teams/{team_id}/invites/{invite_id}/confirm", response_model=OkOut)
+def confirm_member(
+    team_id: int,
+    invite_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(WRITE),
+) -> OkOut:
+    """Bring back a former member after the App was reinstalled (admins only)."""
+    tenant, _ = _team(session, principal, team_id, admin=True)
+    try:
+        tenancy.confirm_former_member(session, tenant, invite_id, actor=principal.actor)
+    except tenancy.TenancyError as exc:
+        session.rollback()
+        raise _tenancy_error(exc) from None
+    session.commit()
+    return OkOut(ok=True)
+
+
 @router.post("/teams/{team_id}/members/{user_id}/remove", response_model=OkOut)
 def remove_member(
     team_id: int,
@@ -619,6 +655,90 @@ def cancel(
         ok=True,
         message="Cancellation requested. The plan stays on until the end of the paid period.",
     )
+
+
+class ResumeOutModel(ApiModel):
+    ok: bool
+    message: str
+    url: str | None = None
+
+
+@router.post("/teams/{team_id}/billing/resume", response_model=ResumeOutModel)
+def resume_plan(
+    team_id: int,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(WRITE),
+    providers: dict[str, BillingProvider] = Depends(get_billing_providers),
+) -> ResumeOutModel:
+    tenant, _ = _team(session, principal, team_id, admin=True)
+    try:
+        out = billing.resume(session, tenant, providers, actor=principal.actor)
+    except billing.BillingError as exc:
+        session.rollback()
+        raise _tenancy_error(exc) from None
+    session.commit()
+    return ResumeOutModel(ok=True, message=out.message, url=out.url)
+
+
+# --- operators: refunds owed (REPO_ADMIN with access to every repository) -------------------
+
+
+class RefundOut(ApiModel):
+    id: int
+    team_id: int
+    team: str
+    provider: str
+    subscription_id: str | None
+    reason: str
+    created_at: str | None
+
+
+def _operator(principal: Principal) -> None:
+    if Scope.admin.value not in principal.scopes or principal.allowed_repositories is not None:
+        raise ApiError(403, "FORBIDDEN", "Only an Ido operator can see refunds.")
+
+
+@router.get("/billing/refunds", response_model=list[RefundOut], summary="Refunds owed (operators)")
+def list_refunds(
+    session: Session = Depends(get_session), principal: Principal = Depends(READ)
+) -> list[RefundOut]:
+    _operator(principal)
+    out = []
+    for r in billing.open_refunds(session):
+        t = session.get(Tenant, r.tenant_id)
+        sub = session.get(Subscription, r.subscription_id)
+        out.append(
+            RefundOut(
+                id=r.id,
+                team_id=r.tenant_id,
+                team=t.name if t else "",
+                provider=r.provider,
+                subscription_id=sub.provider_subscription_id if sub else None,
+                reason=r.reason,
+                created_at=iso(r.created_at),
+            )
+        )
+    return out
+
+
+class HandledIn(ApiModel):
+    note: str = Field(default="", max_length=500)
+
+
+@router.post("/billing/refunds/{refund_id}/handled", response_model=OkOut)
+def refund_handled(
+    refund_id: int,
+    body: HandledIn,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(OPERATOR_WRITE),
+) -> OkOut:
+    _operator(principal)
+    try:
+        billing.mark_refund_handled(session, refund_id, actor=principal.actor, note=body.note)
+    except billing.BillingError as exc:
+        raise _tenancy_error(exc) from None
+    session.commit()
+    return OkOut(ok=True)
 
 
 # --- provider webhooks (no API key: the provider's signature is the authentication) -------------

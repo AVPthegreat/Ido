@@ -1,5 +1,5 @@
 """Self-serve teams, plans and billing: tenants, tenant_members, tenant_invites, plans,
-subscriptions, billing_events, plan_usage (docs/billing.md).
+subscriptions, billing_events, billing_refunds, plan_usage (docs/billing.md).
 
 Chained after oauth_0001 (main's head after PR #21).
 
@@ -106,6 +106,9 @@ def upgrade() -> None:
             nullable=True,
         ),
         sa.Column("revoked_at", sa.DateTime, nullable=True),
+        sa.Column(
+            "needs_confirmation", sa.Boolean, nullable=False, server_default=sa.false()
+        ),
     )
     op.create_index("ix_tenant_invites_tenant_id", "tenant_invites", ["tenant_id"])
     op.create_index("ix_tenant_invites_github_id", "tenant_invites", ["github_id"])
@@ -173,6 +176,22 @@ def upgrade() -> None:
     )
 
     op.create_table(
+        "billing_refunds",
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("tenant_id", sa.Integer, sa.ForeignKey("tenants.id"), nullable=False),
+        sa.Column(
+            "subscription_id", sa.Integer, sa.ForeignKey("subscriptions.id"), nullable=False
+        ),
+        sa.Column("provider", sa.Text, nullable=False),
+        sa.Column("reason", sa.Text, nullable=False),
+        sa.Column("created_at", sa.DateTime, nullable=False, server_default=sa.func.now()),
+        sa.Column("handled_at", sa.DateTime, nullable=True),
+        sa.Column("handled_by", sa.Text, nullable=True),
+        sa.Column("note", sa.Text, nullable=False, server_default=""),
+    )
+    op.create_index("ix_billing_refunds_tenant_id", "billing_refunds", ["tenant_id"])
+
+    op.create_table(
         "plan_usage",
         sa.Column("id", sa.Integer, primary_key=True),
         sa.Column(
@@ -189,6 +208,8 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_index("ix_plan_usage_tenant_period", table_name="plan_usage")
     op.drop_table("plan_usage")
+    op.drop_index("ix_billing_refunds_tenant_id", table_name="billing_refunds")
+    op.drop_table("billing_refunds")
     op.drop_table("billing_events")
     op.drop_index("ix_subscriptions_provider_checkout_id", table_name="subscriptions")
     op.drop_index("ix_subscriptions_provider_subscription_id", table_name="subscriptions")

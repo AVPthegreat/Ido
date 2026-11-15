@@ -25,13 +25,20 @@ from ido.billing.providers import (
 )
 from ido.core.config import get_settings
 from ido.db.models import utcnow_naive
-from ido.db.models_billing import BillingEvent, Subscription, SubscriptionStatus, Tenant
+from ido.db.models_billing import (
+    BillingEvent,
+    RefundOwed,
+    Subscription,
+    SubscriptionStatus,
+    Tenant,
+)
 
 logger = logging.getLogger("ido.billing")
 
 PROVIDER_FOR_CURRENCY = {"INR": "razorpay", "USD": "stripe"}
 _LIVE_STATUSES = (SubscriptionStatus.active.value, SubscriptionStatus.past_due.value)
 CHECKOUT_REUSE = timedelta(hours=1)
+RETRY_WINDOW = timedelta(hours=1)  # how long an unmatched event of ours is retried
 
 
 class BillingError(Exception):
@@ -90,12 +97,22 @@ def create_checkout(
     if name is None:
         raise BillingError("Currency must be INR or USD.")
     seats = _seats(seats)
-    if live_subscription(session, tenant.id) is not None:
+    current = live_subscription(session, tenant.id)
+    if current is not None and not current.cancel_at_period_end:
         raise BillingError(
             "This team already has a subscription. Change its seats or cancel it instead.",
             status=409,
             code="CONFLICT",
         )
+    if current is not None and current.provider == name and _supports_resume(providers, name):
+        raise BillingError(
+            "This team's subscription is set to end. Resume it instead of paying twice.",
+            status=409,
+            code="RESUME_AVAILABLE",
+        )
+    # a team whose plan is ending re-subscribes: the new one starts when the paid
+    # period ends, so no day is paid twice
+    start_at = current.current_period_end if current is not None else None
     provider = _provider(providers, name)
     plan = get_plan(session, TEAM)
     _lock_tenant(session, tenant.id)  # two admins / a double click: one at a time
@@ -120,7 +137,7 @@ def create_checkout(
             code="CONFLICT",
         )
     try:
-        result = provider.create_checkout(tenant_id=tenant.id, seats=seats)
+        result = provider.create_checkout(tenant_id=tenant.id, seats=seats, start_at=start_at)
     except ProviderError as exc:
         logger.warning("checkout failed for tenant %s: %s", tenant.id, exc)
         raise BillingError(
@@ -156,6 +173,65 @@ def create_checkout(
         },
     )
     return CheckoutOut(url=result.url, provider=name, subscription_row=sub.id)
+
+
+def _supports_resume(providers: dict[str, BillingProvider], name: str) -> bool:
+    provider = providers.get(name)
+    return bool(provider is not None and provider.supports_resume)
+
+
+@dataclass(frozen=True)
+class ResumeOut:
+    message: str
+    url: str | None = None
+
+
+def resume(
+    session: Session, tenant: Tenant, providers: dict[str, BillingProvider], *, actor: str
+) -> ResumeOut:
+    """Keep a subscription that is set to end (e.g. after a reinstall). Stripe un-cancels
+    it; Razorpay cannot, so a new subscription is opened that starts when the paid
+    period ends (no day paid twice)."""
+    if tenant.status != "active":
+        raise BillingError("This team's GitHub App was uninstalled.", status=409, code="CONFLICT")
+    sub = live_subscription(session, tenant.id)
+    if sub is None or not sub.cancel_at_period_end or not sub.provider_subscription_id:
+        raise BillingError(
+            "There is no ending subscription to resume.", status=409, code="CONFLICT"
+        )
+    provider = _provider(providers, sub.provider)
+    if not provider.supports_resume:
+        out = create_checkout(
+            session,
+            tenant,
+            providers,
+            currency=provider.currency,
+            seats=sub.seats,
+            actor=actor,
+        )
+        return ResumeOut(
+            message="Confirm the new subscription; it starts when the current period ends.",
+            url=out.url,
+        )
+    try:
+        provider.resume(sub.provider_subscription_id)
+    except ProviderError as exc:
+        logger.warning("resume failed for tenant %s: %s", tenant.id, exc)
+        raise BillingError(
+            "The payment provider could not resume the plan. Try again.",
+            status=503,
+            code="PROVIDER_UNAVAILABLE",
+        ) from None
+    sub.cancel_at_period_end = False
+    audit(
+        session,
+        actor=actor,
+        action="billing_resume_requested",
+        entity_type="tenant",
+        entity_id=tenant.id,
+        payload={"provider": sub.provider, "subscription_row": sub.id},
+    )
+    return ResumeOut(message="The plan will renew as before.")
 
 
 def request_seat_change(
@@ -207,6 +283,7 @@ def request_cancel(
             status=503,
             code="PROVIDER_UNAVAILABLE",
         ) from None
+    sub.cancel_at_period_end = True  # the provider accepted it
     audit(
         session,
         actor=actor,
@@ -244,6 +321,7 @@ def cancel_for_removed_tenant(
             try:
                 provider.cancel(sub.provider_subscription_id)
                 ok = True
+                sub.cancel_at_period_end = True
             except ProviderError as exc:
                 logger.warning("auto-cancel failed for tenant %s: %s", tenant.id, exc)
         audit(
@@ -336,7 +414,16 @@ def apply_event(
     if seen is not None:
         return "duplicate"
     sub = _find_subscription(session, provider, event)
-    if sub is None and (event.subscription_id or event.checkout_id):
+    linked = bool(event.subscription_id or event.checkout_id)
+    if (
+        sub is None
+        and linked
+        and event.tenant_hint is not None
+        and event.created_at is not None
+        and now - event.created_at < RETRY_WINDOW
+    ):
+        # ours (Ido's own metadata) and recent: most likely sent before the event that
+        # links it. Not stored and answered 409, so the provider retries it.
         return "unknown_subscription"
     record = BillingEvent(
         provider=provider,
@@ -353,9 +440,44 @@ def apply_event(
     except IntegrityError:
         return "duplicate"
     if sub is None:
+        # Never retried forever (providers disable a failing endpoint): stored and
+        # acknowledged. One that carries OUR tenant id but still matches nothing after
+        # the retry window is an operator alert (a lost checkout row, a manual change).
         record.result = "ignored"
+        if linked:
+            logger.warning(
+                "billing: %s event %s (%s) matches no subscription; ignored",
+                provider,
+                event.event_id,
+                event.event_type,
+            )
+        if linked and event.tenant_hint is not None:
+            record.result = "unmatched_alert"
+            logger.error(
+                "billing ALERT: %s event %s for team %s matched no subscription after %s",
+                provider,
+                event.event_id,
+                event.tenant_hint,
+                RETRY_WINDOW,
+            )
+            audit(
+                session,
+                actor=f"billing:{provider}",
+                action="billing_unmatched_event",
+                entity_type="tenant",
+                entity_id=event.tenant_hint,
+                payload={
+                    "event_id": event.event_id,
+                    "event_type": event.event_type,
+                    "subscription_id": event.subscription_id,
+                    "checkout_id": event.checkout_id,
+                },
+            )
         session.flush()
         return "ignored"
+    # Activations of one team are serialised on the team row, so two subscriptions
+    # activating at the same moment always see each other (duplicate handling).
+    _lock_tenant(session, sub.tenant_id)
     result = _apply(session, provider, sub, event, now, providers)
     record.result = result
     session.flush()
@@ -432,52 +554,109 @@ def _apply(
     return "applied"
 
 
+def _health(sub: Subscription) -> tuple[int, float, int]:
+    """Higher is the one to keep: active before past_due, then the older one."""
+    rank = 1 if sub.status == SubscriptionStatus.active.value else 0
+    return (rank, -sub.created_at.timestamp(), -sub.id)
+
+
 def _cancel_duplicate(
     session: Session, sub: Subscription, providers: dict[str, BillingProvider] | None
 ) -> None:
-    """Two checkouts of one team both paid: keep the older subscription, cancel the
-    newer one at the provider at once (no renewal), and flag it for a refund."""
+    """Two subscriptions of one team are paying: keep the healthy one (active over
+    past_due, then the older), cancel the other at the provider at once (no renewal),
+    and record a refund that stays open until an operator marks it handled. A
+    subscription already set to end (cancel at period end) is not a duplicate: a team
+    that re-subscribed after cancelling simply lets it run out."""
     other = session.scalar(
-        select(Subscription).where(
+        select(Subscription)
+        .where(
             Subscription.tenant_id == sub.tenant_id,
             Subscription.id != sub.id,
             Subscription.status.in_(_LIVE_STATUSES),
+            Subscription.cancel_at_period_end.is_(False),
         )
+        .with_for_update()
     )
-    if other is None:
+    if other is None or sub.cancel_at_period_end:
         return
-    newer = sub if (sub.created_at, sub.id) > (other.created_at, other.id) else other
+    keep, drop = (sub, other) if _health(sub) > _health(other) else (other, sub)
     ok = False
     try:
         providers = providers if providers is not None else build_providers()
-    except Exception:  # noqa: BLE001 - flagging must still happen
+    except Exception:  # noqa: BLE001 - the refund record must still be written
         providers = {}
-    provider = providers.get(newer.provider)
-    if provider is not None and newer.provider_subscription_id:
+    provider = providers.get(drop.provider)
+    if provider is not None and drop.provider_subscription_id:
         try:
-            provider.cancel(newer.provider_subscription_id, immediately=True)
+            provider.cancel(drop.provider_subscription_id, immediately=True)
             ok = True
+            drop.cancel_at_period_end = True
         except ProviderError as exc:
             logger.warning("duplicate cancel failed for tenant %s: %s", sub.tenant_id, exc)
+    refund = RefundOwed(
+        tenant_id=sub.tenant_id,
+        subscription_id=drop.id,
+        provider=drop.provider,
+        reason="duplicate subscription"
+        + ("" if ok else " (cancel at the provider FAILED: cancel it by hand)"),
+    )
+    session.add(refund)
+    session.flush()
+    logger.error(
+        "billing ALERT: team %s paid twice; kept subscription row %s, refund owed for row %s",
+        sub.tenant_id,
+        keep.id,
+        drop.id,
+    )
     audit(
         session,
-        actor=f"billing:{newer.provider}",
+        actor=f"billing:{drop.provider}",
         action="billing_duplicate_subscription",
         entity_type="tenant",
         entity_id=sub.tenant_id,
         payload={
-            "kept_row": other.id if newer is sub else sub.id,
-            "cancelled_row": newer.id,
+            "kept_row": keep.id,
+            "cancelled_row": drop.id,
             "cancelled_at_provider": ok,
             "refund_needed": True,
+            "refund_id": refund.id,
         },
     )
+
+
+def open_refunds(session: Session, tenant_id: int | None = None) -> list[RefundOwed]:
+    q = select(RefundOwed).where(RefundOwed.handled_at.is_(None)).order_by(RefundOwed.id)
+    if tenant_id is not None:
+        q = q.where(RefundOwed.tenant_id == tenant_id)
+    return list(session.scalars(q))
+
+
+def mark_refund_handled(session: Session, refund_id: int, *, actor: str, note: str) -> RefundOwed:
+    refund = session.get(RefundOwed, refund_id)
+    if refund is None:
+        raise BillingError("Refund not found.", status=404, code="NOT_FOUND")
+    if refund.handled_at is None:
+        refund.handled_at = utcnow_naive()
+        refund.handled_by = actor
+        refund.note = note[:500]
+        audit(
+            session,
+            actor=actor,
+            action="billing_refund_handled",
+            entity_type="tenant",
+            entity_id=refund.tenant_id,
+            payload={"refund_id": refund.id, "note": refund.note},
+        )
+    return refund
 
 
 def duplicate_subscriptions(session: Session, tenant_id: int) -> bool:
     rows = session.scalars(
         select(Subscription.id).where(
-            Subscription.tenant_id == tenant_id, Subscription.status.in_(_LIVE_STATUSES)
+            Subscription.tenant_id == tenant_id,
+            Subscription.status.in_(_LIVE_STATUSES),
+            Subscription.cancel_at_period_end.is_(False),  # one that is ending is no duplicate
         )
     ).all()
     return len(rows) > 1

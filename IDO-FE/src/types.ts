@@ -404,6 +404,8 @@ export interface TeamUsage {
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
   duplicateSubscription: boolean;
+  refundOwed: boolean;
+  canResume: boolean;
 }
 
 export interface BillingProviderInfo {

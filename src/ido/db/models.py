@@ -426,6 +426,7 @@ from ido.db.models_billing import (  # noqa: E402,F401
     BillingEvent,
     Plan,
     PlanUsage,
+    RefundOwed,
     Subscription,
     Tenant,
     TenantInvite,

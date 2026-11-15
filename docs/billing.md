@@ -31,8 +31,13 @@ The browser install callback (`/repositories/install-callback`) never creates a 
 installation id comes from a browser redirect and is untrusted.
 
 A team belongs to the GitHub **account** (its numeric id), not to one installation id. Uninstalling
-and reinstalling the App (which gives a new installation id) brings back the same team with its
-members, this month's usage and its subscription: reinstalling never resets the Free quota.
+and reinstalling the App (which gives a new installation id) brings back the same team with this
+month's usage and its subscription: reinstalling never resets the Free quota. People do not come
+back on their own (they may have left): only the installer returns, as admin; former members are
+listed as "to confirm" and return only when an admin confirms them; invites open before the
+uninstall are revoked. If the paid plan was set to end by the uninstall, the admin can **Resume
+subscription**: Stripe un-cancels it; Razorpay cannot undo a scheduled cancellation, so Ido opens a
+new subscription that starts when the paid period ends (no day paid twice).
 
 Sign-in needs "Sign in with GitHub" configured ([configuration.md](configuration.md)).
 
@@ -89,9 +94,13 @@ only asks the provider; the dashboard shows the change when the webhook arrives.
   arrives.
 - **Checkouts**: asking again within an hour for the same seats and currency returns the same
   open checkout page (no second payable link); a different one is refused until the hour passes.
-- **Two paid subscriptions** (an older open checkout paid too): Ido cancels the later one at the
-  provider at once (no renewal), shows a banner and writes a `billing_duplicate_subscription` audit
-  event with `refund_needed`; refund its charge (below).
+- **Two paid subscriptions** (an older open checkout paid too): activations of one team are
+  serialised on the team row. Ido keeps the healthy one (active over past_due, then the older),
+  cancels the other at the provider at once (no renewal) and records a **refund owed**: an
+  error-level log line, a banner for the team's admins, and an entry in
+  `GET /api/v1/billing/refunds` (operators: REPO_ADMIN with access to every repository). It stays
+  open until an operator issues the refund and calls `POST /api/v1/billing/refunds/{id}/handled`.
+  A subscription that is set to end is not a duplicate (a team that re-subscribed lets it run out).
 
 ## Setting up billing in test mode
 
@@ -131,11 +140,13 @@ Everything below uses test accounts; no real money moves.
 - Restart the API. `GET /api/v1/billing/config` shows each provider's state: `ok`,
   `not_configured` (a setting is missing), `refused_live` (a live key without
   `IDO_BILLING_LIVE=1`) or `invalid_key` (not a recognisable secret key).
-- Webhook answers: `200` applied / duplicate / stale / ignored (about no subscription);
-  `409` for an event about a subscription or checkout Ido cannot match yet. That one is not stored,
-  so the provider retries it (Stripe can send subscription events before
-  `checkout.session.completed`). Use a Stripe account or webhook endpoint dedicated to Ido, so
-  other products' checkouts are not retried against it.
+- Webhook answers: `200` applied / duplicate / stale / ignored; `409` only for an event that
+  carries Ido's own team id, matches no row yet and is less than an hour old (Stripe can send
+  subscription events before `checkout.session.completed`): it is not stored, so the provider
+  retries it. Anything else that matches nothing (a subscription made in the provider's
+  dashboard, another product on a shared account) is stored as ignored and answered 200, so the
+  provider never disables the endpoint. One with Ido's team id still unmatched after the hour is
+  an operator alert (error log, `billing_unmatched_event` audit event).
 - With no keys at all, the Team page says "Billing is not configured" and everything else works on
   the Free plan.
 - Test payments: Stripe test card `4242 4242 4242 4242`; Razorpay test cards and the test UPI id
