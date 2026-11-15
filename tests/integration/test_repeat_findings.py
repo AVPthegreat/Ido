@@ -135,12 +135,24 @@ class TestNoRepeatAcrossPushes:
                 GateCheck.finding_id == repeat.id, GateCheck.check_name == "repeat_of_open"
             )
         )
-        assert check is not None and check.detail["matched_by"] == "title"
+        assert check is not None and check.detail["matched_by"] == "title+evidence"
         actions = [a.action for a in db_session.scalars(select(AuditEvent))]
         assert "repeats_suppressed" in actions
         assert result.posted_inline == 0
 
-    def test_reworded_and_moved_claim_matches_by_evidence(self, db_session) -> None:
+    def test_same_claim_moved_by_new_lines_is_still_a_repeat(self, db_session) -> None:
+        pr, first = _first_push(db_session)
+        moved = {**SAME_CLAIM, "line_start": 6, "line_end": 6}
+
+        _, post = _push(
+            db_session, pr, sha=SHA_2, files=FILES_SHIFTED, llm=FakeLLM([_response(moved)])
+        )
+
+        assert post["comments"] == []
+        assert first.external_key in post["body"]
+
+    def test_reworded_claim_is_posted_when_in_doubt(self, db_session) -> None:
+        """Same quote, different wording: not provably the same claim, so post."""
         pr, first = _first_push(db_session)
 
         _, post = _push(
@@ -151,16 +163,21 @@ class TestNoRepeatAcrossPushes:
             llm=FakeLLM([_response(REWORDED_SHIFTED)]),
         )
 
-        assert post["comments"] == []
-        repeat = db_session.scalar(
-            select(Finding).where(Finding.title == REWORDED_SHIFTED["title"])
+        assert len(post["comments"]) == 1
+        assert "Still open" not in post["body"]
+
+    def test_lookup_failure_posts_as_before(self, db_session, monkeypatch) -> None:
+        pr, first = _first_push(db_session)
+
+        def boom(*a, **k):
+            raise RuntimeError("db hiccup")
+
+        monkeypatch.setattr("ido.verify.repeats.open_posted_findings", boom)
+        _, post = _push(
+            db_session, pr, sha=SHA_2, files=FILES, llm=FakeLLM([_response(SAME_CLAIM)])
         )
-        check = db_session.scalar(
-            select(GateCheck).where(
-                GateCheck.finding_id == repeat.id, GateCheck.check_name == "repeat_of_open"
-            )
-        )
-        assert check.detail["matched_by"] == "evidence"
+
+        assert len(post["comments"]) == 1
 
     def test_new_bug_is_still_posted_beside_the_repeat(self, db_session) -> None:
         pr, first = _first_push(db_session)

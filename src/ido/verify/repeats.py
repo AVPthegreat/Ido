@@ -11,12 +11,11 @@ of the same PR and still OPEN** is not posted again. It is stored with a
 `repeat_of_open` gate check and the reason, and the PR summary lists the
 earlier findings that are still open, so nothing is hidden.
 
-A match needs the same file and either
-  - a similar title (word overlap >= 0.6, the learnings rule) within
-    +-LINE_SLACK lines, or
-  - the same category and a shared evidence quote (one changed line of code,
-    at least MIN_QUOTE characters) within +-QUOTE_LINE_SLACK lines; this
-    catches the same claim worded differently by a new model run.
+A match needs ALL of: the same file, the same category, a near-identical
+title (word overlap >= 0.75), a shared evidence quote (one changed line of
+code, at least MIN_QUOTE characters) and anchors within +-LINE_SLACK lines.
+Matching is one-to-one: an earlier finding absorbs at most one candidate.
+When in doubt Ido posts: a missed bug is worse than a repeated comment.
 
 Not suppressed: anything resolved, dismissed or marked false positive (a
 dismissal is handled by learnings; a "resolved" finding that comes back means
@@ -34,12 +33,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ido.verify.gate import GatedFinding
-from ido.verify.learnings import OVERLAP_THRESHOLD, _similarity, fingerprint
+from ido.verify.learnings import _similarity, fingerprint
 
 logger = logging.getLogger("ido.repeats")
 
-LINE_SLACK = 15
-QUOTE_LINE_SLACK = 60
+# Anchors may move between pushes when code is added above them. 20 lines is
+# a deliberate trade-off: a claim that moved further is posted again (a
+# repeated comment), never silently hidden.
+LINE_SLACK = 20
+TITLE_THRESHOLD = 0.75  # word overlap; "get_user" vs "get_order" titles stay apart
 MIN_QUOTE = 12
 MAX_PREVIOUS = 500  # bound the scan on a PR with a very long history
 
@@ -62,7 +64,7 @@ class Repeat:
 
     candidate_key: str
     earlier: EarlierFinding
-    how: str  # "title" | "evidence"
+    how: str  # what matched (recorded in the gate check)
 
 
 def _norm_quote(text: str) -> str:
@@ -129,31 +131,58 @@ def _category(g: GatedFinding) -> str:
     return cat.value if hasattr(cat, "value") else str(cat)
 
 
-def match_earlier(g: GatedFinding, earlier: list[EarlierFinding]) -> Repeat | None:
-    """The best earlier finding this candidate repeats, or None."""
-    fp = fingerprint(g.draft.title)
+def _score(g: GatedFinding, e: EarlierFinding) -> tuple[float, int] | None:
+    """(title similarity, line distance) when `g` repeats `e`, else None.
+
+    Every condition must hold (when in doubt, post: a missed bug is worse than
+    a repeated comment): same file, same category, a near-identical title, a
+    shared evidence quote, and anchors within LINE_SLACK lines."""
+    if e.file_path != g.draft.file_path or e.category != _category(g):
+        return None
+    distance = abs(e.line_start - g.draft.line_start)
+    if distance > LINE_SLACK:
+        return None
+    sim = _similarity(e.fingerprint, fingerprint(g.draft.title))
+    if sim < TITLE_THRESHOLD:
+        return None
     quotes = _quotes(list(g.draft.evidence or []))
-    best: tuple[float, Repeat] | None = None
-    for e in earlier:
-        if e.file_path != g.draft.file_path:
+    if not (quotes and e.quotes and (quotes & e.quotes)):
+        return None
+    return sim, distance
+
+
+def match_earlier(g: GatedFinding, earlier: list[EarlierFinding]) -> Repeat | None:
+    """The best earlier finding this one candidate repeats, or None."""
+    hits = match_all([g], earlier)
+    return hits[0] if hits else None
+
+
+def match_all(candidates: list[GatedFinding], earlier: list[EarlierFinding]) -> list[Repeat]:
+    """One-to-one matching: each earlier finding absorbs at most ONE candidate
+    (the closest), and each candidate matches at most one earlier finding.
+    A second candidate that resembles the same earlier finding is a different
+    bug until proven otherwise, so it is posted."""
+    pairs: list[tuple[float, int, int, int]] = []
+    for ci, g in enumerate(candidates):
+        for ei, e in enumerate(earlier):
+            sc = _score(g, e)
+            if sc is not None:
+                pairs.append((-sc[0], sc[1], ci, ei))
+    pairs.sort()
+    used_c: set[int] = set()
+    used_e: set[int] = set()
+    out: list[Repeat] = []
+    for _neg_sim, _dist, ci, ei in pairs:
+        if ci in used_c or ei in used_e:
             continue
-        distance = abs(e.line_start - g.draft.line_start)
-        sim = _similarity(e.fingerprint, fp)
-        score = 0.0
-        how = ""
-        if sim >= OVERLAP_THRESHOLD and distance <= LINE_SLACK:
-            score, how = 1.0 + sim, "title"
-        elif (
-            quotes
-            and e.quotes
-            and (quotes & e.quotes)
-            and e.category == _category(g)
-            and distance <= QUOTE_LINE_SLACK
-        ):
-            score, how = 1.0, "evidence"
-        if how and (best is None or score > best[0]):
-            best = (score, Repeat(candidate_key=g.external_key, earlier=e, how=how))
-    return best[1] if best else None
+        used_c.add(ci)
+        used_e.add(ei)
+        out.append(
+            Repeat(
+                candidate_key=candidates[ci].external_key, earlier=earlier[ei], how="title+evidence"
+            )
+        )
+    return out
 
 
 def apply_repeat_suppression(
@@ -176,20 +205,21 @@ def apply_repeat_suppression(
     if not candidates:
         return []
     try:
-        earlier = open_posted_findings(
-            session, pull_request_id=pull_request_id, exclude_commit=head_sha
-        )
+        # a savepoint: a failed read rolls back only itself, never the review's
+        # pending work (on Postgres a failed statement would poison the transaction)
+        with session.begin_nested():
+            earlier = open_posted_findings(
+                session, pull_request_id=pull_request_id, exclude_commit=head_sha
+            )
     except Exception:  # noqa: BLE001 - a lookup failure must not stop the review
         logger.exception("repeat lookup failed; posting without repeat suppression")
-        session.rollback()
         return []
     if not earlier:
         return []
-    repeats: list[Repeat] = []
-    for g in candidates:
-        hit = match_earlier(g, earlier)
-        if hit is None:
-            continue
+    by_key = {g.external_key: g for g in candidates}
+    repeats = match_all(candidates, earlier)
+    for hit in repeats:
+        g = by_key[hit.candidate_key]
         g.gate_status = "rejected"
         g.rejection_reason = (
             f"already posted on an earlier commit as {hit.earlier.external_key} (still open)"
@@ -205,7 +235,6 @@ def apply_repeat_suppression(
                 },
             )
         )
-        repeats.append(hit)
     if repeats:
         audit(
             session,
