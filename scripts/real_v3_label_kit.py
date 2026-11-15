@@ -1,13 +1,15 @@
 """Human-labelling kit for real_v3: a person confirms or corrects the bug lines.
 
-    python scripts/real_v3_label_kit.py make   [--n 60]          # write the kit
+    python scripts/real_v3_label_kit.py make   [--n 60] [--out F] # write the kit page
     python scripts/real_v3_label_kit.py import answers.json [...] # read a person's answers
     python scripts/real_v3_label_kit.py apply                     # re-apply after a rebuild
 
 Every real_v3 buggy case starts with `label_source: "ai"`: its bug lines are real_v2's
 AI-narrowed labels carried into the larger PR. `make` picks a fixed subset (N cases,
-spread over languages and splits, seeded) and writes ONE self-contained HTML page,
-`eval/datasets/real_v3/label_kit/index.html`, with a sheet per case: what the fix was
+spread over languages and splits, seeded; the list is committed as
+`label_kit/subset.json`) and writes ONE self-contained HTML page (default
+`eval/datasets/real_v3/label_kit/index.html`, about 2.5 MB, generated on demand and
+git-ignored), with a sheet per case: what the fix was
 about, links to the upstream fix and range, and the PR diff with the AI-proposed bug
 lines pre-ticked. The labeller ticks or unticks head lines, picks a verdict
 (the AI lines are right / I corrected them / this case is unusable), and presses
@@ -16,8 +18,8 @@ lines pre-ticked. The labeller ticks or unticks head lines, picks a verdict
 `import` checks the answers (known case, lines on the new side of the diff), stores
 them in `eval/datasets/real_v3/human_labels.json` and rewrites those cases with
 `label_source: "human"` (an `unusable` case gets `exclude: true` and is skipped by the
-runner). If two people answered the same case and disagree, the case is left `ai` and
-the conflict is printed. `build_real_v3.py build` re-applies human_labels.json, so a
+runner). If two people answered the same case and disagree, the case goes back to
+`ai` (even if one of them had been imported before) and the conflict is printed. `build_real_v3.py build` re-applies human_labels.json, so a
 rebuild never loses a person's work.
 """
 
@@ -262,20 +264,29 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; }
 """
 
 
-def cmd_make(n: int) -> None:
+def cmd_make(n: int, out: Path | None = None) -> Path:
     cases = load_cases()
     subset = pick_subset(cases, n)
     data = [sheet_data(cases[cid]) for cid in subset]
+    page = out or KIT / "index.html"
+    page.parent.mkdir(parents=True, exist_ok=True)
     KIT.mkdir(parents=True, exist_ok=True)
     blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
-    (KIT / "index.html").write_text(PAGE.replace("__DATA__", blob), encoding="utf-8")
-    (KIT / "subset.json").write_text(
-        json.dumps({"seed": SEED, "cases": subset}, indent=1) + "\n", encoding="utf-8"
-    )
-    langs = defaultdict(int)
+    write_atomic(page, PAGE.replace("__DATA__", blob))
+    write_atomic(KIT / "subset.json", json.dumps({"seed": SEED, "cases": subset}, indent=1) + "\n")
+    langs: dict[str, int] = defaultdict(int)
     for cid in subset:
         langs[cases[cid]["language"]] += 1
-    print(f"kit: {len(subset)} cases {dict(sorted(langs.items()))} -> {KIT / 'index.html'}")
+    print(f"kit: {len(subset)} cases {dict(sorted(langs.items()))} -> {page}")
+    return page
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Write via a temp file in the same folder and rename, so a crash never
+    leaves a half-written case or labels file."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
 
 
 # ---------------------------------------------------------------- import / apply
@@ -290,7 +301,7 @@ def ranges_of(case: dict, lines: dict[str, list[int]]) -> list[dict]:
         if path not in diffs:
             raise ValueError(f"{case['case_id']}: {path} is not a file of this PR")
         run: list[int] = []
-        for n in sorted(set(int(x) for x in nums)):
+        for n in sorted(set(nums)):
             if run and n == run[-1] + 1 and diffs[path].is_new_side_range(run[0], n):
                 run.append(n)
                 continue
@@ -305,33 +316,57 @@ def ranges_of(case: dict, lines: dict[str, list[int]]) -> list[dict]:
 
 
 def apply_labels(cases_dir: Path, record: dict) -> list[str]:
-    """Rewrite cases from human_labels.json; returns the case ids changed."""
+    """Rewrite cases from human_labels.json; returns the case ids changed.
+    An agreed entry sets the human label; a conflict puts the case back to the
+    AI label (a person's earlier import no longer stands alone)."""
     changed = []
     for cid, entry in sorted(record.get("cases", {}).items()):
         path = cases_dir / f"{cid}.json"
-        if not path.is_file() or entry.get("status") != "agreed":
+        if not path.is_file():
             continue
         case = json.loads(path.read_text(encoding="utf-8"))
         if case["source"].get("from_real_v2") != entry["from_real_v2"]:
             raise SystemExit(f"{cid}: case ids moved after a rebuild; re-key human_labels.json")
         gt = case["ground_truth"][0]
-        gt.setdefault("ai_locations", gt["locations"])
-        if entry["verdict"] == "unusable":
-            case["exclude"] = True
-        else:
+        if entry.get("status") != "agreed":
+            if case.get("label_source") != "human":
+                continue
+            gt["locations"] = gt.pop("ai_locations", gt["locations"])
+            gt.update(gt["locations"][0])
+            gt["label_source"] = "ai"
+            case["label_source"] = "ai"
             case.pop("exclude", None)
-            gt["locations"] = entry["locations"]
-            gt.update(entry["locations"][0])
-        gt["label_source"] = "human"
-        case["label_source"] = "human"
-        case["human_label"] = {
-            "verdict": entry["verdict"],
-            "labelled_by": entry["labelled_by"],
-            "labelled_at": entry["labelled_at"],
-        }
-        path.write_text(json.dumps(case, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+            case.pop("human_label", None)
+        else:
+            gt.setdefault("ai_locations", gt["locations"])
+            if entry["verdict"] == "unusable":
+                case["exclude"] = True
+            else:
+                case.pop("exclude", None)
+                gt["locations"] = entry["locations"]
+                gt.update(entry["locations"][0])
+            gt["label_source"] = "human"
+            case["label_source"] = "human"
+            case["human_label"] = {
+                "verdict": entry["verdict"],
+                "labelled_by": entry["labelled_by"],
+                "labelled_at": entry["labelled_at"],
+            }
+        write_atomic(path, json.dumps(case, indent=1, ensure_ascii=False) + "\n")
         changed.append(cid)
     return changed
+
+
+def _check_lines(where: str, lines: object) -> dict[str, list[int]]:
+    """`lines` must be {file path: [head line numbers]}; anything else is refused."""
+    if not isinstance(lines, dict):
+        raise SystemExit(f"{where}: lines must be an object of file -> line numbers")
+    for path, nums in lines.items():
+        if not isinstance(path, str) or not isinstance(nums, list):
+            raise SystemExit(f"{where}: lines[{path!r}] must be a list")
+        if not all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in nums):
+            raise SystemExit(f"{where}: lines[{path!r}] must hold positive whole numbers")
+    return lines  # type: ignore[return-value]
 
 
 def merge_answers(cases: dict[str, dict], files: list[Path], record: dict) -> dict:
@@ -352,7 +387,8 @@ def merge_answers(cases: dict[str, dict], files: list[Path], record: dict) -> di
                 raise SystemExit(f"{f}: {cid} is not in the kit")
             if a["verdict"] not in VERDICTS:
                 raise SystemExit(f"{f}: {cid}: unknown verdict {a['verdict']!r}")
-            locs = [] if a["verdict"] == "unusable" else ranges_of(cases[cid], a["lines"])
+            lines = _check_lines(f"{f}: {cid}", a.get("lines", {}))
+            locs = [] if a["verdict"] == "unusable" else ranges_of(cases[cid], lines)
             if a["verdict"] != "unusable" and not locs:
                 raise SystemExit(f"{f}: {cid}: no lines ticked")
             per_case[cid] = [x for x in per_case[cid] if x["labelled_by"] != who] + [
@@ -387,7 +423,7 @@ def cmd_import(files: list[Path]) -> None:
     cases = load_cases()
     record = json.loads(LABELS.read_text(encoding="utf-8")) if LABELS.is_file() else {}
     record = merge_answers(cases, files, record)
-    LABELS.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    write_atomic(LABELS, json.dumps(record, indent=1) + "\n")
     changed = apply_labels(DATASET / "cases", record)
     conflicts = [cid for cid, e in record["cases"].items() if e["status"] == "conflict"]
     print(
@@ -401,9 +437,10 @@ def main() -> None:
     ap.add_argument("action", choices=["make", "import", "apply"])
     ap.add_argument("files", nargs="*", type=Path)
     ap.add_argument("--n", type=int, default=60)
+    ap.add_argument("--out", type=Path, default=None, help="(make) where to write the page")
     args = ap.parse_args()
     if args.action == "make":
-        cmd_make(args.n)
+        cmd_make(args.n, args.out)
     elif args.action == "import":
         if not args.files:
             raise SystemExit("give the answers JSON file(s) the labellers sent")
