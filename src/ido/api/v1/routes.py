@@ -8,7 +8,8 @@ Spec endpoints (Base URL /api/v1):
   POST /findings/{id}/resolve
 Additions (same auth and error rules): GET /me, /repositories/{id},
 /jobs/{id}, /findings, /findings/{id}, /findings/{id}/resolutions,
-/pull-requests/{id}/audit, /audit-events, /stats/summary, /stats/benchmark, /stats/spend.
+/pull-requests/{id}/audit, /audit-events, /stats/summary, /stats/benchmark, /stats/spend,
+/stats/acceptance.
 (/metrics/summary and /metrics/benchmark stay as deprecated aliases: ad blockers block
 URLs containing "metrics", so the dashboard uses the /stats paths.)
 
@@ -32,6 +33,7 @@ from ido.api.v1 import views
 from ido.api.v1.auth import Principal, require
 from ido.api.v1.errors import ApiError, ErrorResponse
 from ido.api.v1.schemas import (
+    AcceptanceOut,
     AgentFindingsOut,
     AgentGroup,
     AuditList,
@@ -812,6 +814,24 @@ def stats_spend(
     from ido.api.v1.spend import spend_overview
 
     return SpendOut.model_validate(spend_overview(session, principal, days=days))
+
+
+@router.get(
+    "/stats/acceptance",
+    response_model=AcceptanceOut,
+    tags=["stats"],
+    summary="What happened to posted findings: accepted, fixed, dismissed, rejected, ignored",
+)
+def stats_acceptance(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    days: int = Query(
+        default=30, ge=1, le=365, description="Findings posted in the last N UTC days"
+    ),
+) -> AcceptanceOut:
+    from ido.api.v1.acceptance import acceptance_overview
+
+    return AcceptanceOut.model_validate(acceptance_overview(session, principal, days=days))
 
 
 @router.get(

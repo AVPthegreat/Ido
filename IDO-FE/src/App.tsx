@@ -3,6 +3,7 @@ import { Backdrop } from "./components/Backdrop";
 import { Layout } from "./components/Layout";
 import { Empty, Loading } from "./components/ui";
 import { useRoute } from "./lib";
+import { Acceptance } from "./pages/Acceptance";
 import { Audit } from "./pages/Audit";
 import { Benchmark } from "./pages/Benchmark";
 import { HowItWorks } from "./pages/HowItWorks";
@@ -56,6 +57,9 @@ function Routes() {
       break;
     case "usage":
       page = <Usage />;
+      break;
+    case "acceptance":
+      page = <Acceptance />;
       break;
     case "benchmark":
       page = <Benchmark />;

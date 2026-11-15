@@ -100,9 +100,13 @@ class GitHubClient:
     def get_file_contents(self, repo_full_name: str, path: str, ref: str = "") -> str:
         """Decoded text of a file (used for .ido.yml). 404 raises GitHubError."""
         import base64
+        from urllib.parse import quote
 
-        query = f"?ref={ref}" if ref else ""
-        data = self._request_json("GET", f"/repos/{repo_full_name}/contents/{path}{query}")
+        query = f"?ref={quote(ref, safe='')}" if ref else ""
+        # '#', '?', '%' or spaces in a path must not change the URL's meaning
+        data = self._request_json(
+            "GET", f"/repos/{repo_full_name}/contents/{quote(path, safe='/')}{query}"
+        )
         if data.get("encoding") == "base64":
             return base64.b64decode(data["content"]).decode("utf-8")
         return data.get("content", "")
@@ -135,6 +139,15 @@ class GitHubClient:
 
     # --- git data API (fix workflow: the ONLY writes Ido ever performs,
     # and only to new ido/fix/* refs, never to an author's branch) ----------
+
+    def compare_commits(self, repo_full_name: str, base: str, head: str) -> dict:
+        """GitHub's compare of two commits (files with status, previous_filename)."""
+        from urllib.parse import quote
+
+        return self._request_json(
+            "GET",
+            f"/repos/{repo_full_name}/compare/{quote(base, safe='')}...{quote(head, safe='')}",
+        )
 
     def get_commit(self, repo_full_name: str, sha: str) -> dict:
         return self._request_json("GET", f"/repos/{repo_full_name}/git/commits/{sha}")
