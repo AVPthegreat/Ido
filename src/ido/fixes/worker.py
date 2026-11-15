@@ -199,10 +199,11 @@ def _generate_preview(
     ttl_days = settings.fix_preview_days
     fix.status = FixStatus.awaiting_approval.value
     fix.expires_at = datetime.now(UTC) + timedelta(days=ttl_days)
+    fence = preview_fence(patch)
     body = (
         f"**Ido fix preview {fix.external_key}** for `{finding.external_key}` "
         f"({sanitize_comment(finding.title, max_chars=120)})\n\n"
-        f"```diff\n{patch}\n```\n\n"
+        f"{fence}diff\n{patch}\n{fence}\n\n"
         f"{_checks_line(validation)}\n\n"
         "This is a suggested fix: read it before approving. It was checked "
         "mechanically (it applies, it stays in one file, it is small), not "
@@ -399,6 +400,16 @@ def normalize_patch(raw: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def preview_fence(patch: str) -> str:
+    """A code fence longer than any backtick run in the patch.
+
+    A patch line containing ``` would otherwise close the preview's fence
+    early and let the rest render as markdown.
+    """
+    longest = max((len(m) for m in re.findall(r"`+", patch)), default=0)
+    return "`" * max(3, longest + 1)
+
+
 def _checks_line(checks: list[dict]) -> str:
     """Honest one-line summary for the preview comment (skips are named)."""
     passed = [c["check"] for c in checks if c["result"] == "pass"]
@@ -419,53 +430,99 @@ _FORBIDDEN_HEADERS = re.compile(
     r"Binary files |--- /dev/null|\+\+\+ /dev/null)",
     re.MULTILINE,
 )
-_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")
+_HUNK_HEADER = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+
+
+def _shape_fail(detail: str) -> dict:
+    return {"check": "patch_shape", "result": "fail", "detail": detail[:200]}
 
 
 def _patch_shape(patch: str) -> dict:
-    """Refuse file-level operations and unanchored hunks.
+    """Strict grammar: only diff headers and counted hunk lines, every hunk anchored.
 
-    Validation and approval both run `git apply --unidiff-zero`, which places a
-    hunk with no context and no removed lines purely by its line number. A
-    pure insertion like that is unanchored: if the model miscounted, the new
-    code lands at the wrong spot and every other check still passes. So every
-    hunk must carry at least one context or removed line that git verifies.
+    1. Nothing but diff syntax. `git apply` ignores text before the first
+       `--- a/` and between file sections, but GitHub renders it in the
+       preview comment: a closing fence, an HTML comment and a new fence would
+       hide a hunk from the approver while git still applies it. So every line
+       must be a header (`diff --git`, `index`, `--- a/`, `+++ b/`, `@@`) or a
+       hunk line inside the count its `@@` header declares.
+    2. Counts must match the header exactly (an empty line counts as blank
+       context only inside that count).
+    3. Validation and approval run `git apply --unidiff-zero`, which places a
+       hunk with no context and no removed line by its line number alone, so
+       every hunk must carry at least one context or removed line that git
+       verifies.
+    4. No file-level operations (create, delete, rename, mode, binary).
     """
     bad = _FORBIDDEN_HEADERS.search(patch)
     if bad:
-        return {
-            "check": "patch_shape",
-            "result": "fail",
-            "detail": f"file-level operation not allowed: {bad.group(0).strip()!r}",
-        }
+        return _shape_fail(f"file-level operation not allowed: {bad.group(0).strip()!r}")
+    lines = patch.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()  # the patch's own final newline
     hunks = 0
+    old_left = new_left = 0
     anchored = True
-    in_hunk = False
-    current_anchor = False
-    for line in patch.splitlines():
-        if _HUNK_RE.match(line):
-            if in_hunk and not current_anchor:
-                anchored = False
+    expect_plus = False
+    after_hunk_line = False
+    for n, line in enumerate(lines, start=1):
+        if old_left or new_left:
+            tag = line[:1]
+            if tag in (" ", ""):
+                old_left, new_left = old_left - 1, new_left - 1
+                anchored = True
+            elif tag == "-":
+                old_left -= 1
+                anchored = True
+            elif tag == "+":
+                new_left -= 1
+            elif line.startswith("\\ "):
+                continue
+            else:
+                return _shape_fail(f"line {n}: not a hunk line inside a hunk")
+            if old_left < 0 or new_left < 0:
+                return _shape_fail(f"line {n}: hunk has more lines than its header says")
+            after_hunk_line = True
+            continue
+        if expect_plus:
+            if not line.startswith("+++ b/"):
+                return _shape_fail(f"line {n}: '--- a/' must be followed by '+++ b/'")
+            expect_plus = False
+            continue
+        if after_hunk_line and line.startswith("\\ "):
+            continue  # "\ No newline at end of file" after a hunk's last line
+        m = _HUNK_HEADER.match(line)
+        if m:
+            if not anchored:
+                break
+            old_left = int(m.group(1)) if m.group(1) is not None else 1
+            new_left = int(m.group(2)) if m.group(2) is not None else 1
             hunks += 1
-            in_hunk, current_anchor = True, False
-        elif line.startswith(("--- ", "+++ ", "diff --git", "index ")):
-            if in_hunk and not current_anchor:
-                anchored = False
-            in_hunk = False
-        elif in_hunk and line[:1] in (" ", "-"):
-            current_anchor = True
-        elif in_hunk and line == "":
-            current_anchor = True  # an empty context line whose space was stripped
-    if in_hunk and not current_anchor:
-        anchored = False
-    if hunks == 0:
-        return {"check": "patch_shape", "result": "fail", "detail": "no hunks in the patch"}
+            anchored = False
+            if old_left == 0 and new_left == 0:
+                return _shape_fail(f"line {n}: empty hunk")
+            after_hunk_line = False
+            continue
+        if line.startswith("--- a/"):
+            if not anchored:
+                break
+            expect_plus = True
+            after_hunk_line = False
+            continue
+        if line.startswith(("diff --git a/", "index ")):
+            if not anchored:
+                break
+            after_hunk_line = False
+            continue
+        return _shape_fail(f"line {n}: not diff syntax (text outside a hunk is not allowed)")
     if not anchored:
-        return {
-            "check": "patch_shape",
-            "result": "fail",
-            "detail": "a hunk only adds lines with no context to anchor it",
-        }
+        return _shape_fail("a hunk only adds lines with no context to anchor it")
+    if old_left or new_left:
+        return _shape_fail("the last hunk is shorter than its header says")
+    if expect_plus:
+        return _shape_fail("'--- a/' without '+++ b/'")
+    if hunks == 0:
+        return _shape_fail("no hunks in the patch")
     return {"check": "patch_shape", "result": "pass", "detail": f"{hunks} hunk(s), anchored"}
 
 
@@ -578,8 +635,11 @@ def _python_parses(text: str) -> tuple[bool, str]:
     return True, ""
 
 
-def _node_parses(text: str, suffix: str) -> tuple[bool, str] | None:
-    """`node --check` (parse only, never runs the code); None when no node."""
+def _node_parses(text: str, suffix: str) -> tuple[bool | None, str] | None:
+    """`node --check` (parse only, never runs the code).
+
+    None when node is not installed; (None, reason) when node timed out.
+    """
     node = shutil.which("node")
     if node is None:
         return None
@@ -591,7 +651,7 @@ def _node_parses(text: str, suffix: str) -> tuple[bool, str] | None:
                 [node, "--check", str(f)], capture_output=True, text=True, timeout=20
             )
         except subprocess.TimeoutExpired:
-            return None
+            return None, "node --check timed out"
         if run.returncode == 0:
             return True, ""
         lines = [ln for ln in run.stderr.splitlines() if "Error" in ln]
@@ -628,12 +688,15 @@ def syntax_check(path: str, original: str, patched: str) -> dict:
                     "result": "skip",
                     "detail": "node is not installed",
                 }
+            if before[0] is None:
+                return {"check": "syntax_check", "result": "skip", "detail": before[1]}
             if before[0]:
                 after = _node_parses(patched, suffix)
-                if after is None:
-                    return {"check": "syntax_check", "result": "skip", "detail": "node timed out"}
-                if not after[0]:
-                    return {"check": "syntax_check", "result": "fail", "detail": after[1]}
+                if after is None or not after[0]:
+                    # the file parsed before; a patched file that cannot be shown
+                    # to parse (error or timeout) is not presented
+                    detail = after[1] if after else "node disappeared during the check"
+                    return {"check": "syntax_check", "result": "fail", "detail": detail}
                 return {"check": "syntax_check", "result": "pass", "detail": "parses (node)"}
         return {
             "check": "syntax_check",

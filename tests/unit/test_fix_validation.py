@@ -11,6 +11,7 @@ from ido.fixes.worker import (
     _checks_line,
     build_fix_user_prompt,
     normalize_patch,
+    preview_fence,
     propose_patch,
     syntax_check,
     validate_patch,
@@ -263,3 +264,106 @@ class TestNormalizePatch:
 def _git_detail(patch: str) -> str:
     checks = validate_patch(patch, expected_path="src/math.py", original=ORIG_BLANK, max_lines=200)
     return next(c for c in checks if c["check"] == "git_apply_check")["detail"]
+
+
+def _shape(patch: str, original: str = ORIG) -> dict:
+    checks = validate_patch(patch, expected_path="src/math.py", original=original, max_lines=200)
+    return next(c for c in checks if c["check"] == "patch_shape")
+
+
+class TestStrictGrammar:
+    def test_hunk_hidden_from_the_preview_is_refused(self) -> None:
+        # git apply ignores text between file sections, GitHub renders it: the
+        # fence + HTML comment would hide hunk A from the approver
+        hidden = (
+            "--- a/src/math.py\n+++ b/src/math.py\n@@ -1,1 +1,1 @@\n"
+            "-def average(total, n):\n+def average(total, n):  # hunk A\n"
+            "```\n<!--\n```diff\n"
+            "--- a/src/math.py\n+++ b/src/math.py\n@@ -2,1 +2,1 @@\n"
+            "-    return total / n\n+    return total / n if n else 0.0\n"
+        )
+        shape = _shape(hidden)
+        assert shape["result"] == "fail"
+        assert "not diff syntax" in shape["detail"]
+
+    def test_text_before_the_first_header_is_refused(self) -> None:
+        assert _shape("Here is the fix:\n" + GOOD_PATCH)["result"] == "fail"
+
+    def test_anchoring_bypass_with_empty_line_and_second_section(self) -> None:
+        # an empty line after an unanchored hunk used to count as context
+        bypass = (
+            "--- a/src/math.py\n+++ b/src/math.py\n@@ -2,0 +3 @@\n"
+            "+    evil()\n\n"
+            "--- a/src/math.py\n+++ b/src/math.py\n@@ -1,1 +1,1 @@\n"
+            "-def average(total, n):\n+def average(total, n):\n"
+        )
+        assert _shape(bypass)["result"] == "fail"
+
+    def test_hunk_counts_must_match_header(self) -> None:
+        too_long = (
+            "--- a/src/math.py\n+++ b/src/math.py\n@@ -2,1 +2,1 @@\n"
+            "-    return total / n\n+    return total / n if n else 0.0\n+    extra\n"
+        )
+        assert _shape(too_long)["result"] == "fail"
+        too_short = (
+            "--- a/src/math.py\n+++ b/src/math.py\n@@ -1,2 +1,2 @@\n def average(total, n):\n"
+        )
+        assert _shape(too_short)["result"] == "fail"
+
+    def test_no_newline_marker_and_git_headers_allowed(self) -> None:
+        orig = "def average(total, n):\n    return total / n"
+        patch = (
+            "diff --git a/src/math.py b/src/math.py\nindex 1111111..2222222 100644\n"
+            "--- a/src/math.py\n+++ b/src/math.py\n@@ -1,2 +1,2 @@\n"
+            " def average(total, n):\n-    return total / n\n\\ No newline at end of file\n"
+            "+    return total / n if n else 0.0\n\\ No newline at end of file\n"
+        )
+        checks = validate_patch(patch, expected_path="src/math.py", original=orig, max_lines=200)
+        assert all(c["result"] == "pass" for c in checks), checks
+
+    def test_preview_fence_outlasts_backticks_in_the_patch(self) -> None:
+        assert preview_fence(GOOD_PATCH) == "```"
+        assert preview_fence("+ s = '`````'\n") == "``````"
+
+
+class TestNodeTimeout:
+    def test_timeout_on_the_patched_file_fails_the_check(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import subprocess
+
+        import ido.fixes.worker as worker
+
+        real = subprocess.run
+        calls = {"n": 0}
+
+        def fake_run(cmd, *a, **k):
+            if cmd and cmd[-1].endswith(".js") and "--check" in cmd:
+                calls["n"] += 1
+                if calls["n"] == 2:  # the patched file
+                    raise subprocess.TimeoutExpired(cmd, 20)
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            return real(cmd, *a, **k)
+
+        monkeypatch.setattr(worker.shutil, "which", lambda _n: "/usr/bin/node")
+        monkeypatch.setattr(worker.subprocess, "run", fake_run)
+        result = syntax_check("x.js", "let a = 1;\n", "let a = 2;\n")
+        assert result["result"] == "fail"
+        assert "timed out" in result["detail"]
+
+    def test_timeout_on_the_original_skips_with_an_honest_reason(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import subprocess
+
+        import ido.fixes.worker as worker
+
+        def fake_run(cmd, *a, **k):
+            raise subprocess.TimeoutExpired(cmd, 20)
+
+        monkeypatch.setattr(worker.shutil, "which", lambda _n: "/usr/bin/node")
+        monkeypatch.setattr(worker.subprocess, "run", fake_run)
+        result = syntax_check("x.js", "let a = 1;\n", "let a = 2;\n")
+        assert result["result"] == "skip"
+        assert "timed out" in result["detail"]
+        assert "not installed" not in result["detail"]
