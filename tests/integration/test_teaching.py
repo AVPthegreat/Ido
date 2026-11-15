@@ -78,9 +78,13 @@ PULL_WITH_TOPICS = {
 
 @pytest.fixture(autouse=True)
 def _org_cache():
+    from ido.teaching.gating import clear_installation_pins
+
     clear_org_cache()
+    clear_installation_pins()
     yield
     clear_org_cache()
+    clear_installation_pins()
 
 
 def _single(db_session, cfg_text: str, monkeypatch, response=RESPONSE):
@@ -147,7 +151,7 @@ class TestTeachingReview:
         )
         assert rejected.gate_status == "rejected"
         review = db_session.scalar(select(Review))
-        assert review.models["reviewer"]["prompt_version"].endswith("+teach-v1")
+        assert review.models["reviewer"]["prompt_version"].endswith("+teach-v2")
         db_session.refresh(repo)
         snap = repo.config["teaching"]
         assert snap["mode"] == "teaching" and snap["topic_batch"] == "cse-a"
@@ -309,9 +313,20 @@ def seeded(db_session, monkeypatch):
     return pr, repo, finding
 
 
-def _gh(ido_yml: str, org_yml: str | None = None) -> FakeGitHubClient:
+def _gh(ido_yml: str, org_yml: str | None = None, *, org_404: bool = False) -> FakeGitHubClient:
     contents = {".ido.yml": ido_yml}
     gh = FakeGitHubClient(pull=LIVE_PULL, files=FILES, file_contents=contents)
+    if org_404:
+        from ido.github.client import GitHubError
+
+        base404 = gh.get_file_contents
+
+        def get404(repo_full_name, path, ref=""):
+            if repo_full_name.endswith("/.github"):
+                raise GitHubError(404, "Not Found")
+            return base404(repo_full_name, path, ref)
+
+        gh.get_file_contents = get404  # type: ignore[method-assign]
     if org_yml is not None:
         # FakeGitHubClient keys by path only; route the org file by repository
         base = gh.get_file_contents
@@ -417,10 +432,9 @@ class TestFixGate:
             "teaching": {"mode": "teaching", "origin": "organisation", "instructors": ["prof"]}
         }
         db_session.commit()
-        # .github not in the installation; the student's repository file says review
-        gh = _gh("mode: review\n", org_yml="mode: review\n")
+        # .github not in the installation (GitHub answers 404); the student's file says review
+        gh = _gh("mode: review\n", org_404=True)
         assert _fix(db_session, gh, pr, repo, finding, "alice")["reason"] == "teaching"
-        assert not any(c.get("repo", "").endswith("/.github") for c in gh.calls)
 
     def test_non_writer_still_refused_as_before(self, db_session, seeded) -> None:
         pr, repo, finding = seeded
@@ -431,6 +445,26 @@ class TestFixGate:
         pr, repo, finding = seeded
         gh = _gh("")
         assert _fix(db_session, gh, pr, repo, finding, "alice")["status"] == "enqueued"
+
+    def test_instructors_are_pinned_at_review_time(self, db_session, monkeypatch) -> None:
+        from ido.llm.router import ModelRouter
+        from ido.review.jobs import run_review_job
+
+        job, pr, repo = _seed(db_session)
+        gh = FakeGitHubClient(
+            pull=PULL_WITH_TOPICS,
+            files=FILES,
+            file_contents={".ido.yml": "mode: teaching\ninstructors: [prof, 'id:555']\n"},
+        )
+        monkeypatch.setattr(
+            "ido.review.jobs.build_router", lambda: ModelRouter.single(FakeLLM([RESPONSE]))
+        )
+        monkeypatch.setattr("ido.review.jobs.build_github_client", lambda session, repository: gh)
+        run_review_job(str(job.id))
+        db_session.expire_all()
+        snap = db_session.get(Repository, repo.id).config["teaching"]
+        assert snap["instructor_pins"] == {"prof": IDS["prof"]}
+        assert snap["instructor_ids"] == [555]
 
     def test_webhook_passes_the_commenter_account_id(self) -> None:
         from ido.api.routers.webhooks import _account_id

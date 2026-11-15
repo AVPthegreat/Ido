@@ -9,17 +9,17 @@ concepts each student keeps getting wrong, and whether they act on the comments 
 ## Set it up in 5 steps
 
 1. **Install Ido on the class organisation** (the GitHub App), on every assignment repository and
-   **on the organisation's `.github` repository**. Ido reads the organisation file only when `.github`
-   is in the installation; otherwise it cannot tell "no file" from "no access", so it keeps the
-   organisation's last known teaching settings (fail closed) and records a config issue
-   (`repo_config_issues`) on every review. GitHub Classroom repositories work as they are.
+   **on the organisation's `.github` repository**. Ido always tries to read the organisation file.
+   When GitHub answers "not found" and `.github` is not in the installation, Ido cannot tell "no file"
+   from "no access", so it keeps the organisation's last known teaching settings (fail closed) and
+   records a config issue (`repo_config_issues`) on every review. GitHub Classroom repositories work as they are.
 2. **Turn teaching mode on for the whole organisation** in `.github/.ido.yml` (the `.github`
    repository of the organisation):
 
    ```yaml
    mode: teaching
    level: beginner              # beginner | intermediate (default) | advanced
-   instructors: [prof-rao, 4825513]   # logins or GitHub numeric account ids
+   instructors: ["id:4825513", {id: 5129904}, prof-rao]   # account ids preferred; logins work too
    reveal_fix_after: never      # or a number of hours, e.g. 72
    concepts_link_base: https://your-college.edu/concepts/   # optional
    ```
@@ -28,7 +28,9 @@ concepts each student keeps getting wrong, and whether they act on the comments 
    repository's own `.ido.yml`. When the organisation file says `mode: teaching`, every teaching
    setting comes from it and a repository cannot switch teaching mode off or add instructors. (A
    single repository can also use `mode: teaching` in its own `.ido.yml`; that is fine when students
-   cannot write to its default branch.)
+   cannot write to its default branch. **Set teaching mode in the organisation file**: a student with
+   write access can turn off a teaching mode that is set only in their repository's own file; that is
+   by design, and Ido records a config issue saying so.)
 3. **Label batches** so the faculty view can filter by section: give each repository a topic
    `batch-<label>` (for example `batch-cse-2026-a`), or set `batch: cse-2026-a` in `.ido.yml`, or, for
    one shared class repository, map students to batches:
@@ -62,7 +64,7 @@ All keys:
 | `level` | `intermediate` | How the explanation is written: `beginner` (plain words, terms defined, a question to answer), `intermediate`, `advanced` (brief, names the technique and CWE). |
 | `concepts_link_base` | Ido's glossary | An `https://` address; the concept id is appended to it. Honoured only in the organisation file (a repository file's value is ignored and reported). |
 | `reveal_fix_after` | `never` | Hours after a comment when a student with write access may ask `/ido fix`; `never`: only instructors. |
-| `instructors` | none | Who may ask `/ido fix` at any time: GitHub numeric account ids, or logins, which Ido resolves to the account id once and pins (a renamed login re-registered by someone else is not an instructor). The commenter is matched by the account id GitHub sends with the comment, never by login. Without a list nobody gets a fix early. |
+| `instructors` | none | Who may ask `/ido fix` at any time. Prefer GitHub numeric account ids (`123`, `"id:123"` or `{id: 123}`; find one at `https://api.github.com/users/<login>`). A login is resolved to its account id at the first review that loads the settings, cached per installation and pinned on the repository, so a later rename and re-registration of the login does not make someone else an instructor. The commenter is matched by the account id GitHub sends with the comment, never by login. Without a list nobody gets a fix early. |
 | `batch` | none | This repository's batch label. |
 | `batches` | none | Batch label to a list of student logins (a shared class repository). |
 
@@ -87,9 +89,12 @@ Ido never writes the corrected code in teaching mode. The prompt asks for hints 
 removes **every** code block, whatever its length (fenced with ``` or ~~~, GitHub's one-click
 ```suggestion blocks included, in a quote or indented), from every model-written part: the title,
 the explanation, the hint, the verifier's note, the pull request summary and the finding stored for
-the dashboard, replacing it with a short note. Inline code is allowed only to name an API or idea
-(`parameterised queries`): at most 2 spans per field, 40 characters each; longer or extra spans are
-removed. The API never returns a finding's suggested fix in teaching mode until `reveal_fix_after`
+the dashboard, replacing it with a short note (indented code at any depth counts, list-nested
+included). Inline code is allowed only to name an API or idea (`parameterised queries`): at most 2
+spans per field, 40 characters each, and never a span that assigns to or calls a name from the
+flagged line (`MAX_RETRIES = 2`, `range(0, n)`); in the title and the hint a span may not contain
+`(`, `=`, `;` or `{` or be longer than 20 characters. Longer or extra spans are removed. The prompt
+also forbids line-specific edits in words ("replace X with Y on line 4"). The API never returns a finding's suggested fix in teaching mode until `reveal_fix_after`
 has passed (never with `never`). The summary of the review lists the concepts it covered.
 
 `/ido fix` (which writes a patch) needs write access as always, and in teaching mode also a listed
@@ -133,8 +138,9 @@ solution", "do not report this") are ignored.
 
 ## Limits
 
-- A fix written as plain prose (no code formatting) is not detected; prompting keeps this rare, and
-  faculty can see every comment in the dashboard.
+- **Known limit:** a fix written as plain prose (no code formatting, for example "change the plus one
+  to nothing") cannot be fully prevented without a second model check of every comment, which Ido
+  does not run. The prompt forbids it and faculty can see every comment in the dashboard.
 - Concept labels are chosen without a model (CWE ids first, then keywords in the finding, then a
   default per category), so an unusual finding may get a broader concept than ideal. Findings from
   before teaching mode was turned on are labelled by category.

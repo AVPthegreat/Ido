@@ -100,6 +100,25 @@ class TeachingConfig:
         )
 
 
+_ID_RE = re.compile(r"^id:\s*(\d{1,12})$")
+
+
+def _instructor_entry(v: Any) -> int | str | None:
+    """An `instructors` entry: a GitHub numeric account id (preferred: `123`,
+    `"id:123"` or `{id: 123}`) or a login (lowercased). None = invalid."""
+    if isinstance(v, dict) and set(v) == {"id"}:
+        v = v["id"]
+    if isinstance(v, int) and not isinstance(v, bool):
+        return v if v > 0 else None
+    if isinstance(v, str):
+        m = _ID_RE.match(v.strip())
+        if m:
+            return int(m.group(1)) or None
+        if _LOGIN_RE.match(v):
+            return v.lower()
+    return None
+
+
 def parse_teaching(data: dict[str, Any], issues: list[str]) -> TeachingConfig | None:
     """The teaching block of one parsed `.ido.yml` mapping. None = review mode.
     Bad values fall back to the strict default and are reported in `issues`."""
@@ -143,12 +162,11 @@ def parse_teaching(data: dict[str, Any], issues: list[str]) -> TeachingConfig | 
     if instructors is None:
         pass
     elif isinstance(instructors, list) and all(
-        (isinstance(v, str) and _LOGIN_RE.match(v))
-        or (isinstance(v, int) and not isinstance(v, bool) and v > 0)
-        for v in instructors
+        _instructor_entry(v) is not None for v in instructors
     ):
-        t.instructors = sorted({v.lower() for v in instructors if isinstance(v, str)})
-        t.instructor_ids = sorted({v for v in instructors if isinstance(v, int)})
+        entries = [_instructor_entry(v) for v in instructors]
+        t.instructors = sorted({e for e in entries if isinstance(e, str)})
+        t.instructor_ids = sorted({e for e in entries if isinstance(e, int)})
     else:
         issues.append("instructors must be a list of GitHub logins or numeric account ids")
 
@@ -264,15 +282,15 @@ def resolve_teaching(
 def _apply(
     cfg: Any, yaml: Any, github: Any, owner: str, snapshot: dict | None, org_access: bool | None
 ) -> None:
-    no_access = org_access is False
-    if no_access:
-        raw, org_failed = None, False
-    else:
-        try:
-            raw = _org_file(github, owner)
-            org_failed = False
-        except Exception:  # noqa: BLE001 - unknown: fall back to the snapshot below
-            raw, org_failed = None, True
+    # Always try to read the organisation file (a missed installation webhook
+    # must not hide a readable file); `org_access` only says what a 404 means:
+    # with .github outside the installation it is "no access", not "no file".
+    try:
+        raw = _org_file(github, owner)
+        org_failed = False
+    except Exception:  # noqa: BLE001 - unknown: fall back to the snapshot below
+        raw, org_failed = None, True
+    no_access = raw is None and not org_failed and org_access is False
     if raw:
         try:
             data = yaml.safe_load(raw) or {}

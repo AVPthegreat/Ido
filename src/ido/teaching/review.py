@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from ido.db.models import CheckResult, Finding, GateCheck
 from ido.teaching.comments import (
     PROMPT_VERSION,
+    flagged_identifiers,
     teaching_summary_note,
     teaching_text,
     withhold_code,
@@ -49,15 +50,24 @@ def annotate(session: Session, cfg: RepoConfig, rows: dict[str, Finding]) -> Non
     for row in rows.values():
         cid = classify(category=row.category, title=row.title, description=row.description or "")
         removed = 0
-        for attr, limit in (("title", 200), ("description", 2000), ("suggested_fix", 2000)):
-            text, n = teaching_text(getattr(row, attr) or "", max_chars=limit)
+        ev0 = row.evidence if isinstance(row.evidence, dict) else {}
+        quotes = ev0.get("quotes") if isinstance(ev0.get("quotes"), list) else []
+        idents = flagged_identifiers(quotes)
+        for attr, limit, strict in (
+            ("title", 200, True),
+            ("description", 2000, False),
+            ("suggested_fix", 2000, True),
+        ):
+            text, n = teaching_text(
+                getattr(row, attr) or "", max_chars=limit, strict=strict, idents=idents
+            )
             if n:
                 setattr(row, attr, text)
                 removed += n
         evidence = dict(row.evidence or {})
         verifier = evidence.get("verifier")
         if isinstance(verifier, dict) and verifier.get("justification"):
-            text, n = teaching_text(str(verifier["justification"]), max_chars=1000)
+            text, n = teaching_text(str(verifier["justification"]), max_chars=1000, idents=idents)
             if n:
                 evidence["verifier"] = {**verifier, "justification": text}
                 removed += n

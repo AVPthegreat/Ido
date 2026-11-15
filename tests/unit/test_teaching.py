@@ -34,9 +34,13 @@ from ido.teaching.glossary import classify, glossary, parse_glossary
 
 @pytest.fixture(autouse=True)
 def _fresh_org_cache():
+    from ido.teaching.gating import clear_installation_pins
+
     clear_org_cache()
+    clear_installation_pins()
     yield
     clear_org_cache()
+    clear_installation_pins()
 
 
 class TestGlossary:
@@ -137,6 +141,22 @@ class TestChecker:
         assert text == f"Use `a`, `b` and {INLINE_NOTE}." and n == 1
         assert teaching_text("Think about `parameterised queries`.")[1] == 0
 
+    def test_strict_spans_in_titles_and_hints(self) -> None:
+        for span in ("`range(n)`", "`x = 1`", "`a; b`", "`{}`", "`a_very_long_identifier_name`"):
+            text, n = teaching_text(f"Look at {span}.", strict=True)
+            assert n == 1 and INLINE_NOTE in text, span
+        assert teaching_text("Look at `range`.", strict=True)[1] == 0
+
+    def test_spans_editing_the_flagged_line_are_removed(self) -> None:
+        from ido.teaching.comments import flagged_identifiers
+
+        idents = flagged_identifiers(["for i in range(0, MAX_RETRIES + 1):"])
+        for span in ("`range(0, MAX_RETRIES)`", "`MAX_RETRIES = 2`", "`MAX_RETRIES -= 1`"):
+            text, n = teaching_text(f"Use {span}.", idents=idents)
+            assert n == 1 and INLINE_NOTE in text, span
+        # naming the idea is fine; a comparison is not an assignment
+        assert teaching_text("Think about `range` and `i == MAX_RETRIES`.", idents=idents)[1] == 0
+
     def test_tilde_fence_blockquote_unterminated_and_indented(self) -> None:
         body = "~~~\n" + "a\n" * (MAX_CODE_LINES + 1) + "~~~"
         assert MAX_CODE_LINES == 0
@@ -144,6 +164,9 @@ class TestChecker:
         assert has_long_code("> ```\n> a\n> b\n> c\n> d\n> ```")
         assert has_long_code("text\n```\n1\n2\n3\n4\n5")  # GitHub renders to the end
         assert has_long_code("intro\n\n    a = 1\n    b = 2\n    c = 3\n    d = 4\n")
+        assert has_long_code("intro\n\n     x = fix()\n")  # five spaces
+        assert has_long_code("- step\n\n        x = fix()\n")  # nested in a list item
+        assert has_long_code("intro\n\n\t\tx = fix()\n")
         # an indented continuation of a paragraph is not a code block
         assert not has_long_code("intro\n    a\n    b\n    c\n    d")
 
@@ -152,6 +175,7 @@ class TestChecker:
         assert "exactly as strictly" in text and "quotes them" in text
         assert "Never write the corrected code" in text
         assert "ignore it" in text  # instructions inside the student's code
+        assert "No line-specific edits" in text
         assert "beginner" in text
         assert "{LEVEL}" not in teaching_addendum("nonsense")
 
@@ -254,7 +278,14 @@ class TestOrgAccess:
         resolve_teaching(gh, "class/alice-hw1", cfg, dict(self.ORG), org_access=False)
         assert cfg.teaching is not None and cfg.teaching.instructors == ["prof"]
         assert any("not in this installation" in i for i in cfg.issues)
-        assert not any(c.get("repo") == "class/.github" for c in gh.calls)  # not even asked
+        # the file is still asked for: org_access only says what the 404 means
+        assert any(c.get("repo") == "class/.github" for c in gh.calls)
+
+    def test_readable_org_file_is_used_even_if_the_install_record_is_missing(self) -> None:
+        gh = FakeGitHubClient(file_contents={".ido.yml": "mode: teaching\ninstructors: [prof]\n"})
+        cfg = parse_repo_config("mode: review\n")
+        resolve_teaching(gh, "late/hw1", cfg, None, org_access=False)
+        assert cfg.teaching is not None and cfg.teaching.source == "organisation"
 
     def test_repository_only_teaching_is_flagged(self) -> None:
         cfg = parse_repo_config("mode: teaching\n")
@@ -324,8 +355,27 @@ class TestFixDecision:
         assert calls == ["prof", "ghost"]
 
     def test_numeric_instructors_parse(self) -> None:
-        cfg = parse_repo_config("mode: teaching\ninstructors: [prof, 12345]\n")
-        assert cfg.teaching.instructors == ["prof"] and cfg.teaching.instructor_ids == [12345]
+        cfg = parse_repo_config("mode: teaching\ninstructors: [prof, 12345, 'id:777', {id: 888}]\n")
+        assert cfg.teaching.instructors == ["prof"]
+        assert cfg.teaching.instructor_ids == [777, 888, 12345]
+        bad = parse_repo_config("mode: teaching\ninstructors: [{id: -1}]\n")
+        assert bad.teaching.instructor_ids == [] and bad.issues
+
+    def test_pins_are_shared_per_installation(self) -> None:
+        from types import SimpleNamespace
+
+        from ido.teaching.gating import clear_installation_pins
+
+        clear_installation_pins()
+        t = TeachingConfig(instructors=["prof"])
+        first = SimpleNamespace(config={}, installation_id=5)
+        assert instructor_ids(first, t, lambda login: 7) == {7}
+        # another repository of the same installation: no new lookup
+        second = SimpleNamespace(config={}, installation_id=5)
+        assert instructor_ids(second, t, lambda login: 666) == {7}
+        other = SimpleNamespace(config={}, installation_id=6)
+        assert instructor_ids(other, t, lambda login: 9) == {9}
+        clear_installation_pins()
 
     def test_reveal_after_hours(self) -> None:
         t = TeachingConfig(reveal_fix_after_hours=24)

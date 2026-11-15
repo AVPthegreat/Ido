@@ -24,6 +24,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from threading import Lock
 from typing import Any
 
 from ido.teaching.config import (
@@ -61,6 +62,17 @@ def teaching_for(session: Any, github: Any, repository: Any) -> TeachingConfig |
     return cfg.teaching
 
 
+# login -> account id pins, per installation, shared by every repository of a
+# class in this process (the pins are also kept on each repository row)
+_installation_pins: dict[tuple[int, str], int] = {}
+_pins_lock = Lock()
+
+
+def clear_installation_pins() -> None:
+    with _pins_lock:
+        _installation_pins.clear()
+
+
 def instructor_ids(
     repository: Any, t: TeachingConfig, resolve: Callable[[str], int] | None = None
 ) -> set[int]:
@@ -73,15 +85,24 @@ def instructor_ids(
     snap = dict(config.get("teaching") or {}) if isinstance(config.get("teaching"), dict) else {}
     pins = dict(snap.get("instructor_pins") or {})
     changed = False
+    inst = int(getattr(repository, "installation_id", 0) or 0)
     for login in t.instructors:
         pinned = pins.get(login)
         if isinstance(pinned, int):
             ids.add(pinned)
+            with _pins_lock:
+                _installation_pins.setdefault((inst, login), pinned)
             continue
-        try:
-            uid = int(resolve(login))
-        except Exception:  # noqa: BLE001 - unresolvable: not an instructor
-            continue
+        with _pins_lock:
+            cached = _installation_pins.get((inst, login))
+        if cached is None:
+            try:
+                cached = int(resolve(login))
+            except Exception:  # noqa: BLE001 - unresolvable: not an instructor
+                continue
+            with _pins_lock:
+                cached = _installation_pins.setdefault((inst, login), cached)
+        uid = cached
         pins[login] = uid
         ids.add(uid)
         changed = True

@@ -143,6 +143,12 @@ def run_review_job(job_id: str) -> None:
             snapshot_of(repo),
             org_access=org_repo_installed(session, repo),
         )
+        if repo_config.teaching is not None and repo_config.teaching.instructors:
+            # pin instructor logins to GitHub account ids now, at review time, so
+            # a later rename and re-registration of a login changes nothing
+            from ido.teaching.gating import instructor_ids
+
+            instructor_ids(repo, repo_config.teaching)
         if repo_config.issues:
             audit(
                 session,
