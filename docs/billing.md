@@ -30,6 +30,10 @@ Billing is **test mode only** unless the founder sets `IDO_BILLING_LIVE=1` (see 
 The browser install callback (`/repositories/install-callback`) never creates a team: its
 installation id comes from a browser redirect and is untrusted.
 
+A team belongs to the GitHub **account** (its numeric id), not to one installation id. Uninstalling
+and reinstalling the App (which gives a new installation id) brings back the same team with its
+members, this month's usage and its subscription: reinstalling never resets the Free quota.
+
 Sign-in needs "Sign in with GitHub" configured ([configuration.md](configuration.md)).
 
 ## Plans
@@ -55,12 +59,14 @@ reviews per developer the model assumes.
 **Over the limit: pause, never charge.** When a team has used its month's reviews (or a pull
 request is in a repository its plan does not cover), the worker does not run the review and does
 not count it. The PR gets **one** comment per month saying reviews are paused, when they resume
-(the 1st of next month, UTC) and that nothing was charged; the dashboard shows a banner. One-click
-fix previews are refused in the same situation. Ido never bills overage. The existing cost caps
+(the 1st of next month, UTC) and that nothing was charged; the dashboard shows a banner. The comment names no team, plan or
+repository (pull requests on public repositories are public); the details are on the dashboard.
+One-click fix previews are refused in the same situation. Ido never bills overage. The existing cost caps
 (`IDO_MAX_USD_*`) still apply to every review a plan allows.
 
-A review counts when the worker starts it (a retried job is counted once; a review that fails
-after starting still counts).
+A review is counted after the repository config and model routing are loaded, just before the
+review runs (a retried job is counted once). A review that made no model call (static-only, cost
+cap reached, repository disabled, or a failure before the first call) is given back.
 
 ## Subscription states
 
@@ -68,7 +74,7 @@ after starting still counts).
 |---|---|---|
 | `pending` | Free (checkout opened, nothing paid) | upgrade form |
 | `active` | Team, with the seats the provider reports | seats, cancel |
-| `past_due` | Team for `IDO_BILLING_GRACE_DAYS` (default 7) while the provider retries, then Free | "payment failed" banner |
+| `past_due` (only from `active`; a failed first payment stays `pending`) | Team for `IDO_BILLING_GRACE_DAYS` (default 7) while the provider retries, then Free | "payment failed" banner |
 | `cancelled` | Team until the end of the paid period, then Free; final (a late "active" never revives it) | "ends on" banner |
 
 Only a signed provider webhook changes these. Asking for a checkout, a seat change or a cancel
@@ -81,8 +87,11 @@ only asks the provider; the dashboard shows the change when the webhook arrives.
 - **Uninstall**: the team is marked removed and its subscription is cancelled at the provider
   (end of period). A checkout link paid after the uninstall is cancelled the moment its webhook
   arrives.
-- **Two paid subscriptions** (two checkouts both paid): Ido keeps the newest, shows a banner and
-  writes a `billing_duplicate_subscription` audit event; cancel one and refund (below).
+- **Checkouts**: asking again within an hour for the same seats and currency returns the same
+  open checkout page (no second payable link); a different one is refused until the hour passes.
+- **Two paid subscriptions** (an older open checkout paid too): Ido cancels the later one at the
+  provider at once (no renewal), shows a banner and writes a `billing_duplicate_subscription` audit
+  event with `refund_needed`; refund its charge (below).
 
 ## Setting up billing in test mode
 
@@ -122,6 +131,11 @@ Everything below uses test accounts; no real money moves.
 - Restart the API. `GET /api/v1/billing/config` shows each provider's state: `ok`,
   `not_configured` (a setting is missing), `refused_live` (a live key without
   `IDO_BILLING_LIVE=1`) or `invalid_key` (not a recognisable secret key).
+- Webhook answers: `200` applied / duplicate / stale / ignored (about no subscription);
+  `409` for an event about a subscription or checkout Ido cannot match yet. That one is not stored,
+  so the provider retries it (Stripe can send subscription events before
+  `checkout.session.completed`). Use a Stripe account or webhook endpoint dedicated to Ido, so
+  other products' checkouts are not retried against it.
 - With no keys at all, the Team page says "Billing is not configured" and everything else works on
   the Free plan.
 - Test payments: Stripe test card `4242 4242 4242 4242`; Razorpay test cards and the test UPI id

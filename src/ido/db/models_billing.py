@@ -51,6 +51,12 @@ class Tenant(Base):
         sa.ForeignKey("installations.id"), unique=True, index=True
     )
     name: Mapped[str] = mapped_column(sa.Text)  # the GitHub account the App is installed on
+    # GitHub's numeric id of that account. A team belongs to the ACCOUNT, not to one
+    # installation id: uninstall + reinstall reattaches the same team (its usage this
+    # month and its subscription), so reinstalling never resets the Free quota.
+    github_account_id: Mapped[int | None] = mapped_column(
+        sa.BigInteger, unique=True, index=True, default=None
+    )
     status: Mapped[str] = mapped_column(sa.Text, default="active")  # active | removed
     created_by_github_id: Mapped[int | None] = mapped_column(sa.BigInteger, default=None)
     # Free plan only: which repositories (ids) the plan covers. None = the oldest ones.
@@ -133,6 +139,8 @@ class Subscription(Base):
     )
     provider_customer_id: Mapped[str | None] = mapped_column(sa.Text, default=None)
     provider_item_id: Mapped[str | None] = mapped_column(sa.Text, default=None)
+    # the hosted checkout page, reused while the same checkout is still open
+    checkout_url: Mapped[str | None] = mapped_column(sa.Text, default=None)
     current_period_end: Mapped[datetime | None] = mapped_column(default=None)
     past_due_since: Mapped[datetime | None] = mapped_column(default=None)
     cancel_at_period_end: Mapped[bool] = mapped_column(default=False)

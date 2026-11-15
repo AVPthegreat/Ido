@@ -149,13 +149,15 @@ def _install(
     account: str,
     sender: tuple[str, int],
     repos: list[tuple[int, str]],
+    account_id: int | None = None,
 ):
+    acct = {"login": account, "type": "Organization", "id": account_id or 50_000 + len(account)}
     resp = _gh_webhook(
         c,
         "installation",
         {
             "action": "created",
-            "installation": {"id": inst_id, "account": {"login": account, "type": "Organization"}},
+            "installation": {"id": inst_id, "account": acct},
             "repositories": [{"id": rid, "full_name": name} for rid, name in repos],
             "sender": {"login": sender[0], "id": sender[1], "type": "User"},
         },
@@ -484,11 +486,31 @@ class TestIsolation:
         c, session, _, _ = env
         acme, globex = _two_teams(c, session)
         body = _stripe_sub_event("customer.subscription.created", "sub_x", "active", globex.id)
-        assert _stripe(c, body).json() == {"status": "unknown_subscription"}
+        resp = _stripe(c, body)
+        assert resp.status_code == 409 and resp.json() == {"status": "unknown_subscription"}
         assert session.scalar(select(func.count(Subscription.id))) == 0
+        assert session.scalar(select(func.count(BillingEvent.id))) == 0  # retried later
 
 
 # --- plans and limits ---------------------------------------------------------------------------
+
+
+def _fake_pipeline(monkeypatch, *, model_calls: int) -> None:
+    """The worker up to the pipeline, with a pipeline that makes `model_calls` calls."""
+    from types import SimpleNamespace
+
+    from ido.llm.client import NoLLM
+    from ido.llm.router import ModelRouter
+    from ido.repo_config import RepoConfig
+
+    def pipeline(session, *, budget, **kw):
+        budget.calls += model_calls
+        return SimpleNamespace(review_id=None, posted=False, posted_inline=0, stored_findings=0)
+
+    monkeypatch.setattr("ido.review.jobs.load_repo_config_github", lambda *a: RepoConfig())
+    monkeypatch.setattr("ido.review.jobs.build_router", lambda: ModelRouter.single(NoLLM()))
+    monkeypatch.setattr("ido.review.jobs.run_pipeline", pipeline)
+    monkeypatch.setattr("ido.review.jobs._observe_outcomes", lambda *a: None)
 
 
 def _job(session, pr: PullRequest) -> ReviewJob:
@@ -514,13 +536,9 @@ class TestPlanLimits:
         gh = FakeGitHubClient(pull={}, files=[])
         monkeypatch.setattr("ido.review.jobs.build_github_client", lambda s, r: gh)
 
-        from ido.core.errors import ConfigurationError
         from ido.review.jobs import run_review_job
 
-        def stop():  # the allowed path stops right after the plan check (no LLM)
-            raise ConfigurationError("no model in this test")
-
-        monkeypatch.setattr("ido.review.jobs.load_repo_config_github", lambda *a: stop())
+        _fake_pipeline(monkeypatch, model_calls=1)
         for _ in range(2):
             run_review_job(str(_job(session, pr).id))
         assert session.scalar(select(func.count(PlanUsage.id))) == 2
@@ -565,7 +583,7 @@ class TestPlanLimits:
         web = session.scalar(select(Repository).where(Repository.full_name == "acme/web"))
         refused = reserve_review(session, job_id=uuid.uuid4(), repository=web)
         assert not refused.allowed and refused.reason == "repository_not_covered"
-        assert "acme/api" in refused.message
+        assert "acme" not in refused.message  # public PRs never see team or repo names
         tenant = _tenant(session, 101)
         h = _key(session, "alice")
         resp = c.post(
@@ -959,3 +977,194 @@ class TestEdges:
         session.commit()
         refused = check_extra_llm_work(session, api)
         assert not refused.allowed and refused.reason == "review_limit"
+
+
+class TestReviewFixes:
+    """The eight findings of the independent review of PR #24."""
+
+    def test_1_reinstall_reattaches_the_team_keeping_usage_and_plan(self, env) -> None:
+        c, session, _, _ = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")], account_id=777)
+        tenant = _tenant(session, 101)
+        sub = _activate_razorpay(c, session, tenant, _key(session, "alice"))
+        from ido.billing.plans import reserve_review, reviews_used
+
+        repo = session.scalar(select(Repository).where(Repository.full_name == "acme/api"))
+        assert reserve_review(session, job_id=uuid.uuid4(), repository=repo).allowed
+        session.commit()
+        _gh_webhook(
+            c,
+            "installation",
+            {"action": "deleted", "installation": {"id": 101, "account": {"login": "acme"}}},
+        )
+        _install(c, 303, "acme", ("alice", 1001), [(11, "acme/api")], account_id=777)
+        again = _tenant(session, 303)
+        assert again.id == tenant.id and again.status == "active"
+        assert session.scalar(select(func.count(Tenant.id))) == 1
+        assert reviews_used(session, tenant.id) == 1  # no fresh Free quota by reinstalling
+        assert session.get(Subscription, sub.id).tenant_id == tenant.id
+        assert "tenant_reattached" in set(session.scalars(select(AuditEvent.action)))
+
+    def test_2_pr_notes_name_no_team_plan_or_repository(self, env) -> None:
+        c, session, _, _ = env
+        _install(c, 101, "secretco", ("alice", 1001), [(11, "secretco/a"), (12, "secretco/b")])
+        from ido.billing.plans import ensure_plans, reserve_review
+
+        b = session.scalar(select(Repository).where(Repository.full_name == "secretco/b"))
+        a = session.scalar(select(Repository).where(Repository.full_name == "secretco/a"))
+        m1 = reserve_review(session, job_id=uuid.uuid4(), repository=b).message
+        ensure_plans(session)
+        session.get(Plan, "free").reviews_per_month = 0
+        session.commit()
+        m2 = reserve_review(session, job_id=uuid.uuid4(), repository=a).message
+        for msg in (m1, m2):
+            assert msg and "secretco" not in msg and "Free" not in msg
+
+    def test_3_ambiguous_tenant_hint_is_not_linked(self, env) -> None:
+        c, session, _, _ = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
+        tenant = _tenant(session, 101)
+        for n in (1, 2):
+            session.add(
+                Subscription(
+                    tenant_id=tenant.id,
+                    provider="stripe",
+                    plan_code="team",
+                    currency="USD",
+                    provider_checkout_id=f"cs_old_{n}",
+                )
+            )
+        session.commit()
+        body = _stripe_sub_event("customer.subscription.created", "sub_S5", "active", tenant.id)
+        assert _stripe(c, body).status_code == 409
+        session.expire_all()
+        assert all(
+            r.provider_subscription_id is None for r in session.scalars(select(Subscription))
+        )
+        done = {
+            "id": "evt_done5",
+            "type": "checkout.session.completed",
+            "created": int(time.time()),
+            "data": {"object": {"id": "cs_old_2", "subscription": "sub_S5"}},
+        }
+        assert _stripe(c, done).json() == {"status": "applied"}
+        assert _stripe(c, body).json() == {"status": "applied"}  # the provider's retry
+        session.expire_all()
+        linked = session.scalar(
+            select(Subscription).where(Subscription.provider_subscription_id == "sub_S5")
+        )
+        assert linked.provider_checkout_id == "cs_old_2" and linked.status == "active"
+
+    def test_4_unmatched_event_is_not_stored_and_retry_applies(self, env) -> None:
+        c, session, _, _ = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
+        body = _rzp_event("subscription.activated", "sub_later", "active")
+        resp = _rzp(c, body, event_id="evt_retry")
+        assert resp.status_code == 409
+        assert session.scalar(select(func.count(BillingEvent.id))) == 0
+        tenant = _tenant(session, 101)
+        session.add(
+            Subscription(
+                tenant_id=tenant.id,
+                provider="razorpay",
+                plan_code="team",
+                currency="INR",
+                provider_subscription_id="sub_later",
+            )
+        )
+        session.commit()
+        assert _rzp(c, body, event_id="evt_retry").json() == {"status": "applied"}
+        # an event about no subscription at all is acknowledged and stored
+        other = {"entity": "event", "event": "payment.captured", "created_at": int(time.time())}
+        assert _rzp(c, other).json() == {"status": "ignored"}
+
+    def test_5_checkout_reused_and_a_second_paid_subscription_is_cancelled(self, env) -> None:
+        c, session, _, api = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
+        tenant = _tenant(session, 101)
+        h = _key(session, "alice")
+        path = f"/api/v1/teams/{tenant.id}/billing/checkout"
+        first = c.post(path, json={"currency": "INR", "seats": 2}, headers=h).json()
+        calls = len(api.calls)
+        again = c.post(path, json={"currency": "INR", "seats": 2}, headers=h).json()
+        assert again["url"] == first["url"] and len(api.calls) == calls  # no second link
+        assert c.post(path, json={"currency": "INR", "seats": 3}, headers=h).status_code == 409
+        # an older open checkout (past the reuse hour) gets paid as well
+        session.add(
+            Subscription(
+                tenant_id=tenant.id,
+                provider="razorpay",
+                plan_code="team",
+                currency="INR",
+                provider_subscription_id="sub_older",
+                created_at=utcnow_naive() - timedelta(hours=3),
+            )
+        )
+        session.commit()
+        _rzp(c, _rzp_event("subscription.activated", "sub_older", "active"))
+        _rzp(c, _rzp_event("subscription.activated", "sub_rzp1", "active", qty=2))
+        method, url, body = api.calls[-1]
+        newest = max(session.scalars(select(Subscription)), key=lambda r: r.created_at)
+        assert newest.provider_subscription_id == "sub_rzp1"  # the later checkout goes
+        assert url.endswith("/subscriptions/sub_rzp1/cancel")
+        assert json.loads(body) == {"cancel_at_cycle_end": 0}  # at once, no renewal
+        flag = session.scalar(
+            select(AuditEvent).where(AuditEvent.action == "billing_duplicate_subscription")
+        )
+        assert flag.payload["cancelled_at_provider"] is True
+        assert flag.payload["refund_needed"] is True
+
+    def test_6_subscription_rows_are_read_with_a_row_lock(self, env, monkeypatch) -> None:
+        c, session, _, _ = env
+        tenant, sub = TestWebhooks()._sub(c, session)
+        from ido.billing import service
+        from ido.billing.providers import ProviderEvent
+
+        seen: list = []
+        real = session.scalar
+
+        def spy(stmt, *a, **k):
+            seen.append(stmt)
+            return real(stmt, *a, **k)
+
+        monkeypatch.setattr(session, "scalar", spy)
+        event = ProviderEvent(
+            event_id="e", event_type="x", created_at=None, subscription_id="sub_rzp1"
+        )
+        assert service._find_subscription(session, "razorpay", event).id == sub.id
+        assert seen and all(getattr(s, "_for_update_arg", None) is not None for s in seen)
+
+    def test_7_failed_first_payment_gives_no_grace(self, env) -> None:
+        c, session, _, _ = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
+        tenant = _tenant(session, 101)
+        c.post(
+            f"/api/v1/teams/{tenant.id}/billing/checkout",
+            json={"currency": "INR", "seats": 5},
+            headers=_key(session, "alice"),
+        )
+        _rzp(c, _rzp_event("subscription.pending", "sub_rzp1", "pending", qty=5))
+        session.expire_all()
+        from ido.billing.plans import effective_plan
+
+        assert session.scalar(select(Subscription)).status == "pending"
+        assert effective_plan(session, tenant).plan.code == "free"
+
+    @pytest.mark.parametrize(("calls", "counted"), [(0, 0), (1, 1)])
+    def test_8_review_counted_only_when_a_model_was_called(
+        self, env, monkeypatch, calls: int, counted: int
+    ) -> None:
+        c, session, _, _ = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
+        pr = _pr(session, "acme/api")
+        monkeypatch.setattr(
+            "ido.review.jobs.build_github_client", lambda s, r: FakeGitHubClient(pull={}, files=[])
+        )
+        _fake_pipeline(monkeypatch, model_calls=calls)
+        from ido.review.jobs import run_review_job
+
+        job = _job(session, pr)
+        run_review_job(str(job.id))
+        session.expire_all()
+        assert session.get(ReviewJob, job.id).status == JobStatus.succeeded.value
+        assert session.scalar(select(func.count(PlanUsage.id))) == counted

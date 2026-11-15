@@ -131,12 +131,6 @@ def run_review_job(job_id: str) -> None:
             raise RuntimeError(f"job {job_id} points at missing PR/repo rows")
 
         github = build_github_client(session, repo)
-
-        # Self-serve plan limit (ido.billing.plans): over it, no review and no charge;
-        # one clear PR comment per month and a dashboard banner instead.
-        if _plan_refused(session, github, job, pr, repo):
-            return
-
         repo_config = load_repo_config_github(github, repo.full_name)
         if repo_config.issues:
             audit(
@@ -159,6 +153,12 @@ def run_review_job(job_id: str) -> None:
             router = ModelRouter.single(NoLLM())
         else:
             router = budget_router(build_router(), guard)
+
+        # Self-serve plan limit (ido.billing.plans), checked once the repository config
+        # and the model routing are known: over it, no review and no charge; one clear PR
+        # comment per month and a dashboard banner instead.
+        if _plan_refused(session, github, job, pr, repo):
+            return
         result = run_pipeline(
             session,
             job=job,
@@ -171,6 +171,7 @@ def run_review_job(job_id: str) -> None:
             budget=guard,
         )
         guard.flush(session)
+        _release_if_no_model_call(session, job, guard)
         _observe_outcomes(session, github, job, pr, repo)
         job.status = JobStatus.succeeded.value
         job.finished_at = utcnow()
@@ -194,6 +195,8 @@ def run_review_job(job_id: str) -> None:
         # Misconfiguration (no API key, no model) cannot succeed on retry:
         # mark the job dead at once instead of burning 3 retries.
         session.rollback()
+        if guard is not None:
+            _release_if_no_model_call(session, uuid.UUID(job_id), guard)
         job = session.get(ReviewJob, uuid.UUID(job_id))
         if job is not None:
             job.status = JobStatus.dead.value
@@ -214,6 +217,7 @@ def run_review_job(job_id: str) -> None:
         session.rollback()
         if guard is not None:
             guard.flush(session)  # money spent before the failure still counts
+            _release_if_no_model_call(session, uuid.UUID(job_id), guard)
         job = session.get(ReviewJob, uuid.UUID(job_id))
         if job is not None:
             job.status = JobStatus.failed.value
@@ -232,6 +236,20 @@ def run_review_job(job_id: str) -> None:
         raise
     finally:
         session.close()
+
+
+def _release_if_no_model_call(
+    session: Session, job: ReviewJob | uuid.UUID, guard: BudgetGuard
+) -> None:
+    """A review that made no model call (static-only, caps reached, repo disabled, a
+    failure before the first call) does not use the team's plan allowance."""
+    if guard.calls:
+        return
+    from ido.billing.plans import release_review
+
+    job_id = job.id if isinstance(job, ReviewJob) else job
+    if release_review(session, job_id):
+        session.commit()
 
 
 def _plan_refused(

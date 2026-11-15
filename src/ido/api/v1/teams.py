@@ -655,4 +655,8 @@ async def billing_webhook(
         session, provider_name, event, hashlib.sha256(raw).hexdigest(), providers
     )
     session.commit()
+    if result == "unknown_subscription":
+        # not stored: the provider retries (e.g. Stripe sends subscription events before
+        # checkout.session.completed links the checkout)
+        return JSONResponse(status_code=409, content={"status": result})
     return JSONResponse(status_code=200, content={"status": result})

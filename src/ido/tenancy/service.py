@@ -116,24 +116,26 @@ def on_installation_created(
     existing = tenant_for_installation(session, installation.id)
     if existing is not None:
         return {"tenant_id": existing.id, "created": False}
+    account = (payload.get("installation") or {}).get("account") or {}
+    account_id = account.get("id") if isinstance(account.get("id"), int) else None
     sender = payload.get("sender") or {}
-    sender_id, sender_login = sender.get("id"), sender.get("login")
+    sender_id = sender.get("id")
+    previous = (
+        session.scalar(select(Tenant).where(Tenant.github_account_id == account_id))
+        if account_id is not None
+        else None
+    )
+    if previous is not None:
+        return _reattach(session, previous, installation, sender_id, sender)
     tenant = Tenant(
         installation_id=installation.id,
         name=installation.account_login,
+        github_account_id=account_id,
         created_by_github_id=sender_id if isinstance(sender_id, int) else None,
     )
     session.add(tenant)
     session.flush()
-    admin: User | None = None
-    if (
-        isinstance(sender_id, int)
-        and sender_id > 0
-        and isinstance(sender_login, str)
-        and sender_login
-        and sender.get("type", "User") == "User"
-    ):
-        admin = _user_for_github_account(session, sender_login, sender_id)
+    admin = _installer(session, sender)
     if admin is not None:
         session.add(TenantMember(tenant_id=tenant.id, user_id=admin.id, role=TenantRole.admin))
         session.flush()
@@ -152,6 +154,52 @@ def on_installation_created(
         },
     )
     return {"tenant_id": tenant.id, "created": True, "admin": admin is not None}
+
+
+def _installer(session: Session, sender: dict) -> User | None:
+    sender_id, sender_login = sender.get("id"), sender.get("login")
+    if (
+        isinstance(sender_id, int)
+        and sender_id > 0
+        and isinstance(sender_login, str)
+        and sender_login
+        and sender.get("type", "User") == "User"
+    ):
+        return _user_for_github_account(session, sender_login, sender_id)
+    return None
+
+
+def _reattach(
+    session: Session,
+    tenant: Tenant,
+    installation: Installation,
+    sender_id: Any,
+    sender: dict,
+) -> dict[str, Any]:
+    """The same GitHub account installed the App again (a new installation id): the
+    team comes back with its members, this month's usage and its subscription."""
+    old_installation = tenant.installation_id
+    tenant.installation_id = installation.id
+    tenant.status = "active"
+    tenant.name = installation.account_login
+    admin = _installer(session, sender)
+    if admin is not None and membership(session, tenant.id, admin.id) is None:
+        # installing on an account needs owner rights on it, so the installer is an admin
+        session.add(TenantMember(tenant_id=tenant.id, user_id=admin.id, role=TenantRole.admin))
+    session.flush()
+    audit(
+        session,
+        actor=ACTOR,
+        action="tenant_reattached",
+        entity_type="tenant",
+        entity_id=tenant.id,
+        payload={
+            "github_installation_id": installation.installation_id,
+            "previous_installation_row": old_installation,
+            "installer_github_id": sender_id if isinstance(sender_id, int) else None,
+        },
+    )
+    return {"tenant_id": tenant.id, "created": False, "reattached": True}
 
 
 def on_installation_removed(session: Session, installation: Installation) -> Tenant | None:

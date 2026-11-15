@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ido.audit.service import audit
-from ido.billing.plans import TEAM, get_plan
+from ido.billing.plans import TEAM, _lock_tenant, get_plan
 from ido.billing.providers import (
     BillingProvider,
     ProviderError,
@@ -30,6 +31,7 @@ logger = logging.getLogger("ido.billing")
 
 PROVIDER_FOR_CURRENCY = {"INR": "razorpay", "USD": "stripe"}
 _LIVE_STATUSES = (SubscriptionStatus.active.value, SubscriptionStatus.past_due.value)
+CHECKOUT_REUSE = timedelta(hours=1)
 
 
 class BillingError(Exception):
@@ -96,6 +98,27 @@ def create_checkout(
         )
     provider = _provider(providers, name)
     plan = get_plan(session, TEAM)
+    _lock_tenant(session, tenant.id)  # two admins / a double click: one at a time
+    recent = session.scalar(
+        select(Subscription)
+        .where(
+            Subscription.tenant_id == tenant.id,
+            Subscription.status == SubscriptionStatus.pending.value,
+            Subscription.created_at > utcnow_naive() - CHECKOUT_REUSE,
+        )
+        .order_by(Subscription.id.desc())
+        .limit(1)
+    )
+    if recent is not None:
+        if recent.provider == name and recent.seats == seats and recent.checkout_url:
+            # the same checkout again: hand back the open one, never a second payable link
+            return CheckoutOut(url=recent.checkout_url, provider=name, subscription_row=recent.id)
+        raise BillingError(
+            f"A checkout for {recent.seats} seat(s) in {recent.currency} was started less than "
+            "an hour ago. Finish or close it; a different one can be started after an hour.",
+            status=409,
+            code="CONFLICT",
+        )
     try:
         result = provider.create_checkout(tenant_id=tenant.id, seats=seats)
     except ProviderError as exc:
@@ -114,6 +137,8 @@ def create_checkout(
         currency=provider.currency,
         provider_subscription_id=result.subscription_id,
         provider_checkout_id=result.checkout_id,
+        checkout_url=result.url,
+        created_at=utcnow_naive(),
     )
     session.add(sub)
     session.flush()
@@ -237,39 +262,51 @@ def cancel_for_removed_tenant(
 def _find_subscription(
     session: Session, provider: str, event: ProviderEvent
 ) -> Subscription | None:
+    """The subscription row an event is about, LOCKED (Postgres row lock) so two events
+    of the same subscription are applied one after the other, never interleaved."""
     if event.subscription_id:
         sub = session.scalar(
-            select(Subscription).where(
+            select(Subscription)
+            .where(
                 Subscription.provider == provider,
                 Subscription.provider_subscription_id == event.subscription_id,
             )
+            .with_for_update()
         )
         if sub is not None:
             return sub
     if event.checkout_id:
         sub = session.scalar(
-            select(Subscription).where(
+            select(Subscription)
+            .where(
                 Subscription.provider == provider,
                 Subscription.provider_checkout_id == event.checkout_id,
             )
+            .with_for_update()
         )
         if sub is not None:
             return sub
     if event.tenant_hint is not None and event.subscription_id:
         # Stripe may send the subscription's own events before checkout.session.completed.
-        # The hint is metadata Ido itself set at checkout, inside a signed event, and it
-        # only links a checkout THIS tenant started that has no subscription yet.
-        return session.scalar(
-            select(Subscription)
-            .where(
-                Subscription.provider == provider,
-                Subscription.tenant_id == event.tenant_hint,
-                Subscription.status == SubscriptionStatus.pending.value,
-                Subscription.provider_subscription_id.is_(None),
+        # The hint is metadata Ido itself set at checkout, inside a signed event. It links
+        # only when exactly ONE open checkout of that team has no subscription yet;
+        # otherwise the event is answered 409 and Stripe retries it after
+        # checkout.session.completed has linked the right row by its checkout id.
+        rows = list(
+            session.scalars(
+                select(Subscription)
+                .where(
+                    Subscription.provider == provider,
+                    Subscription.tenant_id == event.tenant_hint,
+                    Subscription.status == SubscriptionStatus.pending.value,
+                    Subscription.provider_subscription_id.is_(None),
+                )
+                .limit(2)
+                .with_for_update()
             )
-            .order_by(Subscription.id.desc())
-            .limit(1)
         )
+        if len(rows) == 1:
+            return rows[0]
     return None
 
 
@@ -280,8 +317,27 @@ def apply_event(
     payload_sha256: str,
     providers: dict[str, BillingProvider] | None = None,
 ) -> str:
-    """Apply one verified provider event exactly once. Caller commits. Returns the outcome."""
+    """Apply one verified provider event exactly once. Caller commits.
+
+    Outcomes: applied | stale | duplicate | ignored (about no subscription at all, stored)
+    | unknown_subscription (about a subscription or checkout Ido cannot match yet: NOT
+    stored, answered 409 so the provider retries it).
+    """
     now = utcnow_naive()
+    seen = session.scalar(
+        select(BillingEvent.id).where(
+            BillingEvent.provider == provider,
+            or_(
+                BillingEvent.event_id == event.event_id,
+                BillingEvent.payload_sha256 == payload_sha256,
+            ),
+        )
+    )
+    if seen is not None:
+        return "duplicate"
+    sub = _find_subscription(session, provider, event)
+    if sub is None and (event.subscription_id or event.checkout_id):
+        return "unknown_subscription"
     record = BillingEvent(
         provider=provider,
         event_id=event.event_id,
@@ -296,38 +352,29 @@ def apply_event(
             session.flush()
     except IntegrityError:
         return "duplicate"
-
-    result = _apply(session, provider, event, now)
+    if sub is None:
+        record.result = "ignored"
+        session.flush()
+        return "ignored"
+    result = _apply(session, provider, sub, event, now, providers)
     record.result = result
     session.flush()
     if result == "applied":
-        _stop_if_team_removed(session, provider, event, providers)
+        tenant = session.get(Tenant, sub.tenant_id)
+        if tenant is not None and tenant.status == "removed" and sub.status in _LIVE_STATUSES:
+            # a checkout link opened before the uninstall and paid afterwards
+            cancel_for_removed_tenant(session, tenant, providers)
     return result
 
 
-def _stop_if_team_removed(
+def _apply(
     session: Session,
     provider: str,
+    sub: Subscription,
     event: ProviderEvent,
+    now: datetime,
     providers: dict[str, BillingProvider] | None,
-) -> None:
-    """A checkout link opened before the App was uninstalled and paid afterwards: cancel
-    the renewal at once so a removed team is never billed again (audited)."""
-    sub = _find_subscription(session, provider, event)
-    tenant = session.get(Tenant, sub.tenant_id) if sub is not None else None
-    if (
-        sub is not None
-        and tenant is not None
-        and tenant.status == "removed"
-        and sub.status in _LIVE_STATUSES
-    ):
-        cancel_for_removed_tenant(session, tenant, providers)
-
-
-def _apply(session: Session, provider: str, event: ProviderEvent, now) -> str:  # noqa: ANN001
-    sub = _find_subscription(session, provider, event)
-    if sub is None:
-        return "unknown_subscription"
+) -> str:
     if event.subscription_id and not sub.provider_subscription_id:
         sub.provider_subscription_id = event.subscription_id
     if event.customer_id and not sub.provider_customer_id:
@@ -349,8 +396,10 @@ def _apply(session: Session, provider: str, event: ProviderEvent, now) -> str:  
         if before == SubscriptionStatus.cancelled.value and new != before:
             new = None  # cancelled is final at both providers
         elif new == SubscriptionStatus.past_due.value:
-            if before != SubscriptionStatus.past_due.value:
+            if before == SubscriptionStatus.active.value:
                 sub.past_due_since = now
+            elif before != SubscriptionStatus.past_due.value:
+                new = None  # never paid: a failed first payment is no grace on Team
         else:
             sub.past_due_since = None
     if new is not None:
@@ -378,25 +427,51 @@ def _apply(session: Session, provider: str, event: ProviderEvent, now) -> str:  
                 "seats": sub.seats,
             },
         )
-        if sub.status in _LIVE_STATUSES:
-            other = session.scalar(
-                select(Subscription.id).where(
-                    Subscription.tenant_id == sub.tenant_id,
-                    Subscription.id != sub.id,
-                    Subscription.status.in_(_LIVE_STATUSES),
-                )
-            )
-            if other is not None:
-                # two checkouts both paid: never silently keep charging twice
-                audit(
-                    session,
-                    actor=f"billing:{provider}",
-                    action="billing_duplicate_subscription",
-                    entity_type="tenant",
-                    entity_id=sub.tenant_id,
-                    payload={"subscription_rows": [other, sub.id]},
-                )
+        if sub.status in _LIVE_STATUSES and before not in _LIVE_STATUSES:
+            _cancel_duplicate(session, sub, providers)
     return "applied"
+
+
+def _cancel_duplicate(
+    session: Session, sub: Subscription, providers: dict[str, BillingProvider] | None
+) -> None:
+    """Two checkouts of one team both paid: keep the older subscription, cancel the
+    newer one at the provider at once (no renewal), and flag it for a refund."""
+    other = session.scalar(
+        select(Subscription).where(
+            Subscription.tenant_id == sub.tenant_id,
+            Subscription.id != sub.id,
+            Subscription.status.in_(_LIVE_STATUSES),
+        )
+    )
+    if other is None:
+        return
+    newer = sub if (sub.created_at, sub.id) > (other.created_at, other.id) else other
+    ok = False
+    try:
+        providers = providers if providers is not None else build_providers()
+    except Exception:  # noqa: BLE001 - flagging must still happen
+        providers = {}
+    provider = providers.get(newer.provider)
+    if provider is not None and newer.provider_subscription_id:
+        try:
+            provider.cancel(newer.provider_subscription_id, immediately=True)
+            ok = True
+        except ProviderError as exc:
+            logger.warning("duplicate cancel failed for tenant %s: %s", sub.tenant_id, exc)
+    audit(
+        session,
+        actor=f"billing:{newer.provider}",
+        action="billing_duplicate_subscription",
+        entity_type="tenant",
+        entity_id=sub.tenant_id,
+        payload={
+            "kept_row": other.id if newer is sub else sub.id,
+            "cancelled_row": newer.id,
+            "cancelled_at_provider": ok,
+            "refund_needed": True,
+        },
+    )
 
 
 def duplicate_subscriptions(session: Session, tenant_id: int) -> bool:

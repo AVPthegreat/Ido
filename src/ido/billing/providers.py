@@ -87,7 +87,7 @@ class BillingProvider(Protocol):
 
     def update_seats(self, subscription_id: str, item_id: str | None, seats: int) -> None: ...
 
-    def cancel(self, subscription_id: str) -> None: ...
+    def cancel(self, subscription_id: str, *, immediately: bool = False) -> None: ...
 
     def verify_and_parse(
         self, raw: bytes, headers: Mapping[str, str], now: datetime
@@ -199,8 +199,12 @@ class RazorpayProvider:
             {"quantity": seats, "schedule_change_at": "cycle_end"},
         )
 
-    def cancel(self, subscription_id: str) -> None:
-        self._call("POST", f"/subscriptions/{subscription_id}/cancel", {"cancel_at_cycle_end": 1})
+    def cancel(self, subscription_id: str, *, immediately: bool = False) -> None:
+        self._call(
+            "POST",
+            f"/subscriptions/{subscription_id}/cancel",
+            {"cancel_at_cycle_end": 0 if immediately else 1},
+        )
 
     def verify_and_parse(
         self, raw: bytes, headers: Mapping[str, str], now: datetime
@@ -262,11 +266,12 @@ class StripeProvider:
         self.live = live
         self._http = http or httpx.Client(timeout=15.0)
 
-    def _call(self, path: str, form: dict[str, str]) -> dict:
+    def _call(self, path: str, form: dict[str, str], method: str = "POST") -> dict:
         try:
-            resp = self._http.post(
+            resp = self._http.request(
+                method,
                 f"{STRIPE_API}{path}",
-                data=form,
+                data=form or None,
                 headers={"Authorization": f"Bearer {self._secret}"},
             )
         except httpx.HTTPError as exc:
@@ -311,8 +316,11 @@ class StripeProvider:
             },
         )
 
-    def cancel(self, subscription_id: str) -> None:
-        self._call(f"/subscriptions/{subscription_id}", {"cancel_at_period_end": "true"})
+    def cancel(self, subscription_id: str, *, immediately: bool = False) -> None:
+        if immediately:
+            self._call(f"/subscriptions/{subscription_id}", {}, method="DELETE")
+        else:
+            self._call(f"/subscriptions/{subscription_id}", {"cancel_at_period_end": "true"})
 
     def verify_and_parse(
         self, raw: bytes, headers: Mapping[str, str], now: datetime

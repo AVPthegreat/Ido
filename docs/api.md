@@ -64,7 +64,7 @@ Self-serve teams ([billing.md](billing.md)). A team is visible only to its membe
 | POST | `/api/v1/webhooks/billing/razorpay` | Razorpay webhook (`X-Razorpay-Signature`, `X-Razorpay-Event-Id`); 401 bad signature, 400 stale/invalid, 404 when Razorpay is off |
 | POST | `/api/v1/webhooks/billing/stripe` | Stripe webhook (`Stripe-Signature`, 5-minute tolerance); same answers |
 
-Webhook answers: `200 {"status": "applied" | "duplicate" | "stale" | "unknown_subscription"}`.
+Webhook answers: `200 {"status": "applied" | "duplicate" | "stale" | "ignored"}`; `409 {"status": "unknown_subscription"}` (not stored; the provider retries).
 
 ## `/api/v1` (the spec's versioned API; API key + role)
 

@@ -54,12 +54,16 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer, primary_key=True),
         sa.Column("installation_id", sa.Integer, sa.ForeignKey("installations.id"), nullable=False),
         sa.Column("name", sa.Text, nullable=False),
+        sa.Column("github_account_id", sa.BigInteger, nullable=True),
         sa.Column("status", sa.Text, nullable=False, server_default="active"),
         sa.Column("created_by_github_id", sa.BigInteger, nullable=True),
         sa.Column("covered_repository_ids", JSONVariant, nullable=True),
         sa.Column("created_at", sa.DateTime, nullable=False, server_default=sa.func.now()),
     )
     op.create_index("ix_tenants_installation_id", "tenants", ["installation_id"], unique=True)
+    op.create_index(
+        "ix_tenants_github_account_id", "tenants", ["github_account_id"], unique=True
+    )
 
     op.create_table(
         "tenant_members",
@@ -132,6 +136,7 @@ def upgrade() -> None:
         sa.Column("provider_checkout_id", sa.Text, nullable=True),
         sa.Column("provider_customer_id", sa.Text, nullable=True),
         sa.Column("provider_item_id", sa.Text, nullable=True),
+        sa.Column("checkout_url", sa.Text, nullable=True),
         sa.Column("current_period_end", sa.DateTime, nullable=True),
         sa.Column("past_due_since", sa.DateTime, nullable=True),
         sa.Column("cancel_at_period_end", sa.Boolean, nullable=False, server_default=sa.false()),
@@ -196,5 +201,6 @@ def downgrade() -> None:
     op.drop_index("ix_tenant_members_user_id", table_name="tenant_members")
     op.drop_index("ix_tenant_members_tenant_id", table_name="tenant_members")
     op.drop_table("tenant_members")
+    op.drop_index("ix_tenants_github_account_id", table_name="tenants")
     op.drop_index("ix_tenants_installation_id", table_name="tenants")
     op.drop_table("tenants")

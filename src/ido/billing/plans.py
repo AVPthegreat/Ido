@@ -227,20 +227,16 @@ def reserve_review(
     covered = covered_repository_ids(session, tenant, eff.max_repositories)
     reset_day = next_period_start(now)
     resets = f"{reset_day.day} {reset_day:%B %Y}"
+    # PR comments are public on public repositories: they never name the team, the
+    # plan or other repositories (private names). The dashboard shows the details.
     if covered is not None and repository.id not in covered:
-        names = sorted(
-            session.scalars(select(Repository.full_name).where(Repository.id.in_(covered)))
-        )
         return PlanDecision(
             allowed=False,
             reason="repository_not_covered",
             message=(
-                f"Ido did not review this pull request: the {eff.plan.name} plan of "
-                f"{tenant.name} covers {eff.max_repositories} "
-                f"repositor{'y' if eff.max_repositories == 1 else 'ies'}"
-                f"{' (' + ', '.join(names) + ')' if names else ''}, and this one is not "
-                "included. Nothing was charged. A team admin can choose the covered "
-                "repository or upgrade to the Team plan in the Ido dashboard."
+                "Ido did not review this pull request: this repository is not covered by "
+                "its team's current Ido plan. Nothing was charged. A team admin can see the "
+                "details and change this in the Ido dashboard."
             ),
             tenant=tenant,
             period=period,
@@ -251,10 +247,9 @@ def reserve_review(
             allowed=False,
             reason="review_limit",
             message=(
-                f"Ido paused reviews for {tenant.name}: the {eff.plan.name} plan's "
-                f"{eff.review_limit} reviews for this month are used. Reviews resume on "
-                f"{resets} (UTC). Nothing was charged and nothing will be without a team "
-                "admin choosing a plan in the Ido dashboard."
+                "Ido paused reviews for this repository: its team's monthly review limit "
+                f"is used. Reviews resume on {resets} (UTC). Nothing was charged. A team "
+                "admin can see the details in the Ido dashboard."
             ),
             tenant=tenant,
             period=period,
@@ -270,6 +265,16 @@ def reserve_review(
     )
     session.flush()
     return PlanDecision(allowed=True, tenant=tenant, period=period)
+
+
+def release_review(session: Session, job_id: uuid.UUID) -> bool:
+    """Give a counted review back (the job made no model call). Caller commits."""
+    row = session.scalar(select(PlanUsage).where(PlanUsage.review_job_id == job_id))
+    if row is None:
+        return False
+    session.delete(row)
+    session.flush()
+    return True
 
 
 def check_extra_llm_work(session: Session, repository: Repository) -> PlanDecision:
