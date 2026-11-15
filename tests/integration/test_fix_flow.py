@@ -304,6 +304,46 @@ class TestFixFlow:
         # explanatory comment posted
         assert any(c["op"] == "post_issue_comment" for c in gh.calls)
 
+    def test_second_approval_at_same_head_gets_its_own_branch(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # the branch name is finding + head sha; a second fix of the same finding
+        # at the same head used to fail create_ref with a 422 and error the approve
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        from ido.fixes.service import handle_fix_command
+
+        branches = []
+        for _ in range(2):
+            handle_fix_command(
+                db_session,
+                gh,
+                command=IdoCommand(name="fix", target=finding.external_key),
+                repository=repo,
+                pr=pr,
+                commenter="test-author",
+            )
+            fix = db_session.scalar(
+                select(FixRequest).where(FixRequest.status == FixStatus.preview_pending.value)
+            )
+            _run_worker(db_session, monkeypatch, fix.id, gh)
+            db_session.expire_all()
+            fix = db_session.get(FixRequest, fix.id)
+            outcome = handle_fix_command(
+                db_session,
+                gh,
+                command=IdoCommand(name="approve", target=fix.external_key),
+                repository=repo,
+                pr=pr,
+                commenter="writer-user",
+            )
+            assert outcome["status"] == "applied", (outcome, fix.status, fix.error)
+            branches.append(outcome["branch"])
+        assert branches[0] != branches[1]
+        assert branches[1].startswith(branches[0] + "-FX-")
+        pulls = [c["head"] for c in gh.calls if c["op"] == "create_pull"]
+        assert pulls == branches
+
     def test_model_declines_posts_no_fix_comment_without_crash(
         self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
     ) -> None:

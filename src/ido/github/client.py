@@ -152,6 +152,11 @@ class GitHubClient:
     def get_commit(self, repo_full_name: str, sha: str) -> dict:
         return self._request_json("GET", f"/repos/{repo_full_name}/git/commits/{sha}")
 
+    def get_tree(self, repo_full_name: str, tree_sha: str) -> list[dict]:
+        """One tree level: entries with path, mode, type, sha (fix pushes keep file modes)."""
+        data = self._request_json("GET", f"/repos/{repo_full_name}/git/trees/{tree_sha}")
+        return list(data.get("tree", []))
+
     def create_blob(self, repo_full_name: str, content: str) -> str:
         data = self._request_json(
             "POST",

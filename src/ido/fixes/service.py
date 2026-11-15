@@ -431,18 +431,33 @@ def _handle_fix_decision(
 
     from ido.fixes.push import push_patch_branch
 
-    commit_sha = push_patch_branch(
-        github,
-        repo_full_name=repo_full_name,
-        head_sha=fix.base_sha,
-        branch=branch,
-        path=finding.file_path,
-        new_content=new_content,
-        message=(
-            f"Ido fix for {finding.external_key}: {finding.title}\n\n"
-            f"Requested by @{fix.requested_by_login} (preview {fix.external_key})."
-        ),
-    )
+    try:
+        commit_sha, branch = push_patch_branch(
+            github,
+            repo_full_name=repo_full_name,
+            head_sha=fix.base_sha,
+            branch=branch,
+            path=finding.file_path,
+            new_content=new_content,
+            message=(
+                f"Ido fix for {finding.external_key}: {finding.title}\n\n"
+                f"Requested by @{fix.requested_by_login} (preview {fix.external_key})."
+            ),
+            fallback_suffix=fix.external_key,
+        )
+    except IdoError as exc:  # not a regular file at the base: nothing was pushed
+        fix.status = FixStatus.failed.value
+        fix.error = f"fix not pushed: {exc}"[:500]
+        audit(
+            session,
+            actor=ACTOR,
+            action="fix_apply_failed",
+            entity_type="fix_request",
+            entity_id=fix.id,
+            payload={"error": fix.error},
+        )
+        session.commit()
+        return {"status": "failed", "reason": fix.error}
     pull = github.create_pull(
         repo_full_name,
         title=f"Ido fix: {finding.title} ({finding.external_key})",
