@@ -438,7 +438,7 @@ def github_callback(
 class ExchangeIn(ApiModel):
     code: str = Field(min_length=10, max_length=200)
     # the random value whose S256 the dashboard sent to /start (kept in sessionStorage)
-    verifier: str = Field(min_length=43, max_length=128)
+    verifier: str = Field(min_length=43, max_length=128, pattern=r"^[A-Za-z0-9_-]{43,128}$")
 
 
 class ExchangeOut(ApiModel):

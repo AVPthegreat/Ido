@@ -402,6 +402,17 @@ class TestFlow:
         assert "another tab" in wrong.json()["error"]["message"]
         assert _exchange(c, code).status_code == 401  # burnt
 
+    def test_non_ascii_verifier_is_a_clean_validation_error(self, oauth_env) -> None:
+        c, s, gh = oauth_env
+        _user(s, "alice")
+        _, loc, state = _start(c)
+        _, q = _fragment(_callback(c, code=gh.approve(loc), state=state))
+        for bad in ("é" * 43, "a" * 42 + "!", "a b" * 20):
+            resp = _exchange(c, q["code"][0], verifier=bad)
+            assert resp.status_code == 400, resp.text
+            assert resp.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert _exchange(c, q["code"][0]).status_code == 200  # code not burnt by bad input
+
 
 class TestRolesAndSession:
     def test_viewer_cannot_resolve_after_oauth(self, oauth_env) -> None:
@@ -590,6 +601,24 @@ class TestCli:
         assert "(was 777)" in capsys.readouterr().out
         self._run(monkeypatch, "users", "list")
         assert "github:778" in capsys.readouterr().out
+
+    def test_keys_create_never_links_a_github_account(
+        self, db_session, capsys, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.api.v1 import github_link
+        from ido.db.models_human import User
+
+        def boom(login: str) -> int:
+            raise AssertionError("keys create must not look up GitHub")
+
+        monkeypatch.setattr(github_link, "lookup_github_account_id", boom)
+        self._run(monkeypatch, "users", "create", "erin", "--no-github")
+        self._run(monkeypatch, "keys", "create", "erin")
+        captured = capsys.readouterr()
+        assert "ido users bind-github erin" in captured.err
+        assert captured.out.strip().splitlines()[-1].startswith("ido_")
+        db_session.expire_all()
+        assert db_session.scalar(select(User.github_id)) is None
 
 
 class TestProxyTrust:

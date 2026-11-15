@@ -48,7 +48,6 @@ def register(sub: Any) -> None:
     kc.add_argument("--name", default="")
     kc.add_argument("--scopes", default=None, help="Comma-separated: read,resolve,admin")
     kc.add_argument("--days", type=int, default=None, help="Expire after N days")
-    _github_args(kc, allow_skip=True)
     kl = keys_sub.add_parser("list", help="List keys (prefixes only)")
     kl.add_argument("login", nargs="?", default=None)
     kr = keys_sub.add_parser("revoke", help="Revoke a key by prefix")
@@ -169,8 +168,15 @@ def _keys(session: Session, args: argparse.Namespace) -> None:
 
     if args.keys_action == "create":
         user = _find_user(session, args.login)
-        if not args.no_github:
-            _link(session, user, args.github_id, relink=False)
+        if user.github_id is None:
+            # Linking is deliberate (users create / bind-github), never a side effect of a key:
+            # a renamed login could by now belong to someone else.
+            print(
+                f"note: {user.github_username} has no linked GitHub account, so 'Sign in with "
+                f"GitHub' is off for them; link it with `ido users bind-github "
+                f"{user.github_username}`",
+                file=sys.stderr,
+            )
         scopes = [s.strip() for s in args.scopes.split(",")] if args.scopes else None
         try:
             key, token = create_api_key(
