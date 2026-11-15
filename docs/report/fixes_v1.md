@@ -70,18 +70,19 @@ the flow.
 
 ## Results
 
-**Not measured yet (no API key in the build environment).** To be filled from
-`python scripts/fix_bench_v1.py report --split heldout`.
+**Pending: not measured yet.** The build environment has no model key; how one is provided is the
+founder's decision. Once `IDO_LLM_API_KEY` is set, run exactly the commands in "How to run" below and
+fill this section from `python scripts/fix_bench_v1.py report --split heldout`.
 
 ## How to run (about $3.5, hard-capped)
 
 ```
-cd <ido checkout>
-export IDO_LLM_API_KEY=...           # never committed; the script reads it through ido settings
-python scripts/fix_bench_v1.py prepare --split tuning
-python scripts/fix_bench_v1.py run --split tuning --limit 10 --max-usd 0.4   # judge check: read these 10
-python scripts/fix_bench_v1.py run --split heldout --max-usd 3.4
-python scripts/fix_bench_v1.py report --split heldout
+cd <Ido checkout on branch ido/fixes-measured or main after merge>
+export IDO_LLM_API_KEY=...   # set by the key holder; never committed or printed
+uv run python scripts/fix_bench_v1.py prepare --split tuning
+uv run python scripts/fix_bench_v1.py run --split tuning --limit 10 --max-usd 0.4   # judge check: read these 10
+uv run python scripts/fix_bench_v1.py run --split heldout --max-usd 3.4
+uv run python scripts/fix_bench_v1.py report --split heldout
 ```
 
 Expected cost per case from the token sizes of real_v2 (reviewer calls on the same excerpts cost
@@ -110,9 +111,12 @@ review; the marketing matrix row "fix PR via /ido fix" should say "suggested fix
 - The judge is the same model family as the fix model; its rubric must be checked by a person reading 10
   tuning-split verdicts before the held-out numbers are quoted.
 
-## Not fixed here (noted)
+## Also fixed on the push side (with tests)
 
-- `push_patch_branch` always writes mode `100644`, so a fix to an executable script would drop its `+x`
-  bit; fixing it needs a tree-lookup method on the GitHub client (shared code).
-- Approving a second preview for the same finding at the same head sha reuses the branch name
-  `ido/fix/<finding>-<sha7>`; `create_ref` then fails with a 422 and the approve call errors.
+- **File mode kept.** `push_patch_branch` always wrote mode `100644`, so a fix to an executable script
+  dropped its `+x` bit. It now reads the file's mode from the base tree (`GitHubClient.get_tree`, one call
+  per directory level) and keeps it; a symlink, submodule or missing path is refused before anything is
+  written, and the approval is marked failed with "fix not pushed".
+- **Second approval at the same commit.** The branch name is `ido/fix/<finding>-<sha7>`, so approving a
+  second preview of the same finding at the same head failed `create_ref` with a 422 and the approve call
+  errored. On a 422 the branch is now created as `<name>-<FX key>`; an existing ref is never updated.
