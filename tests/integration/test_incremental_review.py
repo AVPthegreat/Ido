@@ -947,8 +947,9 @@ def test_requeue_with_redis_down_marks_the_job_failed(db_session, monkeypatch) -
     db_session.flush()
     from ido.audit.service import audit
 
-    audit(db_session, actor="t", action="job_deferred_to", entity_type="review_job",
-          entity_id=dead.id)
+    audit(
+        db_session, actor="t", action="job_deferred_to", entity_type="review_job", entity_id=dead.id
+    )
     db_session.commit()
 
     def down(job_id):
