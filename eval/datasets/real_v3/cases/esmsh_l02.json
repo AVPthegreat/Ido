@@ -1,0 +1,83 @@
+{
+ "case_id": "esmsh_l02",
+ "group": "security",
+ "split": "heldout",
+ "bug_type": "esm.sh: web.NewHandler allows arbitrary file read via encoded dot-segment path t",
+ "language": "go",
+ "size": "50-99",
+ "changed_lines": 85,
+ "provenance": "real-world: https://github.com/esm-dev/esm.sh/compare/e423d5629432...5ac4990f49a1 (2 upstream commits, forward) plus the fix https://github.com/esm-dev/esm.sh/commit/468b6b2a4b4dfec334cf6b33b01fcd4e5cd93bed (GHSA-g3c2-rjq2-c763, CVE-2026-102657) reversed; from real_v2 case esmsh_01; license MIT; excerpt",
+ "source": {
+  "repo": "esm-dev/esm.sh",
+  "license": "MIT",
+  "kind": "embedded-reversed-fix",
+  "range_base": "e423d5629432c88900b48dd1515038958093a100",
+  "head": "5ac4990f49a1c647c2ef1b30fe115afcb634c9b5",
+  "commits": 2,
+  "compare_url": "https://github.com/esm-dev/esm.sh/compare/e423d5629432c88900b48dd1515038958093a100...5ac4990f49a1c647c2ef1b30fe115afcb634c9b5",
+  "fix_commit_url": "https://github.com/esm-dev/esm.sh/commit/468b6b2a4b4dfec334cf6b33b01fcd4e5cd93bed",
+  "advisory": "GHSA-g3c2-rjq2-c763",
+  "cve": "CVE-2026-102657",
+  "bugfix_pr": null,
+  "from_real_v2": "esmsh_01"
+ },
+ "label_source": "ai",
+ "pr_title": "Update handler.go, env_debug.go, env_prod.go",
+ "pr_description": "",
+ "base_files": {
+  "web/handler.go": "// ... 38 unchanged lines omitted ...\n\tloaderCache      sync.Map\n\twatchDataMapLock sync.RWMutex\n\twatchData        map[*websocket.Conn]map[string]int64\n}\n\nfunc NewHandler(config Config) *Handler {\n\tif config.AppDir == \"\" {\n\t\tconfig.AppDir, _ = os.Getwd()\n\t}\n\ts := &Handler{config: &config}\n\ts.etagSuffix = \"\"\n\tif s.config.Dev {\n\t\ts.etagSuffix += \"-dev\"\n\t}\n\tgo func() {\n\t\terr := s.startLoaderWorker()\n\t\tif err != nil {\n\t\t\tfmt.Println(term.Red(\"Failed to start loader worker: \" + err.Error()))\n\t\t}\n\t}()\n\treturn s\n}\n\nfunc (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {\n\tpathname := r.URL.Path\n\tlocalPath := filepath.FromSlash(strings.TrimPrefix(pathname, \"/\"))\n\tif strings.IndexByte(localPath, 0) >= 0 || (localPath != \"\" && !filepath.IsLocal(localPath)) {\n\t\thttp.Error(w, \"Bad Request\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tswitch pathname {\n\tcase \"/@hmr\", \"/@refresh\", \"/@prefresh\", \"/@vdr\":\n\t\ts.ServeInternalJS(w, r, pathname[2:])\n\tcase \"/@hmr-ws\":\n\t\tif s.watchData == nil {\n\t\t\ts.watchData = make(map[*websocket.Conn]map[string]int64)\n\t\t\tgo s.watchFS()\n\t\t}\n\t\ts.ServeHmrWS(w, r)\n\tdefault:\n\t\tfilename := filepath.Join(s.config.AppDir, localPath)\n\t\tfi, err := os.Lstat(filename)\n\t\tif err == nil && fi.IsDir() {\n\t\t\tif pathname != \"/\" && !strings.HasSuffix(pathname, \"/\") {\n\t\t\t\thttp.Redirect(w, r, pathname+\"/\", http.StatusMovedPermanently)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tpathname = strings.TrimSuffix(pathname, \"/\") + \"/index.html\"\n\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\tfi, err = os.Lstat(filename)\n\t\t}\n\t\tif err != nil && os.IsNotExist(err) {\n\t\t\tif s.config.Fallback != \"\" {\n\t\t\t\tpathname = \"/\" + strings.TrimPrefix(s.config.Fallback, \"/\")\n\t\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\t\tfi, err = os.Lstat(filename)\n\t\t\t} else {\n\t\t\t\tpathname = \"/404.html\"\n\t\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\t\tfi, err = os.Lstat(filename)\n\t\t\t\tif err != nil && os.IsNotExist(err) {\n\t\t\t\t\tpathname = \"/index.html\"\n\t\t\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\t\t\tfi, err = os.Lstat(filename)\n\t\t\t\t}\n\t\t\t}\n// ... 945 unchanged lines omitted ...\n"
+ },
+ "head_files": {
+  "web/handler.go": "// ... 38 unchanged lines omitted ...\n\tloaderCache      sync.Map\n\twatchDataMapLock sync.RWMutex\n\twatchData        map[*websocket.Conn]map[string]int64\n}\n\nfunc NewHandler(config Config) *Handler {\n\tif config.AppDir == \"\" {\n\t\tconfig.AppDir, _ = os.Getwd()\n\t}\n\ts := &Handler{config: &config}\n\ts.etagSuffix = \"\"\n\tif s.config.Dev {\n\t\ts.etagSuffix += \"-dev\"\n\t}\n\tgo func() {\n\t\terr := s.startLoaderWorker()\n\t\tif err != nil {\n\t\t\tfmt.Println(term.Red(\"Failed to start loader worker: \" + err.Error()))\n\t\t}\n\t}()\n\treturn s\n}\n\nfunc (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {\n\tpathname := r.URL.Path\n\tswitch pathname {\n\tcase \"/@hmr\", \"/@refresh\", \"/@prefresh\", \"/@vdr\":\n\t\ts.ServeInternalJS(w, r, pathname[2:])\n\tcase \"/@hmr-ws\":\n\t\tif s.watchData == nil {\n\t\t\ts.watchData = make(map[*websocket.Conn]map[string]int64)\n\t\t\tgo s.watchFS()\n\t\t}\n\t\ts.ServeHmrWS(w, r)\n\tdefault:\n\t\tfilename := filepath.Join(s.config.AppDir, pathname)\n\t\tfi, err := os.Lstat(filename)\n\t\tif err == nil && fi.IsDir() {\n\t\t\tif pathname != \"/\" && !strings.HasSuffix(pathname, \"/\") {\n\t\t\t\thttp.Redirect(w, r, pathname+\"/\", http.StatusMovedPermanently)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tpathname = strings.TrimSuffix(pathname, \"/\") + \"/index.html\"\n\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\tfi, err = os.Lstat(filename)\n\t\t}\n\t\tif err != nil && os.IsNotExist(err) {\n\t\t\tif s.config.Fallback != \"\" {\n\t\t\t\tpathname = \"/\" + strings.TrimPrefix(s.config.Fallback, \"/\")\n\t\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\t\tfi, err = os.Lstat(filename)\n\t\t\t} else {\n\t\t\t\tpathname = \"/404.html\"\n\t\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\t\tfi, err = os.Lstat(filename)\n\t\t\t\tif err != nil && os.IsNotExist(err) {\n\t\t\t\t\tpathname = \"/index.html\"\n\t\t\t\t\tfilename = filepath.Join(s.config.AppDir, pathname)\n\t\t\t\t\tfi, err = os.Lstat(filename)\n\t\t\t\t}\n\t\t\t}\n// ... 945 unchanged lines omitted ...\n",
+  "server/env_debug.go": "//go:build debug\n\npackage server\n\nimport (\n\t\"net/http\"\n\t\"net/http/pprof\"\n\t\"os\"\n\t\"path\"\n\t\"strings\"\n\n\t\"github.com/ije/rex\"\n)\n\n// debug mode\nconst DEBUG = true\n\n// always \"DEV\" in debug mode\nconst VERSION = \"DEV\"\n\ntype MockEmbedFS struct{}\n\nfunc (fs MockEmbedFS) ReadFile(name string) ([]byte, error) {\n\tcwd, err := os.Getwd()\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn os.ReadFile(path.Join(cwd, \"server\", name))\n}\n\n// mock embed.FS reads files from the current working directory in DEBUG mode\nvar embedFS MockEmbedFS\n\n// pprof middleware\nfunc pprofRouter() rex.Handle {\n\treturn func(ctx *rex.Context) any {\n\t\tswitch ctx.R.URL.Path {\n\t\tcase \"/debug/pprof/cmdline\":\n\t\t\treturn http.HandlerFunc(pprof.Cmdline)\n\t\tcase \"/debug/pprof/profile\":\n\t\t\treturn http.HandlerFunc(pprof.Profile)\n\t\tcase \"/debug/pprof/symbol\":\n\t\t\treturn http.HandlerFunc(pprof.Symbol)\n\t\tcase \"/debug/pprof/trace\":\n\t\t\treturn http.HandlerFunc(pprof.Trace)\n\t\tdefault:\n\t\t\tif strings.HasPrefix(ctx.R.URL.Path, \"/debug/pprof/\") {\n\t\t\t\treturn http.HandlerFunc(pprof.Index)\n\t\t\t}\n\t\t\treturn rex.Next()\n\t\t}\n\t}\n}\n",
+  "server/env_prod.go": "//go:build !debug\n\npackage server\n\nimport (\n\t\"embed\"\n\n\t\"github.com/ije/rex\"\n)\n\n// production mode\nconst DEBUG = false\n\n//go:embed embed\nvar embedFS embed.FS\n\n// defined by `-ldflags`\nvar VERSION = \"PROD\"\n\n// pprof is disabled in production build\nfunc pprofRouter() rex.Handle {\n\treturn func(ctx *rex.Context) any {\n\t\treturn rex.Next()\n\t}\n}\n"
+ },
+ "files": [
+  {
+   "filename": "web/handler.go",
+   "status": "modified",
+   "additions": 1,
+   "deletions": 6,
+   "patch": "@@ -24,11 +24,6 @@\n \n func (s *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {\n \tpathname := r.URL.Path\n-\tlocalPath := filepath.FromSlash(strings.TrimPrefix(pathname, \"/\"))\n-\tif strings.IndexByte(localPath, 0) >= 0 || (localPath != \"\" && !filepath.IsLocal(localPath)) {\n-\t\thttp.Error(w, \"Bad Request\", http.StatusBadRequest)\n-\t\treturn\n-\t}\n \tswitch pathname {\n \tcase \"/@hmr\", \"/@refresh\", \"/@prefresh\", \"/@vdr\":\n \t\ts.ServeInternalJS(w, r, pathname[2:])\n@@ -39,7 +34,7 @@\n \t\t}\n \t\ts.ServeHmrWS(w, r)\n \tdefault:\n-\t\tfilename := filepath.Join(s.config.AppDir, localPath)\n+\t\tfilename := filepath.Join(s.config.AppDir, pathname)\n \t\tfi, err := os.Lstat(filename)\n \t\tif err == nil && fi.IsDir() {\n \t\t\tif pathname != \"/\" && !strings.HasSuffix(pathname, \"/\") {\n"
+  },
+  {
+   "filename": "server/env_debug.go",
+   "status": "added",
+   "additions": 53,
+   "deletions": 0,
+   "patch": "@@ -0,0 +1,53 @@\n+//go:build debug\n+\n+package server\n+\n+import (\n+\t\"net/http\"\n+\t\"net/http/pprof\"\n+\t\"os\"\n+\t\"path\"\n+\t\"strings\"\n+\n+\t\"github.com/ije/rex\"\n+)\n+\n+// debug mode\n+const DEBUG = true\n+\n+// always \"DEV\" in debug mode\n+const VERSION = \"DEV\"\n+\n+type MockEmbedFS struct{}\n+\n+func (fs MockEmbedFS) ReadFile(name string) ([]byte, error) {\n+\tcwd, err := os.Getwd()\n+\tif err != nil {\n+\t\treturn nil, err\n+\t}\n+\treturn os.ReadFile(path.Join(cwd, \"server\", name))\n+}\n+\n+// mock embed.FS reads files from the current working directory in DEBUG mode\n+var embedFS MockEmbedFS\n+\n+// pprof middleware\n+func pprofRouter() rex.Handle {\n+\treturn func(ctx *rex.Context) any {\n+\t\tswitch ctx.R.URL.Path {\n+\t\tcase \"/debug/pprof/cmdline\":\n+\t\t\treturn http.HandlerFunc(pprof.Cmdline)\n+\t\tcase \"/debug/pprof/profile\":\n+\t\t\treturn http.HandlerFunc(pprof.Profile)\n+\t\tcase \"/debug/pprof/symbol\":\n+\t\t\treturn http.HandlerFunc(pprof.Symbol)\n+\t\tcase \"/debug/pprof/trace\":\n+\t\t\treturn http.HandlerFunc(pprof.Trace)\n+\t\tdefault:\n+\t\t\tif strings.HasPrefix(ctx.R.URL.Path, \"/debug/pprof/\") {\n+\t\t\t\treturn http.HandlerFunc(pprof.Index)\n+\t\t\t}\n+\t\t\treturn rex.Next()\n+\t\t}\n+\t}\n+}\n"
+  },
+  {
+   "filename": "server/env_prod.go",
+   "status": "added",
+   "additions": 25,
+   "deletions": 0,
+   "patch": "@@ -0,0 +1,25 @@\n+//go:build !debug\n+\n+package server\n+\n+import (\n+\t\"embed\"\n+\n+\t\"github.com/ije/rex\"\n+)\n+\n+// production mode\n+const DEBUG = false\n+\n+//go:embed embed\n+var embedFS embed.FS\n+\n+// defined by `-ldflags`\n+var VERSION = \"PROD\"\n+\n+// pprof is disabled in production build\n+func pprofRouter() rex.Handle {\n+\treturn func(ctx *rex.Context) any {\n+\t\treturn rex.Next()\n+\t}\n+}\n"
+  }
+ ],
+ "ground_truth": [
+  {
+   "file_path": "web/handler.go",
+   "line_start": 26,
+   "line_end": 27,
+   "locations": [
+    {
+     "file_path": "web/handler.go",
+     "line_start": 26,
+     "line_end": 27
+    },
+    {
+     "file_path": "web/handler.go",
+     "line_start": 37,
+     "line_end": 37
+    }
+   ],
+   "category": "security",
+   "severity": "high",
+   "bug_type": "esm.sh: web.NewHandler allows arbitrary file read via encoded dot-segment path t",
+   "cwe": "CWE-22",
+   "why": "joins the raw URL path to the app dir without rejecting non-local paths, allowing ../ file reads",
+   "label_source": "ai"
+  }
+ ]
+}
