@@ -17,6 +17,7 @@ import type {
   Repository,
   Resolution,
   ResolutionAction,
+  Spend,
   Summary,
   Job,
 } from "./types";
@@ -34,6 +35,7 @@ export const NETWORK_MESSAGE =
 export const PATHS = {
   summary: "/stats/summary",
   benchmark: "/stats/benchmark",
+  spend: "/stats/spend",
   benchLatest: "/api/eval/bench/latest",
   realSummary: "/api/eval/real/summary",
 } as const;
@@ -161,6 +163,7 @@ export const api = {
     }),
   audit: (query?: Query) => request<Paged<AuditEvent>>("/audit-events", { query }),
   benchmark: (query?: Query) => request<Benchmark>(PATHS.benchmark, { query }),
+  spend: (days: number) => request<Spend>(PATHS.spend, { query: { days } }),
   benchLatest,
   realSummary,
 };

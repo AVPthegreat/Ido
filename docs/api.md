@@ -52,6 +52,7 @@ Errors use the spec's format `{"error": {"code", "message", "requestId"}}` with 
 | GET | `/api/v1/audit-events` | read | the audit trail, with filters |
 | GET | `/api/v1/stats/summary` | read | counts by status, severity, category and source; dismissal rate per category |
 | GET | `/api/v1/stats/benchmark` | read | tiny-harness eval runs stored in the database |
+| GET | `/api/v1/stats/spend?days=30` | read | LLM spend per UTC day, per repository (reviews and one-click fixes), per agent role and model; average/median/max review cost; today and this month against the caps (`days` 1-90). A key limited to some repositories sees only their spend; caps, organisation totals and unattributed spend are `null` for it |
 | GET | `/api/v1/metrics/summary`, `/api/v1/metrics/benchmark` | read | deprecated aliases of the two `/stats` paths (ad blockers block URLs containing "metrics", so the dashboard does not use them) |
 
 A finding's `source` (provenance) is `{kind: "agent" | "tool", name, agentType, model, promptVersion,

@@ -327,3 +327,92 @@ describe("public benchmark", () => {
     expect(m.calls.some((c) => c.url.pathname.startsWith("/api/v1/"))).toBe(false);
   });
 });
+
+describe("usage and spend", () => {
+  const day = (date: string, costUsd: number, reviews = 0) => ({ date, costUsd, calls: reviews * 2, reviews });
+  const SPEND = {
+    currency: "USD",
+    scope: "all",
+    days: 7,
+    windowStartUtc: "2026-11-09",
+    generatedAtUtc: "2026-11-15T04:00:00Z",
+    today: { spent: 1.9, cap: 2, remaining: 0.1 },
+    month: { spent: 3.2, cap: 15, remaining: 11.8 },
+    caps: { perReviewUsd: 0.5, perReviewTokens: 250000, perInstallationDayUsd: 1 },
+    reviews: { count: 3, totalUsd: 0.045, avgUsd: 0.015, medianUsd: 0.012, maxUsd: 0.021 },
+    daily: [
+      day("2026-11-09", 0),
+      day("2026-11-10", 0),
+      day("2026-11-11", 0.02, 1),
+      day("2026-11-12", 0),
+      day("2026-11-13", 0),
+      day("2026-11-14", 0),
+      day("2026-11-15", 0.025, 2),
+    ],
+    byRepository: [
+      { repositoryId: 1, fullName: "acme/api", reviews: 3, fixes: 1, calls: 6, tokens: 9000, costUsd: 0.06, avgReviewUsd: 0.015 },
+    ],
+    byRoleModel: [{ role: "security", model: "anthropic/claude-sonnet-5-5", calls: 3, tokens: 6000, costUsd: 0.03 }],
+    unattributedUsd: 0.004,
+  };
+
+  it("shows caps, per-day, per-repository and per-agent spend, and switches the window", async () => {
+    const m = signedIn((url) => {
+      if (url.pathname === "/api/v1/stats/spend") return { body: { ...SPEND, days: Number(url.searchParams.get("days")) } };
+      return undefined;
+    });
+    window.location.hash = "#/usage";
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Usage and spend" })).toBeTruthy();
+    expect(await screen.findByText("acme/api")).toBeTruthy();
+    const today = screen.getByRole("progressbar", { name: /Today \(UTC\)/ });
+    expect(today.getAttribute("aria-valuenow")).toBe("95");
+    expect(screen.getByText(/95% of the \$2\.00 cap/)).toBeTruthy();
+    expect(screen.getByText("Security agent")).toBeTruthy();
+    expect(screen.getByText(/\$0\.0040 in this window is not tied to a repository/)).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Daily spend over 7 days/ })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "90 days" }));
+    await waitFor(() =>
+      expect(m.calls.some((c) => c.url.pathname === "/api/v1/stats/spend" && c.url.searchParams.get("days") === "90")).toBe(true),
+    );
+    expect(screen.getByRole("button", { name: "90 days" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("explains a key limited to some repositories, and the empty state", async () => {
+    signedIn((url) => {
+      if (url.pathname === "/api/v1/stats/spend")
+        return {
+          body: {
+            ...SPEND,
+            scope: "repositories",
+            today: { spent: 0, cap: null, remaining: null },
+            month: { spent: 0, cap: null, remaining: null },
+            reviews: { count: 0, totalUsd: 0, avgUsd: null, medianUsd: null, maxUsd: null },
+            daily: SPEND.daily.map((d) => ({ ...d, costUsd: 0, calls: 0, reviews: 0 })),
+            byRepository: [],
+            byRoleModel: [],
+            unattributedUsd: null,
+          },
+        };
+      return undefined;
+    });
+    window.location.hash = "#/usage";
+    render(<App />);
+    expect(await screen.findByText("Showing your repositories only")).toBeTruthy();
+    expect(screen.getByText("No model spend in the last 7 days")).toBeTruthy();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("shows the error with its request id", async () => {
+    signedIn((url) => {
+      if (url.pathname === "/api/v1/stats/spend")
+        return { status: 503, body: { error: { code: "SERVICE_UNAVAILABLE", message: "DB down", requestId: "req_77" } } };
+      return undefined;
+    });
+    window.location.hash = "#/usage";
+    render(<App />);
+    expect(await screen.findByText("DB down")).toBeTruthy();
+    expect(screen.getByText("req_77")).toBeTruthy();
+  });
+});
