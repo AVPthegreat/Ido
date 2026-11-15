@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ido.github.sanitize import MAX_COMMENT_CHARS, sanitize_comment
-from ido.teaching.config import TeachingConfig
+from ido.teaching.config import _LINK_RE, TeachingConfig
 from ido.teaching.glossary import Concept, classify, glossary
 
 if TYPE_CHECKING:
@@ -155,9 +155,11 @@ def default_link_base() -> str | None:
     if not base:
         candidate = (s.github_oauth_dashboard_url or "").strip()
         base = candidate if candidate.startswith("https://") else ""
-    if not base.startswith("https://"):
+    base = base.rstrip("/")
+    # printed into PR comments: the same strict shape as a repository's concepts_link_base
+    if not _LINK_RE.match(base + "/"):
         return None
-    return base.rstrip("/") + "/#/concepts/"
+    return base + "/#/concepts/"
 
 
 def concept_link(concept_id: str, t: TeachingConfig) -> str | None:
