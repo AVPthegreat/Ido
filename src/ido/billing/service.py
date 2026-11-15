@@ -356,7 +356,7 @@ def _apply(session: Session, provider: str, event: ProviderEvent, now) -> str:  
     if new is not None:
         sub.status = new
     if event.seats is not None and event.seats >= 1:
-        sub.seats = min(event.seats, max(1, get_settings().billing_max_seats))
+        sub.seats = event.seats  # what the provider bills is what the team gets
     if event.period_end is not None:
         sub.current_period_end = event.period_end
     if event.cancel_at_period_end is not None:
