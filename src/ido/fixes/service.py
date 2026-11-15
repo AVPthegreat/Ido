@@ -6,7 +6,8 @@ The state machine:
   any pre-applied state -> rejected | failed
 
 Guardrails (non-negotiable):
-  - authorization: PR author or repo write, re-checked at approve time
+  - authorization: repository writers only (re-checked at approve time); PRs
+    whose head is in a fork are refused: Ido never writes to the base repo for them
   - head-move invalidation: approve re-checks base_sha against the live head
   - Ido never pushes to the PR branch: the only ref it creates is
     ido/fix/* (prefix configurable), after explicit approval, from the
@@ -40,7 +41,7 @@ from ido.db.models import (
     ReviewJob,
 )
 from ido.fixes.commands import IdoCommand
-from ido.github.client import GitHubClient
+from ido.github.client import GitHubClient, GitHubError
 from ido.github.fake import FakeGitHubClient
 from ido.github.sanitize import sanitize_comment
 from ido.queue.enqueue import enqueue_fix_request, enqueue_review_job
@@ -61,13 +62,40 @@ def _is_authorized(
     commenter: str,
     pr: PullRequest,
 ) -> bool:
-    """PR author or repo write. API errors deny (fail closed)."""
-    if pr.author_login and commenter == pr.author_login:
-        return True
+    """Repository write or admin only. API errors deny (fail closed).
+
+    Being the PR author is NOT enough: on a public repository anyone can open
+    a PR from a fork, and a fix approval makes Ido create a commit and an
+    ido/fix/* branch in the base repository, where `on: push` workflows would
+    run that code with the repository's secrets.
+    """
+    _ = pr
+    return _is_writer(github, repo_full_name, commenter)
+
+
+FORK_REFUSAL = (
+    "Ido does not create fix branches for pull requests from forks: the fix "
+    "branch would live in this repository and run its workflows. Apply the "
+    "suggestion by hand on the fork. Nothing was changed."
+)
+
+
+def _live_pull(github: GitHubClient | FakeGitHubClient, repo_full_name: str, number: int) -> dict:
     try:
-        return github.get_collaborator_permission(repo_full_name, commenter) in (WRITER_PERMISSIONS)
-    except Exception:  # noqa: BLE001 - any failure means "not proven"
-        return False
+        return github.get_pull(repo_full_name, number) or {}
+    except Exception:  # noqa: BLE001 - unknown = treated as a fork below
+        return {}
+
+
+def _same_repo_head(pull: dict, repo_full_name: str) -> bool:
+    """True only when the PR's head branch provably lives in this repository.
+
+    A fork PR, a deleted fork (head.repo is null) or an unreadable PR is
+    treated as "not the same repository" (fail closed).
+    """
+    head_repo = (pull.get("head") or {}).get("repo") or {}
+    name = str(head_repo.get("full_name") or "")
+    return bool(name) and name.lower() == repo_full_name.lower()
 
 
 def _queued_forced_job(session: Session, pull_request_id: int) -> ReviewJob | None:
@@ -143,6 +171,24 @@ def _post_and_audit(
             "comment_id": resp.get("id"),
             "fix_key": fix.external_key if fix else None,
         },
+    )
+
+
+def _fix_on_this_pr(
+    session: Session, pr: PullRequest, repository: Repository, key: str
+) -> FixRequest | None:
+    """The fix with this key only if its finding was reviewed on THIS PR.
+
+    The PR row is unique per (repository, number) and the repository belongs to
+    one installation, so this scopes the key to installation, repo and PR.
+    """
+    if pr.repository_id != repository.id:
+        return None
+    return session.scalar(
+        select(FixRequest)
+        .join(Finding, FixRequest.finding_id == Finding.id)
+        .join(Review, Finding.review_id == Review.id)
+        .where(FixRequest.external_key == key, Review.pull_request_id == pr.id)
     )
 
 
@@ -249,13 +295,29 @@ def _handle_fix_request(
             repo_full_name,
             pr,
             sanitize_comment(
-                f"Fix requests on this PR are limited to the PR author and repo "
-                f"writers (asked by {commenter}). Nothing was changed."
+                f"Fix requests are limited to people with write access to this "
+                f"repository (asked by {commenter}). Nothing was changed."
             ),
             action="fix_unauthorized_comment",
         )
         session.commit()
         return {"status": "refused", "reason": "unauthorized"}
+
+    if not _same_repo_head(_live_pull(github, repo_full_name, pr.number), repo_full_name):
+        audit(
+            session,
+            actor=f"user:{commenter}",
+            action="fix_refused_fork",
+            entity_type="pull_request",
+            entity_id=pr.id,
+            payload={"command": command.name, "target": command.target},
+        )
+        session.commit()
+        _post_and_audit(
+            session, github, repo_full_name, pr, FORK_REFUSAL, action="fix_fork_comment"
+        )
+        session.commit()
+        return {"status": "refused", "reason": "fork"}
 
     finding = _finding_for(session, pr, command.target)
     if finding is None:
@@ -312,11 +374,15 @@ def _handle_fix_decision(
     if not command.target or command.target_kind != "FX":
         return {"status": "ignored", "reason": f"/ido {command.name} needs a fix key (FX-XXXXX)"}
 
-    fix = session.scalar(select(FixRequest).where(FixRequest.external_key == command.target))
+    fix = _fix_on_this_pr(session, pr, repository, command.target)
     if fix is None:
-        return {"status": "ignored", "reason": f"unknown fix {command.target}"}
+        # FX keys are public in PR comments: a key from another PR, repository or
+        # installation must not be approvable or rejectable from here
+        return {"status": "ignored", "reason": f"no such fix {command.target} on this PR"}
 
     if command.name == "reject":
+        if not _is_authorized(github, repo_full_name, commenter, pr):
+            return {"status": "refused", "reason": "unauthorized"}
         if fix.status in (FixStatus.applied.value, FixStatus.rejected.value):
             return {"status": "ignored", "reason": f"fix already {fix.status}"}
         fix.status = FixStatus.rejected.value
@@ -373,8 +439,32 @@ def _handle_fix_decision(
         session.commit()
         return {"status": "expired", "fix_key": fix.external_key}
 
+    try:
+        pull = github.get_pull(repo_full_name, pr.number) or {}
+    except Exception as exc:  # noqa: BLE001 - classified below
+        if _transient(exc):
+            return _retry_later(session, fix, exc)
+        pull = {}  # unreadable PR: treated as a fork (fail closed)
+    if not _same_repo_head(pull, repo_full_name):
+        fix.status = FixStatus.failed.value
+        fix.error = "refused: the PR head is in a fork"
+        audit(
+            session,
+            actor=ACTOR,
+            action="fix_refused_fork",
+            entity_type="fix_request",
+            entity_id=fix.id,
+            payload={"approved_by": f"user:{commenter}"},
+        )
+        session.commit()
+        _post_and_audit(
+            session, github, repo_full_name, pr, FORK_REFUSAL, action="fix_fork_comment", fix=fix
+        )
+        session.commit()
+        return {"status": "refused", "reason": "fork"}
+
     # head-move invalidation: the preview was validated against base_sha
-    head_now = github.get_pull(repo_full_name, pr.number).get("head", {}).get("sha", "")
+    head_now = (pull.get("head") or {}).get("sha", "")
     if head_now and head_now != fix.base_sha:
         fix.status = FixStatus.preview_pending.value
         audit(
@@ -415,6 +505,8 @@ def _handle_fix_decision(
         original = github.get_file_contents(repo_full_name, finding.file_path, ref=fix.base_sha)
         new_content = apply_preview(original, fix.preview_diff)
     except Exception as exc:  # noqa: BLE001 - preview no longer applicable
+        if _transient(exc):
+            return _retry_later(session, fix, exc)
         fix.status = FixStatus.failed.value
         fix.error = f"preview no longer applies: {exc}"[:500]
         session.commit()
@@ -429,34 +521,58 @@ def _handle_fix_decision(
         session.commit()
         return {"status": "failed", "reason": fix.error}
 
-    from ido.fixes.push import push_patch_branch
+    from ido.fixes.push import delete_fix_branch, push_patch_branch
 
-    commit_sha = push_patch_branch(
-        github,
-        repo_full_name=repo_full_name,
-        head_sha=fix.base_sha,
-        branch=branch,
-        path=finding.file_path,
-        new_content=new_content,
-        message=(
-            f"Ido fix for {finding.external_key}: {finding.title}\n\n"
-            f"Requested by @{fix.requested_by_login} (preview {fix.external_key})."
-        ),
-    )
-    pull = github.create_pull(
-        repo_full_name,
-        title=f"Ido fix: {finding.title} ({finding.external_key})",
-        head=branch,
-        base=pr.head_ref or "main",
-        body=(
-            f"Fix for finding {finding.external_key} from preview {fix.external_key} "
-            f"(approved by @{commenter}).\n\nStacked on the feature branch — the "
-            "author merges or closes this. Nothing was pushed to their branch."
-        ),
-    )
+    # the fix PR is stacked on the PR's own (same-repository) head branch; never
+    # fall back to a default branch such as main
+    fix_base = str((pull.get("head") or {}).get("ref") or pr.head_ref or "")
+    if not fix_base:
+        return _fail_apply(session, fix, "fix not pushed: the PR head branch is unknown")
+
+    try:
+        commit_sha, branch = push_patch_branch(
+            github,
+            repo_full_name=repo_full_name,
+            head_sha=fix.base_sha,
+            branch=branch,
+            path=finding.file_path,
+            new_content=new_content,
+            message=(
+                f"Ido fix for {finding.external_key}: {finding.title}\n\n"
+                f"Requested by @{fix.requested_by_login} (preview {fix.external_key})."
+            ),
+            fallback_suffix=fix.external_key,
+        )
+    except (IdoError, GitHubError) as exc:  # no branch was created
+        if _transient(exc):
+            return _retry_later(session, fix, exc)
+        return _fail_apply(session, fix, f"fix not pushed: {exc}")
+    try:
+        fix_pr = github.create_pull(
+            repo_full_name,
+            title=f"Ido fix: {finding.title} ({finding.external_key})",
+            head=branch,
+            base=fix_base,
+            body=(
+                f"Fix for finding {finding.external_key} from preview {fix.external_key} "
+                f"(approved by @{commenter}).\n\nStacked on the feature branch — the "
+                "author merges or closes this. Nothing was pushed to their branch."
+            ),
+        )
+    except GitHubError as exc:
+        # do not leave an orphan ido/fix/* branch behind (only ours is deleted)
+        cleaned = delete_fix_branch(github, repo_full_name, branch, settings.fix_branch_prefix)
+        if cleaned and _transient(exc):
+            return _retry_later(session, fix, exc)
+        return _fail_apply(
+            session,
+            fix,
+            f"fix PR not opened: {exc}"
+            + ("" if cleaned else f" (branch {branch} could not be removed)"),
+        )
     fix.status = FixStatus.applied.value
     fix.branch = branch
-    fix.fix_pr_number = pull["number"]
+    fix.fix_pr_number = fix_pr["number"]
     audit(
         session,
         actor=ACTOR,
@@ -466,7 +582,7 @@ def _handle_fix_decision(
         payload={
             "branch": branch,
             "commit_sha": commit_sha,
-            "fix_pr_number": pull["number"],
+            "fix_pr_number": fix_pr["number"],
             "approved_by": f"user:{commenter}",
         },
     )
@@ -475,8 +591,50 @@ def _handle_fix_decision(
         "status": "applied",
         "fix_key": fix.external_key,
         "branch": branch,
-        "fix_pr_number": pull["number"],
+        "fix_pr_number": fix_pr["number"],
     }
+
+
+def _transient(exc: BaseException) -> bool:
+    """A GitHub hiccup worth retrying: 5xx, 429 or a network/timeout error."""
+    import httpx
+
+    if isinstance(exc, GitHubError):
+        return exc.status >= 500 or exc.status == 429
+    return isinstance(exc, (httpx.TransportError, TimeoutError, ConnectionError))
+
+
+def _retry_later(session: Session, fix: FixRequest, exc: BaseException) -> dict:
+    """Keep the preview awaiting approval: nothing was changed, approve again."""
+    audit(
+        session,
+        actor=ACTOR,
+        action="fix_approve_retryable",
+        entity_type="fix_request",
+        entity_id=fix.id,
+        payload={"error": str(exc)[:300]},
+    )
+    session.commit()
+    return {
+        "status": "retry",
+        "fix_key": fix.external_key,
+        "reason": "GitHub API error; nothing was changed, approve again",
+    }
+
+
+def _fail_apply(session: Session, fix: FixRequest, error: str) -> dict:
+    fix.status = FixStatus.failed.value
+    fix.error = error[:500]
+    audit(
+        session,
+        actor=ACTOR,
+        action="fix_apply_failed",
+        entity_type="fix_request",
+        entity_id=fix.id,
+        payload={"error": fix.error},
+    )
+    session.commit()
+    return {"status": "failed", "reason": fix.error}
 
 
 def apply_preview(original: str, patch: str) -> str:

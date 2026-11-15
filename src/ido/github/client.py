@@ -152,6 +152,11 @@ class GitHubClient:
     def get_commit(self, repo_full_name: str, sha: str) -> dict:
         return self._request_json("GET", f"/repos/{repo_full_name}/git/commits/{sha}")
 
+    def get_tree(self, repo_full_name: str, tree_sha: str) -> list[dict]:
+        """One tree level: entries with path, mode, type, sha (fix pushes keep file modes)."""
+        data = self._request_json("GET", f"/repos/{repo_full_name}/git/trees/{tree_sha}")
+        return list(data.get("tree", []))
+
     def create_blob(self, repo_full_name: str, content: str) -> str:
         data = self._request_json(
             "POST",
@@ -186,6 +191,18 @@ class GitHubClient:
             json_body={"ref": ref, "sha": sha},
             is_write=True,
         )
+
+    def delete_ref(self, repo_full_name: str, ref: str) -> None:
+        """DELETE a ref like `heads/ido/fix/...` (only used to clean up Ido's own fix branch)."""
+        from urllib.parse import quote
+
+        resp = self._request(
+            "DELETE",
+            f"/repos/{repo_full_name}/git/refs/{quote(ref, safe='/')}",
+            is_write=True,
+        )
+        if resp.status_code >= 400:
+            raise GitHubError(resp.status_code, resp.text[:300])
 
     def create_pull(
         self, repo_full_name: str, *, title: str, head: str, base: str, body: str

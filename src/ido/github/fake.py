@@ -17,7 +17,10 @@ class FakeGitHubClient:
         file_contents: dict[str, str] | None = None,  # path -> text (.ido.yml tests)
         post_review_errors: list[Exception] | None = None,  # raised by post_review, in order
         compares: dict[str, dict] | None = None,  # "base...head" -> compare response
+        file_modes: dict[str, str] | None = None,  # path -> git mode (default 100644)
     ) -> None:
+        self._file_modes = file_modes or {}
+        self._refs: set[str] = set()
         self._compares = compares or {}
         self._pull = pull or {}
         self._pull_by_call = list(pull_by_call or [])
@@ -96,6 +99,25 @@ class FakeGitHubClient:
         self.calls.append({"op": "get_commit", "repo": repo_full_name, "sha": sha})
         return {"sha": sha, "tree": {"sha": f"tree-{sha[:8]}"}}
 
+    def get_tree(self, repo_full_name: str, tree_sha: str) -> list[dict]:
+        """Synthesised from file_modes/file_contents: tree shas encode the directory."""
+        self.calls.append({"op": "get_tree", "repo": repo_full_name, "tree": tree_sha})
+        prefix = tree_sha.split(":", 1)[1] if ":" in tree_sha else ""
+        paths = set(self._file_modes) | {k.split("@", 1)[0] for k in self._file_contents}
+        entries: dict[str, dict] = {}
+        for path in paths:
+            if prefix and not path.startswith(prefix + "/"):
+                continue
+            rest = path[len(prefix) + 1 :] if prefix else path
+            name, _, tail = rest.partition("/")
+            full = f"{prefix}/{name}" if prefix else name
+            if tail:
+                entries[name] = {"path": name, "mode": "040000", "type": "tree", "sha": f"t:{full}"}
+            else:
+                mode = self._file_modes.get(path, "100644")
+                entries[name] = {"path": name, "mode": mode, "type": "blob", "sha": f"b:{full}"}
+        return list(entries.values())
+
     def create_blob(self, repo_full_name: str, content: str) -> str:
         self.calls.append({"op": "create_blob", "repo": repo_full_name, "content": content})
         import hashlib
@@ -129,7 +151,16 @@ class FakeGitHubClient:
 
     def create_ref(self, repo_full_name: str, ref: str, sha: str) -> dict:
         self.calls.append({"op": "create_ref", "repo": repo_full_name, "ref": ref, "sha": sha})
+        if ref in self._refs:
+            from ido.github.client import GitHubError
+
+            raise GitHubError(422, "Reference already exists")
+        self._refs.add(ref)
         return {"ref": ref, "sha": sha}
+
+    def delete_ref(self, repo_full_name: str, ref: str) -> None:
+        self.calls.append({"op": "delete_ref", "repo": repo_full_name, "ref": ref})
+        self._refs.discard(f"refs/{ref}")
 
     def create_pull(
         self, repo_full_name: str, *, title: str, head: str, base: str, body: str

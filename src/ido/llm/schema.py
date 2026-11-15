@@ -152,6 +152,11 @@ class JudgeOutput(BaseModel):
 
 
 class PatchOutput(BaseModel):
-    """Fix generator: one minimal unified diff for one file."""
+    """Fix generator: one minimal unified diff for one file.
 
-    patch: str = Field(min_length=1, max_length=20000)
+    An empty patch is the prompt's documented "no safe fix" answer, so it must
+    validate (it used to fail the schema twice and crash the fix job without
+    telling the developer anything).
+    """
+
+    patch: str = Field(default="", max_length=20000)
