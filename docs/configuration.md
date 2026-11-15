@@ -55,8 +55,9 @@ agents again. Now:
   prompt names the hunks the push changed and asks the agents to focus there; a finding may sit
   anywhere in the PR diff of a touched file (a caller in another hunk that the push broke), and
   the repeat rule and learnings stop re-reports of earlier findings. Files the push did not touch
-  are not sent and get no findings (gate check `incremental_scope`). Callers or definitions in
-  files outside the PR diff are not fetched yet. Findings are anchored on the PR diff's own lines, so
+  are not sent and get no findings (gate check `incremental_scope`). A caller in a PR file the
+  push did not touch is only seen in a full review (for example a forced `/ido review`); callers
+  or definitions in files outside the PR diff are not fetched yet. Findings are anchored on the PR diff's own lines, so
   inline comments land where GitHub expects them.
   The summary starts with "Incremental review: only the hunks changed since `abc1234` ... were
   reviewed".
@@ -84,6 +85,9 @@ agents again. Now:
   If the newer job then dies after its retries, the PR's latest head is re-queued once (audit
   `superseded_requeued`). Queued forced reviews collapse into one, under the same conditions; a
   `/ido review` that cannot be queued marks its job failed instead of leaving it "queued".
+  Known gap: if the worker running the newer job is killed outright (the row stays "running"),
+  older pushes keep deferring to it for up to the debounce window and nothing re-queues them;
+  the next push or a forced `/ido review` reviews the head.
 - **Per-PR limits** (push-triggered reviews only): at most `IDO_REREVIEW_MAX_PER_HOUR` AI reviews
   of one PR per rolling hour (default 6) and at most `IDO_REREVIEW_MAX_USD_PER_PR` USD of AI spend
   on one PR (default 1.00); `0` turns a limit off. Counted from `llm_spend`, so only reviews that

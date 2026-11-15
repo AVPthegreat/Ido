@@ -505,7 +505,15 @@ def requeue_superseded(session: Session, dead: ReviewJob) -> ReviewJob | None:
         payload={"new_job_id": str(job.id), "commit_sha": pr.head_sha},
     )
     session.commit()
-    enqueue_review_job(str(job.id))
+    try:
+        enqueue_review_job(str(job.id))
+    except Exception:  # noqa: BLE001 - never leave a "queued" row that will not run
+        logger.exception("could not enqueue the re-queued review %s", job.id)
+        job.status = JobStatus.failed.value
+        job.error = "could not enqueue (queue unavailable)"
+        job.finished_at = utcnow()
+        session.commit()
+        return None
     return job
 
 

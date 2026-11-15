@@ -936,3 +936,25 @@ class TestOutcomeObservation:
         assert inc.status == ReviewStatus.posted.value
         assert by_job[str(newest.id)]["skipped"] == 0  # the incremental review judged
         assert by_job[str(again.id)]["skipped"] == 1  # a skipped review judges nothing
+
+
+def test_requeue_with_redis_down_marks_the_job_failed(db_session, monkeypatch) -> None:
+    from ido.review.incremental import requeue_superseded
+
+    pr, repo = _seed(db_session)
+    dead = ReviewJob(pull_request_id=pr.id, trigger="webhook", commit_sha=SHA_B)
+    db_session.add(dead)
+    db_session.flush()
+    from ido.audit.service import audit
+
+    audit(db_session, actor="t", action="job_deferred_to", entity_type="review_job",
+          entity_id=dead.id)
+    db_session.commit()
+
+    def down(job_id):
+        raise ConnectionError("redis down")
+
+    monkeypatch.setattr("ido.queue.enqueue.enqueue_review_job", down)
+    assert requeue_superseded(db_session, dead) is None
+    new = db_session.scalar(select(ReviewJob).where(ReviewJob.trigger == "retry"))
+    assert new is not None and new.status == JobStatus.failed.value
