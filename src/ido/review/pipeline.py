@@ -411,6 +411,12 @@ def _run_single(
     # static/LLM fusion: static findings are authoritative; matching LLM
     # findings fold into them (one comment, both sources credited)
     fusion = fuse(gate, static_report, static_files, agent_of=lambda _g: "Reviewer agent")
+    # .ido.yml skip_categories: stored with a visible check, never posted
+    from ido.verify.repo_filters import apply_category_filter, categories_off_note
+
+    apply_category_filter(
+        session, cfg=cfg, job_id=job.id, findings=list(gate.postable) + list(fusion.static)
+    )
     # learnings v0 (same rule as the multi pipeline): a claim this repo already
     # rejected, or a human dismissed, is not posted again
     if settings.learnings_enabled:
@@ -532,6 +538,7 @@ def _run_single(
     # -- 8. post (idempotent; skippable for review-local) -------------------
     def compose_summary(postable_now: list[GatedFinding]) -> str:
         return format_summary(
+            categories_off_note=categories_off_note(cfg),
             postable=postable_now,
             rejected_count=result.rejected_findings,
             truncated=ctx.truncated,
