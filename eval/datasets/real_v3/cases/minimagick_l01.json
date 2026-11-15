@@ -10,6 +10,11 @@
  "source": {
   "repo": "minimagick/minimagick",
   "license": "MIT",
+  "license_files": [
+   "licenses/minimagick__minimagick/LICENSE",
+   "licenses/minimagick__minimagick/SOURCE.txt"
+  ],
+  "license_files_commit": "152d33ac824ecce993134735d1aefc092567d661",
   "kind": "embedded-reversed-fix",
   "range_base": "028b61cc884eb061a4e035a6b3f9840d2f542d90",
   "head": "152d33ac824ecce993134735d1aefc092567d661",
@@ -22,7 +27,7 @@
   "from_real_v2": "minimagick_01"
  },
  "label_source": "ai",
- "pr_title": "Update image.rb, configuration.rb, info.rb",
+ "pr_title": "Update 3 files",
  "pr_description": "",
  "base_files": {
   "lib/mini_magick/image.rb": "# ... 59 unchanged lines omitted ...\n          convert.depth depth\n          convert << \"#{map}:#{image.path}\"\n          convert << output_path\n        end\n\n        image.path.replace output_path\n      end\n    end\n\n    ##\n    # Opens a specific image file either on the local file system or at a URI.\n    # Use this if you don't want to overwrite the image file.\n    #\n    # Extension is either guessed from the path or you can specify it as a\n    # second parameter.\n    #\n    # @param path_or_url [String] Either a local file path or a URL that\n    #   open-uri can read\n    # @param ext [String] Specify the extension you want to read it as\n    # @param options [Hash] Specify options for the open method\n    # @return [MiniMagick::Image] The loaded image\n    #\n    def self.open(path_or_url, ext = nil, options = {})\n      options, ext = ext, nil if ext.is_a?(Hash)\n\n      uri = URI(path_or_url.to_s)\n\n      ext ||= File.extname(uri.path)\n      ext.sub!(/:.*/, '') # hack for filenames or URLs that include a colon\n\n      if uri.is_a?(URI::HTTP) || uri.is_a?(URI::FTP)\n        uri.open(options) { |file| read(file, ext) }\n      else\n        File.open(uri.to_s, \"rb\", options) { |file| read(file, ext) }\n      end\n    end\n\n    ##\n    # Used to create a new Image object data-copy. Not used to \"paint\" or\n    # that kind of thing.\n    #\n    # Takes an extension in a block and can be used to build a new Image\n    # object. Used by both {.open} and {.read} to create a new object. Ensures\n    # we have a good tempfile.\n    #\n    # @param ext [String] Specify the extension you want to read it as\n    # @param validate [Boolean] If false, skips validation of the created\n    #   image. Defaults to true.\n    # @yield [Tempfile] You can #write bits to this object to create the new\n    #   Image\n    # @return [MiniMagick::Image] The created image\n    #\n    def self.create(ext = nil, validate = MiniMagick.validate_on_create, &block)\n      tempfile = MiniMagick::Utilities.tempfile(ext.to_s.downcase, &block)\n\n      new(tempfile.path, tempfile).tap do |image|\n        image.validate! if validate\n      end\n    end\n# ... 458 unchanged lines omitted ...\n",

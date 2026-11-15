@@ -10,6 +10,10 @@
  "source": {
   "repo": "axios/axios",
   "license": "MIT",
+  "license_files": [
+   "licenses/axios__axios/LICENSE"
+  ],
+  "license_files_commit": "77b8f2fb86990e1845bfe52ae74f59d6f3e1c095",
   "kind": "clean-range",
   "range_base": "59cd6b0dece4050b190717a7c5cdf77906ce2104",
   "head": "77b8f2fb86990e1845bfe52ae74f59d6f3e1c095",
@@ -17,7 +21,7 @@
   "compare_url": "https://github.com/axios/axios/compare/59cd6b0dece4050b190717a7c5cdf77906ce2104...77b8f2fb86990e1845bfe52ae74f59d6f3e1c095"
  },
  "label_source": null,
- "pr_title": "Update composeSignals.js, trackStream.js, validator.js and 1 more",
+ "pr_title": "Update 4 files",
  "pr_description": "",
  "base_files": {
   "lib/helpers/composeSignals.js": "import CanceledError from \"../cancel/CanceledError.js\";\nimport AxiosError from \"../core/AxiosError.js\";\n\nconst composeSignals = (signals, timeout) => {\n  let controller = new AbortController();\n\n  let aborted;\n\n  const onabort = function (cancel) {\n    if (!aborted) {\n      aborted = true;\n      unsubscribe();\n      const err = cancel instanceof Error ? cancel : this.reason;\n      controller.abort(err instanceof AxiosError ? err : new CanceledError(err instanceof Error ? err.message : err));\n    }\n  }\n\n  let timer = timeout && setTimeout(() => {\n    onabort(new AxiosError(`timeout ${timeout} of ms exceeded`, AxiosError.ETIMEDOUT))\n  }, timeout)\n\n  const unsubscribe = () => {\n    if (signals) {\n      timer && clearTimeout(timer);\n      timer = null;\n      signals.forEach(signal => {\n        signal &&\n        (signal.removeEventListener ? signal.removeEventListener('abort', onabort) : signal.unsubscribe(onabort));\n      });\n      signals = null;\n    }\n  }\n\n  signals.forEach((signal) => signal && signal.addEventListener && signal.addEventListener('abort', onabort));\n\n  const {signal} = controller;\n\n  signal.unsubscribe = unsubscribe;\n\n  return [signal, () => {\n    timer && clearTimeout(timer);\n    timer = null;\n  }];\n}\n\nexport default composeSignals;\n",

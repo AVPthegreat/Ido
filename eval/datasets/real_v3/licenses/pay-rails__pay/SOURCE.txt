@@ -1,0 +1,1 @@
+LICENSE fetched from https://github.com/pay-rails/pay (default branch): the top level at a1f60d15710f81ec3a55007bb97615dcdbd44817 has no licence file.

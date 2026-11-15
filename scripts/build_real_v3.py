@@ -268,6 +268,71 @@ def license_of(repo: str, work: Path) -> str:
     return out
 
 
+# ---------------------------------------------------------------- hint scrubbing
+#
+# A reversed fix brings back the fix's own comments as deleted lines ("See
+# GHSA-...", "security fix: ..."), and some code names its advisory. Those tell
+# the reviewer where the bug is, so before excerpting: a comment-only line that
+# names an advisory or reads like a security-fix note is removed, and an advisory
+# id inside code is replaced. Labels are head-side, so head lines are remapped.
+
+ADVISORY_ID = re.compile(r"\b(GHSA(?:-[0-9a-z]{4}){3}|CVE-\d{4}-\d{3,})\b", re.IGNORECASE)
+HINT_WORDS = re.compile(
+    r"GHSA-|CVE-\d|CWE-\d|vulnerab|security (fix|issue|bug|hole|problem|advisory|patch)"
+    r"|security[- ]sensitive|\bexploit|\badvisory\b|\bsecurity:",
+    re.IGNORECASE,
+)
+COMMENT_ONLY = re.compile(r"^\s*(#|//|/\*|\*|<!--|--)")
+
+
+def scrub(text: str) -> tuple[str, dict[int, int | None]]:
+    """(text without hint lines, {old 1-based line -> new line, None if removed})."""
+    out: list[str] = []
+    mapping: dict[int, int | None] = {}
+    for i, line in enumerate(text.splitlines(keepends=True), start=1):
+        if COMMENT_ONLY.match(line) and HINT_WORDS.search(line):
+            mapping[i] = None
+            continue
+        out.append(ADVISORY_ID.sub("the issue", line))
+        mapping[i] = len(out)
+    return "".join(out), mapping
+
+
+def remap_label(
+    lo: int, hi: int, mapping: dict[int, int | None], head_lines: list[str]
+) -> tuple[int, int, str | None]:
+    """A full-file head label after scrubbing, with blank edge lines trimmed.
+    Returns (lo, hi, note) where note says what was adjusted, if anything."""
+    note = None
+    new = [mapping.get(n) for n in range(lo, hi + 1)]
+    kept = [n for n in new if n is not None]
+    if not kept:  # the label was only a removed hint comment: use the next line
+        after = [mapping[n] for n in sorted(mapping) if n > hi and mapping[n] is not None]
+        if not after:
+            raise ValueError("label covers only removed hint lines")
+        kept = [after[0]]
+        note = "moved off a removed hint comment"
+    a, b = min(kept), max(kept)
+
+    def blank(n: int) -> bool:
+        return not head_lines[n - 1].strip()
+
+    while a < b and blank(a):
+        a += 1
+    while b > a and blank(b):
+        b -= 1
+    if (a, b) != (min(kept), max(kept)):
+        note = note or "blank edge lines trimmed"
+    if blank(a):  # a label on one blank line: the nearest code line (before, then after)
+        for d in (1, -1, 2, -2, 3, -3):
+            m = a - d
+            if 1 <= m <= len(head_lines) and not blank(m):
+                a = b = m
+                note = "moved from a blank line to the nearest code line"
+                break
+    return a, b, note
+
+
 # ---------------------------------------------------------------- diffs, excerpts
 
 
@@ -650,6 +715,8 @@ def build_case(src: dict, work: Path) -> dict:
     head_files: dict[str, str] = {}
     files = []
     bmaps: dict[str, dict[int, int]] = {}
+    hmaps: dict[str, dict[int, int | None]] = {}
+    heads: dict[str, list[str]] = {}
     for path in src["files"]:
         head = show(d, src["head"], path)
         base = show(d, src["range_base"], path)
@@ -674,6 +741,10 @@ def build_case(src: dict, work: Path) -> dict:
             continue  # leave a minified/vendored/generated file out of the PR
         if SECRET.search(head) or SECRET.search(base):
             raise ValueError(f"{path} matches a secret pattern")
+        base, _ = scrub(base)
+        head, hmap = scrub(head)
+        hmaps[path] = hmap
+        heads[path] = head.splitlines()
         lang = CODE_EXT.get(Path(path).suffix, language)
         a_ex, b_ex, bmap = excerpt(base, head, lang)
         bmaps[path] = bmap
@@ -681,7 +752,9 @@ def build_case(src: dict, work: Path) -> dict:
         head_files[path] = b_ex
         patch = unified_patch(a_ex, b_ex)
         if not patch:
-            raise ValueError(f"{path}: no change")
+            if is_fix:
+                raise ValueError(f"{path}: no change")
+            continue
         files.append(
             {
                 "filename": path,
@@ -709,8 +782,11 @@ def build_case(src: dict, work: Path) -> dict:
     if buggy:
         parsed = {fd.new_path: fd for fd in parse_files(files)}
         locations = []
+        notes = []
         for lab in src["labels"]:
-            lo, hi = lab["lines"]
+            lo, hi, note = remap_label(*lab["lines"], hmaps[lab["file"]], heads[lab["file"]])
+            if note:
+                notes.append(note)
             m = bmaps[lab["file"]]
             if lo not in m or hi not in m:
                 raise ValueError(f"label {lab} falls in an omitted region")
@@ -728,12 +804,17 @@ def build_case(src: dict, work: Path) -> dict:
                 "cwe": src.get("cwe"),
                 "why": src["why"],
                 "label_source": "ai",
+                **({"label_adjusted": sorted(set(notes))} if notes else {}),
             }
         )
-    names = [Path(p).name for p in src["files"]]
-    title = (
-        "Update " + ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
-    )
+    # file order must not point at the bug: a seeded shuffle (the fix file was
+    # first by construction), and a title that names no file
+    rnd = random.Random(f"real_v3:order:{repo}:{src['head']}")
+    rnd.shuffle(files)
+    order = [f["filename"] for f in files]
+    base_files = {p: base_files[p] for p in order if p in base_files}
+    head_files = {p: head_files[p] for p in order}
+    title = f"Update {len(files)} files"
     return {
         "files": files,
         "base_files": base_files,
@@ -742,6 +823,53 @@ def build_case(src: dict, work: Path) -> dict:
         "pr_title": title,
         "changed_lines": changed,
     }
+
+
+LICENSE_FILE = re.compile(
+    r"^(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT|AUTHORS)([-_.][A-Za-z0-9.-]+)?$", re.IGNORECASE
+)
+
+
+def store_license_texts(repo: str, sha: str, work: Path) -> list[str]:
+    """Copy the project's LICENSE / NOTICE / COPYING files, as they are at `sha`
+    (the case's head commit), to licenses/<owner>__<repo>/. Returns their paths
+    relative to the dataset. Falls back to GitHub's licence endpoint (default
+    branch) when the top level has none."""
+    d = work / "repos" / repo.replace("/", "__")
+    dest = OUT / "licenses" / repo.replace("/", "__")
+    names = [
+        n
+        for n in git(d, "ls-tree", "--name-only", sha).splitlines()
+        if LICENSE_FILE.match(n) and not n.upper().startswith("AUTHORS")
+    ]
+    dest.mkdir(parents=True, exist_ok=True)
+    out = []
+    for name in sorted(names):
+        text = show(d, sha, name)
+        if text is None:
+            continue
+        (dest / name).write_text(text, encoding="utf-8")
+        out.append(f"licenses/{dest.name}/{name}")
+    if not out:
+        import base64
+
+        raw = subprocess.run(
+            ["gh", "api", f"repos/{repo}/license", "--jq", ".content"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        ).stdout.strip()
+        if raw:
+            (dest / "LICENSE").write_text(base64.b64decode(raw).decode("utf-8"), encoding="utf-8")
+            (dest / "SOURCE.txt").write_text(
+                f"LICENSE fetched from https://github.com/{repo} (default branch): "
+                f"the top level at {sha} has no licence file.\n",
+                encoding="utf-8",
+            )
+            out = [f"licenses/{dest.name}/LICENSE", f"licenses/{dest.name}/SOURCE.txt"]
+    if not out:
+        raise ValueError(f"{repo}: no licence text found")
+    return out
 
 
 def provenance(src: dict, lic: str) -> str:
@@ -785,6 +913,15 @@ def cmd_build(work: Path) -> None:
             print(f"skip {src['repo']} {src.get('from_v2', 'clean')}: {exc}", file=sys.stderr)
             continue
         built.append((src, entry))
+    lic_dir = OUT / "licenses"
+    if lic_dir.exists():
+        shutil.rmtree(lic_dir)
+    lic_files: dict[str, list[str]] = {}
+    lic_commit: dict[str, str] = {}
+    for src, _ in sorted(built, key=lambda t: (t[0]["repo"], t[0]["head"])):
+        if src["repo"] not in lic_files:
+            lic_commit[src["repo"]] = src["head"]
+            lic_files[src["repo"]] = store_license_texts(src["repo"], src["head"], work)
     used: dict[str, int] = defaultdict(int)
     cases = []
     for src, entry in sorted(built, key=lambda t: (t[0]["repo"], t[0]["head"])):
@@ -806,6 +943,8 @@ def cmd_build(work: Path) -> None:
                 "source": {
                     "repo": src["repo"],
                     "license": lic,
+                    "license_files": lic_files[src["repo"]],
+                    "license_files_commit": lic_commit[src["repo"]],
                     "kind": "embedded-reversed-fix" if buggy else "clean-range",
                     "range_base": src["range_base"],
                     "head": src["head"],

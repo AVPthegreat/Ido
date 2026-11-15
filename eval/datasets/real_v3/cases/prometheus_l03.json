@@ -10,6 +10,11 @@
  "source": {
   "repo": "prometheus/prometheus",
   "license": "Apache-2.0",
+  "license_files": [
+   "licenses/prometheus__prometheus/LICENSE",
+   "licenses/prometheus__prometheus/NOTICE"
+  ],
+  "license_files_commit": "3861d587c7070dff79ae7862d4735e35cfc82f6e",
   "kind": "embedded-reversed-fix",
   "range_base": "89e9a6fb8deaae4a24434e8309a67ba547fe9306",
   "head": "d0aa81d134171b6516241b4ff9538d32d7a92f60",
@@ -22,7 +27,7 @@
   "from_real_v2": "prometheus_04"
  },
  "label_source": "ai",
- "pr_title": "Update parse.go, engine.go, main.go and 1 more",
+ "pr_title": "Update 3 files",
  "pr_description": "",
  "base_files": {
   "promql/parser/parse.go": "// ... 850 unchanged lines omitted ...\n\n\tcase *Call:\n\t\tnargs := len(n.Func.ArgTypes)\n\t\tif n.Func.Variadic == 0 {\n\t\t\tif nargs != len(n.Args) {\n\t\t\t\tp.addParseErrf(n.PositionRange(), \"expected %d argument(s) in call to %q, got %d\", nargs, n.Func.Name, len(n.Args))\n\t\t\t}\n\t\t} else {\n\t\t\tna := nargs - 1\n\t\t\tif na > len(n.Args) {\n\t\t\t\tp.addParseErrf(n.PositionRange(), \"expected at least %d argument(s) in call to %q, got %d\", na, n.Func.Name, len(n.Args))\n\t\t\t} else if nargsmax := na + n.Func.Variadic; n.Func.Variadic > 0 && nargsmax < len(n.Args) {\n\t\t\t\tp.addParseErrf(n.PositionRange(), \"expected at most %d argument(s) in call to %q, got %d\", nargsmax, n.Func.Name, len(n.Args))\n\t\t\t}\n\t\t}\n\n\t\tif n.Func.Name == \"info\" && len(n.Args) > 1 {\n\t\t\t// Check the type is correct first\n\t\t\tif n.Args[1].Type() != ValueTypeVector {\n\t\t\t\tp.addParseErrf(node.PositionRange(), \"expected type %s in %s, got %s\", DocumentedType(ValueTypeVector), fmt.Sprintf(\"call to function %q\", n.Func.Name), DocumentedType(n.Args[1].Type()))\n\t\t\t}\n\t\t\t// Check the vector selector in the input doesn't contain a metric name\n\t\t\tif vs, ok := n.Args[1].(*VectorSelector); ok && vs.Name != \"\" {\n\t\t\t\tp.addParseErrf(n.Args[1].PositionRange(), \"expected label selectors only, got vector selector instead\")\n\t\t\t} else if ok {\n\t\t\t\t// Omitting the data label selector adds all data labels, so require at\n\t\t\t\t// least one matcher rather than accepting the equivalent {}.\n\t\t\t\tif len(vs.LabelMatchers) == 0 {\n\t\t\t\t\tp.addParseErrf(vs.PositionRange(), \"data label selector must contain at least one label matcher\")\n\t\t\t\t}\n\t\t\t\t// Unlike in a regular vector selector, the matchers may all match the\n\t\t\t\t// empty string, e.g. {data=~\".*\"}.\n\t\t\t\tvs.BypassEmptyMatcherCheck = true\n\t\t\t} else {\n\t\t\t\tp.addParseErrf(n.Args[1].PositionRange(), \"expected label selectors only\")\n\t\t\t}\n\t\t}\n\n\t\tfor i, arg := range n.Args {\n\t\t\tif i >= len(n.Func.ArgTypes) {\n\t\t\t\tif n.Func.Variadic == 0 {\n\t\t\t\t\t// This is not a vararg function so we should not check the\n\t\t\t\t\t// type of the extra arguments.\n\t\t\t\t\tbreak\n\t\t\t\t}\n\t\t\t\ti = len(n.Func.ArgTypes) - 1\n\t\t\t}\n\t\t\tif t := p.checkAST(arg); t != n.Func.ArgTypes[i] {\n\t\t\t\tp.addParseErrf(arg.PositionRange(), \"expected type %s in call to function %q, got %s\", DocumentedType(n.Func.ArgTypes[i]), n.Func.Name, DocumentedType(t))\n\t\t\t}\n\t\t}\n\n\tcase *ParenExpr:\n\t\tp.checkAST(n.Expr)\n\n\tcase *UnaryExpr:\n\t\tif n.Op != ADD && n.Op != SUB {\n// ... 393 unchanged lines omitted ...\n",
