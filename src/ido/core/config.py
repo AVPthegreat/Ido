@@ -125,6 +125,9 @@ class Settings(BaseSettings):
     # Learnings v0 (Phase 6): remember verifier-rejected findings per repo
     # and suppress near-identical repeat candidates
     learnings_enabled: bool = True
+    # Do not post again a finding already posted on an earlier commit of the
+    # same PR that is still open (verify/repeats.py); listed in the summary.
+    review_skip_repeats: bool = True  # env: IDO_REVIEW_SKIP_REPEATS
 
     # Fix workflow (plan Section 12)
     fix_max_patch_lines: int = 200  # size cap for generated patches

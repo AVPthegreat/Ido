@@ -53,6 +53,7 @@ from ido.security.injection import scan as scan_injection
 from ido.static_analysis.fusion import fuse
 from ido.static_analysis.stage import persist_static, run_static_stage
 from ido.verify.gate import CheckRecord, GatedFinding, run_gate
+from ido.verify.repeats import Repeat, apply_repeat_suppression, still_open_lines
 from ido.verify.staleness import reanchor
 
 _VERDICT_CHECK = {
@@ -391,6 +392,18 @@ def run_multi_pipeline(
             findings=list(gate.postable) + list(fusion.static),
         )
 
+    # -- NO REPEATS: a finding already posted on an earlier commit of this PR and
+    # still open is not posted again, and costs no G2/judge tokens
+    repeats: list[Repeat] = []
+    if settings.review_skip_repeats:
+        repeats = apply_repeat_suppression(
+            session,
+            pull_request_id=pull_request.id,
+            head_sha=head_sha,
+            job_id=job.id,
+            findings=list(gate.postable) + list(fusion.static),
+        )
+
     # -- G2 SKEPTICAL VERIFIER (batched; cross-model when routed) ---------------
     survivors = list(gate.postable)
     verifier_result = None
@@ -632,7 +645,7 @@ def run_multi_pipeline(
     session.commit()
     result.review_id = review.id
     result.stored_findings = len(gate.gated)
-    result.rejected_findings = len(gate.rejected)
+    result.rejected_findings = len(gate.rejected) - len(repeats)
 
     total_usage: dict = {"models": []}
     usage_sources = [triage.usage]
@@ -664,6 +677,7 @@ def run_multi_pipeline(
             model_id=(judge_result.usage.model if judge_result else "multi"),
             degraded_note=degraded_note,
             static_line=static_report.summary_line(),
+            still_open=still_open_lines(repeats),
         )
 
     summary = compose_summary(posted)

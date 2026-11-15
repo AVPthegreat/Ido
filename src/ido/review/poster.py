@@ -74,6 +74,7 @@ def format_summary(
     model_id: str,
     degraded_note: str = "",
     static_line: str = "",
+    still_open: list[tuple[str, str, int, str]] | None = None,
 ) -> str:
     counts: dict[str, int] = {}
     for g in postable:
@@ -93,8 +94,23 @@ def format_summary(
             + ", ".join(f"{n} {sev}" for sev, n in sorted(counts.items()))
             + f"** — {len(postable)} verified finding(s) below."
         )
+    elif still_open:
+        lines.append("No new findings on this commit.")
     else:
         lines.append("No verified findings. 🎉")
+    if still_open:
+        lines.append(
+            f"\n**Still open from earlier commits ({len(still_open)})**, not repeated here; "
+            "resolve or dismiss them on their original comments:"
+        )
+        for key, path, line, title in still_open[:10]:
+            lines.append(
+                f"- `{sanitize_comment(key, max_chars=40)}` "
+                f"`{sanitize_comment(path, max_chars=120)}:{line}`: "
+                f"{sanitize_comment(title, max_chars=140)}"
+            )
+        if len(still_open) > 10:
+            lines.append(f"- and {len(still_open) - 10} more (see the dashboard)")
     if rejected_count:
         lines.append(
             f"\n*{rejected_count} candidate finding(s) were produced but rejected or "
