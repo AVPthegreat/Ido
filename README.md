@@ -6,8 +6,10 @@ Ido is a GitHub App. When a pull request is opened or updated, it runs Semgrep (
 
 Team G66: Anant Vardhan Pandey and Pranjal Thange.
 
-> **Status (12 Nov 2026).** Everything in the table below is built and tested offline (numbers in [Testing](#testing)).
-> **Real-model results (13-14 Nov 2026):** on 407 real pull requests in 7 languages the single reviewer on Sonnet 5.5 scored F1 0.79 (recall 80%, precision 78%, 10% of clean PRs flagged) at about $0.012 per review; see [`docs/report/real_world_v2.md`](docs/report/real_world_v2.md).
+> **Status (15 Nov 2026).** Everything in the table below is built and tested (numbers in [Testing](#testing)), measured with real models, and has run live on GitHub.
+> - **Live on GitHub (13-14 Nov):** the GitHub App `ido-review-g66`, on its own server, reviewed all 87 pull requests opened on the public `AVPthegreat/ido-benchmark` repository: F1 0.79 (precision 86%, recall 73%), first review in 30 s median. On the 11 PRs CodeRabbit's free plan also reviewed: Ido F1 0.94, CodeRabbit 0.75 (a small sample; see [`docs/report/head_to_head.md`](docs/report/head_to_head.md)).
+> - **407 real pull requests in 7 languages (13-14 Nov):** the single reviewer on Sonnet 5.5 scored F1 0.79 (recall 80%, precision 78%, 10% of clean PRs flagged) at about $0.012 per review ([`docs/report/real_world_v2.md`](docs/report/real_world_v2.md)).
+> - **Quality v2 (14 Nov, now the default settings):** on the 240 held-out real PRs never used for tuning, single Sonnet went from F1 0.78 to **0.88** (recall 91%, precision 85%) at $0.015 per review ([`docs/report/improvements.md`](docs/report/improvements.md)).
 > The offline demo uses canned model answers and says so on every page.
 
 ---
@@ -85,16 +87,16 @@ The single-agent pipeline (`IDO_PIPELINE=single`) is the same flow with one revi
 
 | # | MVP item (spec) | Status | Where / what is still missing |
 |---|---|---|---|
-| 1 | GitHub App installation and webhook handling | **Built, not yet live** | `api/routers/webhooks.py`: HMAC on the raw body (fails closed), delivery dedupe, enqueue in the same transaction, drafts ignored, `installation` / `installation_repositories` events register repositories, `POST /api/v1/repositories/install-callback`. Proven with signed fixture payloads through Caddy in the compose smoke test. No GitHub App has been registered yet (see `docs/DEPLOY.md`) |
+| 1 | GitHub App installation and webhook handling | **Built, ran live** | `api/routers/webhooks.py`: HMAC on the raw body (fails closed), delivery dedupe, enqueue in the same transaction, drafts ignored, `installation` / `installation_repositories` events register repositories, `POST /api/v1/repositories/install-callback`. Proven with signed fixture payloads through Caddy in the compose smoke test, then live: the GitHub App `ido-review-g66` reviewed 87 of 87 PRs on `AVPthegreat/ido-benchmark` (13-14 Nov; [`head_to_head.md`](docs/report/head_to_head.md)). Setup: `docs/DEPLOY.md` |
 | 2 | Diff parsing and file-context extraction | **Built** | `review/diffmodel.py` (hunk geometry, new-side lines), `review/context.py` (file and line budget, lockfile/vendored skips, untrusted wrapping, related-file context v1), optional MCP context (`mcp/`) |
 | 3 | Static analysis integration (Semgrep, CodeQL) | **Built** | `static_analysis/`: Semgrep on by default with Ido's 35 rules (CWE/OWASP tagged); CodeQL opt-in (`IDO_CODEQL_ENABLED=true`) with dataflow paths as evidence. Results stored in `static_findings` with tool versions |
-| 4 | Multi-agent LLM review (security, logic, quality) | **Built, not yet run on a real model** | `review/multi.py` (the default): triage, then specialists in parallel (security; correctness + concurrency = logic; performance + tests + style = quality), each on its own routed model (`llm/router.py`) |
+| 4 | Multi-agent LLM review (security, logic, quality) | **Built, measured with real models** | `review/multi.py` (the default): triage, then specialists in parallel (security; correctness + concurrency = logic; performance + tests + style = quality), each on its own routed model (`llm/router.py`). Real-model numbers: bench_v1, real_v1, real_v2 (see [Evaluation](#evaluation)) |
 | 5 | Finding aggregation and deduplication | **Built** | `verify/gate.py` (duplicate claims across agents), `static_analysis/fusion.py` (the spec's Deterministic Reconciliation Formula: same file, lines within ±2, same vulnerability class; the static severity and rule id win, the agent's narrative is appended), judge ranking + comment budget |
-| 6 | Evidence-grounded, explainable inline comments | **Built** | G0 `anchor_in_hunk` + `evidence_in_hunk` (`verify/evidence.py`), the G2 verifier, a provenance line ("Found by Semgrep (rule, CWE-89) + Security agent"), sanitised comments (`github/sanitize.py`). Not yet posted to a real PR |
+| 6 | Evidence-grounded, explainable inline comments | **Built** | G0 `anchor_in_hunk` + `evidence_in_hunk` (`verify/evidence.py`), the G2 verifier, a provenance line ("Found by Semgrep (rule, CWE-89) + Security agent"), sanitised comments (`github/sanitize.py`). Posted live on 87 real PRs (13-14 Nov) |
 | 7 | Human review/resolve workflow | **Built** | `resolution/`: resolve / dismiss / false-positive / reopen with a mandatory reason, through `POST /api/v1/findings/{id}/resolve`, PR comments (`/ido dismiss F-XXXXX <reason>`, write access required) or the dashboard. Dismissals feed learnings, so the same claim is not re-posted |
 | 8 | Audit trail of findings and resolutions | **Built** | `audit_events` at every pipeline step; `audit_events` and `resolutions` are append-only (Postgres triggers refuse UPDATE/DELETE); model, prompt and tool versions recorded per review and per finding |
 | 9 | Basic review dashboard | **Built** | `IDO-FE/`: sign-in (API key), repositories, PR list with search, PR detail (findings by severity or agent/tool, provenance, evidence, gate checks, resolve dialog, history, audit, re-run), audit trail, benchmark. Loading/empty/error states, keyboard and screen-reader friendly, phone layout |
-| 10 | Benchmark against a known-bug PR dataset | **Built; LLM numbers pending** | `eval/datasets/bench_v1` (45 original PR cases, 37 planted bugs, 9 clean PRs, tuning/held-out split), `ido eval run` with 6 configurations. Measured so far: the Semgrep-only and regex-signals baselines. The LLM configurations need the API key |
+| 10 | Benchmark against a known-bug PR dataset | **Built and measured** | `eval/datasets/bench_v1` (45 team-written cases), `eval/datasets/real_v1` (87 real PRs) and `eval/datasets/real_v2` (407 real PRs, 7 languages), `ido eval run`. Every configuration below has real-model numbers |
 
 ### Technical requirements TR-001 to TR-010
 
@@ -165,8 +167,21 @@ The benchmark (`ido eval run`) replays every case of `eval/datasets/bench_v1` th
 |---|---|---|
 | `static` | the pipeline in static-analysis-only mode (Semgrep with Ido's rules) | measured: precision 100%, recall 18.9% (7/37, all security), F1 0.32, FPR 0% |
 | `signals` | the built-in regex signals only (a floor) | measured: precision 100%, recall 10.8%, F1 0.20 |
-| `single` / `multi` / `multi-mcp` | the LLM pipelines, with the worker's per-agent model routing | **not measured yet (needs the key)** |
-| `pragent` | PR-Agent 0.49 `/review` on the same cases | **not measured yet (needs the key)** |
+| `single` | one reviewer agent (Sonnet 5.5) | measured (13 Nov, real model): precision 100%, recall 97.3%, F1 0.99 |
+| `multi` | triage, specialists, verifier, judge, with the worker's per-agent model routing | measured (13 Nov, real model): precision 90.2%, recall 100%, F1 0.95 |
+| `multi-mcp` | `multi` with MCP context | not measured on bench_v1 |
+| `pragent` | PR-Agent 0.49 `/review` | measured on real PRs, not on bench_v1 (below) |
+
+bench_v1 is small and written by the team, so the real-world sets are the numbers to trust:
+
+| Dataset | Best Ido configuration | PR-Agent 0.49 (same model) | Report |
+|---|---|---|---|
+| real_v1: 87 real PRs, Python/JS/TS, 60 with a real advisory bug | single Sonnet F1 0.79 / 0.76 (2 runs), 11% of clean PRs flagged, $0.010 a review | F1 0.66, 70% of clean PRs flagged | [`real_world.md`](docs/report/real_world.md) |
+| real_v2: 407 real PRs in 7 languages, 305 with a known bug | single Sonnet F1 0.79, 10% of clean PRs flagged, $0.012 a review | F1 0.61, 75% of clean PRs flagged | [`real_world_v2.md`](docs/report/real_world_v2.md) |
+| real_v2 held-out split (240 PRs), after quality v2 | single Sonnet F1 0.88, 11.5% of clean PRs flagged, $0.015 a review | | [`improvements.md`](docs/report/improvements.md) |
+| live on GitHub, real_v1 PRs (87) | multi-agent, F1 0.79, 30 s median to first review | CodeRabbit (free plan, 11 PRs it reviewed): F1 0.75 vs Ido 0.94 on the same 11 | [`head_to_head.md`](docs/report/head_to_head.md) |
+
+The real-world bug labels were narrowed by an AI labelling agent, not a human (each report says how).
 
 The measured numbers, the method and the honest reading of them are in [`docs/report/FINAL_REPORT.md`](docs/report/FINAL_REPORT.md) section 8 and in `eval/results/bench/latest.json` (shown on the dashboard's Benchmark page). `--llm fake` runs only check the plumbing; their reports are marked "FAKE PROVIDER" and never reach `latest.json` or the dashboard. A real run stops at `--max-usd` (default $10), on top of the worker's cost caps.
 
@@ -184,12 +199,14 @@ CI (`.github/workflows/ci.yml`) runs format, lint, mypy and pytest with Semgrep 
 
 ## Limitations (honest)
 
-- **No real-model results yet.** Precision, recall and F1 for the LLM configurations, latency against the 60-second SLA and the real cost per PR are unknown until the benchmark is run with a key.
-- **Not yet live.** No GitHub App is registered, so nothing has been posted to a real pull request.
-- The benchmark dataset is 45 cases written by the team (small, self-contained files); one bug is about 2.7 points of recall. Real PRs are harder.
+- **Ido still misses bugs and still raises false alarms.** On 240 held-out real PRs the best configuration misses about 1 bug in 11 and comments on about 1 clean PR in 9; JavaScript and TypeScript recall are lower than Java, Ruby and PHP. Treat it as a second reviewer, not a gate.
+- **Ido's own static rules found nothing on real code** (real_v1, real_v2): on real PRs all of Ido's value comes from the LLM layer. Semgrep still runs as a free, deterministic first pass.
+- **The multi-agent pipeline is not clearly better than one reviewer** on the real sets (real_v2: 0.79 and 0.75 over two runs against 0.79 single). `multi` is still the default setting; `IDO_PIPELINE=single` switches to the single reviewer.
+- **The real-world labels were narrowed by an AI agent,** not a human; the LLM-judge rescoring is a lower bound. bench_v1 (45 team-written cases, one bug = 2.7 points of recall) is too small to rank configurations.
+- **The live run was one repository and one series of 87 PRs** (13-14 Nov), opened by the team. There are no paying users yet, and no measurement on large, multi-file product PRs.
 - CodeQL covers Python and JS/TS only, sees only the changed files, and is off by default because it can exceed the 30-second static SLA.
 - MCP is used by the orchestrator to gather context (off by default); the agents do not call tools in a free loop.
-- Dashboard sign-in uses API keys, not GitHub OAuth; API rate limits are per process.
+- Dashboard sign-in uses API keys, not GitHub OAuth; API rate limits are per process; no GitHub check runs.
 - The PR-Agent base layer (spec ADR-001) was replaced by Ido's own GitHub client; PR-Agent is the external baseline instead.
 
 > This is a student review-support prototype. It must not be relied upon as the sole gate for merging code; a human reviewer stays responsible for every merge.
@@ -211,5 +228,6 @@ CI (`.github/workflows/ci.yml`) runs format, lint, mypy and pytest with Semgrep 
 
 - [`docs/report/FINAL_REPORT.md`](docs/report/FINAL_REPORT.md): the project report (problem, architecture, database, API, agents, static analysis, evaluation, security, testing, limitations, future work).
 - [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md), [`docs/VIVA_PREP.md`](docs/VIVA_PREP.md), [`docs/DEPLOY.md`](docs/DEPLOY.md), [`docs/api.md`](docs/api.md), [`docs/mcp.md`](docs/mcp.md), [`docs/security.md`](docs/security.md).
+- Evaluation reports: [`real_world.md`](docs/report/real_world.md) (real_v1), [`real_world_v2.md`](docs/report/real_world_v2.md) (real_v2), [`improvements.md`](docs/report/improvements.md) (quality v2), [`head_to_head.md`](docs/report/head_to_head.md) (live, against CodeRabbit), and the visual [`Ido-Benchmark-Report.pdf`](docs/report/Ido-Benchmark-Report.pdf).
 - Lane reports: [`docs/report/core.md`](docs/report/core.md), [`static.md`](docs/report/static.md), [`human.md`](docs/report/human.md), [`bench.md`](docs/report/bench.md).
 - `docs/DEVELOPMENT_PLAN.md` is the October plan; where it disagrees with the project specification, the specification wins.

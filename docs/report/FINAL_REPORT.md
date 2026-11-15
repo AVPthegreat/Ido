@@ -488,13 +488,18 @@ One VM with Docker Compose: `migrate` (Alembic, one-shot), `api`, `worker` (queu
 Postgres 16, Redis 7 and `web` (Caddy 2.10 with automatic HTTPS, serving the dashboard and proxying
 the API). Images are tagged by commit for rollback; `pg_dump` backups; JSON logs with rotation;
 `/metrics` for Prometheus. Runbook, including the GitHub App's permissions and where the secrets
-live: `docs/DEPLOY.md`. Status: smoke-tested on the build server; not yet public.
+live: `docs/DEPLOY.md`. Status: smoke-tested on the build server, then run live as the GitHub App
+`ido-review-g66`, which reviewed 87 real PRs on a public repository on 13-14 Nov 2026
+(`docs/report/head_to_head.md`).
 
 ## 12. Limitations
 
-- **No real-model numbers yet**: the LLM configurations, the SLA and the real cost per PR are
-  unmeasured until the benchmark runs with a key. The offline demo's answers are canned.
-- **Not live yet**: no GitHub App registered; nothing posted to a real PR.
+- **Real-model numbers exist but have limits** (section 8; `real_world.md`, `real_world_v2.md`,
+  `improvements.md`): the best configuration still misses about 1 bug in 11 and flags about 1 clean
+  PR in 9 on held-out real PRs; real-world labels were narrowed by an AI agent, not a human. The
+  offline demo's answers are canned.
+- **One live run only**: 87 PRs on one public repository, opened by the team (13-14 Nov,
+  `head_to_head.md`); no paying users yet.
 - **Dataset**: 45 small cases written by the team; one bug is about 2.7 points of recall; real PRs
   are harder, and the authors' knowledge of the bugs may bias the prompts (hence the held-out split).
 - **CodeQL**: Python and JS/TS only, changed files only (no dataflow through unchanged files), opt-in.
@@ -507,16 +512,16 @@ live: `docs/DEPLOY.md`. Status: smoke-tested on the build server; not yet public
 
 | MVP item | Status |
 |---|---|
-| 1 GitHub App + webhook | built; not yet live |
+| 1 GitHub App + webhook | built; ran live (87 PRs, 13-14 Nov) |
 | 2 Diff parsing and context | built |
 | 3 Semgrep + CodeQL | built (CodeQL opt-in) |
 | 4 Multi-agent review | built (default); measured with real models (section 8.3) |
 | 5 Aggregation and dedup | built |
-| 6 Evidence-grounded inline comments | built; not yet posted to a real PR |
+| 6 Evidence-grounded inline comments | built; posted live on 87 real PRs |
 | 7 Human resolve workflow | built |
 | 8 Audit trail | built, append-only |
 | 9 Dashboard | built (API-key login) |
-| 10 Benchmark | built; LLM numbers pending |
+| 10 Benchmark | built; measured with real models (bench_v1, real_v1, real_v2) |
 
 TR-001 to TR-010: all built (README table). Architecture decision records and deviations:
 
