@@ -1,8 +1,9 @@
 # Deploying Ido (runbook)
 
 This runbook takes a fresh Linux VM to a public Ido instance: the GitHub App, the API, the worker, the
-dashboard and HTTPS. Nothing here has been run against the public internet yet; the stack itself was
-smoke-tested on the build server with throwaway containers (section 8).
+dashboard and HTTPS. The stack was smoke-tested on the build server with throwaway containers
+(section 8), and an instance set up this way (the GitHub App `ido-review-g66`) reviewed 87 real PRs
+on the public `AVPthegreat/ido-benchmark` repository on 13-14 Nov 2026 (`docs/report/head_to_head.md`).
 
 What you need:
 
