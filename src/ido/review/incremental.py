@@ -436,9 +436,77 @@ def superseded_by(session: Session, job: ReviewJob) -> ReviewJob | None:
     ]
     if job.trigger in FORCED_TRIGGERS:
         conditions.append(ReviewJob.trigger.in_(FORCED_TRIGGERS))
-    return session.scalar(
-        select(ReviewJob).where(*conditions).order_by(ReviewJob.enqueued_at.desc()).limit(1)
+    candidates = session.scalars(
+        select(ReviewJob).where(*conditions).order_by(ReviewJob.enqueued_at.desc()).limit(5)
+    ).all()
+    for newer in candidates:
+        # a running job is real; a queued row must also be in the queue
+        # (saved-but-never-queued when Redis was down = it will never run)
+        if newer.status == JobStatus.running.value or queued_in_redis(newer.id):
+            return newer
+    return None
+
+
+def queued_in_redis(job_id: uuid.UUID | str) -> bool:
+    """True when the review job is waiting (or retrying) in the RQ queue.
+    Any error answers False: when in doubt, the caller reviews instead."""
+    try:
+        import redis as redis_lib
+        from rq.job import Job
+
+        from ido.core.config import get_settings
+        from ido.queue.enqueue import review_rq_job_id
+
+        conn = redis_lib.Redis.from_url(
+            get_settings().redis_url, socket_timeout=2, socket_connect_timeout=2
+        )
+        rq_job = Job.fetch(review_rq_job_id(str(job_id)), connection=conn)
+        return str(rq_job.get_status()) in {"queued", "scheduled", "deferred", "started"}
+    except Exception:  # noqa: BLE001 - Redis down / unknown job: not confirmed
+        return False
+
+
+def requeue_superseded(session: Session, dead: ReviewJob) -> ReviewJob | None:
+    """The newer job that older pushes deferred to died: review the PR's
+    latest head once, so it is never left unreviewed."""
+    deferred = session.scalar(
+        select(AuditEvent.id).where(
+            AuditEvent.action == "job_deferred_to",
+            AuditEvent.entity_type == "review_job",
+            AuditEvent.entity_id == str(dead.id),
+        )
     )
+    if deferred is None:
+        return None
+    done = session.scalar(
+        select(AuditEvent.id).where(
+            AuditEvent.action == "superseded_requeued",
+            AuditEvent.entity_type == "review_job",
+            AuditEvent.entity_id == str(dead.id),
+        )
+    )
+    if done is not None:
+        return None
+    pr = session.get(PullRequest, dead.pull_request_id)
+    if pr is None:
+        return None
+    from ido.queue.enqueue import enqueue_review_job
+
+    job = ReviewJob(pull_request_id=pr.id, trigger="retry", commit_sha=pr.head_sha)
+    session.add(job)
+    session.flush()
+    audit(
+        session,
+        actor=ACTOR,
+        action="superseded_requeued",
+        entity_type="review_job",
+        entity_id=dead.id,
+        job_id=job.id,
+        payload={"new_job_id": str(job.id), "commit_sha": pr.head_sha},
+    )
+    session.commit()
+    enqueue_review_job(str(job.id))
+    return job
 
 
 # --------------------------------------------------------------------------- the plan
@@ -737,7 +805,14 @@ def _plan_limited(
     )
     plan.mode = "incremental"
     plan.files_data = sent
-    plan.kept_ranges = kept
+    # scope = every PR hunk of a touched file: a bug the push caused in an
+    # unchanged caller in another hunk must be reportable (repeats and
+    # learnings stop duplicates of earlier findings)
+    plan.kept_ranges = {
+        (str(f.get("filename")), *h.new_range)
+        for f in sent
+        for h in split_hunks(str(f.get("patch") or ""))
+    }
     plan.sent_lines = sent_lines
     plan.reviewed_lines = in_scope_lines
     plan.saved_cap_usd = avg_full_review_cost(session, pull_request.id)
@@ -751,11 +826,11 @@ def _plan_limited(
     plan.prompt_scope = (
         f"Review scope (incremental review): since the last reviewed commit "
         f"{_short(prev.reviewed_sha)} this push changed only these diff hunks: {ranges}. "
-        "Report findings ONLY on lines inside those hunks. The other hunks of the diff below "
-        "were already reviewed on earlier commits and are shown as read-only context: use them "
-        "to understand the change (a helper defined or a caller changed there is real), but do "
-        "not report findings on them, and do not report code as missing when it is defined "
-        "outside the diff."
+        "Focus on those hunks. The other hunks of these files were already reviewed on earlier "
+        "commits: use them to understand the change (a helper defined or a caller changed "
+        "there is real), and report a finding there only when this push broke that code (for "
+        "example a caller that no longer matches a changed function). Do not report code as "
+        "missing when it is defined outside the diff."
     )
     plan.carried = _carried_open(session, plan, pull_request.id, head_sha)
     return plan
@@ -805,8 +880,8 @@ def remap_earlier(plan: ReviewPlan | None) -> Callable[[Any], Any] | None:
 
 def apply_incremental_scope(plan: ReviewPlan, findings: list[Any]) -> int:
     """Incremental review: reject gate-passed findings anchored outside the
-    hunks this push changed (those hunks were sent as read-only context).
-    Returns how many were rejected."""
+    PR hunks of the files this push touched (a safety net: the agents only
+    see those files). Returns how many were rejected."""
     if plan.mode != "incremental":
         return 0
     from ido.db.models import CheckResult
@@ -817,7 +892,7 @@ def apply_incremental_scope(plan: ReviewPlan, findings: list[Any]) -> int:
         if not g.passed or in_scope(plan.kept_ranges, g.draft.file_path, g.draft.line_start):
             continue
         g.gate_status = "rejected"
-        g.rejection_reason = "outside the hunks changed by this push (incremental review)"
+        g.rejection_reason = "outside the files changed by this push (incremental review)"
         g.checks.append(
             CheckRecord("incremental_scope", CheckResult.fail, {"since_sha": plan.base_sha})
         )

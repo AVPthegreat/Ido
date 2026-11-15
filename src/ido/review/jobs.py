@@ -112,6 +112,16 @@ def run_review_job(job_id: str) -> None:
                 job_id=job.id,
                 payload={"newer_job_id": str(newer.id), "newer_commit_sha": newer.commit_sha},
             )
+            # marker on the newer job: if it dies, the latest head is re-queued
+            audit(
+                session,
+                actor=ACTOR,
+                action="job_deferred_to",
+                entity_type="review_job",
+                entity_id=newer.id,
+                job_id=job.id,
+                payload={"closed_job_id": str(job.id)},
+            )
             session.commit()
             return
 
@@ -238,6 +248,15 @@ def on_review_job_death(rq_job, connection, exc_type, exc_value, traceback) -> N
             payload={"error": job.error},
         )
         session.commit()
+
+        # pushes that deferred to this job must not stay unreviewed
+        try:
+            from ido.review.incremental import requeue_superseded
+
+            requeue_superseded(session, job)
+        except Exception:  # noqa: BLE001 - best effort; the failure note still goes out
+            logger.exception("could not re-queue the superseded review of job %s", job.id)
+            session.rollback()
 
         _post_failure_note(session, job)
     except Exception:  # noqa: BLE001 - a broken death handler must never raise into RQ

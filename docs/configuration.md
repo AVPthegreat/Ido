@@ -52,9 +52,11 @@ agents again. Now:
   (`reviews.models.incremental.reviewed_sha`). On a new push it asks GitHub's compare API for
   `last reviewed...new head` and sends the agents only the **PR files the push touched**, with
   all of their PR hunks and the surrounding-code window (`IDO_CONTEXT_SURROUNDING_LINES`). The
-  prompt says which hunks the push changed: findings are accepted only there (gate check
-  `incremental_scope`); the file's other hunks are read-only context, so a helper or caller
-  changed in another hunk is still visible. Findings are anchored on the PR diff's own lines, so
+  prompt names the hunks the push changed and asks the agents to focus there; a finding may sit
+  anywhere in the PR diff of a touched file (a caller in another hunk that the push broke), and
+  the repeat rule and learnings stop re-reports of earlier findings. Files the push did not touch
+  are not sent and get no findings (gate check `incremental_scope`). Callers or definitions in
+  files outside the PR diff are not fetched yet. Findings are anchored on the PR diff's own lines, so
   inline comments land where GitHub expects them.
   The summary starts with "Incremental review: only the hunks changed since `abc1234` ... were
   reviewed".
@@ -76,9 +78,12 @@ agents again. Now:
   under "Still open from earlier commits" with their current line.
 - **Debounce.** When several pushes arrive in a row, a queued review whose PR already has a newer
   queued or running review is closed without reviewing (audit `job_superseded`); only the newest
-  push is reviewed, and it covers everything since the last review. Only a newer job enqueued in
-  the last `IDO_REVIEW_DEBOUNCE_MINUTES` (default 15) counts, so a job the queue lost cannot keep
-  the newest head unreviewed. Queued forced reviews of one PR collapse into one.
+  push is reviewed, and it covers everything since the last review. A job defers only to a newer
+  job that is running, or that was enqueued in the last `IDO_REVIEW_DEBOUNCE_MINUTES` (default
+  15) **and** is confirmed waiting in the RQ queue (a row saved while Redis was down never runs).
+  If the newer job then dies after its retries, the PR's latest head is re-queued once (audit
+  `superseded_requeued`). Queued forced reviews collapse into one, under the same conditions; a
+  `/ido review` that cannot be queued marks its job failed instead of leaving it "queued".
 - **Per-PR limits** (push-triggered reviews only): at most `IDO_REREVIEW_MAX_PER_HOUR` AI reviews
   of one PR per rolling hour (default 6) and at most `IDO_REREVIEW_MAX_USD_PER_PR` USD of AI spend
   on one PR (default 1.00); `0` turns a limit off. Counted from `llm_spend`, so only reviews that

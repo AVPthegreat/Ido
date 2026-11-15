@@ -41,7 +41,7 @@ SHA_C = "c" * 40
 HUNK_1 = """\
 @@ -1,3 +1,4 @@
  import os
-+import sys
++import sys  # for argv
 
  def a():"""
 
@@ -114,7 +114,7 @@ UNUSED_IMPORT = {
     "severity": "medium",
     "title": "sys is imported but never used",
     "description": "The new import is unused.",
-    "evidence": ["import sys"],
+    "evidence": ["import sys  # for argv"],
     "suggested_fix": "Remove it.",
     "confidence": 0.9,
 }
@@ -257,11 +257,11 @@ class TestIncremental:
             meta["sent_changed_lines"],
             meta["full_changed_lines"],
         ) == (4, 5, 8)
-        # the re-reported finding on the read-only hunk is rejected by scope
-        scoped = db_session.scalar(
-            select(GateCheck).where(GateCheck.check_name == "incremental_scope")
+        # the earlier finding re-reported on the unchanged hunk is a repeat, not a new comment
+        repeat = db_session.scalar(
+            select(GateCheck).where(GateCheck.check_name == "repeat_of_open")
         )
-        assert scoped is not None and scoped.result == "fail"
+        assert repeat is not None
 
         post = next(c for c in gh.calls if c["op"] == "post_review")
         # the new bug, anchored on the PR diff's own line; the re-reported
@@ -497,6 +497,7 @@ class TestLimits:
         from ido.fixes.service import handle_fix_command
 
         monkeypatch.setattr("ido.fixes.service.enqueue_review_job", lambda job_id: "rq")
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: True)
         pr, repo = _seed(db_session)
         gh = FakeGitHubClient(pull=_pull(SHA_A), files=FILES_A)
         cmd = parse_command("/ido review")
@@ -525,6 +526,14 @@ class TestLimits:
 
 
 class TestDebounce:
+    @pytest.fixture(autouse=True)
+    def _redis(self, monkeypatch):
+        """Which review jobs the (fake) RQ queue holds."""
+        self.in_queue: set[str] = set()
+        monkeypatch.setattr(
+            "ido.review.incremental.queued_in_redis", lambda jid: str(jid) in self.in_queue
+        )
+
     def _job(self, session, pr, sha: str, minutes_ago: int, trigger: str = "webhook"):
         job = ReviewJob(
             pull_request_id=pr.id,
@@ -540,6 +549,7 @@ class TestDebounce:
         pr, repo = _seed(db_session)
         older = self._job(db_session, pr, SHA_A, minutes_ago=2)
         newer = self._job(db_session, pr, SHA_B, minutes_ago=1)
+        self.in_queue.add(str(newer.id))
         llm = FakeLLM([_resp()])
         gh = FakeGitHubClient(pull=_pull(SHA_B), files=FILES_B)
         monkeypatch.setattr("ido.review.jobs.build_router", lambda: ModelRouter.single(llm))
@@ -581,7 +591,8 @@ class TestDebounce:
     def test_queued_forced_jobs_collapse(self, db_session, monkeypatch) -> None:
         pr, repo = _seed(db_session)
         older = self._job(db_session, pr, SHA_A, minutes_ago=2, trigger="manual")
-        self._job(db_session, pr, SHA_B, minutes_ago=1, trigger="manual")
+        newer = self._job(db_session, pr, SHA_B, minutes_ago=1, trigger="manual")
+        self.in_queue.add(str(newer.id))
         llm = FakeLLM([])
         self._wire(monkeypatch, llm, FakeGitHubClient(pull=_pull(SHA_B), files=FILES_B))
         from ido.review.jobs import run_review_job
@@ -693,3 +704,166 @@ class TestReviewFixes:
         assert llm.calls
         assert review.models["incremental"]["mode"] == "full"
         assert "base branch changed" in review.models["incremental"]["reason"]
+
+
+class TestRecheckFixes:
+    def test_bug_in_unchanged_hunk_of_a_touched_file_is_reported(self, db_session) -> None:
+        pr, repo = _first_push(db_session)
+        caller_bug = {
+            **UNUSED_IMPORT,
+            "line_start": 4,
+            "line_end": 4,
+            "severity": "high",
+            "title": "a() still expects the old return type of b()",
+            "description": "b() now returns x.value for None; a() is not updated.",
+            "evidence": ["def a():"],
+        }
+        util_claim = {
+            **caller_bug,
+            "file_path": "src/util.py",
+            "line_start": 2,
+            "line_end": 2,
+            "title": "helper is wrong",
+            "evidence": ["def helper():"],
+        }
+        llm = FakeLLM([_resp(caller_bug, util_claim)])
+        _, gh, review, _ = _run(
+            db_session,
+            pr,
+            repo,
+            sha=SHA_B,
+            files=FILES_B,
+            llm=llm,
+            compares={f"{SHA_A}...{SHA_B}": COMPARE_A_B},
+        )
+        assert review.models["incremental"]["mode"] == "incremental"
+        post = next(c for c in gh.calls if c["op"] == "post_review")
+        # the caller in the touched file is reportable; the untouched file is not
+        assert [(c["path"], c["line"]) for c in post["comments"]] == [("src/app.py", 4)]
+
+    def _seed_jobs(self, db_session):
+        pr, repo = _seed(db_session)
+        older = ReviewJob(
+            pull_request_id=pr.id,
+            trigger="webhook",
+            commit_sha=SHA_A,
+            enqueued_at=utcnow_naive() - timedelta(minutes=2),
+        )
+        newer = ReviewJob(
+            pull_request_id=pr.id,
+            trigger="webhook",
+            commit_sha=SHA_B,
+            enqueued_at=utcnow_naive() - timedelta(minutes=1),
+        )
+        db_session.add_all([older, newer])
+        db_session.commit()
+        return pr, repo, older, newer
+
+    def test_debounce_ignores_a_queued_row_missing_from_the_queue(
+        self, db_session, monkeypatch
+    ) -> None:
+        pr, repo, older, newer = self._seed_jobs(db_session)
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: False)
+        llm = FakeLLM([_resp()])
+        gh = FakeGitHubClient(pull=_pull(SHA_B), files=FILES_B)
+        monkeypatch.setattr("ido.review.jobs.build_router", lambda: ModelRouter.single(llm))
+        monkeypatch.setattr("ido.review.jobs.build_github_client", lambda s, r: gh)
+        from ido.review.jobs import run_review_job
+
+        run_review_job(str(older.id))
+        assert len(llm.calls) == 1  # reviewed: the newer row will never run
+
+        # a RUNNING newer job is trusted without the queue check
+        older2 = ReviewJob(
+            pull_request_id=pr.id,
+            trigger="webhook",
+            commit_sha=SHA_A,
+            enqueued_at=utcnow_naive() - timedelta(minutes=3),
+        )
+        db_session.add(older2)
+        newer.status = JobStatus.running.value
+        db_session.commit()
+        run_review_job(str(older2.id))
+        assert len(llm.calls) == 1
+
+    def test_dead_newer_job_requeues_the_latest_head_once(self, db_session, monkeypatch) -> None:
+        pr, repo, older, newer = self._seed_jobs(db_session)
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: True)
+        monkeypatch.setattr("ido.review.jobs.build_router", lambda: ModelRouter.single(FakeLLM([])))
+        monkeypatch.setattr("ido.review.jobs.build_github_client", lambda s, r: FakeGitHubClient())
+        queued: list[str] = []
+        monkeypatch.setattr("ido.queue.enqueue.enqueue_review_job", lambda jid: queued.append(jid))
+        monkeypatch.setattr("ido.review.jobs._post_failure_note", lambda s, j: None)
+        from types import SimpleNamespace
+
+        from ido.review.jobs import on_review_job_death, run_review_job
+
+        run_review_job(str(older.id))  # closes in favour of `newer`
+        dead = SimpleNamespace(args=[str(newer.id)])
+        on_review_job_death(dead, None, RuntimeError, RuntimeError("boom"), None)
+        on_review_job_death(dead, None, RuntimeError, RuntimeError("boom"), None)
+        db_session.expire_all()
+        assert len(queued) == 1
+        retry = db_session.get(ReviewJob, uuid.UUID(queued[0]))
+        assert retry.trigger == "retry" and retry.pull_request_id == pr.id
+
+    def test_forced_collapse_needs_a_recent_job_really_in_the_queue(
+        self, db_session, monkeypatch
+    ) -> None:
+        from ido.fixes.commands import parse_command
+        from ido.fixes.service import handle_fix_command
+
+        monkeypatch.setattr("ido.fixes.service.enqueue_review_job", lambda job_id: "rq")
+        pr, repo = _seed(db_session)
+        gh = FakeGitHubClient(pull=_pull(SHA_A), files=FILES_A)
+        gh._permissions["boss"] = "write"
+        cmd = parse_command("/ido review")
+        assert cmd is not None
+        lost = ReviewJob(pull_request_id=pr.id, trigger="manual", commit_sha=SHA_A)
+        db_session.add(lost)
+        db_session.commit()
+
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: False)
+        out = handle_fix_command(
+            db_session, gh, command=cmd, repository=repo, pr=pr, commenter="boss"
+        )
+        assert out["job_id"] != str(lost.id) and "collapsed" not in out
+
+        old = ReviewJob(
+            pull_request_id=pr.id,
+            trigger="manual",
+            commit_sha=SHA_A,
+            enqueued_at=utcnow_naive() - timedelta(hours=2),
+        )
+        db_session.add(old)
+        db_session.commit()
+        monkeypatch.setattr(
+            "ido.review.incremental.queued_in_redis", lambda jid: str(jid) == str(old.id)
+        )
+        out = handle_fix_command(
+            db_session, gh, command=cmd, repository=repo, pr=pr, commenter="boss"
+        )
+        assert out["job_id"] != str(old.id)  # too old to collapse into
+
+    def test_enqueue_failure_marks_the_job_failed(self, db_session, monkeypatch) -> None:
+        from ido.fixes.commands import parse_command
+        from ido.fixes.service import handle_fix_command
+
+        def down(job_id):
+            raise ConnectionError("redis down")
+
+        monkeypatch.setattr("ido.fixes.service.enqueue_review_job", down)
+        pr, repo = _seed(db_session)
+        gh = FakeGitHubClient(pull=_pull(SHA_A), files=FILES_A)
+        cmd = parse_command("/ido review")
+        assert cmd is not None
+        with pytest.raises(ConnectionError):
+            handle_fix_command(db_session, gh, command=cmd, repository=repo, pr=pr, commenter="x")
+        job = db_session.scalar(select(ReviewJob))
+        assert job.status == JobStatus.failed.value
+
+
+def test_queued_in_redis_is_false_when_redis_is_unreachable() -> None:
+    from ido.review.incremental import queued_in_redis
+
+    assert queued_in_redis(uuid.uuid4()) is False
