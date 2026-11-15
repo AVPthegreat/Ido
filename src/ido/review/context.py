@@ -76,6 +76,8 @@ class ReviewContext:
     # read-only head code around each hunk (review/surrounding.py); empty
     # unless IDO_CONTEXT_SURROUNDING_LINES > 0
     surrounding: list[SurroundingFile] = field(default_factory=list)
+    # incremental re-review: which hunks are in scope (trusted, from Ido)
+    scope_note: str = ""
 
     @property
     def token_estimate(self) -> int:
@@ -106,6 +108,8 @@ class ReviewContext:
                 "only on lines inside the diff hunks.\n"
                 f"{sf.rendered}\n</untrusted_source>"
             )
+        if self.scope_note:
+            blocks.append(self.scope_note + " (trusted instruction from Ido)")
         blocks.append(wrap_untrusted("diff", self.render_diff()))
         if self.static_hints:
             hits = "\n".join(

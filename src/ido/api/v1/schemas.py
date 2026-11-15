@@ -339,6 +339,15 @@ class SpendReviews(ApiModel):
     avg_usd: float | None
     median_usd: float | None
     max_usd: float | None
+    saved_usd: float = Field(
+        default=0.0,
+        description="Estimated AI cost saved by incremental re-review and skipped pushes",
+    )
+    incremental: int = Field(default=0, description="Reviews that read only the pushed hunks")
+    skipped_pushes: int = Field(
+        default=0,
+        description="Pushes not AI-reviewed (already reviewed, nothing new, or paused by a limit)",
+    )
 
 
 class SpendDay(ApiModel):

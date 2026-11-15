@@ -12,6 +12,11 @@ import redis as redis_lib
 from rq import Queue, Retry
 
 
+def review_rq_job_id(job_id: str) -> str:
+    """The RQ job id of a review job (lets the worker check it is really queued)."""
+    return f"review-{job_id}"
+
+
 def enqueue_review_job(job_id: str) -> str:
     """Enqueue one review job; returns the RQ job id."""
     from ido.core.config import get_settings
@@ -26,6 +31,7 @@ def enqueue_review_job(job_id: str) -> str:
         retry=Retry(max=3, interval=[15, 60, 180]),
         on_failure="ido.review.jobs.on_review_job_death",
         job_timeout=600,
+        job_id=review_rq_job_id(job_id),
     )
     return rq_job.id
 

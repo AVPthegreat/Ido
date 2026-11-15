@@ -128,6 +128,31 @@ def run_multi_pipeline(
     )
     session.commit()
 
+    # -- incremental re-review / per-PR limits (review/incremental.py) -------
+    from ido.review.incremental import merge_still_open, plan_review, remap_earlier, skip_review
+
+    plan = plan_review(
+        session,
+        job=job,
+        pull_request=pull_request,
+        repository=repository,
+        github=github,
+        cfg=cfg,
+        pr_data=pr_data,
+        files_data=files_data,
+    )
+    if plan.mode == "skip":
+        return skip_review(
+            session,
+            job=job,
+            pull_request=pull_request,
+            repository=repository,
+            github=github,
+            plan=plan,
+            post=post,
+        )
+    files_data = plan.files_data
+
     scan = scan_injection(title + "\n" + description)
     if scan.detected:
         audit(
@@ -157,6 +182,7 @@ def run_multi_pipeline(
         max_changed_lines=settings.max_changed_lines,
         path_allowed=cfg.path_allowed,
     )
+    ctx.scope_note = plan.prompt_scope
     mcp_info = maybe_enrich(
         session,
         ctx,
@@ -192,6 +218,7 @@ def run_multi_pipeline(
             "token_estimate": ctx.token_estimate,
             "surrounding_lines": surrounding_lines,
             "repo_config_issues": cfg.issues,
+            "scope": plan.meta(reviewed_sha=head_sha),
             "pipeline": "multi",
             "context_version": settings.context_version,
             "related_files": [p for p, _ in ctx.related],
@@ -378,6 +405,10 @@ def run_multi_pipeline(
     apply_category_filter(
         session, cfg=cfg, job_id=job.id, findings=list(gate.postable) + list(fusion.static)
     )
+    # incremental re-review: hunks outside this push were read-only context
+    from ido.review.incremental import apply_incremental_scope
+
+    apply_incremental_scope(plan, list(gate.postable) + list(fusion.static))
 
     # -- LEARNINGS v0: suppress repeat false positives before spending G2 ------
     # (verifier rejections and human dismissals; static findings too, so a
@@ -402,6 +433,7 @@ def run_multi_pipeline(
             head_sha=head_sha,
             job_id=job.id,
             findings=list(gate.postable) + list(fusion.static),
+            remap=remap_earlier(plan),
         )
 
     # -- G2 SKEPTICAL VERIFIER (batched; cross-model when routed) ---------------
@@ -574,6 +606,13 @@ def run_multi_pipeline(
             **_models_meta(triage, specialist_results, verifier_result, judge_result),
             "routing": router.table(),
             "budget": budget.summary() if budget is not None else None,
+            "incremental": {
+                **plan.meta(
+                    reviewed_sha=head_sha, cost_usd=budget.run_usd if budget is not None else 0.0
+                ),
+                # files cut by the review budget were not read: not a full baseline
+                "truncated": ctx.truncated,
+            },
             "degraded": (
                 ("partial" if degraded_note.startswith("Partial") else "static_only")
                 if degraded_note
@@ -677,7 +716,8 @@ def run_multi_pipeline(
             model_id=(judge_result.usage.model if judge_result else "multi"),
             degraded_note=degraded_note,
             static_line=static_report.summary_line(),
-            still_open=still_open_lines(repeats),
+            still_open=merge_still_open(still_open_lines(repeats), plan.carried),
+            scope_note=plan.note,
         )
 
     summary = compose_summary(posted)

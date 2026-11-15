@@ -75,6 +75,7 @@ def format_summary(
     degraded_note: str = "",
     static_line: str = "",
     still_open: list[tuple[str, str, int, str]] | None = None,
+    scope_note: str = "",
 ) -> str:
     counts: dict[str, int] = {}
     for g in postable:
@@ -86,6 +87,8 @@ def format_summary(
     lines = ["## Ido review", ""]
     if degraded_note:
         lines += [f"> ⚠️ {degraded_note}", ""]
+    if scope_note:
+        lines += [f"*{scope_note}*", ""]
     if model_summary:
         lines += [sanitize_comment(model_summary, max_chars=1000), ""]
     if postable:

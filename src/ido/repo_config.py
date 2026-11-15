@@ -42,6 +42,9 @@ class RepoConfig:
     severity_threshold: str = "low"  # post only this severity and above
     max_inline_comments: int | None = None  # None = global default
     skip_categories: list[str] = field(default_factory=list)  # never posted, agents not run
+    incremental: bool | None = None  # None = server setting; False = full review on every push
+    rereview_max_per_hour: int | None = None  # may only tighten the server limit
+    rereview_max_usd_per_pr: float | None = None  # may only tighten the server limit
     issues: list[str] = field(default_factory=list)  # config problems, audited
 
     def path_allowed(self, path: str) -> bool:
@@ -69,6 +72,9 @@ class RepoConfig:
             "severity_threshold": self.severity_threshold,
             "max_inline_comments": self.max_inline_comments,
             "skip_categories": self.skip_categories,
+            "incremental": self.incremental,
+            "rereview_max_per_hour": self.rereview_max_per_hour,
+            "rereview_max_usd_per_pr": self.rereview_max_usd_per_pr,
         }
 
 
@@ -127,6 +133,34 @@ def parse_repo_config(raw: str | None) -> RepoConfig:
         cfg.skip_categories = [v for v in allowed if v in skip]  # known ones still apply
     else:
         cfg.issues.append(f"skip_categories must be a list of categories from {allowed}")
+
+    incremental = data.get("incremental")
+    if incremental is None:
+        pass
+    elif isinstance(incremental, bool):
+        cfg.incremental = incremental
+    else:
+        cfg.issues.append("incremental must be a boolean")
+
+    per_hour = data.get("rereview_max_per_hour")
+    if per_hour is None:
+        pass
+    elif isinstance(per_hour, int) and not isinstance(per_hour, bool) and 1 <= per_hour <= 60:
+        cfg.rereview_max_per_hour = per_hour
+    else:
+        cfg.issues.append("rereview_max_per_hour must be an int in 1..60")
+
+    per_pr = data.get("rereview_max_usd_per_pr")
+    if per_pr is None:
+        pass
+    elif (
+        isinstance(per_pr, int | float)
+        and not isinstance(per_pr, bool)
+        and 0 < float(per_pr) <= 1000
+    ):
+        cfg.rereview_max_usd_per_pr = float(per_pr)
+    else:
+        cfg.issues.append("rereview_max_usd_per_pr must be a number in (0, 1000]")
 
     for issue in cfg.issues:
         logger.warning(".ido.yml issue: %s", issue)

@@ -220,8 +220,34 @@ def spend_overview(session: Session, principal: Principal, *, days: int = 30) ->
         key=lambda x: -x["cost_usd"],
     )
 
+    # incremental re-review (review/incremental.py): what reviewing only the
+    # changed hunks, or skipping a push, saved (an estimate stored per review)
+    saved_usd = 0.0
+    incremental_reviews = 0
+    skipped_pushes = 0
+    if repo_ids:
+        for (models,) in session.execute(
+            select(Review.models)
+            .join(PullRequest, PullRequest.id == Review.pull_request_id)
+            .where(
+                Review.created_at >= window_start,
+                PullRequest.repository_id.in_(repo_ids),
+            )
+        ).all():
+            meta = (models or {}).get("incremental") if isinstance(models, dict) else None
+            if not isinstance(meta, dict):
+                continue
+            saved_usd += float(meta.get("saved_usd_estimate") or 0.0)
+            if meta.get("mode") == "incremental":
+                incremental_reviews += 1
+            elif meta.get("mode") == "skip":
+                skipped_pushes += 1
+
     n = len(review_costs)
     reviews = {
+        "saved_usd": _r(saved_usd),
+        "incremental": incremental_reviews,
+        "skipped_pushes": skipped_pushes,
         "count": n,
         "total_usd": _r(sum(review_costs)),
         "avg_usd": _r(sum(review_costs) / n) if n else None,

@@ -33,6 +33,7 @@ from ido.db.models import (
     Finding,
     FixRequest,
     FixStatus,
+    JobStatus,
     PullRequest,
     Repository,
     Review,
@@ -65,6 +66,46 @@ def _is_authorized(
         return True
     try:
         return github.get_collaborator_permission(repo_full_name, commenter) in (WRITER_PERMISSIONS)
+    except Exception:  # noqa: BLE001 - any failure means "not proven"
+        return False
+
+
+def _queued_forced_job(session: Session, pull_request_id: int) -> ReviewJob | None:
+    """A forced review of this PR enqueued within the debounce window that is
+    really waiting in the queue."""
+    from datetime import datetime, timedelta
+
+    from sqlalchemy import func
+
+    from ido.core.config import get_settings
+    from ido.review.incremental import queued_in_redis
+
+    db_now = session.scalar(select(func.now()))
+    if not isinstance(db_now, datetime):
+        return None
+    window = timedelta(minutes=max(get_settings().review_debounce_minutes, 1))
+    for job in session.scalars(
+        select(ReviewJob)
+        .where(
+            ReviewJob.pull_request_id == pull_request_id,
+            ReviewJob.trigger == "manual",
+            ReviewJob.status == JobStatus.queued.value,
+            ReviewJob.enqueued_at >= db_now - window,
+        )
+        .order_by(ReviewJob.enqueued_at.desc())
+        .limit(3)
+    ):
+        if queued_in_redis(job.id):
+            return job
+    return None
+
+
+def _is_writer(
+    github: GitHubClient | FakeGitHubClient, repo_full_name: str, commenter: str
+) -> bool:
+    """Repository write or admin. API errors deny (fail closed)."""
+    try:
+        return github.get_collaborator_permission(repo_full_name, commenter) in WRITER_PERMISSIONS
     except Exception:  # noqa: BLE001 - any failure means "not proven"
         return False
 
@@ -127,7 +168,24 @@ def handle_fix_command(
 ) -> dict:
     """Dispatch one parsed /ido command. Returns a status dict for the API."""
     if command.name == "review":
-        job = ReviewJob(pull_request_id=pr.id, trigger="manual", commit_sha=pr.head_sha)
+        # Only a repository writer can force a full review past the per-PR
+        # re-review limits. Anyone else, the PR author included (on a public
+        # repo the author may be any outsider with a fork), gets a normal
+        # (incremental, limited, debounced) review.
+        forced = _is_writer(github, repository.full_name, commenter)
+        if forced:
+            # collapse: one queued forced review per PR is enough, but only into
+            # a recent job confirmed in the queue (a row saved while Redis was
+            # down never runs and must not swallow later commands)
+            queued = _queued_forced_job(session, pr.id)
+            if queued is not None:
+                session.commit()
+                return {"status": "enqueued", "job_id": str(queued.id), "collapsed": True}
+        job = ReviewJob(
+            pull_request_id=pr.id,
+            trigger="manual" if forced else "comment",
+            commit_sha=pr.head_sha,
+        )
         session.add(job)
         session.flush()
         audit(
@@ -137,10 +195,17 @@ def handle_fix_command(
             entity_type="pull_request",
             entity_id=pr.id,
             job_id=job.id,
-            payload={},
+            payload={"forced": forced},
         )
         session.commit()
-        enqueue_review_job(str(job.id))
+        try:
+            enqueue_review_job(str(job.id))
+        except Exception:
+            # not queued: never leave a "queued" row that will not run
+            job.status = JobStatus.failed.value
+            job.error = "could not enqueue (queue unavailable)"
+            session.commit()
+            raise
         session.commit()
         return {"status": "enqueued", "job_id": str(job.id)}
 
