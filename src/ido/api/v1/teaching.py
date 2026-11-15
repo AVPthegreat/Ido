@@ -1,0 +1,216 @@
+"""Teaching mode endpoints: the concept glossary (public) and the faculty view.
+
+  GET /api/v1/concepts                  public: every concept (title, summary, explanation, example)
+  GET /api/v1/concepts/{id}             public: one concept (404 if unknown)
+  GET /api/v1/teaching/overview         read: students, concepts, repeats, trend (JSON)
+  GET /api/v1/teaching/overview/export  read: the same as CSV, one row per student and concept
+
+The glossary is public on purpose: a student follows the link in a PR comment
+without an Ido account. It is static teaching text, no customer data.
+
+The faculty view is scoped like /stats/spend and /stats/acceptance (the key's
+repositories), and a key without the `resolve` scope sees only its own pull
+requests (ido.teaching.faculty).
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
+from pydantic import Field
+from sqlalchemy.orm import Session
+
+from ido.api.deps import get_session
+from ido.api.v1.auth import Principal, require
+from ido.api.v1.errors import ApiError, ErrorResponse
+from ido.api.v1.schemas import ApiModel
+from ido.db.models_human import Scope
+from ido.teaching.faculty import MAX_DAYS, faculty_overview, overview_csv
+from ido.teaching.glossary import glossary
+
+READ = require(Scope.read)
+
+router = APIRouter(
+    prefix="/api/v1",
+    responses={code: {"model": ErrorResponse} for code in (400, 401, 403, 404, 422, 429)},
+)
+
+
+class ConceptExampleOut(ApiModel):
+    language: str
+    risky: str
+    safer: str
+
+
+class ConceptOut(ApiModel):
+    id: str
+    title: str
+    category: str
+    summary: str
+    explanation: str
+    question: str
+    cwe: list[str]
+    example: ConceptExampleOut
+
+
+class ConceptList(ApiModel):
+    data: list[ConceptOut]
+
+
+class HalfOut(ApiModel):
+    posted: int
+    pull_requests: int
+    findings_per_pr: float | None
+    decided: int
+    acted_rate: float | None
+
+
+class StudentConceptOut(ApiModel):
+    concept: str
+    title: str
+    posted: int
+    pull_requests: int
+    repeat: bool
+    accepted: int
+    fixed: int
+    dismissed: int
+    rejected: int
+    ignored: int
+    open: int
+
+
+class StudentOut(ApiModel):
+    login: str
+    repositories: list[str]
+    batches: list[str]
+    pull_requests: int
+    posted: int
+    accepted: int
+    fixed: int
+    dismissed: int
+    rejected: int
+    ignored: int
+    open: int
+    decided: int
+    acted_rate: float | None
+    concepts: list[StudentConceptOut]
+    repeat_concepts: list[str]
+    first_half: HalfOut
+    second_half: HalfOut
+    trend: Literal["improving", "steady", "slipping"] | None
+
+
+class ConceptTotalOut(ApiModel):
+    concept: str
+    title: str
+    posted: int
+    students: int
+    repeat_students: int
+
+
+class TeachingRepoOut(ApiModel):
+    id: int
+    full_name: str
+    level: str
+    batch: str | None
+
+
+class FacultyOut(ApiModel):
+    scope: Literal["all", "repositories", "self"] = Field(
+        description="self: a key without the resolve scope sees only its own pull requests"
+    )
+    days: int
+    window_start_utc: str
+    midpoint_utc: str
+    generated_at_utc: str
+    repositories: list[TeachingRepoOut]
+    batches: list[str]
+    students: list[StudentOut]
+    concepts: list[ConceptTotalOut]
+
+
+@router.get("/concepts", response_model=ConceptList, tags=["teaching"], summary="Concept glossary")
+def list_concepts() -> ConceptList:
+    return ConceptList(data=[ConceptOut.model_validate(c.to_dict()) for c in glossary().concepts])
+
+
+@router.get(
+    "/concepts/{concept_id}", response_model=ConceptOut, tags=["teaching"], summary="One concept"
+)
+def get_concept(concept_id: str) -> ConceptOut:
+    concept = glossary().get(concept_id[:48])
+    if concept is None:
+        raise ApiError(404, "NOT_FOUND", "No such concept.")
+    return ConceptOut.model_validate(concept.to_dict())
+
+
+DaysQ = Query(default=90, ge=1, le=MAX_DAYS, description="Findings posted in the last N UTC days")
+InstallationQ = Query(default=None, alias="installationId", ge=1)
+RepositoryQ = Query(default=None, max_length=200, description="owner/name")
+BatchQ = Query(default=None, max_length=64)
+
+
+def _overview(
+    session: Session,
+    principal: Principal,
+    days: int,
+    installation_id: int | None,
+    repository: str | None,
+    batch: str | None,
+) -> dict:
+    return faculty_overview(
+        session,
+        principal,
+        days=days,
+        installation_id=installation_id,
+        repository=repository or None,
+        batch=batch or None,
+    )
+
+
+@router.get(
+    "/teaching/overview",
+    response_model=FacultyOut,
+    tags=["teaching"],
+    summary="Faculty view: students, concepts, repeat mistakes and improvement",
+)
+def teaching_overview(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    days: int = DaysQ,
+    installation_id: int | None = InstallationQ,
+    repository: str | None = RepositoryQ,
+    batch: str | None = BatchQ,
+) -> FacultyOut:
+    data = _overview(session, principal, days, installation_id, repository, batch)
+    return FacultyOut.model_validate(data)
+
+
+@router.get(
+    "/teaching/overview/export",
+    tags=["teaching"],
+    summary="Faculty view as CSV (one row per student and concept)",
+    response_class=Response,
+    responses={200: {"content": {"text/csv": {}}}},
+)
+def teaching_export(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    days: int = DaysQ,
+    installation_id: int | None = InstallationQ,
+    repository: str | None = RepositoryQ,
+    batch: str | None = BatchQ,
+) -> Response:
+    data = _overview(session, principal, days, installation_id, repository, batch)
+    stamp = datetime.now(UTC).strftime("%Y%m%d")
+    return Response(
+        content=overview_csv(data),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="ido-teaching-{stamp}.csv"',
+            "Cache-Control": "no-store",
+        },
+    )
