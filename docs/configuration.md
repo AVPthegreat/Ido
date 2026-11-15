@@ -18,6 +18,7 @@ skip_categories: [style, tests]
 incremental: true             # on a push, review only the hunks changed since the last review
 rereview_max_per_hour: 4      # at most 4 AI reviews of one PR per hour (may only tighten the server limit)
 rereview_max_usd_per_pr: 0.50 # at most $0.50 of AI spend per PR (may only tighten the server limit)
+repo_context: false           # do not send code from outside the diff (definitions, callers) to the model
 ```
 
 | Key | Default | What it does |
@@ -31,6 +32,7 @@ rereview_max_usd_per_pr: 0.50 # at most $0.50 of AI spend per PR (may only tight
 | `incremental` | server setting (`true`) | `false`: every push gets a full review of the whole PR diff. |
 | `rereview_max_per_hour` | server setting (6) | 1-60. AI reviews of one PR per rolling hour. Can only lower the server limit. |
 | `rereview_max_usd_per_pr` | server setting ($1.00) | Up to 1000. AI spend on one PR, in USD. Can only lower the server limit. |
+| `repo_context` | server setting (`false`) | `false`: the agents see only the diff and the surrounding window, no code from other files. Can only turn the server setting off, never on. |
 
 ## `skip_categories`
 
@@ -56,8 +58,9 @@ agents again. Now:
   anywhere in the PR diff of a touched file (a caller in another hunk that the push broke), and
   the repeat rule and learnings stop re-reports of earlier findings. Files the push did not touch
   are not sent and get no findings (gate check `incremental_scope`). A caller in a PR file the
-  push did not touch is only seen in a full review (for example a forced `/ido review`); callers
-  or definitions in files outside the PR diff are not fetched yet. Findings are anchored on the PR diff's own lines, so
+  push did not touch is not reviewed again, but with `IDO_REPO_CONTEXT=true` it is shown to the agents as read-only
+  [repository context](#repository-context-beyond-the-diff) when it uses a function the push
+  changed, together with callers and definitions in files outside the PR. Findings are anchored on the PR diff's own lines, so
   inline comments land where GitHub expects them.
   The summary starts with "Incremental review: only the hunks changed since `abc1234` ... were
   reviewed".
@@ -116,6 +119,52 @@ agents again. Now:
 | `IDO_REVIEW_DEBOUNCE_MINUTES` | `15` | A queued review defers only to a newer job enqueued within this window. |
 
 The day, month and per-installation caps (`IDO_MAX_USD_PER_DAY` and friends) still apply on top.
+
+## Repository context beyond the diff
+
+Many real bugs need code that is not in the diff: the permission helper a removed line used to
+call, the other places that rely on a check the PR narrows, what a helper the new code calls
+really does. Before the agents run, Ido picks a few names from the diff and shows them, read-only,
+a small sample of that code from the repository **at the PR head**:
+
+- **What it looks for.** Calls on removed lines (a removed `require_admin(...)`): their
+  definition and their other callers, ranked first when the name looks like a check (auth,
+  permission, validate, sanitize, escape, limit, ...); functions the diff changes or removes, and
+  the function around each change: their callers; calls on added lines: their definition;
+  changed constants: their uses. Python is parsed with `ast`; JavaScript/TypeScript, Go, Java,
+  PHP and Ruby use per-language patterns (cheap, sometimes wrong, never fatal).
+- **Where it looks**, in this order: the diff files themselves (lines not already shown), the
+  PR's other files that this review does not send (an incremental review sends only the files a
+  push touched), GitHub code search (default branch only; a search hit must still contain the
+  name at the PR head), and same-language files in the changed files' directories.
+- **What the agents may do with it.** It is an untrusted, read-only block. Findings must still
+  be anchored on lines inside the diff hunks and their evidence must be quoted from the diff:
+  G0 does not accept a quote taken only from this block. Triage and the judge never see it.
+- **What is never sent.** Only source files of those seven languages are read. Paths excluded by
+  `.ido.yml` (`include`/`exclude`), lockfiles, vendored and generated files, and secret-looking
+  files (`.env*`, `*.pem`, `*.key`, keystores, `credentials*`, `secrets.*`, ...) are never
+  fetched. A snippet containing secret-looking text (private keys, provider tokens,
+  `password = "..."`) or instruction-like text aimed at the reviewer is dropped, and repository
+  text cannot close the untrusted block.
+- **Bounded.** At most `IDO_REPO_CONTEXT_MAX_TOKENS` tokens of context (about 4 characters per
+  token), `IDO_REPO_CONTEXT_MAX_CALLS` GitHub contents/directory calls and
+  `IDO_REPO_CONTEXT_MAX_SEARCHES` code searches per review. Code search has its own small GitHub
+  limit (about 10 a minute): Ido makes one attempt, never retries or sleeps, and stops searching
+  in this worker until the limit resets when GitHub says it is low. File contents and results
+  are cached in the worker's memory per commit (nothing is written to disk), so a re-review of the
+  same head costs no calls. Any error skips that piece, never the review.
+- **Cost.** The block is extra input tokens on every agent call that receives it (one call in
+  the single pipeline; each specialist and the verifier in the multi pipeline). Each review
+  stores `models.repo_context` (`tokens`, `extra_input_tokens`, `usd_estimate`, files, calls);
+  `GET /api/v1/stats/spend` sums them in `reviews.repoContextReviews`, `repoContextTokens` and
+  `repoContextUsd` (already inside `totalUsd`), and the Usage page shows the share.
+
+| Server setting | Default | What it does |
+|---|---|---|
+| `IDO_REPO_CONTEXT` | `false` | `true`: send repository context (off by default until its quality effect is measured, see `docs/report/repo_context.md`). |
+| `IDO_REPO_CONTEXT_MAX_TOKENS` | `3000` | Hard cap on the rendered block, in estimated tokens. |
+| `IDO_REPO_CONTEXT_MAX_CALLS` | `10` | GitHub contents/directory calls per review (cache hits are free). |
+| `IDO_REPO_CONTEXT_MAX_SEARCHES` | `2` | GitHub code-search calls per review; `0` = never search. |
 
 ## When the file is wrong
 

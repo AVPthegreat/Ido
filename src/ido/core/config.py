@@ -111,8 +111,10 @@ class Settings(BaseSettings):
     # functions it changes or removes, from other files of the repository at
     # the PR head. Read-only (findings still anchor on diff lines), budgeted
     # in tokens and GitHub calls, cached per commit. `.ido.yml`
-    # `repo_context: false` turns it off for one repository.
-    repo_context: bool = True  # env: IDO_REPO_CONTEXT
+    # `repo_context: false` turns it off for one repository. Off by default
+    # until the paired pilot (scripts/repo_context_pilot.py) has been run on
+    # real models: its effect on precision/recall is not measured yet.
+    repo_context: bool = False  # env: IDO_REPO_CONTEXT
     repo_context_max_tokens: int = 3000  # env: IDO_REPO_CONTEXT_MAX_TOKENS (extra input tokens)
     # GitHub contents/directory calls per review (cache hits are free)
     repo_context_max_calls: int = 10  # env: IDO_REPO_CONTEXT_MAX_CALLS

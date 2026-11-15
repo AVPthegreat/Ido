@@ -1,0 +1,252 @@
+{
+ "angularcli_03": {
+  "repo": "angular/angular-cli",
+  "head": "a103f87972d0fd07fb631400dadd5ba86e0e9b74",
+  "files": 1653
+ },
+ "axios_03": {
+  "repo": "axios/axios",
+  "head": "98120457559e573024862e2925d56295a965ad7e",
+  "files": 171
+ },
+ "click_02": {
+  "repo": "pallets/click",
+  "head": "3cbcf9b11546f4cf10b36d3e2e531733ba6fe001",
+  "files": 79
+ },
+ "composer_03": {
+  "repo": "composer/composer",
+  "head": "be4c6f2f00c3317b74b28254bb270271e8e9d58f",
+  "files": 321
+ },
+ "concurrentruby_01": {
+  "repo": "ruby-concurrency/concurrent-ruby",
+  "head": "2825cfa12cb708b76557803957f76862eb1151a2",
+  "files": 360
+ },
+ "esmsh_01": {
+  "repo": "esm-dev/esm.sh",
+  "head": "5ac4990f49a1c647c2ef1b30fe115afcb634c9b5",
+  "files": 411
+ },
+ "etcd_02": {
+  "repo": "etcd-io/etcd",
+  "head": "170d9b9d73c8358043890332b7f4d7b27dbe7640",
+  "files": 1044
+ },
+ "express_01": {
+  "repo": "expressjs/express",
+  "head": "125bb742a38cd97938a3932b47cc301e41c31f5d",
+  "files": 152
+ },
+ "express_02": {
+  "repo": "expressjs/express",
+  "head": "a479419b16f5b97eb20f5dbae5848708ff30ce2d",
+  "files": 141
+ },
+ "fastify_03": {
+  "repo": "fastify/fastify",
+  "head": "268e439d9054985cd634d2c70f8fc5c4b438f31f",
+  "files": 302
+ },
+ "fastify_04": {
+  "repo": "fastify/fastify",
+  "head": "eaff726a68c629c1aedc99f96b3c4b95dfdb38d1",
+  "files": 300
+ },
+ "fastify_06": {
+  "repo": "fastify/fastify",
+  "head": "d1dd8902ad972703b81a6f0e8395bb10dfd80b5f",
+  "files": 302
+ },
+ "formie_01": {
+  "repo": "verbb/formie",
+  "head": "dde7799dfa7e4d0a11e28754ad8544dba62d5def",
+  "files": 871
+ },
+ "gravpluginapi_01": {
+  "repo": "getgrav/grav-plugin-api",
+  "head": "76d7b62e9450c517caed709260b2d03393778ce4",
+  "files": 134
+ },
+ "httpx_02": {
+  "repo": "encode/httpx",
+  "head": "66225539796d819b5114ead2fd5e4d61865ab708",
+  "files": 60
+ },
+ "jinja_02": {
+  "repo": "pallets/jinja",
+  "head": "ee832194cd9f55f75e5a51359b709d535efe957f",
+  "files": 60
+ },
+ "jsonpath_01": {
+  "repo": "JSONPath-Plus/JSONPath",
+  "head": "763ada0268d6a53391a961df64c050d4f2f99b43",
+  "files": 47
+ },
+ "laravelmediable_01": {
+  "repo": "plank/laravel-mediable",
+  "head": "7e9e3000fa05fe16e678f15bfb51a091e60c2cb8",
+  "files": 79
+ },
+ "liquid_03": {
+  "repo": "Shopify/liquid",
+  "head": "c99036046eba682c9ce50afe37ba639279df84f0",
+  "files": 151
+ },
+ "loki_01": {
+  "repo": "grafana/loki",
+  "head": "bd8ffeb76e60f380a35f71557554ef5d5eb1aad9",
+  "files": 14051
+ },
+ "mongoose_01": {
+  "repo": "Automattic/mongoose",
+  "head": "b5413571f6f4310d4144b98d9ddde6acc9ef935a",
+  "files": 569
+ },
+ "netty_01": {
+  "repo": "netty/netty",
+  "head": "568cf4f65da5c91b791d5b853e54d9ab60f196cb",
+  "files": 3464
+ },
+ "nodejsonwebtoken_01": {
+  "repo": "auth0/node-jsonwebtoken",
+  "head": "f9f3c34f8478b1b81070bf0a6da3fd48f2ee70be",
+  "files": 11
+ },
+ "oauthruby_01": {
+  "repo": "oauth-xx/oauth-ruby",
+  "head": "200b109736c4ac8609e77c7b536e429e0b2522fe",
+  "files": 78
+ },
+ "pay_01": {
+  "repo": "pay-rails/pay",
+  "head": "a1f60d15710f81ec3a55007bb97615dcdbd44817",
+  "files": 217
+ },
+ "phpstansrc_01": {
+  "repo": "phpstan/phpstan-src",
+  "head": "48f825b2d2a9403c4b80dbf0c269e91e8ad94895",
+  "files": 9459
+ },
+ "picoclaw_01": {
+  "repo": "sipeed/picoclaw",
+  "head": "8807d8254f202ea4852662e2d26fdfa438e1591b",
+  "files": 100
+ },
+ "prometheus_02": {
+  "repo": "prometheus/prometheus",
+  "head": "1e227c985bf727258ca2d8d5826cd12f48b16888",
+  "files": 1034
+ },
+ "requests_03": {
+  "repo": "psf/requests",
+  "head": "7341690e842a23cf18ded0abd9229765fa88c4e2",
+  "files": 36
+ },
+ "reverb_01": {
+  "repo": "laravel/reverb",
+  "head": "f19950ff01b474aec554fadcc6a3c62e726c10ae",
+  "files": 100
+ },
+ "rubyzip_01": {
+  "repo": "rubyzip/rubyzip",
+  "head": "df8dfbcff31aaf1bcd97094b02fa352cf04396df",
+  "files": 83
+ },
+ "server_03": {
+  "repo": "nextcloud/server",
+  "head": "47a42f38a42d3c5afc53bcf1acdfde77f9e561de",
+  "files": 8099
+ },
+ "shopware_01": {
+  "repo": "shopware/shopware",
+  "head": "7dfaf495189a89f0d0e2141f383dfe2b68b827ee",
+  "files": 7952
+ },
+ "socketio_01": {
+  "repo": "socketio/socket.io",
+  "head": "d256cf1efcfe23a2ac2f4b74023a520ee89edca0",
+  "files": 13
+ },
+ "socketio_03": {
+  "repo": "socketio/socket.io",
+  "head": "f6301588ca65de270ecfe22da9023d7ec79ba23a",
+  "files": 370
+ },
+ "socketioparser_03": {
+  "repo": "socketio/socket.io-parser",
+  "head": "a5d04354e6e98b5318d5276123b0b5a5e698bf8e",
+  "files": 13
+ },
+ "spinnaker_01": {
+  "repo": "spinnaker/spinnaker",
+  "head": "5c41f2816dcd8bf0325c186145b044f48f276bb4",
+  "files": 9867
+ },
+ "springframework_01": {
+  "repo": "spring-projects/spring-framework",
+  "head": "fd44a6bdd94b65312fbb02bc11a575b40fa1e772",
+  "files": 9231
+ },
+ "symfony_04": {
+  "repo": "symfony/symfony",
+  "head": "652e5891ff5a0c56aef4fb9cdf081eac7cc6d726",
+  "files": 6207
+ },
+ "symfony_05": {
+  "repo": "symfony/symfony",
+  "head": "420598f4e69f01774190884336df3cfc0a6dca9f",
+  "files": 6207
+ },
+ "tornado_01": {
+  "repo": "tornadoweb/tornado",
+  "head": "8c93df88d05ae35307c31ed717ab44ecf3936364",
+  "files": 117
+ },
+ "trpc_01": {
+  "repo": "trpc/trpc",
+  "head": "8068edd68028e08d9d912a7079e1eaf1b5180d01",
+  "files": 1328
+ },
+ "trpc_03": {
+  "repo": "trpc/trpc",
+  "head": "411501f77061bf19f9ec1aaa2222963f7b702793",
+  "files": 1329
+ },
+ "typescripteslint_02": {
+  "repo": "typescript-eslint/typescript-eslint",
+  "head": "4dad0e491589cc9884c826d73232c9a97e424fdf",
+  "files": 2781
+ },
+ "typescriptwebsite_01": {
+  "repo": "microsoft/TypeScript-Website",
+  "head": "5e2b8285e01edffd888aa97002d082f6975f7bc1",
+  "files": 367
+ },
+ "urlparse_01": {
+  "repo": "unshiftio/url-parse",
+  "head": "61864a8eccff714a45d23db85a814e3c6ee0baba",
+  "files": 4
+ },
+ "vite_04": {
+  "repo": "vitejs/vite",
+  "head": "20d355a00b036499f4b9fd5aa99ff754ca3d4d06",
+  "files": 1639
+ },
+ "wagtail_02": {
+  "repo": "wagtail/wagtail",
+  "head": "a6480aed3c7818b631ae8126231e23191f4b9ddb",
+  "files": 1490
+ },
+ "ws_02": {
+  "repo": "websockets/ws",
+  "head": "36a3f4d47b5fa1e31e72fd6a748799c9a800b1cb",
+  "files": 30
+ },
+ "xmlsecurity_01": {
+  "repo": "simplesamlphp/xml-security",
+  "head": "7390685acb8cc5c0e585b4f78d25404d8c854d19",
+  "files": 217
+ }
+}

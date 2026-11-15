@@ -986,7 +986,7 @@ def build_repo_context(
         if has_secret(body):
             dropped["secret"] += 1
             continue
-        if scan_injection(body).detected:
+        if scan_injection(snip.render()).detected:  # the path line too
             dropped["injection"] += 1
             continue
         text = _neutralise(snip.render())
