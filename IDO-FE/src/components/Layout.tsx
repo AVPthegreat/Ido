@@ -1,5 +1,17 @@
 import type { ReactNode } from "react";
-import { CheckCheck, FolderGit2, GitPullRequest, Gauge, History, LogIn, LogOut, Wallet, Workflow } from "lucide-react";
+import {
+  BookOpen,
+  CheckCheck,
+  FolderGit2,
+  GitPullRequest,
+  Gauge,
+  GraduationCap,
+  History,
+  LogIn,
+  LogOut,
+  Wallet,
+  Workflow,
+} from "lucide-react";
 import { useSession } from "../session";
 import { Backdrop } from "./Backdrop";
 import { PaletteSwitcher } from "./PaletteSwitcher";
@@ -11,9 +23,12 @@ export const NAV = [
   { path: "audit", label: "Audit trail", icon: History },
   { path: "usage", label: "Usage", icon: Wallet },
   { path: "acceptance", label: "Acceptance", icon: CheckCheck },
+  { path: "teaching", label: "Teaching", icon: GraduationCap },
   { path: "benchmark", label: "Benchmark", icon: Gauge },
   { path: "how-it-works", label: "How Ido works", icon: Workflow },
 ];
+
+const CONCEPTS_NAV = { path: "concepts", label: "Concepts", icon: BookOpen };
 
 const ROLE_LABEL: Record<string, string> = {
   REPO_ADMIN: "Admin",
@@ -25,7 +40,10 @@ export function Layout({ children }: { children: ReactNode }) {
   const { me, signOut } = useSession();
   const route = useRoute();
   const current = route.path[0] ?? "repositories";
-  const nav = me ? NAV : NAV.filter((n) => n.path === "how-it-works" || n.path === "benchmark");
+  // signed out: the public pages only (the concept glossary is linked from teaching-mode comments)
+  const nav = me
+    ? NAV
+    : [...NAV.filter((n) => n.path === "how-it-works" || n.path === "benchmark"), CONCEPTS_NAV];
   const links = (compact: boolean) =>
     nav.map(({ path, label, icon: Icon }) => (
       <a

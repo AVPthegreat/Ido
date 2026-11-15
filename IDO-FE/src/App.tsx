@@ -6,11 +6,13 @@ import { useRoute } from "./lib";
 import { Acceptance } from "./pages/Acceptance";
 import { Audit } from "./pages/Audit";
 import { Benchmark } from "./pages/Benchmark";
+import { Concepts } from "./pages/Concepts";
 import { HowItWorks } from "./pages/HowItWorks";
 import { PullRequestDetail } from "./pages/PullRequestDetail";
 import { PullRequests } from "./pages/PullRequests";
 import { Repositories } from "./pages/Repositories";
 import { SignIn } from "./pages/SignIn";
+import { Teaching } from "./pages/Teaching";
 import { Usage } from "./pages/Usage";
 import { SessionProvider, useSession } from "./session";
 
@@ -32,6 +34,13 @@ function Routes() {
     return (
       <Layout>
         <HowItWorks />
+      </Layout>
+    );
+  // The concept glossary is public: students follow its links from teaching-mode PR comments.
+  if (section === "concepts")
+    return (
+      <Layout>
+        <Concepts key={id ?? ""} id={id} />
       </Layout>
     );
   if (section === "benchmark" && !me)
@@ -60,6 +69,9 @@ function Routes() {
       break;
     case "acceptance":
       page = <Acceptance />;
+      break;
+    case "teaching":
+      page = <Teaching />;
       break;
     case "benchmark":
       page = <Benchmark />;
