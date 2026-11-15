@@ -17,6 +17,10 @@ what Ido posted in the last N days, what happened to it". Breakdowns: per
 repository, category, severity and agent (the spec's security / logic /
 quality agents, or the static tool for a Semgrep or CodeQL finding).
 
+Cost: two SQL queries per request, both bounded: a GROUP BY over (repository,
+category, severity, tool, outcome) for every count, and the 20 latest decided
+findings with ORDER BY + LIMIT. No finding row is loaded into Python.
+
 Tenant isolation: exactly like /stats/spend, a key limited to some
 repositories sees only those repositories' findings and reasons.
 """
@@ -24,40 +28,49 @@ repositories sees only those repositories' findings and reasons.
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
-from typing import Any, cast
+from datetime import timedelta
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import case, func, literal, select
 from sqlalchemy.orm import Session
 
 from ido.api.v1.auth import Principal
 from ido.api.v1.spend import _visible_repos
-from ido.api.v1.views import AGENT_TYPE_BY_CATEGORY, _tool_name
+from ido.api.v1.views import AGENT_TYPE_BY_CATEGORY
 from ido.db.models import Finding, PullRequest, Review, ReviewStatus, utcnow_naive
 from ido.db.models_human import FindingState, Resolution
 from ido.db.models_outcomes import FindingOutcome
-from ido.outcomes import OUTCOMES, effective_outcome
+from ido.outcomes import HUMAN_OUTCOME, OUTCOMES
 
 MAX_DAYS = 365
 RECENT = 20
 _DECIDED = ("accepted", "fixed", "dismissed", "rejected", "ignored")
+_HUMAN = tuple(HUMAN_OUTCOME)
+
+# The same precedence as ido.outcomes.effective_outcome, in SQL.
+OUTCOME_SQL = case(
+    *[(FindingState.status == status, literal(name)) for status, name in HUMAN_OUTCOME.items()],
+    (FindingOutcome.outcome.in_(("fixed", "ignored")), FindingOutcome.outcome),
+    else_=literal("open"),
+)
+# Static-tool provenance as written by the static lane (evidence.provenance.static[0].tool),
+# or an explicit evidence.source.tool; null for an agent finding.
+TOOL_SQL = func.coalesce(
+    Finding.evidence[("provenance", "static", 0, "tool")].as_string(),
+    Finding.evidence[("source", "tool")].as_string(),
+)
+DECIDED_AT_SQL = case(
+    (FindingState.status.in_(_HUMAN), FindingState.updated_at),
+    else_=FindingOutcome.updated_at,
+)
 
 
-def agent_of(category: str, evidence: Any) -> str:
+def agent_of(category: str, tool: str | None) -> str:
     """ "semgrep" / "codeql" for a static-tool finding, else the spec's agent
     type for the category (security, logic, quality)."""
-    holder = cast(Finding, SimpleNamespace(evidence=evidence if isinstance(evidence, dict) else {}))
-    tool = _tool_name(holder)
     if tool:
-        return tool
+        return str(tool).lower()
     return AGENT_TYPE_BY_CATEGORY.get(category, "logic")
-
-
-def _naive(at: datetime | None, default: datetime) -> datetime:
-    if at is None:
-        return default
-    return at.astimezone(UTC).replace(tzinfo=None) if at.tzinfo is not None else at
 
 
 def _empty() -> dict[str, int]:
@@ -85,6 +98,13 @@ def _breakdown(groups: dict[str, dict[str, int]], key: str) -> list[dict[str, An
     )
 
 
+def _iso(at: Any, default: Any) -> str:
+    at = at or default
+    if getattr(at, "tzinfo", None) is not None:
+        at = at.replace(tzinfo=None) - (at.utcoffset() or timedelta(0))
+    return str(at.replace(microsecond=0).isoformat()) + "Z"
+
+
 def acceptance_overview(session: Session, principal: Principal, *, days: int = 30) -> dict:
     days = max(1, min(MAX_DAYS, days))
     now = utcnow_naive()
@@ -98,59 +118,38 @@ def acceptance_overview(session: Session, principal: Principal, *, days: int = 3
     per_cat: dict[str, dict[str, int]] = defaultdict(_empty)
     per_sev: dict[str, dict[str, int]] = defaultdict(_empty)
     per_agent: dict[str, dict[str, int]] = defaultdict(_empty)
-    decided_rows: list[tuple[Any, ...]] = []
+    recent: list[dict[str, Any]] = []
 
     if repo_ids:
-        # one query: every finding posted inline in the window, with its human
-        # state and what Ido observed (no per-finding queries)
-        rows = session.execute(
-            select(
-                Finding.id,
-                Finding.external_key,
-                Finding.title,
+
+        def posted_in_window(*cols: Any) -> Any:
+            return (
+                select(*cols)
+                .join(Review, Review.id == Finding.review_id)
+                .join(PullRequest, PullRequest.id == Review.pull_request_id)
+                .outerjoin(FindingState, FindingState.finding_id == Finding.id)
+                .outerjoin(FindingOutcome, FindingOutcome.finding_id == Finding.id)
+                .where(
+                    PullRequest.repository_id.in_(repo_ids),
+                    Review.status == ReviewStatus.posted.value,
+                    Finding.comment_id.is_not(None),
+                    Review.created_at >= window_start,
+                )
+            )
+
+        outcome = OUTCOME_SQL.label("outcome")
+        tool = TOOL_SQL.label("tool")
+        for repo_id, category, severity, tool_name, out, n in session.execute(
+            posted_in_window(
+                PullRequest.repository_id,
                 Finding.category,
                 Finding.severity,
-                Finding.evidence,
-                PullRequest.repository_id,
-                PullRequest.number,
-                Review.created_at,
-                FindingState.status,
-                FindingState.last_resolution_id,
-                FindingState.updated_at,
-                FindingOutcome.outcome,
-                FindingOutcome.reason,
-                FindingOutcome.updated_at,
-            )
-            .join(Review, Review.id == Finding.review_id)
-            .join(PullRequest, PullRequest.id == Review.pull_request_id)
-            .outerjoin(FindingState, FindingState.finding_id == Finding.id)
-            .outerjoin(FindingOutcome, FindingOutcome.finding_id == Finding.id)
-            .where(
-                PullRequest.repository_id.in_(repo_ids),
-                Review.status == ReviewStatus.posted.value,
-                Finding.comment_id.is_not(None),
-                Review.created_at >= window_start,
-            )
-        ).all()
-        for (
-            fid,
-            key,
-            title,
-            category,
-            severity,
-            evidence,
-            repo_id,
-            number,
-            _posted_at,
-            human,
-            resolution_id,
-            human_at,
-            observed,
-            observed_reason,
-            observed_at,
-        ) in rows:
-            outcome = effective_outcome(human, observed)
-            agent = agent_of(category, evidence)
+                tool,
+                outcome,
+                func.count(Finding.id),
+            ).group_by(PullRequest.repository_id, Finding.category, Finding.severity, tool, outcome)
+        ).all():
+            agent = agent_of(category, tool_name)
             for bucket in (
                 totals,
                 per_repo[int(repo_id)],
@@ -158,56 +157,56 @@ def acceptance_overview(session: Session, principal: Principal, *, days: int = 3
                 per_sev[severity],
                 per_agent[agent],
             ):
-                bucket["posted"] += 1
-                bucket[outcome] += 1
-            if outcome != "open":
-                human_decided = outcome in ("accepted", "dismissed", "rejected")
-                decided_rows.append(
-                    (
-                        _naive(human_at if human_decided else observed_at, now),
-                        fid,
-                        key,
-                        title,
-                        category,
-                        severity,
-                        int(repo_id),
-                        int(number),
-                        outcome,
-                        resolution_id if human_decided else None,
-                        "" if human_decided else (observed_reason or ""),
-                    )
-                )
+                bucket["posted"] += int(n)
+                bucket[str(out)] += int(n)
 
-    decided_rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
-    recent_rows = decided_rows[:RECENT]
-    reasons: dict[int, tuple[str, str]] = {}
-    res_ids = [r[9] for r in recent_rows if r[9] is not None]
-    if res_ids:
-        reasons = {
-            rid: (reason, by)
-            for rid, reason, by in session.execute(
-                select(Resolution.id, Resolution.reason, Resolution.resolved_by).where(
-                    Resolution.id.in_(res_ids)
-                )
-            ).all()
-        }
-    recent = []
-    for at, _fid, key, title, category, severity, repo_id, number, outcome, rid, why in recent_rows:
-        reason, by = reasons.get(rid, (why, "ido")) if rid is not None else (why, "ido")
-        recent.append(
-            {
-                "finding_key": key,
-                "title": title,
-                "category": category,
-                "severity": severity,
-                "repository": repos.get(repo_id, f"#{repo_id}"),
-                "pull_request_number": number,
-                "outcome": outcome,
-                "reason": reason,
-                "decided_by": by,
-                "at_utc": at.replace(microsecond=0).isoformat() + "Z",
-            }
-        )
+        decided_at = DECIDED_AT_SQL.label("decided_at")
+        for (
+            key,
+            title,
+            category,
+            severity,
+            repo_id,
+            number,
+            out,
+            at,
+            observed_reason,
+            human_reason,
+            human_by,
+        ) in session.execute(
+            posted_in_window(
+                Finding.external_key,
+                Finding.title,
+                Finding.category,
+                Finding.severity,
+                PullRequest.repository_id,
+                PullRequest.number,
+                outcome,
+                decided_at,
+                FindingOutcome.reason,
+                Resolution.reason,
+                Resolution.resolved_by,
+            )
+            .outerjoin(Resolution, Resolution.id == FindingState.last_resolution_id)
+            .where(OUTCOME_SQL != "open")
+            .order_by(DECIDED_AT_SQL.desc(), Finding.id.desc())
+            .limit(RECENT)
+        ).all():
+            human = out in ("accepted", "dismissed", "rejected")
+            recent.append(
+                {
+                    "finding_key": key,
+                    "title": title,
+                    "category": category,
+                    "severity": severity,
+                    "repository": repos.get(int(repo_id), f"#{repo_id}"),
+                    "pull_request_number": int(number),
+                    "outcome": out,
+                    "reason": (human_reason if human else observed_reason) or "",
+                    "decided_by": (human_by or "user:unknown") if human else "ido",
+                    "at_utc": _iso(at, now),
+                }
+            )
 
     by_repository = sorted(
         (

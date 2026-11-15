@@ -71,23 +71,28 @@ Every finding Ido posts inline gets one outcome (`src/ido/outcomes.py`, table `f
 | `accepted` | a human marked it `RESOLVED` (API, dashboard or `/ido resolve`) |
 | `dismissed` | a human marked it `DISMISSED`, with a reason |
 | `rejected` | a human marked it `FALSE_POSITIVE`, with a reason |
-| `fixed` | after a later push is reviewed, the flagged lines (`line_start`..`line_end`, first 40, whitespace-normalised, read at the commit the finding was posted on) no longer appear as one contiguous block in the file at the new head commit, AND the review of that push did not report the finding again (`repeat_of_open`) |
+| `fixed` | after a later push whose review really ran and posted (not skipped, failed or degraded to static-only/partial), the flagged code (`line_start`..`line_end`, first 40 lines, read at the commit the finding was posted on) no longer appears in the file at the new head commit, AND that review did not report the finding again (`repeat_of_open`). Code is compared as a formatting-free stream (comments dropped, all whitespace removed, quotes unified, commas and semicolons dropped), so a reformat is never a fix |
 | `ignored` | the `pull_request` `closed` webhook arrived (merged or not, kept as evidence) while the finding was not fixed |
 | `open` | none of the above |
 
 Precedence: a human decision always wins; then `fixed` / `ignored`; otherwise `open`. `REOPENED` falls back
 to what Ido observed. Details that keep "fixed" honest:
 - Files are read by commit SHA, so a force push or rebase is judged on the code really at the new head.
-  Code that comes back (a revert, a force push to older code) or a finding reported again turns `fixed`
-  back into `open` (or `ignored` once the PR is closed); `reopened` turns `ignored` back into `open`.
-- Moved code is still present (not a fix). A deleted file counts as fixed; a renamed file is followed.
-- Flagged lines with fewer than 8 non-space characters in all (a lone `}`) are not tracked: only a human
-  can close such a finding. A file that cannot be read (error, too large for the contents API, or more than
-  40 file reads in one push) changes nothing.
+  Code that comes back or a finding reported again turns `fixed` back into `open` (or `ignored` once the
+  PR is closed, read from the locked PR row, never from a stale copy); `reopened` turns `ignored` back
+  into `open`.
+- Moved code is still present (not a fix). A file missing at the new head is `fixed` only if GitHub's
+  compare of the two commits succeeds and lists it as `removed`; a `renamed` file is followed; a failed
+  compare, a file not listed (added then renamed inside the PR, very large PRs) is unknown.
+- Flagged code shorter than 8 characters once normalised (a lone `}`, a comment) is not tracked: only a
+  human can close such a finding. Any read error, an empty answer (file too large for the contents API) or
+  the budget of 40 GitHub calls per push (file reads and compares) changes nothing.
 - Findings posted before this release have no row (read as `open`); their flagged lines are captured at
   the next push of their PR. Their PR's past closes are not replayed.
-- Cost: after each review job, one file read per distinct (file, commit) still to check, at most 40; a
-  `closed` / `reopened` webhook is database work only.
+- Every GitHub call happens before anything is written; the write step then locks the PR row and the
+  outcome rows (the close webhook takes the same locks in the same order) and is short.
+- Cost: after each review job, at most 40 GitHub calls; a `closed` / `reopened` webhook is database work
+  only. `GET /stats/acceptance` is one GROUP BY plus one `LIMIT 20` query.
 
 ## Operator endpoints (`IDO_ADMIN_TOKEN` bearer; keep them off the public internet)
 

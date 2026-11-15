@@ -279,9 +279,9 @@ export function Acceptance() {
                 human decision always wins.
               </li>
               <li>
-                <b>Fixed</b>: a later push changed the flagged lines (read at that exact commit, so force pushes count
-                what is really there) and the review of that push did not report the finding again. Moved code is not
-                a fix; code that comes back turns the finding open again.
+                <b>Fixed</b>: a later push changed the flagged code (read at that exact commit, so force pushes count
+                what is really there), its review ran in full and did not report the finding again. Moved code,
+                reformatting and new comments are not a fix; code that comes back turns the finding open again.
               </li>
               <li>
                 <b>Ignored</b>: the pull request was merged or closed with the finding still open and no decision.

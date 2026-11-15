@@ -98,13 +98,25 @@ def _first(db):
     _observe(db, pr, SHA_1, _gh({f"{PATH}@{SHA_1}": V1}))
     row = _outcome(db, first.id)
     assert row is not None and row.outcome == "open"
-    assert row.anchor_text == "def run(task):\nfor i in range(0, MAX_RETRIES + 1):"
+    assert row.anchor_text == "defrun(task):foriinrange(0MAX_RETRIES+1):"
     return pr, first
 
 
-def _new_job(db, pr, sha: str) -> ReviewJob:
+def _new_job(db, pr, sha: str, *, status: str = "posted", models: dict | None = None):
+    """A review job for a new push whose review ran (posted) unless told otherwise."""
     job = ReviewJob(pull_request_id=pr.id, trigger="webhook", commit_sha=sha)
     db.add(job)
+    db.flush()
+    db.add(
+        Review(
+            review_job_id=job.id,
+            pull_request_id=pr.id,
+            commit_sha=sha,
+            status=status,
+            models=models or {},
+            comment_id=None,
+        )
+    )
     db.commit()
     return job
 
@@ -159,25 +171,131 @@ class TestFixedOnPush:
         refs = {c.get("ref") for c in gh.calls if c["op"] == "get_file_contents"}
         assert refs == {SHA_3}  # read by commit SHA, never by branch name
 
-    def test_deleted_file_is_fixed(self, db_session) -> None:
+    def test_deleted_file_is_fixed_when_compare_says_removed(self, db_session) -> None:
         pr, first = _first(db_session)
         job = _new_job(db_session, pr, SHA_2)
-        gh = _gh({}, files=[{"filename": PATH, "status": "removed"}])
+        gh = _gh(
+            {},
+            compares={f"{SHA_1}...{SHA_2}": {"files": [{"filename": PATH, "status": "removed"}]}},
+        )
         _observe(db_session, pr, SHA_2, gh, job.id)
         row = _outcome(db_session, first.id)
         assert row.outcome == "fixed" and "removed" in row.reason
 
+    @pytest.mark.parametrize(
+        "compares",
+        [
+            {},  # the compare call fails (404 / network): unknown
+            # added and then renamed inside the PR: not listed by name as removed
+            {f"{SHA_1}...{SHA_2}": {"files": [{"filename": "src/other.py", "status": "added"}]}},
+            # a PR too large for the compare listing: the file is simply not listed
+            {f"{SHA_1}...{SHA_2}": {"files": []}},
+            # listed, but not as removed
+            {f"{SHA_1}...{SHA_2}": {"files": [{"filename": PATH, "status": "modified"}]}},
+        ],
+    )
+    def test_missing_file_without_proof_of_removal_is_unknown(self, db_session, compares) -> None:
+        pr, first = _first(db_session)
+        job = _new_job(db_session, pr, SHA_2)
+        counts = _observe(db_session, pr, SHA_2, _gh({}, compares=compares), job.id)
+        assert counts["unknown"] == 1
+        assert _outcome(db_session, first.id).outcome == "open"
+
     def test_renamed_file_is_followed(self, db_session) -> None:
         pr, first = _first(db_session)
         job = _new_job(db_session, pr, SHA_2)
+        renamed = {
+            "filename": "src/retry_helper.py",
+            "status": "renamed",
+            "previous_filename": PATH,
+        }
         gh = _gh(
             {f"src/retry_helper.py@{SHA_2}": V1},
-            files=[
-                {"filename": "src/retry_helper.py", "status": "renamed", "previous_filename": PATH}
-            ],
+            compares={f"{SHA_1}...{SHA_2}": {"files": [renamed]}},
         )
         _observe(db_session, pr, SHA_2, gh, job.id)
         assert _outcome(db_session, first.id).outcome == "open"
+        # and a renamed file whose flagged code changed is fixed
+        job3 = _new_job(db_session, pr, SHA_3)
+        gh3 = _gh(
+            {f"src/retry_helper.py@{SHA_3}": V2_FIXED},
+            compares={f"{SHA_1}...{SHA_3}": {"files": [renamed]}},
+        )
+        _observe(db_session, pr, SHA_3, gh3, job3.id)
+        row = _outcome(db_session, first.id)
+        assert row.outcome == "fixed" and row.detail["path"] == "src/retry_helper.py"
+
+    def test_whole_file_reformat_is_not_a_fix(self, db_session) -> None:
+        pr, first = _first(db_session)
+        job = _new_job(db_session, pr, SHA_2)
+        reformatted = (
+            "MAX_RETRIES = 3\n\n\n# helper below\ndef run(\n    task,\n):  # entry\n"
+            "    # loop over attempts\n    for i in range(\n        0,\n        MAX_RETRIES + 1,\n"
+            "    ):\n        try:\n            return task()\n        except Exception:\n"
+            "            continue\n"
+        )
+        _observe(db_session, pr, SHA_2, _gh({f"{PATH}@{SHA_2}": reformatted}), job.id)
+        assert _outcome(db_session, first.id).outcome == "open"
+
+    @pytest.mark.parametrize(
+        ("status", "models"),
+        [
+            ("skipped", {}),  # .ido.yml disabled, duplicate, pause
+            ("failed", {}),
+            ("posted", {"degraded": "static_only"}),  # agents never ran
+            ("posted", {"degraded": "partial"}),
+        ],
+    )
+    def test_push_whose_review_did_not_fully_run_judges_nothing(
+        self, db_session, status, models
+    ) -> None:
+        pr, first = _first(db_session)
+        job = _new_job(db_session, pr, SHA_2, status=status, models=models)
+        gh = _gh({f"{PATH}@{SHA_2}": V2_FIXED})
+        _observe(db_session, pr, SHA_2, gh, job.id)
+        assert _outcome(db_session, first.id).outcome == "open"
+        assert not [c for c in gh.calls if c.get("ref") == SHA_2]
+
+    def test_job_with_no_review_at_all_judges_nothing(self, db_session) -> None:
+        pr, first = _first(db_session)
+        job = ReviewJob(pull_request_id=pr.id, trigger="webhook", commit_sha=SHA_2)
+        db_session.add(job)
+        db_session.commit()
+        counts = _observe(db_session, pr, SHA_2, _gh({f"{PATH}@{SHA_2}": V2_FIXED}), job.id)
+        assert counts["skipped"] == 1
+        assert _outcome(db_session, first.id).outcome == "open"
+
+    def test_compare_calls_count_against_the_budget(self, db_session, monkeypatch) -> None:
+        import ido.outcomes as outcomes
+
+        pr, first = _first(db_session)
+        job = _new_job(db_session, pr, SHA_2)
+        monkeypatch.setattr(outcomes, "MAX_FETCHES", 1)  # the 404 read uses it all
+        gh = _gh(
+            {},
+            compares={f"{SHA_1}...{SHA_2}": {"files": [{"filename": PATH, "status": "removed"}]}},
+        )
+        counts = _observe(db_session, pr, SHA_2, gh, job.id)
+        assert counts["unknown"] == 1
+        assert not [c for c in gh.calls if c["op"] in ("compare_commits", "get_pull_files")]
+        assert _outcome(db_session, first.id).outcome == "open"
+
+    def test_stale_pr_state_never_reopens_on_a_closed_pr(self, db_session) -> None:
+        """The close webhook lands after the job loaded the PR: the "back"
+        step re-reads the state, so a reverted fix becomes ignored, not open."""
+        pr, first = _first(db_session)
+        job2 = _new_job(db_session, pr, SHA_2)
+        _observe(db_session, pr, SHA_2, _gh({f"{PATH}@{SHA_2}": V2_FIXED}), job2.id)
+        job3 = _new_job(db_session, pr, SHA_3)
+        db_session.execute(
+            PullRequest.__table__.update().where(PullRequest.id == pr.id).values(state="closed")
+        )
+        db_session.commit()
+        from sqlalchemy.orm.attributes import set_committed_value
+
+        set_committed_value(pr, "state", "open")  # the job's stale in-memory copy
+        _observe(db_session, pr, SHA_3, _gh({f"{PATH}@{SHA_3}": V1}), job3.id)
+        assert _outcome(db_session, first.id).outcome == "ignored"
 
     def test_unreadable_file_changes_nothing(self, db_session) -> None:
         pr, first = _first(db_session)
@@ -539,3 +657,58 @@ class TestAcceptanceApi:
         token = _key(s, "nobody", "VIEWER", [])
         body = c.get("/api/v1/stats/acceptance", headers=_h(token)).json()
         assert body["totals"]["posted"] == 0 and body["recent"] == []
+
+
+class TestAcceptanceQueries:
+    def test_constant_number_of_queries_and_sql_matches_python_precedence(self, db_session) -> None:
+        """Counts come from one GROUP BY and the recent list from one LIMIT
+        query, however many findings there are; and the SQL CASE agrees with
+        ido.outcomes.effective_outcome for every human/observed pair."""
+        from sqlalchemy import event
+
+        from ido.api.v1.acceptance import acceptance_overview
+        from ido.api.v1.auth import Principal
+        from ido.db.session import get_engine
+        from ido.outcomes import effective_outcome
+
+        pr = _seed_repo(db_session, "org/many", 301)
+        pairs = []
+        for human in (None, "RESOLVED", "DISMISSED", "FALSE_POSITIVE"):
+            for observed in (None, "open", "fixed", "ignored"):
+                for _ in range(5):
+                    _posted_finding(db_session, pr, observed=observed, human=human)
+                pairs.append((human, observed))
+        db_session.commit()
+
+        principal = Principal(
+            user_id=1,
+            login="lead",
+            role="VIEWER",
+            scopes=frozenset({"read"}),
+            allowed_repositories=None,
+            key_prefix="p",
+        )
+        statements: list[str] = []
+
+        def count(conn, cursor, statement, *a) -> None:
+            statements.append(statement)
+
+        engine = get_engine()
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            body = acceptance_overview(db_session, principal, days=30)
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        assert len([s for s in statements if s.lstrip().upper().startswith("SELECT")]) <= 3
+        assert any("GROUP BY" in s.upper() for s in statements)
+
+        expected = _empty_counts()
+        for human, observed in pairs:
+            expected[effective_outcome(human, observed)] += 5
+        t = body["totals"]
+        assert {k: t[k] for k in expected} == expected
+        assert len(body["recent"]) == 20
+
+
+def _empty_counts() -> dict[str, int]:
+    return {k: 0 for k in ("open", "fixed", "accepted", "dismissed", "rejected", "ignored")}
