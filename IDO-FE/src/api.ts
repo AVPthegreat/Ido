@@ -157,7 +157,10 @@ export async function authMethods(): Promise<AuthMethods> {
 
 /** Full URL of "Sign in with GitHub" (a top-level navigation, not a fetch). */
 export function githubStartHref(methods: AuthMethods): string | null {
-  return methods.github && methods.githubStartUrl ? `${API_BASE}${methods.githubStartUrl}` : null;
+  const path = methods.githubStartUrl;
+  // Only a path on the Ido API itself: never navigate to a host named in a response.
+  if (!methods.github || !path || !path.startsWith("/api/") || path.startsWith("//")) return null;
+  return `${API_BASE}${path}`;
 }
 
 export const api = {

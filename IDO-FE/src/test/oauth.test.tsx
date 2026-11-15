@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import App from "../App";
-import { getToken, setToken } from "../api";
+import { getToken, githubStartHref, setToken } from "../api";
 import { readOAuthCode } from "../session";
 import { ME, mockFetch, REPO, SUMMARY } from "./fixtures";
 
@@ -23,6 +23,14 @@ describe("readOAuthCode", () => {
     expect(readOAuthCode("#/signin?code=abc123")).toBeNull();
     expect(readOAuthCode("#/oauth")).toBeNull();
     expect(readOAuthCode("#/oauth?code=" + "x".repeat(300))).toBeNull();
+  });
+});
+
+describe("githubStartHref", () => {
+  it("accepts only a path on the Ido API", () => {
+    expect(githubStartHref(GITHUB_ON)).toBe("/api/v1/auth/github/start");
+    expect(githubStartHref({ ...GITHUB_ON, githubStartUrl: "https://evil.example/x" })).toBeNull();
+    expect(githubStartHref({ ...GITHUB_ON, github: false })).toBeNull();
   });
 });
 

@@ -398,6 +398,15 @@ def github_callback(
     if user.github_id is None:
         other = session.scalar(select(User.id).where(User.github_id == identity.id))
         if other is not None:
+            audit(
+                session,
+                actor=f"github:{identity.login}",
+                action="oauth_sign_in_refused",
+                entity_type="user",
+                entity_id=user.id,
+                payload={"reason": "GitHub account already bound to another Ido user"},
+            )
+            session.commit()
             return _fail_redirect(cfg, ERR_MISMATCH)
         user.github_id = identity.id
 
