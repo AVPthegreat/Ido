@@ -196,9 +196,13 @@ def authenticate(request: Request, session: Session = Depends(get_session)) -> P
         session.commit()
 
     scopes = frozenset(key.scopes or []) & ROLE_SCOPES.get(user.role, frozenset())
-    allowed = (
-        frozenset(user.allowed_repositories) if user.allowed_repositories is not None else None
-    )
+    allowed: frozenset[str] | None = None
+    if user.allowed_repositories is not None:
+        # Self-serve team members (empty stored list) see exactly their teams'
+        # repositories, computed now, so removal from a team applies at once.
+        from ido.tenancy.service import member_repositories
+
+        allowed = frozenset(user.allowed_repositories) | member_repositories(session, user.id)
     principal = Principal(
         user_id=user.id,
         login=user.github_username,

@@ -421,6 +421,16 @@ class StaticFindingRecord(Base):
 
 # Human-resolution + API access tables live in their own module; importing it
 # here registers them on Base for every `import ido.db.models`.
+# Self-serve teams, plans and billing (docs/billing.md).
+from ido.db.models_billing import (  # noqa: E402,F401
+    BillingEvent,
+    Plan,
+    PlanUsage,
+    Subscription,
+    Tenant,
+    TenantInvite,
+    TenantMember,
+)
 from ido.db.models_human import (  # noqa: E402,F401
     ApiKey,
     FindingState,

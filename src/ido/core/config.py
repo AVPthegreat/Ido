@@ -228,6 +228,29 @@ class Settings(BaseSettings):
     github_oauth_session_hours: int = 8  # env: IDO_GITHUB_OAUTH_SESSION_HOURS (1-168)
     github_oauth_attempts_per_minute: int = 30  # per client IP, start + callback + exchange
 
+    # Self-serve onboarding (src/ido/tenancy). Off by default: when on, every new
+    # GitHub App installation becomes a team whose installer is its admin, and the
+    # plan limits apply to it. Turning it on lets anyone who installs the App use
+    # reviews (inside the Free plan), so it is the operator's decision.
+    self_serve_enabled: bool = False  # env: IDO_SELF_SERVE_ENABLED
+    invite_days: int = 14  # env: IDO_INVITE_DAYS, how long a teammate invite stays open
+
+    # Billing (src/ido/billing). TEST MODE ONLY unless IDO_BILLING_LIVE=1: live
+    # keys (rzp_live_*, sk_live_*/rk_live_*) are refused and billing stays off.
+    # With no keys the dashboard says "billing not configured"; reviews still run.
+    billing_live: bool = False  # env: IDO_BILLING_LIVE (the founder's decision)
+    razorpay_key_id: str = ""  # env: IDO_RAZORPAY_KEY_ID
+    razorpay_key_secret: str = ""  # env: IDO_RAZORPAY_KEY_SECRET
+    razorpay_webhook_secret: str = ""  # env: IDO_RAZORPAY_WEBHOOK_SECRET
+    razorpay_plan_id_team: str = ""  # env: IDO_RAZORPAY_PLAN_ID_TEAM (plan_..., per seat)
+    stripe_secret_key: str = ""  # env: IDO_STRIPE_SECRET_KEY
+    stripe_webhook_secret: str = ""  # env: IDO_STRIPE_WEBHOOK_SECRET
+    stripe_price_id_team: str = ""  # env: IDO_STRIPE_PRICE_ID_TEAM (price_..., per seat)
+    # Where the provider's hosted checkout returns the browser. Config only.
+    billing_return_url: str = ""  # env: IDO_BILLING_RETURN_URL, e.g. https://ido.example/#/team
+    billing_grace_days: int = 7  # env: IDO_BILLING_GRACE_DAYS, past_due keeps the plan this long
+    billing_max_seats: int = 500  # env: IDO_BILLING_MAX_SEATS
+
     def min_confidence_for(self, pipeline: str) -> float:
         """The G0 confidence floor for a pipeline ("single" or "multi")."""
         if self.review_min_confidence is not None:

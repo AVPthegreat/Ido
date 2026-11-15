@@ -49,6 +49,7 @@ from ido.api.v1.schemas import ApiModel
 from ido.audit.service import audit
 from ido.core.config import Settings, get_settings
 from ido.db.models_human import ApiKey, OAuthLogin, User
+from ido.tenancy import service as tenancy
 
 logger = logging.getLogger("ido.api.oauth")
 
@@ -415,17 +416,22 @@ def github_callback(
         named = session.scalar(
             select(User).where(func.lower(User.github_username) == identity.login.lower())
         )
-        if named is None:
-            return _refuse(session, cfg, identity, ERR_NOT_ALLOWED, "no Ido user")
-        if named.github_id is None:
+        if named is not None:
+            if named.github_id is None:
+                return _refuse(
+                    session, cfg, identity, ERR_NOT_LINKED, "Ido user has no linked GitHub account"
+                )
             return _refuse(
-                session, cfg, identity, ERR_NOT_LINKED, "Ido user has no linked GitHub account"
+                session, cfg, identity, ERR_MISMATCH, "login linked to a different GitHub account"
             )
-        return _refuse(
-            session, cfg, identity, ERR_MISMATCH, "login linked to a different GitHub account"
-        )
+        # Self-serve: an open team invite bound to THIS numeric id creates the user.
+        user = tenancy.user_from_invites(session, identity.login, identity.id)
+        if user is None:
+            return _refuse(session, cfg, identity, ERR_NOT_ALLOWED, "no Ido user")
     if not user.is_active:
         return _refuse(session, cfg, identity, ERR_NOT_ALLOWED, "Ido user is disabled")
+    # Team invites bind here, by numeric id only (never by login).
+    tenancy.accept_invites(session, user, identity.id)
 
     exchange = secrets.token_urlsafe(32)
     row.user_id = user.id

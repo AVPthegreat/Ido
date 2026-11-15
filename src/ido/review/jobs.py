@@ -131,6 +131,12 @@ def run_review_job(job_id: str) -> None:
             raise RuntimeError(f"job {job_id} points at missing PR/repo rows")
 
         github = build_github_client(session, repo)
+
+        # Self-serve plan limit (ido.billing.plans): over it, no review and no charge;
+        # one clear PR comment per month and a dashboard banner instead.
+        if _plan_refused(session, github, job, pr, repo):
+            return
+
         repo_config = load_repo_config_github(github, repo.full_name)
         if repo_config.issues:
             audit(
@@ -226,6 +232,78 @@ def run_review_job(job_id: str) -> None:
         raise
     finally:
         session.close()
+
+
+def _plan_refused(
+    session: Session, github: GitHubClient, job: ReviewJob, pr: PullRequest, repo: Repository
+) -> bool:
+    """True when the team's plan does not allow this review (the job is closed here)."""
+    from ido.billing.plans import reserve_review
+
+    decision = reserve_review(session, job_id=job.id, repository=repo)
+    if decision.allowed:
+        session.commit()  # the reservation counts even if the review later fails
+        return False
+    job.status = JobStatus.succeeded.value
+    job.finished_at = utcnow()
+    job.error = None
+    tenant_id = decision.tenant.id if decision.tenant is not None else None
+    audit(
+        session,
+        actor=ACTOR,
+        action="job_skipped_plan_limit",
+        entity_type="review_job",
+        entity_id=job.id,
+        job_id=job.id,
+        payload={"reason": decision.reason, "tenant_id": tenant_id, "period": decision.period},
+    )
+    session.commit()
+    _post_plan_note(
+        session, github, job, pr, repo, decision.reason, decision.period, decision.message
+    )
+    return True
+
+
+def _post_plan_note(
+    session: Session,
+    github: GitHubClient,
+    job: ReviewJob,
+    pr: PullRequest,
+    repo: Repository,
+    reason: str,
+    period: str,
+    message: str,
+) -> None:
+    """At most one plan note per PR, reason and month (audit-checked), best effort."""
+    from ido.db.models import AuditEvent
+    from ido.github.sanitize import sanitize_comment
+
+    entity_id = f"{pr.id}:{reason}:{period}"
+    already = session.scalar(
+        select(AuditEvent.id).where(
+            AuditEvent.action == "plan_note_posted",
+            AuditEvent.entity_type == "pull_request",
+            AuditEvent.entity_id == entity_id,
+        )
+    )
+    if already is not None:
+        return
+    try:
+        github.post_issue_comment(repo.full_name, pr.number, sanitize_comment(message))
+    except Exception:  # noqa: BLE001 - the note is a courtesy; the job is already closed
+        logger.exception("could not post the plan note on %s#%s", repo.full_name, pr.number)
+        session.rollback()
+        return
+    audit(
+        session,
+        actor=ACTOR,
+        action="plan_note_posted",
+        entity_type="pull_request",
+        entity_id=entity_id,
+        job_id=job.id,
+        payload={"reason": reason, "period": period},
+    )
+    session.commit()
 
 
 def _observe_outcomes(
