@@ -202,3 +202,30 @@ Optional; off (routes 404, button hidden) unless `IDO_GITHUB_OAUTH_CLIENT_ID`,
 Housekeeping: on every sign-in start and exchange, `oauth_logins` rows older than a day and
 expired or revoked `session:github-oauth` keys are deleted (other API keys are never touched).
 
+
+## 7. Self-serve teams and billing (test mode)
+
+Optional; off unless `IDO_SELF_SERVE_ENABLED=true` (teams) and provider keys are set (billing).
+Code: `src/ido/tenancy/`, `src/ido/billing/`, `src/ido/api/v1/teams.py`; tests:
+`tests/integration/test_self_serve_billing.py` (fake GitHub, fake provider APIs, no network).
+Guide: [billing.md](billing.md).
+
+| Threat | Control |
+|---|---|
+| Claiming someone else's installation | A team is created only from a signed `installation.created` webhook (HMAC, section 2 T1). The browser install callback, whose installation id is untrusted, never creates one. The admin is the webhook's `sender` by numeric GitHub id. If another Ido user already holds the installer's login without that id, nobody becomes admin (`tenant_created_without_admin`, an operator decides). |
+| Cross-tenant reads | Self-serve users have an empty stored allowlist; their visible repositories are computed on every request from team membership (the installation's repositories), so every existing `/api/v1` scope check (404 outside it, audit log needs `pullRequestId`, spend totals hidden) applies unchanged. Team ids of other teams answer 404. Removing a member applies on their next request. |
+| Self-registration through sign-in | "Sign in with GitHub" still refuses anyone without a linked id, unless an open invite is bound to that exact numeric id. A signed-in person never gets an installation they were not made admin or member of. |
+| Invite takeover (renamed login) | The invite stores the numeric id GitHub reported for the login when the invite was made; acceptance needs a sign-in with that id. The login is only for display. Expired, revoked or removed-team invites never bind. At most 50 open invites per team. |
+| Admin escalation | Only team admins invite, remove, change roles, pick covered repositories or touch billing (403 otherwise), and writes need the `resolve` scope (a read-only key cannot spend). Self-serve users get REVIEWER, never REPO_ADMIN (whose `admin` scope is the operator's). The last admin cannot be removed or demoted. |
+| Webhook forgery | Razorpay: hex HMAC-SHA256 of the raw body with the webhook secret; Stripe: `t=,v1=` HMAC over `t.body`. Both checked before parsing, constant-time. A provider without full configuration answers 404 and writes nothing. Bodies capped at 256 KB. |
+| Webhook replay | `billing_events` has unique (provider, event id) AND unique (provider, body SHA-256): a resent body with a new `X-Razorpay-Event-Id` header (the header is not signed) is still a duplicate. Stripe events older than 5 minutes are refused; Razorpay bodies whose signed `created_at` is more than 3 days off are refused. |
+| Out-of-order or late events | An event older than the newest applied one is recorded as `stale` and changes nothing; `cancelled` is final. |
+| Forged subscription linkage | A subscription row is created by Ido at checkout with the provider's id. Stripe metadata (`ido_tenant_id`, set by Ido, inside a signed event) only links a pending checkout of that same team that has no subscription yet; it can never move a subscription between teams. |
+| Plan-limit bypass | The limit is checked in the worker for every review job (webhook, `/ido review`, re-analyze), under a row lock on the team (Postgres), counted once per job id; one-click fix previews are refused too. Debounced and paused jobs are not counted. |
+| Surprise charges | Over the limit Ido pauses and says so (one PR note per month, dashboard banner); it never bills overage. Seat changes never charge mid-cycle. Uninstall cancels renewal; a checkout paid after uninstall is cancelled on arrival. Two paid subscriptions raise a banner and an audit event. |
+| Live money by accident | Live keys (`rzp_live_`, `sk_live_`, `rk_live_`) are refused unless `IDO_BILLING_LIVE=1`; unknown key kinds (e.g. a publishable `pk_` key) are refused. Keys are read by env var name, never logged, stored or returned. |
+| Open redirect via checkout | The checkout URL comes from the provider's API response (https only); the dashboard opens it only for `checkout.stripe.com`, `rzp.io` and `razorpay.com`. Return URLs come from configuration. |
+
+Known gaps: reviews count when started (a failed review uses one); a repository transferred to
+another organisation's installation takes its review history with it (as on GitHub); members of an
+uninstalled team keep read access to its past reviews.

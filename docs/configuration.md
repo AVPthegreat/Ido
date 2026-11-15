@@ -235,3 +235,27 @@ Ido asks GitHub for no scopes: the token can read only the public profile, Ido r
 account id, then revokes the token. A GitHub App's client id and secret also work (its "user
 authorization" flow is the same), but a separate OAuth app keeps sign-in apart from the review bot.
 
+
+## Server setting: self-serve teams and billing
+
+Full guide: [billing.md](billing.md). Billing is TEST MODE ONLY unless `IDO_BILLING_LIVE=1`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `IDO_SELF_SERVE_ENABLED` | `false` | every new GitHub App installation becomes a team whose installer is its admin; plan limits apply to those teams. Off: operator-run as before |
+| `IDO_INVITE_DAYS` | `14` | how long a teammate invite stays open (1-90) |
+| `IDO_BILLING_LIVE` | `false` | allow live payment keys. Off: `rzp_live_*` / `sk_live_*` / `rk_live_*` keys are refused and that provider stays off. Turning it on is the founder's decision |
+| `IDO_RAZORPAY_KEY_ID` | empty | Razorpay key id (`rzp_test_...`) |
+| `IDO_RAZORPAY_KEY_SECRET` | empty | Razorpay key secret (env file only) |
+| `IDO_RAZORPAY_WEBHOOK_SECRET` | empty | the secret set on the Razorpay webhook |
+| `IDO_RAZORPAY_PLAN_ID_TEAM` | empty | the Razorpay plan (`plan_...`, ₹699 per seat per month) |
+| `IDO_STRIPE_SECRET_KEY` | empty | Stripe secret or restricted key (`sk_test_...` / `rk_test_...`) |
+| `IDO_STRIPE_WEBHOOK_SECRET` | empty | the Stripe endpoint's signing secret (`whsec_...`) |
+| `IDO_STRIPE_PRICE_ID_TEAM` | empty | the Stripe price (`price_...`, $15 per seat per month) |
+| `IDO_BILLING_RETURN_URL` | empty | where the hosted checkout returns, e.g. `https://<dashboard>/#/team` (needed for either provider) |
+| `IDO_BILLING_GRACE_DAYS` | `7` | how long a `past_due` team keeps its paid plan |
+| `IDO_BILLING_MAX_SEATS` | `500` | most seats one checkout or seat change may ask for |
+
+A provider is on only when all of its settings and `IDO_BILLING_RETURN_URL` are set. With none set,
+the dashboard says "Billing is not configured" and everything else works (Free plan limits still
+apply to self-serve teams). Plan limits live in the `plans` table, not in env.
