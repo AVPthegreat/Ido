@@ -65,7 +65,8 @@ def push_patch_branch(
     `branch` already exists (an earlier fix of the same finding at the same
     head), the branch is created as `<branch>-<fallback_suffix>` instead; an
     existing ref is never updated. All writes go through the git data API;
-    there is no clone, no force-push, no deletion anywhere in this path.
+    there is no clone, no force-push and no deletion in this path (the only
+    delete is `delete_fix_branch`, for Ido's own ido/fix/* branch).
     """
     base_commit = github.get_commit(repo_full_name, head_sha)
     base_tree = base_commit.get("tree", {}).get("sha", "")
@@ -88,3 +89,21 @@ def push_patch_branch(
         github.create_ref(repo_full_name, f"refs/heads/{branch}", commit["sha"])
     logger.info("pushed fix branch %s at %s", branch, commit["sha"])
     return commit["sha"], branch
+
+
+def delete_fix_branch(
+    github: GitHubClient | FakeGitHubClient, repo_full_name: str, branch: str, prefix: str
+) -> bool:
+    """Remove a fix branch Ido itself just created (cleanup after a failed PR open).
+
+    Refuses anything outside the fix prefix, so this can never touch a
+    developer's branch. Returns True when the branch is gone.
+    """
+    if not prefix or not branch.startswith(prefix):
+        return False
+    try:
+        github.delete_ref(repo_full_name, f"heads/{branch}")
+    except Exception:  # noqa: BLE001 - reported to the caller, never raised
+        logger.warning("could not delete orphan fix branch %s", branch)
+        return False
+    return True

@@ -192,6 +192,18 @@ class GitHubClient:
             is_write=True,
         )
 
+    def delete_ref(self, repo_full_name: str, ref: str) -> None:
+        """DELETE a ref like `heads/ido/fix/...` (only used to clean up Ido's own fix branch)."""
+        from urllib.parse import quote
+
+        resp = self._request(
+            "DELETE",
+            f"/repos/{repo_full_name}/git/refs/{quote(ref, safe='/')}",
+            is_write=True,
+        )
+        if resp.status_code >= 400:
+            raise GitHubError(resp.status_code, resp.text[:300])
+
     def create_pull(
         self, repo_full_name: str, *, title: str, head: str, base: str, body: str
     ) -> dict:

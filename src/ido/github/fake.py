@@ -158,6 +158,10 @@ class FakeGitHubClient:
         self._refs.add(ref)
         return {"ref": ref, "sha": sha}
 
+    def delete_ref(self, repo_full_name: str, ref: str) -> None:
+        self.calls.append({"op": "delete_ref", "repo": repo_full_name, "ref": ref})
+        self._refs.discard(f"refs/{ref}")
+
     def create_pull(
         self, repo_full_name: str, *, title: str, head: str, base: str, body: str
     ) -> dict:

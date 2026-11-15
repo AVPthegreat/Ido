@@ -379,7 +379,8 @@ Every mutation writes an audit event with actor + triggering human. Per-repo kil
 ```
 1. Developer comments on the PR thread:  /ido fix F-3K7QD
 2. issue_comment webhook → command parser
-   - authorization: PR author or repo write users only
+   - authorization: repo write users only (not the PR author as such: a fork
+     PR author is an outsider); fork PRs are refused, nothing is pushed
    - create fix_requests row (status=preview_pending) → enqueue fix job
 3. Fix worker (temp shallow clone at PR head SHA, read-only intent):
    a. LLM generates a minimal patch for THAT finding only

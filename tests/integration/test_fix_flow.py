@@ -22,7 +22,15 @@ from ido.db.models import (
 from ido.fixes.commands import IdoCommand
 from ido.github.fake import FakeGitHubClient
 from ido.llm.client import FakeLLM
-from tests.integration.test_pipeline_flow import FILES, LLM_RESPONSE, PULL, _seed
+from tests.integration.test_pipeline_flow import FILES, LLM_RESPONSE, _seed
+from tests.integration.test_pipeline_flow import PULL as _BASE_PULL
+
+# the live PR as GitHub returns it: head and base in the same repository
+PULL = {
+    **_BASE_PULL,
+    "head": {**_BASE_PULL["head"], "repo": {"full_name": "org/repo"}},
+    "base": {**_BASE_PULL["base"], "repo": {"full_name": "org/repo"}},
+}
 
 FILE_AT_HEAD = (
     "MAX_RETRIES = 3\n"
@@ -89,6 +97,8 @@ def _fake_gh() -> FakeGitHubClient:
         file_contents={f"src/retry.py@{PULL['head']['sha']}": FILE_AT_HEAD},
     )
     gh._permissions["writer-user"] = "write"  # noqa: SLF001 - test scripting
+    # the PR author is a repository writer here; outsiders are tested separately
+    gh._permissions["test-author"] = "write"  # noqa: SLF001 - test scripting
     return gh
 
 
@@ -407,3 +417,154 @@ class TestFixFlow:
         assert db_session.get(FixRequest, fix.id).status == FixStatus.rejected.value
         actions = [a.action for a in db_session.scalars(select(AuditEvent))]
         assert "fix_rejected" in actions
+
+
+FORK_PULL = {
+    **PULL,
+    "head": {**PULL["head"], "repo": {"full_name": "outsider/repo"}},
+}
+
+
+def _request(db_session, gh, repo, pr, finding, commenter: str) -> dict:
+    from ido.fixes.service import handle_fix_command
+
+    return handle_fix_command(
+        db_session,
+        gh,
+        command=IdoCommand(name="fix", target=finding.external_key),
+        repository=repo,
+        pr=pr,
+        commenter=commenter,
+    )
+
+
+def _decide(db_session, gh, repo, pr, name: str, fix_key: str, commenter: str) -> dict:
+    from ido.fixes.service import handle_fix_command
+
+    return handle_fix_command(
+        db_session,
+        gh,
+        command=IdoCommand(name=name, target=fix_key),
+        repository=repo,
+        pr=pr,
+        commenter=commenter,
+    )
+
+
+def _no_writes(gh: FakeGitHubClient) -> bool:
+    ops = {"create_blob", "create_tree", "create_commit", "create_ref", "create_pull"}
+    return not [c for c in gh.calls if c["op"] in ops]
+
+
+class TestFixAuthorizationAndForks:
+    """CRITICAL: an outsider's fork PR must never make Ido write to the base repo."""
+
+    def test_non_writer_pr_author_cannot_request_a_fix(self, db_session, review_seeded) -> None:
+        # the author used to be authorized just for being the author
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        del gh._permissions["test-author"]  # noqa: SLF001 - an outside contributor
+        out = _request(db_session, gh, repo, pr, finding, "test-author")
+        assert out == {"status": "refused", "reason": "unauthorized"}
+        assert db_session.scalar(select(FixRequest)) is None
+        assert _no_writes(gh)
+
+    def test_non_writer_pr_author_cannot_approve_or_reject(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        _request(db_session, gh, repo, pr, finding, "writer-user")
+        fix = db_session.scalar(select(FixRequest))
+        _run_worker(db_session, monkeypatch, fix.id, gh)
+        db_session.expire_all()
+        fix = db_session.get(FixRequest, fix.id)
+        del gh._permissions["test-author"]  # noqa: SLF001
+        for name in ("approve", "reject"):
+            out = _decide(db_session, gh, repo, pr, name, fix.external_key, "test-author")
+            assert out == {"status": "refused", "reason": "unauthorized"}
+        assert db_session.get(FixRequest, fix.id).status == FixStatus.awaiting_approval.value
+        assert _no_writes(gh)
+
+    @pytest.mark.parametrize("head_repo", [{"full_name": "outsider/repo"}, None])
+    def test_fork_pr_fix_request_refused_even_for_a_writer(
+        self, db_session, review_seeded, head_repo
+    ) -> None:
+        # a deleted fork (head.repo null) is treated as a fork: fail closed
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        gh._pull = {**PULL, "head": {**PULL["head"], "repo": head_repo}}  # noqa: SLF001
+        out = _request(db_session, gh, repo, pr, finding, "writer-user")
+        assert out == {"status": "refused", "reason": "fork"}
+        assert db_session.scalar(select(FixRequest)) is None
+        comments = [c["body"] for c in gh.calls if c["op"] == "post_issue_comment"]
+        assert comments and "forks" in comments[-1]
+        assert _no_writes(gh)
+
+    def test_pr_turned_fork_at_approve_pushes_nothing(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        _request(db_session, gh, repo, pr, finding, "writer-user")
+        fix = db_session.scalar(select(FixRequest))
+        _run_worker(db_session, monkeypatch, fix.id, gh)
+        db_session.expire_all()
+        fix = db_session.get(FixRequest, fix.id)
+        gh._pull = FORK_PULL  # noqa: SLF001 - head now reported in a fork
+        out = _decide(db_session, gh, repo, pr, "approve", fix.external_key, "writer-user")
+        assert out == {"status": "refused", "reason": "fork"}
+        db_session.expire_all()
+        assert db_session.get(FixRequest, fix.id).status == FixStatus.failed.value
+        assert _no_writes(gh)
+
+    def test_failed_pr_open_marks_failed_and_removes_the_orphan_branch(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.github.client import GitHubError
+
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        _request(db_session, gh, repo, pr, finding, "writer-user")
+        fix = db_session.scalar(select(FixRequest))
+        _run_worker(db_session, monkeypatch, fix.id, gh)
+        db_session.expire_all()
+        fix = db_session.get(FixRequest, fix.id)
+
+        def boom(*_a, **_k):
+            raise GitHubError(422, "Validation Failed")
+
+        monkeypatch.setattr(gh, "create_pull", boom)
+        out = _decide(db_session, gh, repo, pr, "approve", fix.external_key, "writer-user")
+        assert out["status"] == "failed"
+        db_session.expire_all()
+        fix = db_session.get(FixRequest, fix.id)
+        assert fix.status == FixStatus.failed.value
+        assert "fix PR not opened" in fix.error
+        created = next(c["ref"] for c in gh.calls if c["op"] == "create_ref")
+        deleted = [c["ref"] for c in gh.calls if c["op"] == "delete_ref"]
+        assert deleted == [created.removeprefix("refs/")]
+        assert deleted[0].startswith("heads/ido/fix/")
+
+    def test_failed_ref_create_marks_failed(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.github.client import GitHubError
+
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        _request(db_session, gh, repo, pr, finding, "writer-user")
+        fix = db_session.scalar(select(FixRequest))
+        _run_worker(db_session, monkeypatch, fix.id, gh)
+        db_session.expire_all()
+        fix = db_session.get(FixRequest, fix.id)
+
+        def boom(*_a, **_k):
+            raise GitHubError(403, "Resource not accessible by integration")
+
+        monkeypatch.setattr(gh, "create_ref", boom)
+        out = _decide(db_session, gh, repo, pr, "approve", fix.external_key, "writer-user")
+        assert out["status"] == "failed"
+        db_session.expire_all()
+        assert db_session.get(FixRequest, fix.id).status == FixStatus.failed.value
+        assert not [c for c in gh.calls if c["op"] == "create_pull"]
