@@ -111,6 +111,36 @@ review; the marketing matrix row "fix PR via /ido fix" should say "suggested fix
 - The judge is the same model family as the fix model; its rubric must be checked by a person reading 10
   tuning-split verdicts before the held-out numbers are quoted.
 
+## Fixed after an independent review of this PR (with tests)
+
+- **CRITICAL, already on main: outsiders could make Ido write to the base repository.** `/ido fix` and
+  `/ido approve` accepted the PR author without any permission check. On a public repository anyone can
+  open a PR from a fork, so an outsider could request and approve a fix; Ido then created a commit (parent =
+  the fork's head) and an `ido/fix/*` branch in the base repository, where `on: push` workflows run with
+  the repository's secrets. The fix PR's base was the fork's branch name, so a fork branch called `main`
+  produced an Ido PR against the base repository's `main`. Now only repository writers (write or admin)
+  may request, approve or reject a fix, and fix requests and approvals on a PR whose head is not in the
+  same repository (a fork, a deleted fork, or a PR that cannot be read) are refused with a comment; nothing
+  is pushed. The fix PR's base is the PR's live head branch, never a default such as `main`.
+- **Hidden hunks in the preview.** `git apply` ignores text before the first `--- a/` and between file
+  sections, but GitHub renders it in the preview comment, so a closing fence plus an HTML comment could
+  hide a hunk from the approver while git still applied it. `patch_shape` is now a strict grammar: only
+  `diff --git`, `index`, `--- a/`, `+++ b/`, `@@` headers and hunk lines inside the count the `@@`
+  header declares; counts must match exactly; every hunk is anchored. The preview's code fence is longer
+  than any backtick run in the patch.
+- **Anchoring bypass.** An empty line after an unanchored hunk used to count as context; lines are now
+  counted against the hunk header, so an empty line is context only inside that count.
+- **Node timeout.** A `node --check` timeout on the patched file now fails the syntax check (the file parsed
+  before); a timeout on the original skips with "timed out", not "node is not installed".
+- **Failed pushes.** A GitHub error on creating the branch or opening the fix PR marks the fix failed
+  instead of raising; if the PR could not be opened, the `ido/fix/*` branch Ido just created is deleted
+  (only branches under the fix prefix can be deleted).
+- Not done (optional item): reading the file mode with one contents-API call. The contents API reports
+  files, symlinks and submodules but not the executable bit, so it cannot tell 100644 from 100755; the
+  tree walk (one call per directory level) stays.
+
+The oracle run was repeated after these changes: still 142 of 142 upstream fixes apply and are previewed.
+
 ## Also fixed on the push side (with tests)
 
 - **File mode kept.** `push_patch_branch` always wrote mode `100644`, so a fix to an executable script
