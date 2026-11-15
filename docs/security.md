@@ -173,6 +173,29 @@ cleanly instead of stranding a deduped-but-unenqueued job.
 | MCP | the server started for one PR refuses every other repository, rejects `..` paths and option-like refs, caps output, and is read-only | `src/ido/mcp/` |
 | Deployment | secrets only in `/etc/ido/ido.env` (0600) and `/etc/ido/keys/` (0600, uid 10001), never in git or the image; Postgres/Redis publish no ports; API bound to 127.0.0.1; Caddy terminates TLS, blocks `/metrics` publicly and caps request bodies at 25 MB | `deploy/`, `docs/DEPLOY.md` |
 
-Remaining gaps: dashboard login is by API key, not GitHub OAuth; rate limits are per API process
+Remaining gaps: rate limits are per API process
 (several replicas would need a shared Redis window); there is no container image or dependency scan in
 CI yet (the spec's "Container/Image Scan" stage).
+
+## 6. Sign in with GitHub (dashboard)
+
+Optional; off (routes 404, button hidden) unless `IDO_GITHUB_OAUTH_CLIENT_ID`,
+`IDO_GITHUB_OAUTH_CLIENT_SECRET` and `IDO_GITHUB_OAUTH_CALLBACK_URL` are set. Code:
+`src/ido/api/v1/oauth.py`; tests: `tests/integration/test_github_oauth.py` (fake GitHub, no network).
+
+| Threat | Control |
+|---|---|
+| Self-registration / privilege grab | Only a login with an existing, active Ido user signs in; the role and repository allowlist come from Ido, never from GitHub. A demotion or deactivation applies on the next request (scopes are re-intersected with the current role every time). |
+| CSRF on the callback, login CSRF | `state` is 256-bit random, stored only as a SHA-256, single-use (conditional UPDATE, so two racing callbacks cannot both win), valid 10 minutes, and bound to the browser that started the flow by an HttpOnly, SameSite=Lax, path-scoped cookie (Secure when the callback URL is https) compared in constant time. A callback URL replayed in another browser is refused. |
+| Code interception | PKCE (S256, 86-character verifier); the verifier is cleared after use. |
+| Open redirect | Every redirect target comes from configuration (`IDO_GITHUB_OAUTH_DASHBOARD_URL`, validated as a path or http(s) URL; `//host` is refused); query parameters are never used as a destination. |
+| Credential in a URL | The callback puts only a one-time exchange code (2 minutes, stored as a hash) in the URL **fragment**, which browsers do not send to servers or in `Referer`; the dashboard removes it from the address bar before trading it (POST) for the session key. |
+| GitHub token misuse | No scopes are requested; the token is used once to read the login + numeric id, then revoked at GitHub and never stored or logged. |
+| Login recycling (a renamed GitHub name re-registered by someone else) | The first GitHub sign-in binds the user's GitHub account id (`users.github_id`, unique); later a different account with that login is refused (`account_mismatch`) and audited. |
+| Session theft / lifetime | The session is an ordinary Ido API key (hashed, rate-limited, scoped) named `session:github-oauth`, expiring after `IDO_GITHUB_OAUTH_SESSION_HOURS` (default 8). It lives in the tab's sessionStorage like a pasted key (a Bearer header, not a cookie, so no CSRF on the API). Sign-out revokes it server-side. |
+| Error leaks | The callback returns only fixed reason codes; GitHub's error text and exceptions stay in the server log (type names only). Failed exchanges count toward the per-IP auth-failure limit; start, callback and exchange share a per-IP limit (30/min). |
+| Audit | `oauth_sign_in`, `oauth_sign_in_refused` (unknown/disabled login, account mismatch) and `oauth_sign_out` events. |
+
+Known limit: `oauth_logins` rows older than a day are deleted when a new sign-in starts; expired
+session keys stay in `api_keys` as expired rows (like any expired key).
+
