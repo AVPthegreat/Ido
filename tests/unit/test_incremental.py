@@ -12,6 +12,7 @@ from ido.review.incremental import (
     ReviewPlan,
     _limits,
     changed_lines,
+    in_scope,
     narrow_files,
     split_hunks,
     touched_positions,
@@ -53,17 +54,18 @@ class TestHunks:
 
 
 class TestNarrow:
-    def test_only_the_touched_hunk_is_kept_with_pr_line_numbers(self) -> None:
+    def test_touched_file_is_sent_whole_and_scope_is_the_touched_hunk(self) -> None:
         files = [{"filename": "src/app.py", "status": "modified", "patch": PR_PATCH}]
         cmp = [{"filename": "src/app.py", "status": "modified", "patch": PUSH_PATCH}]
         narrowed, kept = narrow_files(files, cmp)
         assert kept == {("src/app.py", 21, 24)}
         parsed = parse_files(narrowed)
-        assert len(parsed) == 1 and len(parsed[0].hunks) == 1
-        hunk = parsed[0].hunks[0]
+        # the whole touched file is sent (other hunks = read-only context);
         # anchors are the PR diff's own new-side lines (commentable on GitHub)
+        assert len(parsed) == 1 and len(parsed[0].hunks) == 2
+        hunk = parsed[0].hunks[1]
         assert hunk.new_start == 21 and hunk.changed_new_lines == [22, 23, 24]
-        assert "import sys" not in narrowed[0]["patch"]
+        assert in_scope(kept, "src/app.py", 22) and not in_scope(kept, "src/app.py", 2)
 
     def test_untouched_file_is_dropped_and_patchless_file_kept_whole(self) -> None:
         files = [
@@ -143,9 +145,77 @@ class TestLimits:
 
     def test_saved_cost_estimate(self) -> None:
         plan = ReviewPlan(
-            mode="incremental", reason="", files_data=[], full_lines=100, reviewed_lines=20
+            mode="incremental",
+            reason="",
+            files_data=[],
+            full_lines=100,
+            sent_lines=20,
+            saved_cap_usd=1.0,
         )
         meta = plan.meta(reviewed_sha="b" * 40, cost_usd=0.01)
         assert meta["saved_usd_estimate"] == 0.04
-        full = ReviewPlan(mode="full", reason="", files_data=[], full_lines=100, reviewed_lines=100)
+        full = ReviewPlan(mode="full", reason="", files_data=[], full_lines=100, sent_lines=100)
         assert full.meta(reviewed_sha="b" * 40, cost_usd=0.01)["saved_usd_estimate"] == 0.0
+
+
+class TestReviewFixesUnit:
+    def test_pure_rename_maps_path_and_keeps_lines(self) -> None:
+        cmp = [
+            {
+                "filename": "new.py",
+                "previous_filename": "old.py",
+                "status": "renamed",
+                "changes": 0,
+            }
+        ]
+        m = LineMap(cmp)
+        assert m.path("old.py") == "new.py"
+        assert m.line("old.py", 9) == 9
+        narrowed, kept = narrow_files([{"filename": "new.py", "patch": PR_PATCH}], cmp)
+        assert narrowed == [] and kept == set()
+
+    def test_findings_of_older_commits_get_their_own_cached_map(self) -> None:
+        class Gh:
+            def __init__(self) -> None:
+                self.calls: list[tuple[str, str]] = []
+
+            def compare(self, repo: str, base: str, head: str) -> dict:
+                self.calls.append((base, head))
+                return {
+                    "status": "ahead",
+                    "files": [
+                        {"filename": "f.py", "patch": "@@ -1,1 +1,30 @@\n a\n" + "+x\n" * 29}
+                    ],
+                }
+
+        gh = Gh()
+        plan = ReviewPlan(
+            mode="incremental",
+            reason="",
+            files_data=[],
+            base_sha="b" * 40,
+            head_sha="c" * 40,
+            repo_full_name="o/r",
+            github=gh,
+        )
+        plan.line_map = LineMap([])
+        older = "a" * 40
+        assert plan.locate("f.py", older, 5) == ("f.py", 34)
+        assert plan.locate("f.py", older, 6) == ("f.py", 35)
+        assert gh.calls == [(older, "c" * 40)]  # one compare per anchor commit
+        assert plan.locate("f.py", "b" * 40, 5) == ("f.py", 5)  # last reviewed: own map
+
+    def test_saved_estimate_is_capped_and_limit_skips_save_nothing(self) -> None:
+        plan = ReviewPlan(
+            mode="incremental",
+            reason="",
+            files_data=[],
+            full_lines=1000,
+            sent_lines=1,
+            saved_cap_usd=0.02,
+        )
+        assert plan.meta(reviewed_sha="b" * 40, cost_usd=0.01)["saved_usd_estimate"] == 0.02
+        paused = ReviewPlan(
+            mode="skip", reason="", files_data=[], skip_kind="limit_hourly", saved_usd_estimate=0.5
+        )
+        assert paused.meta(reviewed_sha="")["saved_usd_estimate"] == 0.0

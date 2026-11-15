@@ -50,15 +50,20 @@ agents again. Now:
 
 - **Incremental review.** Ido remembers the last commit whose AI review completed
   (`reviews.models.incremental.reviewed_sha`). On a new push it asks GitHub's compare API for
-  `last reviewed...new head` and sends the agents only the **PR-diff hunks the push touched**,
-  with the surrounding-code window around them (`IDO_CONTEXT_SURROUNDING_LINES`). Findings are
-  still anchored on the PR diff's own lines, so inline comments land where GitHub expects them.
+  `last reviewed...new head` and sends the agents only the **PR files the push touched**, with
+  all of their PR hunks and the surrounding-code window (`IDO_CONTEXT_SURROUNDING_LINES`). The
+  prompt says which hunks the push changed: findings are accepted only there (gate check
+  `incremental_scope`); the file's other hunks are read-only context, so a helper or caller
+  changed in another hunk is still visible. Findings are anchored on the PR diff's own lines, so
+  inline comments land where GitHub expects them.
   The summary starts with "Incremental review: only the hunks changed since `abc1234` ... were
   reviewed".
 - **Full review instead** when the last reviewed commit is gone or is not an ancestor of the new
   head (force-push, rebase), when the base branch changed (the PR was retargeted, or the base was
   merged into the PR branch), when the compare result is truncated (300 files, 250 commits), when
-  the incremental diff is not smaller than the full one, and for every first review.
+  the incremental diff is not smaller than the full one, when the push touched every PR file,
+  for every first review, and once after upgrading (a review stored before this feature has no
+  record of the commit the AI really read, so the next push gets one full review).
 - **Size limits apply to what is sent.** The full-review limit (`IDO_FULL_REVIEW_MAX_LINES` /
   `_FILES`) and static analysis see the narrowed diff, so a small push to a large PR gets an AI
   review of its own change instead of static analysis only.
@@ -66,11 +71,14 @@ agents again. Now:
   outside the PR diff (for example a change that was reverted), costs no AI call and posts nothing.
 - **Earlier findings.** Open findings from earlier commits follow PR #14's repeat rule. Findings
   anchored on the last reviewed commit are moved to the new head's line numbers (through the
-  compare diff) before matching, and open findings on code this review did not re-read are listed
+  compare diff; one compare per anchor commit, at most 5 per review, cached; a pure rename maps
+  the path and keeps the lines) before matching, and open findings on code this review did not re-read are listed
   under "Still open from earlier commits" with their current line.
 - **Debounce.** When several pushes arrive in a row, a queued review whose PR already has a newer
   queued or running review is closed without reviewing (audit `job_superseded`); only the newest
-  push is reviewed, and it covers everything since the last review.
+  push is reviewed, and it covers everything since the last review. Only a newer job enqueued in
+  the last `IDO_REVIEW_DEBOUNCE_MINUTES` (default 15) counts, so a job the queue lost cannot keep
+  the newest head unreviewed. Queued forced reviews of one PR collapse into one.
 - **Per-PR limits** (push-triggered reviews only): at most `IDO_REREVIEW_MAX_PER_HOUR` AI reviews
   of one PR per rolling hour (default 6) and at most `IDO_REREVIEW_MAX_USD_PER_PR` USD of AI spend
   on one PR (default 1.00); `0` turns a limit off. Counted from `llm_spend`, so only reviews that
@@ -78,12 +86,15 @@ agents again. Now:
   posted; Ido posts one short "Re-review paused" note per pause (audit `rereview_limit_hourly` /
   `rereview_limit_budget`). The spend check runs before a review, so one review can cross the
   per-PR budget by at most the per-review cap (`IDO_MAX_USD_PER_RUN`).
-- **Forcing a review.** `/ido review` from the PR author or a repository writer (and a re-analyze
-  from the dashboard or the admin API) always runs a full review and is not limited or debounced.
-  `/ido review` from anyone else is treated like a push.
+- **Forcing a review.** `/ido review` from a repository writer (write or admin permission), and a
+  re-analyze from the dashboard or the admin API, runs a full review that is not limited. A head
+  that already got a forced review in the last `IDO_FORCED_REVIEW_COOLDOWN_MINUTES` (default 10)
+  is not reviewed again. `/ido review` from anyone else, **the PR author included** (on a public
+  repository that can be any outsider with a fork), is treated like a push.
 - **Saved cost.** Each review stores `models.incremental.saved_usd_estimate`: for an incremental
-  review, its cost times (full changed lines / reviewed lines - 1), an upper bound because the
-  prompt's fixed part does not shrink; for a skipped push, the PR's average review cost.
+  review, its cost times (full changed lines / sent changed lines - 1), capped at the PR's average
+  full-review cost; for a push skipped because nothing changed, the PR's average full-review
+  cost; for a push paused by a limit, nothing (the work was not done).
   `GET /api/v1/stats/spend` sums it in `reviews.savedUsd` (with `reviews.incremental` and
   `reviews.skippedPushes`).
 
@@ -92,6 +103,8 @@ agents again. Now:
 | `IDO_INCREMENTAL_REVIEW` | `true` | `false`: every push gets a full review. |
 | `IDO_REREVIEW_MAX_PER_HOUR` | `6` | AI reviews of one PR per rolling hour; `0` = no limit. |
 | `IDO_REREVIEW_MAX_USD_PER_PR` | `1.00` | AI spend per PR in USD; `0` = no limit. |
+| `IDO_FORCED_REVIEW_COOLDOWN_MINUTES` | `10` | A forced review of a head reviewed by force this recently is skipped; `0` = off. |
+| `IDO_REVIEW_DEBOUNCE_MINUTES` | `15` | A queued review defers only to a newer job enqueued within this window. |
 
 The day, month and per-installation caps (`IDO_MAX_USD_PER_DAY` and friends) still apply on top.
 

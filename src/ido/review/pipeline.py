@@ -330,6 +330,7 @@ def _run_single(
         max_changed_lines=settings.max_changed_lines,
         path_allowed=cfg.path_allowed,
     )
+    ctx.scope_note = plan.prompt_scope
     mcp_info = maybe_enrich(
         session,
         ctx,
@@ -444,6 +445,10 @@ def _run_single(
     apply_category_filter(
         session, cfg=cfg, job_id=job.id, findings=list(gate.postable) + list(fusion.static)
     )
+    # incremental re-review: hunks outside this push were read-only context
+    from ido.review.incremental import apply_incremental_scope
+
+    apply_incremental_scope(plan, list(gate.postable) + list(fusion.static))
     # learnings v0 (same rule as the multi pipeline): a claim this repo already
     # rejected, or a human dismissed, is not posted again
     if settings.learnings_enabled:

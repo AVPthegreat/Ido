@@ -37,7 +37,7 @@ import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -66,6 +66,7 @@ _SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
 _HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 COMPARE_MAX_FILES = 300  # GitHub's compare API lists at most 300 files
 LAST_REVIEW_SCAN = 50
+MAX_ANCHOR_MAPS = 5  # compare calls for mapping earlier findings, per review
 
 
 # --------------------------------------------------------------------------- diff helpers
@@ -145,6 +146,16 @@ def touched_positions(patch: str) -> set[int]:
     return out
 
 
+def is_pure_rename(f: dict) -> bool:
+    """A compare entry that only moved the file (no line changed)."""
+    if f.get("status") != "renamed" or f.get("patch"):
+        return False
+    try:
+        return int(f.get("changes", -1)) == 0
+    except (TypeError, ValueError):
+        return False
+
+
 class LineMap:
     """Maps a line of the last reviewed commit to the same line at the new head.
 
@@ -168,7 +179,12 @@ class LineMap:
                 self._renamed.setdefault(name, "")
                 continue
             patch = f.get("patch")
-            self._hunks[name] = split_hunks(patch) if patch else None
+            if patch:
+                self._hunks[name] = split_hunks(patch)
+            elif is_pure_rename(f):
+                self._hunks[name] = []  # same content under a new path
+            else:
+                self._hunks[name] = None
 
     def path(self, path: str) -> str | None:
         """The file's path at the new head ("" or None: removed / unknown)."""
@@ -220,12 +236,16 @@ class LineMap:
 def narrow_files(
     files_data: list[dict], compare_files: list[dict]
 ) -> tuple[list[dict], set[tuple[str, int, int]]]:
-    """Keep only the PR-diff hunks the push touched.
+    """Keep the PR files the push touched, and mark the hunks it touched.
 
-    Returns (narrowed GitHub file items, {(path, new_start, new_end)} of the
-    kept hunks). A PR file the push did not touch is dropped; a touched file
-    whose compare entry has no patch (too large, binary, a pure rename) or
-    that the push removed keeps all of its PR hunks (unknown = review it).
+    Returns (GitHub file items of the touched files with ALL of their PR
+    hunks, {(path, new_start, new_end)} of the touched hunks = the review
+    scope). The other hunks of a touched file go to the agents as read-only
+    context (a helper defined in one hunk and used in another must stay
+    visible); findings may only be anchored in the touched hunks. A PR file
+    the push did not touch is dropped; a pure rename touches nothing; a
+    touched file whose compare entry has no patch (too large, binary) or that
+    the push removed is in scope as a whole (unknown = review it).
     """
     by_name: dict[str, dict] = {}
     for f in compare_files:
@@ -241,7 +261,9 @@ def narrow_files(
         if cmp is None or not patch:
             continue
         hunks = split_hunks(patch)
-        if not cmp.get("patch") or cmp.get("status") == "removed":
+        if is_pure_rename(cmp):
+            keep = []
+        elif not cmp.get("patch") or cmp.get("status") == "removed":
             keep = hunks
         else:
             touched = touched_positions(str(cmp["patch"]))
@@ -250,9 +272,12 @@ def narrow_files(
             continue
         for h in keep:
             kept_ranges.add((name, *h.new_range))
-        new_patch = "\n".join(h.text for h in keep) + "\n"
-        out.append({**item, "patch": new_patch})
+        out.append(item)
     return out, kept_ranges
+
+
+def in_scope(kept_ranges: set[tuple[str, int, int]], path: str, line: int) -> bool:
+    return any(p == path and lo <= line <= hi for p, lo, hi in kept_ranges)
 
 
 # --------------------------------------------------------------------------- history
@@ -280,15 +305,51 @@ def last_reviewed(session: Session, pull_request_id: int) -> LastReview | None:
         models = r.models or {}
         if models.get("degraded"):
             continue  # static only / partial: the AI did not read this commit
-        meta = models.get("incremental") or {}
+        meta = models.get("incremental")
+        if not isinstance(meta, dict) or not meta.get("reviewed_sha"):
+            # a review from before incremental review (or without its record):
+            # its commit_sha may not be what the AI read (head moved mid-review)
+            # and cut files are unknown, so the next review is a full one
+            return None
         if meta.get("truncated"):
             continue  # files over the review budget were never read by the AI
-        sha = str(meta.get("reviewed_sha") or r.commit_sha or "")
-        if sha:
-            return LastReview(
-                review_id=r.id, reviewed_sha=sha, base_ref=str(meta.get("base_ref") or "")
-            )
+        return LastReview(
+            review_id=r.id,
+            reviewed_sha=str(meta["reviewed_sha"]),
+            base_ref=str(meta.get("base_ref") or ""),
+        )
     return None
+
+
+def recent_forced_review(
+    session: Session, pull_request_id: int, head_sha: str, minutes: int
+) -> bool:
+    """True when this head already got a forced review in the last `minutes`."""
+    if minutes <= 0:
+        return False
+    since = utcnow_naive() - timedelta(minutes=minutes)
+    rows = session.scalars(
+        select(Review.models)
+        .where(
+            Review.pull_request_id == pull_request_id,
+            Review.status == ReviewStatus.posted.value,
+        )
+        .order_by(Review.id.desc())
+        .limit(LAST_REVIEW_SCAN)
+    ).all()
+    for models in rows:
+        meta = (models or {}).get("incremental") if isinstance(models, dict) else None
+        if not isinstance(meta, dict) or not meta.get("forced"):
+            continue
+        if meta.get("reviewed_sha") != head_sha:
+            continue
+        try:
+            at = datetime.fromisoformat(str(meta.get("reviewed_at")))
+        except ValueError:
+            continue
+        if at >= since:
+            return True
+    return False
 
 
 def pr_ai_usage(
@@ -327,23 +388,56 @@ def avg_review_cost(session: Session, pull_request_id: int) -> float:
     return sum(costs) / len(costs) if costs else 0.0
 
 
-def superseded_by(session: Session, job: ReviewJob) -> ReviewJob | None:
-    """A newer queued/running job of the same PR, when `job` may be debounced.
+def avg_full_review_cost(session: Session, pull_request_id: int) -> float:
+    """Average AI cost of this PR's earlier FULL reviews (falls back to all
+    reviews when none is recorded as full); 0 when nothing was spent."""
+    job_ids = []
+    for job_id, models in session.execute(
+        select(Review.review_job_id, Review.models)
+        .where(Review.pull_request_id == pull_request_id)
+        .order_by(Review.id.desc())
+        .limit(LAST_REVIEW_SCAN)
+    ).all():
+        meta = (models or {}).get("incremental") if isinstance(models, dict) else None
+        if isinstance(meta, dict) and meta.get("mode") == "full":
+            job_ids.append(job_id)
+    if not job_ids:
+        return avg_review_cost(session, pull_request_id)
+    rows = session.execute(
+        select(func.sum(LlmSpend.cost_usd))
+        .where(LlmSpend.review_job_id.in_(job_ids))
+        .group_by(LlmSpend.review_job_id)
+    ).all()
+    costs = [float(c or 0.0) for (c,) in rows if c]
+    return sum(costs) / len(costs) if costs else 0.0
 
-    Forced jobs (manual / `/ido review` by the author or a writer) always run.
+
+def superseded_by(session: Session, job: ReviewJob) -> ReviewJob | None:
+    """A newer, recent queued/running job of the same PR that makes `job`
+    redundant (debounce).
+
+    A push-triggered job defers to any newer job; a forced job (manual
+    re-analyze, `/ido review` by a writer) defers only to a newer forced job.
+    Only jobs enqueued within IDO_REVIEW_DEBOUNCE_MINUTES count: a job that
+    never ran (queue lost it) or hangs must not keep the newest head unreviewed.
     """
+    from ido.core.config import get_settings
+
+    window = get_settings().review_debounce_minutes
+    db_now = session.scalar(select(func.now()))
+    if not isinstance(db_now, datetime):
+        db_now = utcnow_naive()
+    conditions = [
+        ReviewJob.pull_request_id == job.pull_request_id,
+        ReviewJob.id != job.id,
+        ReviewJob.status.in_((JobStatus.queued.value, JobStatus.running.value)),
+        ReviewJob.enqueued_at > job.enqueued_at,
+        ReviewJob.enqueued_at >= db_now - timedelta(minutes=max(window, 1)),
+    ]
     if job.trigger in FORCED_TRIGGERS:
-        return None
+        conditions.append(ReviewJob.trigger.in_(FORCED_TRIGGERS))
     return session.scalar(
-        select(ReviewJob)
-        .where(
-            ReviewJob.pull_request_id == job.pull_request_id,
-            ReviewJob.id != job.id,
-            ReviewJob.status.in_((JobStatus.queued.value, JobStatus.running.value)),
-            ReviewJob.enqueued_at > job.enqueued_at,
-        )
-        .order_by(ReviewJob.enqueued_at.desc())
-        .limit(1)
+        select(ReviewJob).where(*conditions).order_by(ReviewJob.enqueued_at.desc()).limit(1)
     )
 
 
@@ -358,38 +452,90 @@ class ReviewPlan:
     forced: bool = False
     base_sha: str = ""  # last reviewed commit (incremental)
     base_ref: str = ""  # the PR's base branch now
-    skip_kind: str = ""  # "unchanged" | "nothing_new" | "limit_hourly" | "limit_budget"
+    # "unchanged" | "nothing_new" | "forced_recent" | "limit_hourly" | "limit_budget"
+    skip_kind: str = ""
     note: str = ""  # public text (pause note / incremental line in the summary)
+    prompt_scope: str = ""  # trusted scope line for the agents (incremental)
     full_lines: int = 0
-    reviewed_lines: int = 0
+    sent_lines: int = 0  # changed lines sent to the agents (scope + read-only context)
+    reviewed_lines: int = 0  # changed lines in scope (findings may be anchored there)
     line_map: LineMap | None = None
     kept_ranges: set[tuple[str, int, int]] = field(default_factory=set)
     carried: list[tuple[str, str, int, str]] = field(default_factory=list)
     saved_usd_estimate: float = 0.0
+    saved_cap_usd: float = 0.0  # the PR's average full-review cost
+    # line maps for earlier findings, one per anchor commit (cached)
+    head_sha: str = ""
+    repo_full_name: str = ""
+    github: Any = None
+    _maps: dict[str, LineMap | None] = field(default_factory=dict)
+
+    def _map_for(self, anchor_sha: str) -> LineMap | None:
+        if anchor_sha in self._maps:
+            return self._maps[anchor_sha]
+        lm: LineMap | None = None
+        if (
+            self.github is not None
+            and len(self._maps) < MAX_ANCHOR_MAPS
+            and _SHA_RE.match(anchor_sha)
+            and _SHA_RE.match(self.head_sha)
+        ):
+            try:
+                cmp = self.github.compare(self.repo_full_name, anchor_sha, self.head_sha)
+                if (
+                    str(cmp.get("status") or "") == "ahead"
+                    and len(cmp.get("files") or []) < COMPARE_MAX_FILES
+                ):
+                    lm = LineMap(list(cmp.get("files") or []))
+            except Exception:  # noqa: BLE001 - unmapped: keep the stored line
+                lm = None
+        self._maps[anchor_sha] = lm
+        return lm
+
+    def locate(self, path: str, anchor_sha: str, line: int) -> tuple[str, int] | None:
+        """(path, line) at the new head of an earlier finding anchored on
+        `anchor_sha`. None: the push deleted that line or file. When no map
+        can be built (history rewritten, compare failed), the stored location
+        is kept."""
+        if not anchor_sha or anchor_sha == self.head_sha:
+            return path, line
+        if anchor_sha == self.base_sha and self.line_map is not None:
+            lm: LineMap | None = self.line_map
+        else:
+            lm = self._map_for(anchor_sha)
+        if lm is None:
+            return path, line
+        new_path = lm.path(path)
+        new_line = lm.line(path, line)
+        if new_path is None or new_line is None:
+            return None
+        return new_path, new_line
 
     def map_earlier(self, path: str, anchor_sha: str, line: int) -> int | None:
-        """New-head line of an earlier finding anchored on the last reviewed
-        commit; other anchors (older commits) keep their stored line."""
-        if self.line_map is None or not anchor_sha or anchor_sha != self.base_sha:
-            return line
-        return self.line_map.line(path, line)
+        loc = self.locate(path, anchor_sha, line)
+        return None if loc is None else loc[1]
 
     def meta(self, *, reviewed_sha: str, cost_usd: float = 0.0) -> dict[str, Any]:
         """`reviews.models["incremental"]`: what was reviewed and what it saved."""
         saved = self.saved_usd_estimate
-        if self.mode == "incremental" and self.reviewed_lines and cost_usd > 0:
-            # estimate: cost scales with the changed lines sent; an upper bound,
-            # since the prompt's fixed part does not shrink
-            ratio = self.full_lines / self.reviewed_lines
+        if self.mode == "incremental" and self.sent_lines and cost_usd > 0:
+            # estimate: cost scales with the changed lines sent, capped at what
+            # a full review of this PR has cost on average (never 999x)
+            ratio = self.full_lines / self.sent_lines
             saved = max(0.0, cost_usd * (ratio - 1.0))
+            saved = min(saved, self.saved_cap_usd) if self.saved_cap_usd > 0 else 0.0
+        if self.skip_kind.startswith("limit_"):
+            saved = 0.0  # a paused review is not a saving: the work was not done
         return {
             "mode": self.mode,
             "reason": self.reason,
             "forced": self.forced,
             "reviewed_sha": reviewed_sha,
+            "reviewed_at": utcnow_naive().isoformat(),
             "since_sha": self.base_sha or None,
             "base_ref": self.base_ref,
             "full_changed_lines": self.full_lines,
+            "sent_changed_lines": self.sent_lines,
             "reviewed_changed_lines": self.reviewed_lines,
             "skip": self.skip_kind or None,
             "saved_usd_estimate": round(saved, 6),
@@ -428,6 +574,12 @@ def _skip(plan: ReviewPlan, kind: str, reason: str, note: str = "") -> ReviewPla
     return plan
 
 
+def _full(plan: ReviewPlan, reason: str) -> ReviewPlan:
+    plan.mode = "full"
+    plan.reason = reason
+    return plan
+
+
 def plan_review(
     session: Session,
     *,
@@ -445,35 +597,44 @@ def plan_review(
 
     settings = get_settings()
     full_lines = sum(changed_lines(f.get("patch")) for f in files_data)
-    plan = ReviewPlan(
-        mode="full",
-        reason="first review",
-        files_data=files_data,
-        forced=job.trigger in FORCED_TRIGGERS,
-        base_ref=str((pr_data.get("base") or {}).get("ref") or ""),
-        full_lines=full_lines,
-        reviewed_lines=full_lines,
-    )
-    if plan.forced:
-        plan.reason = "forced (manual or /ido review)"
-        return plan
+    head_sha = str((pr_data.get("head") or {}).get("sha") or pull_request.head_sha)
+
+    def fresh() -> ReviewPlan:
+        return ReviewPlan(
+            mode="full",
+            reason="first review",
+            files_data=files_data,
+            forced=job.trigger in FORCED_TRIGGERS,
+            base_ref=str((pr_data.get("base") or {}).get("ref") or ""),
+            full_lines=full_lines,
+            sent_lines=full_lines,
+            reviewed_lines=full_lines,
+            head_sha=head_sha,
+            repo_full_name=repository.full_name,
+            github=github,
+        )
+
+    plan = fresh()
     try:
         # a savepoint: a failed read rolls back only itself, never the review's
         # pending work (on Postgres a failed statement poisons the transaction)
         with session.begin_nested():
-            return _plan_limited(
-                session, plan, job, pull_request, repository, github, cfg, pr_data, settings
-            )
+            if plan.forced:
+                if recent_forced_review(
+                    session, pull_request.id, head_sha, settings.forced_review_cooldown_minutes
+                ):
+                    plan.saved_usd_estimate = avg_full_review_cost(session, pull_request.id)
+                    return _skip(
+                        plan,
+                        "forced_recent",
+                        f"head {_short(head_sha)} already got a forced review in the last "
+                        f"{settings.forced_review_cooldown_minutes} minutes",
+                    )
+                return _full(plan, "forced (manual re-analyze or /ido review by a writer)")
+            return _plan_limited(session, plan, job, pull_request, cfg, settings)
     except Exception:  # noqa: BLE001 - planning must never fail a review
         logger.exception("incremental planning failed; reviewing the full diff")
-        return ReviewPlan(
-            mode="full",
-            reason="planning error",
-            files_data=files_data,
-            base_ref=plan.base_ref,
-            full_lines=full_lines,
-            reviewed_lines=full_lines,
-        )
+        return _full(fresh(), "planning error")
 
 
 def _plan_limited(
@@ -481,18 +642,18 @@ def _plan_limited(
     plan: ReviewPlan,
     job: ReviewJob,
     pull_request: PullRequest,
-    repository: Repository,
-    github: Any,
     cfg: Any,
-    pr_data: dict,
     settings: Any,
 ) -> ReviewPlan:
-    head_sha = str((pr_data.get("head") or {}).get("sha") or pull_request.head_sha)
+    head_sha = plan.head_sha
     prev = last_reviewed(session, pull_request.id)
+    base_changed = bool(
+        prev is not None and prev.base_ref and plan.base_ref and prev.base_ref != plan.base_ref
+    )
 
-    # nothing new: this exact head was already reviewed by the AI
-    if prev is not None and prev.reviewed_sha == head_sha:
-        plan.saved_usd_estimate = avg_review_cost(session, pull_request.id)
+    # nothing new: this exact head was already reviewed against the same base
+    if prev is not None and prev.reviewed_sha == head_sha and not base_changed:
+        plan.saved_usd_estimate = avg_full_review_cost(session, pull_request.id)
         return _skip(plan, "unchanged", f"head {_short(head_sha)} already reviewed")
 
     # per-PR limits (static analysis and the global caps are separate)
@@ -500,7 +661,6 @@ def _plan_limited(
     if per_hour > 0 or per_pr_usd > 0:
         recent, spent = pr_ai_usage(session, pull_request.id, exclude_job=job.id)
         if per_hour > 0 and recent >= per_hour:
-            plan.saved_usd_estimate = avg_review_cost(session, pull_request.id)
             return _skip(
                 plan,
                 "limit_hourly",
@@ -510,7 +670,6 @@ def _plan_limited(
                 "passes; the next review then covers every change since the last one.",
             )
         if per_pr_usd > 0 and spent >= per_pr_usd:
-            plan.saved_usd_estimate = avg_review_cost(session, pull_request.id)
             return _skip(
                 plan,
                 "limit_budget",
@@ -521,74 +680,82 @@ def _plan_limited(
 
     incremental_on = settings.incremental_review and cfg.incremental is not False
     if prev is None:
-        plan.reason = "first review"
-        return plan
+        return _full(plan, "first review (or no incremental record of the last one)")
+    if base_changed:
+        return _full(plan, f"base branch changed ({prev.base_ref} -> {plan.base_ref})")
     if not incremental_on:
-        plan.reason = "incremental review turned off"
-        return plan
-    if prev.base_ref and plan.base_ref and prev.base_ref != plan.base_ref:
-        plan.reason = f"base branch changed ({prev.base_ref} -> {plan.base_ref})"
-        return plan
+        return _full(plan, "incremental review turned off")
     if not (_SHA_RE.match(prev.reviewed_sha) and _SHA_RE.match(head_sha)):
-        plan.reason = "unusable commit id"
-        return plan
+        return _full(plan, "unusable commit id")
     try:
-        cmp = github.compare(repository.full_name, prev.reviewed_sha, head_sha)
+        cmp = plan.github.compare(plan.repo_full_name, prev.reviewed_sha, head_sha)
     except Exception as exc:  # noqa: BLE001 - 404/422: the old commit is gone
-        plan.reason = (
-            f"last reviewed commit {_short(prev.reviewed_sha)} unreachable ({type(exc).__name__})"
+        return _full(
+            plan,
+            f"last reviewed commit {_short(prev.reviewed_sha)} unreachable ({type(exc).__name__})",
         )
-        return plan
     status = str(cmp.get("status") or "")
     if status != "ahead":
-        plan.reason = (
+        return _full(
+            plan,
             f"history rewritten since {_short(prev.reviewed_sha)} (force-push or rebase; "
-            f"compare status {status or 'unknown'})"
+            f"compare status {status or 'unknown'})",
         )
-        return plan
     commits = cmp.get("commits") or []
     total_commits = int(cmp.get("total_commits") or len(commits))
     if total_commits > len(commits):
-        plan.reason = "too many commits since the last review to inspect"
-        return plan
+        return _full(plan, "too many commits since the last review to inspect")
     if any(len(c.get("parents") or []) > 1 for c in commits):
-        plan.reason = "base branch merged into the PR branch since the last review"
-        return plan
+        return _full(plan, "base branch merged into the PR branch since the last review")
     cmp_files = list(cmp.get("files") or [])
     if len(cmp_files) >= COMPARE_MAX_FILES:
-        plan.reason = "compare result truncated (300 files)"
-        return plan
+        return _full(plan, "compare result truncated (300 files)")
     inc_lines = sum(changed_lines(f.get("patch")) for f in cmp_files)
     if inc_lines > plan.full_lines:
-        plan.reason = "incremental diff larger than the full diff"
-        return plan
+        return _full(plan, "incremental diff larger than the full diff")
 
-    narrowed, kept = narrow_files(plan.files_data, cmp_files)
-    narrowed_lines = sum(changed_lines(f.get("patch")) for f in narrowed)
+    sent, kept = narrow_files(plan.files_data, cmp_files)
     plan.base_sha = prev.reviewed_sha
     plan.line_map = LineMap(cmp_files)
-    plan.kept_ranges = kept
-    if not narrowed:
-        plan.saved_usd_estimate = avg_review_cost(session, pull_request.id)
+    plan._maps[prev.reviewed_sha] = plan.line_map
+    if not sent:
+        plan.saved_usd_estimate = avg_full_review_cost(session, pull_request.id)
         return _skip(
             plan,
             "nothing_new",
             f"no reviewable change inside the PR diff since {_short(prev.reviewed_sha)}",
         )
-    if narrowed_lines >= plan.full_lines:
-        plan.reason = "the push touched every hunk of the PR"
-        plan.base_sha = ""
-        plan.line_map = None
-        plan.kept_ranges = set()
-        return plan
+    sent_lines = sum(changed_lines(f.get("patch")) for f in sent)
+    if sent_lines >= plan.full_lines:
+        # every PR file was touched: the agents would read the whole diff anyway
+        return _full(plan, "the push touched every file of the PR")
+    in_scope_lines = sum(
+        changed_lines(h.text)
+        for f in sent
+        for h in split_hunks(str(f.get("patch") or ""))
+        if (str(f.get("filename")), *h.new_range) in kept
+    )
     plan.mode = "incremental"
-    plan.files_data = narrowed
-    plan.reviewed_lines = narrowed_lines
+    plan.files_data = sent
+    plan.kept_ranges = kept
+    plan.sent_lines = sent_lines
+    plan.reviewed_lines = in_scope_lines
+    plan.saved_cap_usd = avg_full_review_cost(session, pull_request.id)
     plan.reason = f"changes since {_short(prev.reviewed_sha)}"
     plan.note = (
         f"Incremental review: only the hunks changed since `{_short(prev.reviewed_sha)}` "
-        f"({narrowed_lines} of {plan.full_lines} changed lines) were reviewed; the rest of "
+        f"({in_scope_lines} of {plan.full_lines} changed lines) were reviewed; the rest of "
         "the PR was reviewed on earlier commits."
+    )
+    ranges = ", ".join(f"{p}:{lo}-{hi}" for p, lo, hi in sorted(kept))
+    plan.prompt_scope = (
+        f"Review scope (incremental review): since the last reviewed commit "
+        f"{_short(prev.reviewed_sha)} this push changed only these diff hunks: {ranges}. "
+        "Report findings ONLY on lines inside those hunks. The other hunks of the diff below "
+        "were already reviewed on earlier commits and are shown as read-only context: use them "
+        "to understand the change (a helper defined or a caller changed there is real), but do "
+        "not report findings on them, and do not report code as missing when it is defined "
+        "outside the diff."
     )
     plan.carried = _carried_open(session, plan, pull_request.id, head_sha)
     return plan
@@ -598,7 +765,7 @@ def _carried_open(
     session: Session, plan: ReviewPlan, pull_request_id: int, head_sha: str
 ) -> list[tuple[str, str, int, str]]:
     """Open earlier findings on code this incremental review did not re-read,
-    at their new-head line, for the summary's "still open" list."""
+    at their new-head location, for the summary's "still open" list."""
     from ido.verify.repeats import open_posted_findings
 
     try:
@@ -611,33 +778,51 @@ def _carried_open(
         return []
     out: list[tuple[str, str, int, str]] = []
     for e in earlier:
-        path = e.file_path
-        if plan.line_map is not None and e.anchor_sha == plan.base_sha:
-            path = plan.line_map.path(e.file_path) or e.file_path
-        line = plan.map_earlier(e.file_path, e.anchor_sha, e.line_start)
-        if line is None:
+        loc = plan.locate(e.file_path, e.anchor_sha, e.line_start)
+        if loc is None:
             continue  # the push removed that line: re-checked or gone
-        if any(p == path and lo <= line <= hi for p, lo, hi in plan.kept_ranges):
+        path, line = loc
+        if in_scope(plan.kept_ranges, path, line):
             continue  # re-read by this review: the repeat logic decides
         out.append((e.external_key, path, line, e.title))
     return out
 
 
 def remap_earlier(plan: ReviewPlan | None) -> Callable[[Any], Any] | None:
-    """For verify.repeats: an EarlierFinding with its line moved to the new head."""
-    if plan is None or plan.line_map is None:
+    """For verify.repeats: an EarlierFinding moved to its new-head location
+    (a line map per anchor commit, cached on the plan)."""
+    if plan is None or plan.github is None:
         return None
 
     def _map(e: Any) -> Any:
-        if e.anchor_sha != plan.base_sha:
+        loc = plan.locate(e.file_path, e.anchor_sha, e.line_start)
+        if loc is None:
             return e
-        line = plan.map_earlier(e.file_path, e.anchor_sha, e.line_start)
-        path = plan.line_map.path(e.file_path) if plan.line_map else None
-        if line is None:
-            return e
-        return replace(e, line_start=line, file_path=path or e.file_path)
+        return replace(e, file_path=loc[0], line_start=loc[1])
 
     return _map
+
+
+def apply_incremental_scope(plan: ReviewPlan, findings: list[Any]) -> int:
+    """Incremental review: reject gate-passed findings anchored outside the
+    hunks this push changed (those hunks were sent as read-only context).
+    Returns how many were rejected."""
+    if plan.mode != "incremental":
+        return 0
+    from ido.db.models import CheckResult
+    from ido.verify.gate import CheckRecord
+
+    n = 0
+    for g in findings:
+        if not g.passed or in_scope(plan.kept_ranges, g.draft.file_path, g.draft.line_start):
+            continue
+        g.gate_status = "rejected"
+        g.rejection_reason = "outside the hunks changed by this push (incremental review)"
+        g.checks.append(
+            CheckRecord("incremental_scope", CheckResult.fail, {"since_sha": plan.base_sha})
+        )
+        n += 1
+    return n
 
 
 def merge_still_open(

@@ -17,6 +17,7 @@ from sqlalchemy import select
 
 from ido.db.models import (
     AuditEvent,
+    GateCheck,
     Installation,
     JobStatus,
     LlmSpend,
@@ -44,7 +45,20 @@ HUNK_1 = """\
 
  def a():"""
 
+# a second PR file the pushes never touch
+UTIL = {
+    "filename": "src/util.py",
+    "status": "modified",
+    "patch": """\
+@@ -1,2 +1,3 @@
+ def helper():
+-    pass
++    value = compute_util_marker()
++    return value""",
+}
+
 FILES_A = [
+    UTIL,
     {
         "filename": "src/app.py",
         "status": "modified",
@@ -54,10 +68,11 @@ FILES_A = [
  def b(x):
 -    return x
 +    return x * 2""",
-    }
+    },
 ]
 
 FILES_B = [
+    UTIL,
     {
         "filename": "src/app.py",
         "status": "modified",
@@ -69,7 +84,7 @@ FILES_B = [
 +    if x is None:
 +        return x.value
 +    return x * 2""",
-    }
+    },
 ]
 
 COMPARE_A_B = {
@@ -230,11 +245,23 @@ class TestIncremental:
 
         sent = _diff_sent(llm)
         assert "return x.value" in sent
-        assert "import sys" not in sent  # the unchanged hunk is not re-sent
+        assert "compute_util_marker" not in sent  # the untouched file is not re-sent
+        # the touched file's other hunk is read-only context, and the agent is told so
+        assert "import sys" in sent
+        assert "Review scope (incremental review)" in sent and "src/app.py:21-24" in sent
         meta = review.models["incremental"]
         assert meta["mode"] == "incremental"
         assert meta["since_sha"] == SHA_A and meta["reviewed_sha"] == SHA_B
-        assert (meta["reviewed_changed_lines"], meta["full_changed_lines"]) == (4, 5)
+        assert (
+            meta["reviewed_changed_lines"],
+            meta["sent_changed_lines"],
+            meta["full_changed_lines"],
+        ) == (4, 5, 8)
+        # the re-reported finding on the read-only hunk is rejected by scope
+        scoped = db_session.scalar(
+            select(GateCheck).where(GateCheck.check_name == "incremental_scope")
+        )
+        assert scoped is not None and scoped.result == "fail"
 
         post = next(c for c in gh.calls if c["op"] == "post_review")
         # the new bug, anchored on the PR diff's own line; the re-reported
@@ -252,7 +279,7 @@ class TestIncremental:
         # no compare scripted: the fake answers 404 like GitHub for a lost commit
         _, gh, review, _ = _run(db_session, pr, repo, sha=SHA_B, files=FILES_B, llm=llm)
 
-        assert "import sys" in _diff_sent(llm)
+        assert "compute_util_marker" in _diff_sent(llm)
         meta = review.models["incremental"]
         assert meta["mode"] == "full" and "unreachable" in meta["reason"]
         assert any(c["op"] == "compare" for c in gh.calls)
@@ -324,7 +351,7 @@ class TestIncremental:
             compares={f"{SHA_A}...{SHA_B}": COMPARE_A_B},
             cfg=RepoConfig(incremental=False),
         )
-        assert "import sys" in _diff_sent(llm)
+        assert "compute_util_marker" in _diff_sent(llm)
         assert review.models["incremental"]["mode"] == "full"
 
     def test_saved_cost_is_recorded(self, db_session) -> None:
@@ -342,8 +369,8 @@ class TestIncremental:
         )
         meta = review.models["incremental"]
         assert meta["mode"] == "incremental"
-        # 0.01 * (5 / 4 - 1)
-        assert meta["saved_usd_estimate"] == pytest.approx(0.0025)
+        # 0.01 * (8 / 5 - 1), under the cap (the full review cost 0.01)
+        assert meta["saved_usd_estimate"] == pytest.approx(0.006)
 
         from ido.api.v1.auth import Principal
         from ido.api.v1.spend import spend_overview
@@ -358,7 +385,7 @@ class TestIncremental:
         )
         reviews = spend_overview(db_session, everyone, days=7)["reviews"]
         assert reviews["incremental"] == 1
-        assert reviews["saved_usd"] == pytest.approx(0.0025)
+        assert reviews["saved_usd"] == pytest.approx(0.006)
 
 
 def _spend(session, pr: PullRequest, *, cost: float, ago_minutes: int = 5) -> None:
@@ -400,7 +427,8 @@ class TestLimits:
         assert llm.calls == []
         assert review.status == ReviewStatus.skipped.value
         assert review.models["incremental"]["skip"] == "limit_hourly"
-        assert review.models["incremental"]["saved_usd_estimate"] == pytest.approx(0.01)
+        # a paused review is not a saving
+        assert review.models["incremental"]["saved_usd_estimate"] == 0.0
         assert not any(c["op"] == "post_review" for c in gh.calls)
         notes = [c for c in gh.calls if c["op"] == "post_issue_comment"]
         assert len(notes) == 1
@@ -478,10 +506,22 @@ class TestLimits:
         )
         job = db_session.get(ReviewJob, uuid.UUID(out["job_id"]))
         assert job.trigger == "comment"
+        # the PR author is not forced either: on a public repo it can be anyone
         out = handle_fix_command(
             db_session, gh, command=cmd, repository=repo, pr=pr, commenter="dev"
         )
-        assert db_session.get(ReviewJob, uuid.UUID(out["job_id"])).trigger == "manual"
+        assert db_session.get(ReviewJob, uuid.UUID(out["job_id"])).trigger == "comment"
+        # a writer forces; a second writer command collapses into the queued one
+        gh._permissions["boss"] = "write"
+        out = handle_fix_command(
+            db_session, gh, command=cmd, repository=repo, pr=pr, commenter="boss"
+        )
+        forced = db_session.get(ReviewJob, uuid.UUID(out["job_id"]))
+        assert forced.trigger == "manual"
+        again = handle_fix_command(
+            db_session, gh, command=cmd, repository=repo, pr=pr, commenter="boss"
+        )
+        assert again["job_id"] == str(forced.id) and again.get("collapsed") is True
 
 
 class TestDebounce:
@@ -520,6 +560,34 @@ class TestDebounce:
         assert len(llm.calls) == 1
         reviews = list(db_session.scalars(select(Review)))
         assert [r.commit_sha for r in reviews] == [SHA_B]
+
+    def _wire(self, monkeypatch, llm, gh) -> None:
+        monkeypatch.setattr("ido.review.jobs.build_router", lambda: ModelRouter.single(llm))
+        monkeypatch.setattr("ido.review.jobs.build_github_client", lambda s, r: gh)
+
+    def test_stale_newer_job_does_not_block(self, db_session, monkeypatch) -> None:
+        """A newer job queued long ago (lost by the queue) must not keep the
+        newest head unreviewed."""
+        pr, repo = _seed(db_session)
+        older = self._job(db_session, pr, SHA_A, minutes_ago=40)
+        self._job(db_session, pr, SHA_B, minutes_ago=30)  # never ran
+        llm = FakeLLM([_resp()])
+        self._wire(monkeypatch, llm, FakeGitHubClient(pull=_pull(SHA_B), files=FILES_B))
+        from ido.review.jobs import run_review_job
+
+        run_review_job(str(older.id))
+        assert len(llm.calls) == 1
+
+    def test_queued_forced_jobs_collapse(self, db_session, monkeypatch) -> None:
+        pr, repo = _seed(db_session)
+        older = self._job(db_session, pr, SHA_A, minutes_ago=2, trigger="manual")
+        self._job(db_session, pr, SHA_B, minutes_ago=1, trigger="manual")
+        llm = FakeLLM([])
+        self._wire(monkeypatch, llm, FakeGitHubClient(pull=_pull(SHA_B), files=FILES_B))
+        from ido.review.jobs import run_review_job
+
+        run_review_job(str(older.id))
+        assert llm.calls == []
 
     def test_forced_job_is_never_debounced(self, db_session, monkeypatch) -> None:
         pr, repo = _seed(db_session)
@@ -572,4 +640,56 @@ class TestMultiPipeline:
         assert specialist_calls
         for call in specialist_calls:
             assert "return x.value" in call["user"]
-            assert "import sys" not in call["user"]
+            assert "compute_util_marker" not in call["user"]
+
+
+class TestReviewFixes:
+    def test_forced_review_of_same_head_has_a_cooldown(self, db_session) -> None:
+        pr, repo = _first_push(db_session)
+        first = FakeLLM([_resp()])
+        _, _, review, _ = _run(
+            db_session, pr, repo, sha=SHA_B, files=FILES_B, llm=first, trigger="manual"
+        )
+        assert first.calls and review.status == ReviewStatus.posted.value
+        again = FakeLLM([])
+        _, _, review, _ = _run(
+            db_session, pr, repo, sha=SHA_B, files=FILES_B, llm=again, trigger="manual"
+        )
+        assert again.calls == []
+        assert review.models["incremental"]["skip"] == "forced_recent"
+
+    def test_review_without_incremental_record_gets_one_full_review(self, db_session) -> None:
+        pr, repo = _first_push(db_session)
+        legacy = db_session.scalar(select(Review))
+        legacy.models = {k: v for k, v in legacy.models.items() if k != "incremental"}
+        db_session.commit()
+        llm = FakeLLM([_resp()])
+        _, gh, review, _ = _run(
+            db_session,
+            pr,
+            repo,
+            sha=SHA_B,
+            files=FILES_B,
+            llm=llm,
+            compares={f"{SHA_A}...{SHA_B}": COMPARE_A_B},
+        )
+        assert review.models["incremental"]["mode"] == "full"
+        assert "no incremental record" in review.models["incremental"]["reason"]
+        assert "compute_util_marker" in _diff_sent(llm)
+
+    def test_base_change_beats_the_same_head_skip(self, db_session) -> None:
+        pr, repo = _first_push(db_session)
+        llm = FakeLLM([_resp()])
+        _, _, review, _ = _run(
+            db_session,
+            pr,
+            repo,
+            sha=SHA_A,
+            files=FILES_A,
+            llm=llm,
+            trigger="comment",
+            base_ref="release",
+        )
+        assert llm.calls
+        assert review.models["incremental"]["mode"] == "full"
+        assert "base branch changed" in review.models["incremental"]["reason"]

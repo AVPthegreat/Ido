@@ -182,6 +182,7 @@ def run_multi_pipeline(
         max_changed_lines=settings.max_changed_lines,
         path_allowed=cfg.path_allowed,
     )
+    ctx.scope_note = plan.prompt_scope
     mcp_info = maybe_enrich(
         session,
         ctx,
@@ -404,6 +405,10 @@ def run_multi_pipeline(
     apply_category_filter(
         session, cfg=cfg, job_id=job.id, findings=list(gate.postable) + list(fusion.static)
     )
+    # incremental re-review: hunks outside this push were read-only context
+    from ido.review.incremental import apply_incremental_scope
+
+    apply_incremental_scope(plan, list(gate.postable) + list(fusion.static))
 
     # -- LEARNINGS v0: suppress repeat false positives before spending G2 ------
     # (verifier rejections and human dismissals; static findings too, so a

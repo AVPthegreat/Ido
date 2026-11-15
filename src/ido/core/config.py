@@ -137,6 +137,12 @@ class Settings(BaseSettings):
     # `/ido review` (author or writer) or a manual re-analyze is not limited.
     rereview_max_per_hour: int = 6  # env: IDO_REREVIEW_MAX_PER_HOUR
     rereview_max_usd_per_pr: float = 1.00  # env: IDO_REREVIEW_MAX_USD_PER_PR
+    # A forced review of a head that already got one this many minutes ago
+    # is skipped (stops `/ido review` spam from burning the shared caps).
+    forced_review_cooldown_minutes: int = 10  # env: IDO_FORCED_REVIEW_COOLDOWN_MINUTES
+    # Debounce: a queued review defers to a newer job of the same PR only if
+    # that job was enqueued within this window (a lost job must not block).
+    review_debounce_minutes: int = 15  # env: IDO_REVIEW_DEBOUNCE_MINUTES
 
     # Fix workflow (plan Section 12)
     fix_max_patch_lines: int = 200  # size cap for generated patches

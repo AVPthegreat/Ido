@@ -26,7 +26,7 @@ The full, always-current contract is the OpenAPI document the running API serves
    `docs/configuration.md`, "Re-review on push").
 4. `issue_comment`: `/ido resolve|dismiss|false-positive|fp|reopen F-XXXXX <reason>` (human
    resolution), the fix flow (`/ido fix F-XXXXX`, `/ido approve FX-XXXXX`, `/ido reject FX-XXXXX`)
-   and `/ido review` (a full review; forced past the per-PR limits for the PR author and writers).
+   and `/ido review` (a full review, forced past the per-PR limits for repository writers only).
 5. `installation` / `installation_repositories`: register or deactivate repositories; every verified
    delivery stamps the installation's `last_event_at`. `ping`: `200 {"status":"pong"}`.
 

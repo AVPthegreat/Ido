@@ -33,6 +33,7 @@ from ido.db.models import (
     Finding,
     FixRequest,
     FixStatus,
+    JobStatus,
     PullRequest,
     Repository,
     Review,
@@ -65,6 +66,16 @@ def _is_authorized(
         return True
     try:
         return github.get_collaborator_permission(repo_full_name, commenter) in (WRITER_PERMISSIONS)
+    except Exception:  # noqa: BLE001 - any failure means "not proven"
+        return False
+
+
+def _is_writer(
+    github: GitHubClient | FakeGitHubClient, repo_full_name: str, commenter: str
+) -> bool:
+    """Repository write or admin. API errors deny (fail closed)."""
+    try:
+        return github.get_collaborator_permission(repo_full_name, commenter) in WRITER_PERMISSIONS
     except Exception:  # noqa: BLE001 - any failure means "not proven"
         return False
 
@@ -127,10 +138,23 @@ def handle_fix_command(
 ) -> dict:
     """Dispatch one parsed /ido command. Returns a status dict for the API."""
     if command.name == "review":
-        # Only the PR author or a repository writer can force a full review
-        # past the per-PR re-review limits; anyone else gets a normal
+        # Only a repository writer can force a full review past the per-PR
+        # re-review limits. Anyone else, the PR author included (on a public
+        # repo the author may be any outsider with a fork), gets a normal
         # (incremental, limited, debounced) review.
-        forced = _is_authorized(github, repository.full_name, commenter, pr)
+        forced = _is_writer(github, repository.full_name, commenter)
+        if forced:
+            # collapse: one queued forced review per PR is enough
+            queued = session.scalar(
+                select(ReviewJob).where(
+                    ReviewJob.pull_request_id == pr.id,
+                    ReviewJob.trigger == "manual",
+                    ReviewJob.status == JobStatus.queued.value,
+                )
+            )
+            if queued is not None:
+                session.commit()
+                return {"status": "enqueued", "job_id": str(queued.id), "collapsed": True}
         job = ReviewJob(
             pull_request_id=pr.id,
             trigger="manual" if forced else "comment",
