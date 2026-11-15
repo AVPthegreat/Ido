@@ -18,7 +18,7 @@ repository, category, severity and agent (the spec's security / logic /
 quality agents, or the static tool for a Semgrep or CodeQL finding).
 
 Cost: two SQL queries per request, both bounded: a GROUP BY over (repository,
-category, severity, tool, outcome) for every count, and the 20 latest decided
+category, severity, static provenance, source, outcome) for every count, and the 20 latest decided
 findings with ORDER BY + LIMIT. No finding row is loaded into Python.
 
 Tenant isolation: exactly like /stats/spend, a key limited to some
@@ -29,14 +29,15 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import timedelta
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 from sqlalchemy import case, func, literal, select
 from sqlalchemy.orm import Session
 
 from ido.api.v1.auth import Principal
 from ido.api.v1.spend import _visible_repos
-from ido.api.v1.views import AGENT_TYPE_BY_CATEGORY
+from ido.api.v1.views import AGENT_TYPE_BY_CATEGORY, _tool_name
 from ido.db.models import Finding, PullRequest, Review, ReviewStatus, utcnow_naive
 from ido.db.models_human import FindingState, Resolution
 from ido.db.models_outcomes import FindingOutcome
@@ -53,24 +54,28 @@ OUTCOME_SQL = case(
     (FindingOutcome.outcome.in_(("fixed", "ignored")), FindingOutcome.outcome),
     else_=literal("open"),
 )
-# Static-tool provenance as written by the static lane (evidence.provenance.static[0].tool),
-# or an explicit evidence.source.tool; null for an agent finding.
-TOOL_SQL = func.coalesce(
-    Finding.evidence[("provenance", "static", 0, "tool")].as_string(),
-    Finding.evidence[("source", "tool")].as_string(),
-)
+# The two evidence fragments views._tool_name reads (provenance.static and
+# source), grouped as they are and passed to _tool_name itself, so the agent
+# label here can never disagree with the finding's provenance elsewhere.
+STATIC_SQL = Finding.evidence[("provenance", "static")]
+SOURCE_SQL = Finding.evidence[("source",)]
 DECIDED_AT_SQL = case(
     (FindingState.status.in_(_HUMAN), FindingState.updated_at),
     else_=FindingOutcome.updated_at,
 )
 
 
-def agent_of(category: str, tool: str | None) -> str:
-    """ "semgrep" / "codeql" for a static-tool finding, else the spec's agent
-    type for the category (security, logic, quality)."""
-    if tool:
-        return str(tool).lower()
-    return AGENT_TYPE_BY_CATEGORY.get(category, "logic")
+def agent_of(category: str, static: Any, source: Any) -> str:
+    """The static tool name exactly as views._tool_name reads it ("semgrep",
+    "codeql", or "static" for an unnamed tool), else the spec's agent type for
+    the category (security, logic, quality)."""
+    evidence: dict[str, Any] = {}
+    if static is not None:
+        evidence["provenance"] = {"static": static}
+    if source is not None:
+        evidence["source"] = source
+    tool = _tool_name(cast(Finding, SimpleNamespace(evidence=evidence)))
+    return tool or AGENT_TYPE_BY_CATEGORY.get(category, "logic")
 
 
 def _empty() -> dict[str, int]:
@@ -138,18 +143,27 @@ def acceptance_overview(session: Session, principal: Principal, *, days: int = 3
             )
 
         outcome = OUTCOME_SQL.label("outcome")
-        tool = TOOL_SQL.label("tool")
-        for repo_id, category, severity, tool_name, out, n in session.execute(
+        static = STATIC_SQL.label("static")
+        source = SOURCE_SQL.label("source")
+        for repo_id, category, severity, static_v, source_v, out, n in session.execute(
             posted_in_window(
                 PullRequest.repository_id,
                 Finding.category,
                 Finding.severity,
-                tool,
+                static,
+                source,
                 outcome,
                 func.count(Finding.id),
-            ).group_by(PullRequest.repository_id, Finding.category, Finding.severity, tool, outcome)
+            ).group_by(
+                PullRequest.repository_id,
+                Finding.category,
+                Finding.severity,
+                static,
+                source,
+                outcome,
+            )
         ).all():
-            agent = agent_of(category, tool_name)
+            agent = agent_of(category, static_v, source_v)
             for bucket in (
                 totals,
                 per_repo[int(repo_id)],

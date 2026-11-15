@@ -712,3 +712,55 @@ class TestAcceptanceQueries:
 
 def _empty_counts() -> dict[str, int]:
     return {k: 0 for k in ("open", "fixed", "accepted", "dismissed", "rejected", "ignored")}
+
+
+class TestAgentParity:
+    """The SQL grouping labels every finding with exactly what views._tool_name
+    (the finding's provenance everywhere else) says."""
+
+    SHAPES: list = [
+        {"quotes": ["x"]},
+        {"provenance": {"static": [{"tool": "semgrep", "rule_id": "r1"}]}},
+        {"provenance": {"static": [{"tool": "CodeQL"}]}},
+        {"provenance": {"static": [{"rule_id": "no-tool"}]}},  # -> "static"
+        {"provenance": {"static": ["junk", {"tool": "codeql"}]}},  # first dict entry
+        {"provenance": {"static": []}},
+        {"provenance": {"static": "not-a-list"}},
+        {"provenance": "not-a-dict"},
+        {"source": "semgrep"},
+        {"source": "Reviewer"},
+        {"source": {"tool": "semgrep"}},
+        {"source": {"tool": "pylint"}},  # not a static tool, no kind: agent
+        {"source": {"name": "codeql"}},
+        {"source": {"kind": "tool", "name": "bandit"}},
+        {"source": {"kind": "tool"}},  # -> "static"
+        {"source": {"agent": "security-specialist"}},
+        {"provenance": {"static": [{"tool": "semgrep"}]}, "source": "codeql"},
+        {},
+    ]
+
+    def test_sql_agent_label_matches_tool_name(self, db_session) -> None:
+        from ido.api.v1.acceptance import acceptance_overview
+        from ido.api.v1.auth import Principal
+        from ido.api.v1.views import AGENT_TYPE_BY_CATEGORY, _tool_name
+
+        pr = _seed_repo(db_session, "org/parity", 401)
+        expected: dict[str, int] = {}
+        for i, ev in enumerate(self.SHAPES):
+            f = _posted_finding(
+                db_session, pr, category="correctness", severity=f"s{i}", evidence=ev
+            )
+            label = _tool_name(f) or AGENT_TYPE_BY_CATEGORY["correctness"]
+            expected[label] = expected.get(label, 0) + 1
+        db_session.commit()
+        principal = Principal(
+            user_id=1,
+            login="lead",
+            role="VIEWER",
+            scopes=frozenset({"read"}),
+            allowed_repositories=None,
+            key_prefix="p",
+        )
+        body = acceptance_overview(db_session, principal, days=30)
+        assert {r["agent"]: r["posted"] for r in body["by_agent"]} == expected
+        assert {"static", "semgrep", "codeql", "logic"} <= set(expected)

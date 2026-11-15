@@ -19,7 +19,9 @@ How "fixed" is decided (zero model calls, deterministic, conservative: a missed
 "fixed" is better than a wrong one, because a wrong one inflates the rate):
   1. Ido reads the file at the commit the finding was posted on and keeps the
      flagged lines (`line_start` to `line_end`, at most MAX_BLOCK_LINES) as a
-     *code stream*: comment lines and trailing comments dropped, ALL whitespace
+     *code stream*: comments dropped (by file extension: `#` for Python and
+     shell, `//` and `/* */` for C-like languages, `--` for SQL and Lua,
+     `<!-- -->` for markup; none for an unknown type), ALL whitespace
      removed, quotes unified, commas and semicolons dropped. A pure formatting
      change (re-indent, re-wrap, a whole-file formatter run, quote style,
      trailing commas, an added comment) therefore never looks like a change.
@@ -100,25 +102,124 @@ def effective_outcome(human_status: str | None, observed: str | None) -> str:
 
 # --- the flagged code -------------------------------------------------------------
 
-_COMMENT_LINE = re.compile(r"^\s*(#|//|/\*|\*|--|<!--)")
-_TRAILING_COMMENT = re.compile(r"\s(#|//).*$")
 _WS = re.compile(r"\s+")
 _DROP = str.maketrans({"'": '"', "`": '"', ",": None, ";": None})
 
 
-def code_stream(lines: list[str]) -> str:
+@dataclass(frozen=True)
+class _Comments:
+    """How one language family writes comments."""
+
+    line: tuple[str, ...] = ()  # a line starting with one of these is a comment
+    trailing: re.Pattern[str] | None = None  # removes a comment after code
+    block: tuple[str, str] | None = None  # (open, close) of a block comment
+
+
+_HASH = _Comments(line=("#",), trailing=re.compile(r"\s#.*$"))
+_C = _Comments(line=("//",), trailing=re.compile(r"\s//.*$"), block=("/*", "*/"))
+_PHP = _Comments(line=("//", "#"), trailing=re.compile(r"\s(//|#).*$"), block=("/*", "*/"))
+_DASH = _Comments(line=("--",), trailing=re.compile(r"\s--.*$"), block=("/*", "*/"))
+_LUA = _Comments(line=("--",), trailing=re.compile(r"\s--.*$"))
+_MARKUP = _Comments(block=("<!--", "-->"))
+_NONE = _Comments()
+
+_BY_EXTENSION: dict[str, _Comments] = {
+    **dict.fromkeys(
+        ("py", "pyi", "rb", "sh", "bash", "zsh", "yml", "yaml", "toml", "pl", "r", "ex", "exs"),
+        _HASH,
+    ),
+    **dict.fromkeys(
+        (
+            "c",
+            "h",
+            "cc",
+            "cpp",
+            "cxx",
+            "hpp",
+            "java",
+            "js",
+            "jsx",
+            "mjs",
+            "cjs",
+            "ts",
+            "tsx",
+            "go",
+            "rs",
+            "cs",
+            "kt",
+            "kts",
+            "swift",
+            "scala",
+            "dart",
+            "groovy",
+        ),
+        _C,
+    ),
+    "php": _PHP,
+    "sql": _DASH,
+    "lua": _LUA,
+    "hs": _LUA,
+    **dict.fromkeys(("html", "htm", "xml", "vue", "svelte"), _MARKUP),
+}
+
+
+def _comments_for(path: str) -> _Comments:
+    """Comment rules by file extension. An unknown type strips no comments
+    (only whitespace, quotes, commas and semicolons are normalised)."""
+    name = path.rsplit("/", 1)[-1].lower()
+    ext = name.rsplit(".", 1)[-1] if "." in name else ""
+    return _BY_EXTENSION.get(ext, _NONE)
+
+
+def _stream_lines(lines: list[str], path: str = "") -> list[str]:
+    """Each line as formatting-free code ("" for a comment or blank line).
+    Block comments are tracked across the whole file, so a flagged range that
+    starts inside one is read the same way on both commits."""
+    rules = _comments_for(path)
+    out: list[str] = []
+    in_block = False
+    for line in lines:
+        text = line
+        if rules.block is not None:
+            opener, closer = rules.block
+            kept = ""
+            rest = text
+            while rest:
+                if in_block:
+                    end = rest.find(closer)
+                    if end < 0:
+                        rest = ""
+                    else:
+                        rest = rest[end + len(closer) :]
+                        in_block = False
+                else:
+                    start = rest.find(opener)
+                    if start < 0:
+                        kept += rest
+                        rest = ""
+                    else:
+                        kept += rest[:start] + " "
+                        rest = rest[start + len(opener) :]
+                        in_block = True
+            text = kept
+        stripped = text.strip()
+        if rules.line and stripped.startswith(rules.line):
+            out.append("")
+            continue
+        if rules.trailing is not None:
+            text = rules.trailing.sub("", text)
+        out.append(_WS.sub("", text).translate(_DROP))
+    return out
+
+
+def code_stream(lines: list[str], path: str = "") -> str:
     """Lines as one formatting-free stream (see the module docstring, rule 1).
     The same function runs on both sides, so anything it erases can only make
     old code look present (never fixed)."""
-    out = []
-    for line in lines:
-        if _COMMENT_LINE.match(line):
-            continue
-        out.append(_WS.sub("", _TRAILING_COMMENT.sub("", line)).translate(_DROP))
-    return "".join(out)
+    return "".join(_stream_lines(lines, path))
 
 
-def flagged_block(text: str, line_start: int, line_end: int) -> str:
+def flagged_block(text: str, line_start: int, line_end: int, path: str = "") -> str:
     """The flagged lines of `text` as a code stream, or "" when there is
     nothing distinctive to track (out of range, blank, comments, too short)."""
     if line_start < 1 or line_end < line_start:
@@ -127,15 +228,15 @@ def flagged_block(text: str, line_start: int, line_end: int) -> str:
     if line_start > len(lines):
         return ""
     end = min(line_end, len(lines), line_start + MAX_BLOCK_LINES - 1)
-    block = code_stream(lines[line_start - 1 : end])
+    block = "".join(_stream_lines(lines, path)[line_start - 1 : end])
     if len(block) < MIN_BLOCK_CHARS or len(block) > MAX_ANCHOR_TEXT:
         return ""
     return block
 
 
-def block_present(block: str, text: str) -> bool:
+def block_present(block: str, text: str, path: str = "") -> bool:
     """True if the flagged code still appears anywhere in `text`."""
-    return block in code_stream(text.splitlines())
+    return block in code_stream(text.splitlines(), path)
 
 
 # --- GitHub reads (all before any write) -------------------------------------------
@@ -230,7 +331,7 @@ def _judge(
     if text is None or text == "":
         # unknown, or a file too large for the contents API (no content)
         return None
-    fixed = not block_present(anchor, str(text))
+    fixed = not block_present(anchor, str(text), path)
     reason = (
         f"flagged code changed by {commit_sha[:12]}"
         if fixed
@@ -353,7 +454,9 @@ def observe_after_review(
         if text is None:
             continue  # unknown: try again on the next push
         snapshots[f.id] = (
-            flagged_block(text, int(f.line_start), int(f.line_end)) if isinstance(text, str) else ""
+            flagged_block(text, int(f.line_start), int(f.line_end), f.file_path)
+            if isinstance(text, str)
+            else ""
         )
         if snapshots[f.id]:
             counts["tracked"] += 1

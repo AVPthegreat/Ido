@@ -52,7 +52,7 @@ class TestFlaggedBlock:
     def test_trivial_lines_are_untracked(self) -> None:
         assert flagged_block("x = 1\n}\n\n", 2, 3) == ""
         assert flagged_block("return\n", 1, 1) == ""
-        assert flagged_block("# a long comment that is not code at all\n", 1, 1) == ""
+        assert flagged_block("# a long comment that is not code at all\n", 1, 1, "a.py") == ""
 
     def test_long_range_is_capped(self) -> None:
         text = "\n".join(f"value_{i} = compute({i})" for i in range(100))
@@ -90,15 +90,58 @@ class TestBlockPresent:
             # a comment line inserted inside the flagged lines
             FILE.replace("def run(task):\n", "def run(task):\n    # TODO: tidy this up\n"),
             # a trailing comment, tabs, CRLF line ends
-            FILE.replace("def run(task):", "def run(task):  // entry point").replace("\n", "\r\n"),
+            FILE.replace("def run(task):", "def run(task):  # entry point").replace("\n", "\r\n"),
             # the whole file reformatted: every line re-indented, blank lines added
             "\n\n".join("\t" + line for line in FILE.splitlines()),
         ],
     )
     def test_pure_formatting_is_never_a_change(self, formatted: str) -> None:
-        assert block_present(self.block, formatted)
+        block = flagged_block(FILE, 3, 4, "src/retry.py")
+        assert block_present(block, formatted, "src/retry.py")
 
     def test_quote_style_is_not_a_change(self) -> None:
         text = 'query = "SELECT * FROM t WHERE id = " + user_id;\n'
         block = flagged_block(text, 1, 1)
         assert block_present(block, "query = 'SELECT * FROM t WHERE id = ' + user_id\n")
+
+
+class TestCommentsByLanguage:
+    def test_c_lines_starting_with_star_or_dashes_are_code(self) -> None:
+        c = "int f(int *p, int i) {\n    *p = 0;\n    --i;\n    return i;\n}\n"
+        block = flagged_block(c, 2, 4, "src/f.c")
+        assert block == "*p=0--ireturni"
+        assert not block_present(block, c.replace("*p = 0;", "*p = 1;"), "src/f.c")
+        assert not block_present(block, c.replace("--i;", "i--;"), "src/f.c")
+
+    def test_python_floor_division_is_code(self) -> None:
+        py = "def half(total):\n    return total // 2 + offset\n"
+        block = flagged_block(py, 2, 2, "pkg/half.py")
+        assert block == "returntotal//2+offset"
+        assert not block_present(block, py.replace("// 2", "// 3"), "pkg/half.py")
+
+    def test_c_block_and_line_comments_are_ignored(self) -> None:
+        c = "void g(void) {\n    buf[n] = read_input();\n    free(buf);\n}\n"
+        commented = (
+            "void g(void) {\n    /* bounds are checked by the caller\n"
+            "     * (see read_input)\n     */\n"
+            "    buf[n] = read_input(); // unchecked\n    free(buf);\n}\n"
+        )
+        block = flagged_block(c, 2, 3, "g.c")
+        assert block_present(block, commented, "g.c")
+
+    def test_flagged_range_inside_a_block_comment_reads_the_same_on_both_sides(self) -> None:
+        c = "/* old:\n   legacy_call(a, b);\n*/\nnew_call(a, b);\n"
+        assert flagged_block(c, 2, 2, "x.c") == ""  # comment only: not tracked
+
+    def test_sql_and_hash_comments(self) -> None:
+        sql = "SELECT * FROM users\nWHERE id = ' || user_id || ';\n"
+        block = flagged_block(sql, 2, 2, "q.sql")
+        assert block_present(block, "-- the filter\n" + sql.replace("';", "'; -- fixme"), "q.sql")
+        sh = "rm -rf $DIR/$NAME\n"
+        assert block_present(
+            flagged_block(sh, 1, 1, "a.sh"), "# careful\nrm -rf $DIR/$NAME  # x\n", "a.sh"
+        )
+
+    def test_unknown_type_strips_no_comments(self) -> None:
+        text = "# not a comment in this format\nvalue = compute(x)\n"
+        assert flagged_block(text, 1, 1, "data.weird").startswith("#notacomment")
