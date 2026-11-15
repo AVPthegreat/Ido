@@ -2,20 +2,23 @@
 
 Flow (all under /api/v1/auth):
   GET  /methods          which sign-in methods are on (the dashboard hides the button when off)
-  GET  /github/start     new single-use `state` + PKCE verifier + a browser-binding nonce
+  GET  /github/start     ?binding=S256(v); new single-use `state` + PKCE + a browser nonce
                          (HttpOnly cookie); 302 to GitHub's authorize page
   GET  /github/callback  checks state (exists, unused, unexpired, same browser), exchanges the
                          code, reads the GitHub login + numeric id, revokes GitHub's token and
                          forgets it, then 302s to the dashboard with a one-time exchange code
                          in the URL fragment (never a credential)
-  POST /github/exchange  one-time code (2 minutes) -> a short-lived Ido session key, the same
+  POST /github/exchange  one-time code (2 minutes) + v -> a short-lived Ido session key, the same
                          `ido_<prefix>_<secret>` bearer mechanism the API-key sign-in uses
   POST /sign-out         revokes the calling key if it is a GitHub session key
 
-No self-registration: only a login that already has an active Ido user signs in, with that
-user's role. The first GitHub sign-in binds the user's GitHub account id; afterwards a
-different account carrying the same login (a renamed-and-reregistered name) is refused.
-Every redirect target comes from configuration, never from the request.
+No self-registration: a person signs in only as the active Ido user whose linked GitHub
+account id (`users.github_id`, set by an admin with `ido users create` / `ido users
+bind-github`) matches theirs, with that user's role. The login alone never decides it (a
+renamed GitHub name can be registered by someone else). /start takes the S256 of a value
+the dashboard keeps in sessionStorage and /exchange needs the value, so a code sent to
+someone else's browser is useless (login CSRF). Every redirect target comes from
+configuration, never from the request.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ import base64
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -34,7 +38,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 from pydantic import Field
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ido.api.deps import get_session
@@ -66,7 +70,9 @@ ERR_DENIED = "denied"  # the person pressed Cancel on GitHub
 ERR_INVALID = "invalid"  # missing/unknown/expired/used state, or another browser
 ERR_GITHUB = "github_failed"  # GitHub did not answer as expected
 ERR_NOT_ALLOWED = "not_allowed"  # no active Ido user for this GitHub login
-ERR_MISMATCH = "account_mismatch"  # the login is bound to a different GitHub account
+ERR_MISMATCH = "account_mismatch"  # the login is linked to a different GitHub account
+ERR_NOT_LINKED = "not_linked"  # the Ido user exists but no GitHub account id is linked yet
+_BINDING_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")  # base64url SHA-256, no padding
 
 
 def _naive_utc() -> datetime:
@@ -260,6 +266,32 @@ def _fail_redirect(cfg: OAuthConfig, reason: str) -> RedirectResponse:
     return _to_dashboard(cfg, "/signin?" + urlencode({"oauth_error": reason}))
 
 
+def _purge(session: Session, now: datetime) -> None:
+    """Housekeeping on every start/exchange: old attempts and dead GitHub session keys."""
+    session.execute(delete(OAuthLogin).where(OAuthLogin.created_at < now - _ROW_RETENTION))
+    session.execute(
+        delete(ApiKey).where(
+            ApiKey.name == SESSION_KEY_NAME,
+            or_(ApiKey.expires_at < now, ApiKey.revoked_at.is_not(None)),
+        )
+    )
+
+
+def _refuse(
+    session: Session, cfg: OAuthConfig, identity: GitHubIdentity, reason: str, why: str
+) -> RedirectResponse:
+    audit(
+        session,
+        actor=f"github:{identity.login}",
+        action="oauth_sign_in_refused",
+        entity_type="github_account",
+        entity_id=identity.id,
+        payload={"reason": why, "login": identity.login},
+    )
+    session.commit()
+    return _fail_redirect(cfg, reason)
+
+
 # --- routes ---------------------------------------------------------------------------------
 
 
@@ -277,10 +309,15 @@ def auth_methods() -> AuthMethodsOut:
 
 @router.get("/github/start", summary="Start 'Sign in with GitHub' (302 to GitHub)")
 def github_start(request: Request, session: Session = Depends(get_session)) -> RedirectResponse:
+    """`binding` = base64url(SHA-256(v)) of a random `v` the dashboard keeps in the tab's
+    sessionStorage; /exchange later needs `v` itself (ties the result to this tab)."""
     cfg = _require_config()
     _throttle(request)
+    binding = request.query_params.get("binding", "")
+    if not _BINDING_RE.match(binding):
+        return _fail_redirect(cfg, ERR_INVALID)
     now = _naive_utc()
-    session.execute(delete(OAuthLogin).where(OAuthLogin.created_at < now - _ROW_RETENTION))
+    _purge(session, now)
     state = secrets.token_urlsafe(32)
     browser = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)  # 86 chars, inside RFC 7636's 43-128
@@ -289,6 +326,7 @@ def github_start(request: Request, session: Session = Depends(get_session)) -> R
             state_hash=_sha(state),
             browser_hash=_sha(browser),
             code_verifier=verifier,
+            exchange_binding=binding,
             created_at=now,
             expires_at=now + STATE_TTL,
         )
@@ -370,45 +408,24 @@ def github_callback(
         client.revoke_token(cfg, token)
         del token  # never stored
 
-    user = session.scalar(
-        select(User).where(func.lower(User.github_username) == identity.login.lower())
-    )
-    if user is None or not user.is_active:
-        audit(
-            session,
-            actor=f"github:{identity.login}",
-            action="oauth_sign_in_refused",
-            entity_type="user",
-            entity_id=identity.login,
-            payload={"reason": "no active Ido user", "github_id": identity.id},
+    # Sign in by GitHub's numeric account id, never by the login alone (a renamed login can
+    # be registered by someone else). The id is linked by an admin: `ido users bind-github`.
+    user = session.scalar(select(User).where(User.github_id == identity.id))
+    if user is None:
+        named = session.scalar(
+            select(User).where(func.lower(User.github_username) == identity.login.lower())
         )
-        session.commit()
-        return _fail_redirect(cfg, ERR_NOT_ALLOWED)
-    if user.github_id is not None and user.github_id != identity.id:
-        audit(
-            session,
-            actor=f"github:{identity.login}",
-            action="oauth_sign_in_refused",
-            entity_type="user",
-            entity_id=user.id,
-            payload={"reason": "GitHub account id differs from the bound one"},
-        )
-        session.commit()
-        return _fail_redirect(cfg, ERR_MISMATCH)
-    if user.github_id is None:
-        other = session.scalar(select(User.id).where(User.github_id == identity.id))
-        if other is not None:
-            audit(
-                session,
-                actor=f"github:{identity.login}",
-                action="oauth_sign_in_refused",
-                entity_type="user",
-                entity_id=user.id,
-                payload={"reason": "GitHub account already bound to another Ido user"},
+        if named is None:
+            return _refuse(session, cfg, identity, ERR_NOT_ALLOWED, "no Ido user")
+        if named.github_id is None:
+            return _refuse(
+                session, cfg, identity, ERR_NOT_LINKED, "Ido user has no linked GitHub account"
             )
-            session.commit()
-            return _fail_redirect(cfg, ERR_MISMATCH)
-        user.github_id = identity.id
+        return _refuse(
+            session, cfg, identity, ERR_MISMATCH, "login linked to a different GitHub account"
+        )
+    if not user.is_active:
+        return _refuse(session, cfg, identity, ERR_NOT_ALLOWED, "Ido user is disabled")
 
     exchange = secrets.token_urlsafe(32)
     row.user_id = user.id
@@ -420,6 +437,8 @@ def github_callback(
 
 class ExchangeIn(ApiModel):
     code: str = Field(min_length=10, max_length=200)
+    # the random value whose S256 the dashboard sent to /start (kept in sessionStorage)
+    verifier: str = Field(min_length=43, max_length=128)
 
 
 class ExchangeOut(ApiModel):
@@ -457,11 +476,18 @@ def github_exchange(
     if getattr(claimed, "rowcount", 0) != 1:
         session.rollback()
         raise _fail(request, "This sign-in link has expired or was already used. Sign in again.")
+    # The code was claimed (burnt) above, so a wrong verifier cannot be retried against it.
+    if not row.exchange_binding or not hmac.compare_digest(
+        pkce_challenge(body.verifier), row.exchange_binding
+    ):
+        session.commit()
+        raise _fail(request, "This sign-in was started in another tab or browser. Sign in again.")
     user = session.get(User, row.user_id)
     if user is None or not user.is_active:
         session.commit()
         raise _fail(request, "This account is disabled.")
     cfg = _require_config()
+    _purge(session, now)
     key, token = create_api_key(session, user, name=SESSION_KEY_NAME)
     key.expires_at = now + timedelta(hours=cfg.session_hours)
     audit(

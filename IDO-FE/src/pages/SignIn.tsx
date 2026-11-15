@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Backdrop } from "../components/Backdrop";
 import { PaletteSwitcher } from "../components/PaletteSwitcher";
 import { ArrowLeft, Github, KeyRound, Loader2, ShieldCheck, Workflow } from "lucide-react";
-import { ApiError, authMethods, githubStartHref } from "../api";
+import { ApiError, authMethods, githubSignInUrl, githubStartHref } from "../api";
 import { href, useRoute } from "../lib";
 import { useSession } from "../session";
 
@@ -16,6 +16,9 @@ export const OAUTH_ERRORS: Record<string, string> = {
     "Your GitHub account does not have access to this Ido. Ask your Ido administrator to add your GitHub login.",
   account_mismatch:
     "This GitHub login is linked to a different GitHub account in Ido. Ask your Ido administrator.",
+  not_linked:
+    "Your Ido account is not linked to a GitHub account yet. Ask your Ido administrator to link your GitHub account.",
+  other_tab: "That GitHub sign-in was started in another tab or browser. Start again from this page.",
 };
 
 export function SignIn() {
@@ -37,6 +40,16 @@ export function SignIn() {
       live = false;
     };
   }, []);
+
+  async function startGithub() {
+    if (!githubHref) return;
+    setError(null);
+    try {
+      window.location.assign(await githubSignInUrl(githubHref));
+    } catch {
+      setError("This browser blocks storage for this site, which GitHub sign-in needs. Use an API key instead.");
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -82,9 +95,13 @@ export function SignIn() {
           )}
           {githubHref && (
             <div className="mt-6">
-              <a className="btn-ghost w-full justify-center border border-fg/15 py-2.5" href={githubHref}>
+              <button
+                type="button"
+                className="btn-ghost w-full justify-center border border-fg/15 py-2.5"
+                onClick={startGithub}
+              >
                 <Github aria-hidden size={16} /> Sign in with GitHub
-              </a>
+              </button>
               <p className="mt-4 text-center text-xs text-fg/70">or use an API key</p>
             </div>
           )}

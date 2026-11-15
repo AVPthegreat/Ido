@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -89,17 +90,37 @@ def oauth_env(monkeypatch: pytest.MonkeyPatch, db_session):
     limiter.reset()
 
 
-def _user(session, login: str, role: str = "VIEWER", active: bool = True):
+def _user(
+    session, login: str, role: str = "VIEWER", active: bool = True, github_id: int | None = 1001
+):
+    """An Ido user; linked by default to GitHub id 1001 (FakeGitHub's default identity),
+    as `ido users create` does after looking the id up."""
     from ido.api.v1.auth import create_user
+    from ido.api.v1.github_link import bind_github_id
 
     user = create_user(session, login, role)
     user.is_active = active
+    if github_id is not None:
+        bind_github_id(session, user, github_id)
     session.commit()
     return user
 
 
-def _start(c: TestClient):
-    resp = c.get("/api/v1/auth/github/start", follow_redirects=False)
+TAB_VERIFIER = "v" * 43 + "-this-tab"  # what the dashboard keeps in sessionStorage
+
+
+def _binding(verifier: str = TAB_VERIFIER) -> str:
+    from ido.api.v1.oauth import pkce_challenge
+
+    return pkce_challenge(verifier)
+
+
+def _start(c: TestClient, verifier: str = TAB_VERIFIER):
+    resp = c.get(
+        "/api/v1/auth/github/start",
+        params={"binding": _binding(verifier)},
+        follow_redirects=False,
+    )
     assert resp.status_code == 302, resp.text
     loc = resp.headers["location"]
     assert loc.startswith("https://github.com/login/oauth/authorize?")
@@ -124,9 +145,13 @@ def _sign_in(c: TestClient, gh: FakeGitHub) -> dict:
     code = gh.approve(loc)
     path, q = _fragment(_callback(c, code=code, state=state))
     assert path == "/oauth", q
-    resp = c.post("/api/v1/auth/github/exchange", json={"code": q["code"][0]})
+    resp = _exchange(c, q["code"][0])
     assert resp.status_code == 200, resp.text
     return resp.json()
+
+
+def _exchange(c: TestClient, code: str, verifier: str = TAB_VERIFIER):
+    return c.post("/api/v1/auth/github/exchange", json={"code": code, "verifier": verifier})
 
 
 def _h(token: str) -> dict[str, str]:
@@ -144,7 +169,7 @@ class TestConfig:
                 resp = c.get(path, params={"code": "x", "state": "y"}, follow_redirects=False)
                 assert resp.status_code == 404
                 assert resp.json()["error"]["code"] == "NOT_FOUND"
-            resp = c.post("/api/v1/auth/github/exchange", json={"code": "abcdefghijkl"})
+            resp = _exchange(c, "abcdefghijkl")
             assert resp.status_code == 404
 
     def test_partial_config_is_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -176,7 +201,7 @@ class TestConfig:
 class TestFlow:
     def test_good_login(self, oauth_env) -> None:
         c, s, gh = oauth_env
-        _user(s, "Alice", "REVIEWER")  # GitHub logins are case-insensitive
+        _user(s, "Alice", "REVIEWER")
         start, loc, _ = _start(c)
         q = parse_qs(urlsplit(loc).query)
         assert q["client_id"] == ["Iv1.testclient"] and q["allow_signup"] == ["false"]
@@ -307,11 +332,11 @@ class TestFlow:
         _, loc, state = _start(c)
         _, q = _fragment(_callback(c, code=gh.approve(loc), state=state))
         code = q["code"][0]
-        assert c.post("/api/v1/auth/github/exchange", json={"code": code}).status_code == 200
-        again = c.post("/api/v1/auth/github/exchange", json={"code": code})
+        assert _exchange(c, code).status_code == 200
+        again = _exchange(c, code)
         assert again.status_code == 401
         assert again.json()["error"]["code"] == "UNAUTHENTICATED"
-        bad = c.post("/api/v1/auth/github/exchange", json={"code": "not-a-real-code-123"})
+        bad = _exchange(c, "not-a-real-code-123")
         assert bad.status_code == 401
 
     def test_exchange_code_expires(self, oauth_env) -> None:
@@ -325,19 +350,57 @@ class TestFlow:
         row = s.scalar(select(OAuthLogin))
         row.exchange_expires_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=1)
         s.commit()
-        resp = c.post("/api/v1/auth/github/exchange", json={"code": q["code"][0]})
+        resp = _exchange(c, q["code"][0])
         assert resp.status_code == 401
 
-    def test_account_id_binding(self, oauth_env) -> None:
-        """After the first sign-in binds alice to GitHub id 1001, a different GitHub account
-        that later holds the login "alice" is refused."""
+    def test_recycled_login_is_refused(self, oauth_env) -> None:
+        """alice is linked to GitHub id 1001. Someone who registers the name "alice" after a
+        rename (a different account, id 2002) is refused, even on the very first sign-in."""
         c, s, gh = oauth_env
-        _user(s, "alice")
-        _sign_in(c, gh)
+        _user(s, "alice", "REPO_ADMIN")
         gh.identity = ("alice", 2002)
         _, loc, state = _start(c)
         _, q = _fragment(_callback(c, code=gh.approve(loc), state=state))
         assert q == {"oauth_error": ["account_mismatch"]}
+
+    def test_unlinked_user_cannot_use_github(self, oauth_env) -> None:
+        c, s, gh = oauth_env
+        _user(s, "alice", "REPO_ADMIN", github_id=None)
+        _, loc, state = _start(c)
+        _, q = _fragment(_callback(c, code=gh.approve(loc), state=state))
+        assert q == {"oauth_error": ["not_linked"]}
+        from ido.db.models_human import User
+
+        s.expire_all()
+        assert s.scalar(select(User.github_id)) is None  # sign-in never links an account
+
+    def test_renamed_github_account_keeps_access(self, oauth_env) -> None:
+        c, s, gh = oauth_env
+        _user(s, "alice", "REVIEWER")
+        gh.identity = ("alice-renamed", 1001)
+        body = _sign_in(c, gh)
+        assert body["login"] == "alice" and body["role"] == "REVIEWER"
+
+    def test_start_needs_a_tab_binding(self, oauth_env) -> None:
+        c, _, _ = oauth_env
+        for params in ({}, {"binding": "short"}, {"binding": "x" * 43 + "!"}):
+            resp = c.get("/api/v1/auth/github/start", params=params, follow_redirects=False)
+            _, q = _fragment(resp)
+            assert q == {"oauth_error": ["invalid"]}
+
+    def test_code_from_another_tab_is_refused(self, oauth_env) -> None:
+        """Login CSRF: the attacker finishes a flow and sends the victim `#/oauth?code=X`.
+        The victim's tab does not hold the attacker's verifier, so the code is useless, and
+        a wrong verifier burns it."""
+        c, s, gh = oauth_env
+        _user(s, "alice")
+        _, loc, state = _start(c)
+        _, q = _fragment(_callback(c, code=gh.approve(loc), state=state))
+        code = q["code"][0]
+        wrong = _exchange(c, code, verifier="w" * 43)
+        assert wrong.status_code == 401
+        assert "another tab" in wrong.json()["error"]["message"]
+        assert _exchange(c, code).status_code == 401  # burnt
 
 
 class TestRolesAndSession:
@@ -400,3 +463,151 @@ class TestRolesAndSession:
             c.get("/api/v1/auth/github/start", follow_redirects=False).status_code for _ in range(3)
         ]
         assert codes == [302, 302, 429]
+
+
+class TestSessionKeyCleanup:
+    def test_dead_session_keys_are_deleted_on_the_next_sign_in(self, oauth_env) -> None:
+        c, s, gh = oauth_env
+        from ido.api.v1.auth import create_api_key
+        from ido.db.models_human import ApiKey
+
+        user = _user(s, "alice")
+        _, pasted = create_api_key(s, user, expires_in_days=1)
+        s.commit()
+        first = _sign_in(c, gh)["token"]
+        assert c.post("/api/v1/auth/sign-out", headers=_h(first)).json() == {"revoked": True}
+        second = _sign_in(c, gh)["token"]
+        s.expire_all()
+        prefixes = set(s.scalars(select(ApiKey.prefix)))
+        assert first.split("_")[1] not in prefixes  # revoked session key removed
+        assert second.split("_")[1] in prefixes
+        assert pasted.split("_")[1] in prefixes  # ordinary keys are never touched
+        # an expired session key goes too
+        key = s.scalar(select(ApiKey).where(ApiKey.prefix == second.split("_")[1]))
+        key.expires_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=1)
+        s.commit()
+        _sign_in(c, gh)
+        s.expire_all()
+        assert second.split("_")[1] not in set(s.scalars(select(ApiKey.prefix)))
+
+    def test_oauth_logins_user_id_is_indexed(self, db_session) -> None:
+        from sqlalchemy import inspect
+
+        from ido.db.session import get_engine
+
+        cols = [i["column_names"] for i in inspect(get_engine()).get_indexes("oauth_logins")]
+        assert ["user_id"] in cols
+
+
+class TestLogins:
+    def test_logins_are_case_insensitive(self, db_session) -> None:
+        from sqlalchemy.exc import IntegrityError
+
+        from ido.api.v1.auth import create_user
+        from ido.db.models_human import User
+
+        first = create_user(db_session, "alice", "VIEWER")
+        again = create_user(db_session, "Alice", "REVIEWER")  # updates, no 500
+        db_session.commit()
+        assert again.id == first.id and again.role == "REVIEWER"
+        db_session.add(User(github_username="ALICE", role="VIEWER"))
+        with pytest.raises(IntegrityError):
+            db_session.commit()
+        db_session.rollback()
+
+    def test_binding_an_id_held_by_another_user_is_a_clean_error(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.api.v1 import github_link
+        from ido.api.v1.auth import create_user
+
+        alice = create_user(db_session, "alice")
+        bob = create_user(db_session, "bob")
+        github_link.bind_github_id(db_session, alice, 1001)
+        db_session.commit()
+        with pytest.raises(github_link.GitHubLinkError, match="already linked"):
+            github_link.bind_github_id(db_session, bob, 1001)
+        # the race: another writer links the id between the check and the write
+        monkeypatch.setattr(github_link, "_held_by_other", lambda *a: None)
+        with pytest.raises(github_link.GitHubLinkError, match="just linked"):
+            github_link.bind_github_id(db_session, bob, 1001)
+        assert bob.github_id is None  # rolled back cleanly, no 500
+        db_session.commit()  # the session is still usable
+
+    def test_login_lookup_validates_input(self) -> None:
+        from ido.api.v1 import github_link
+
+        for bad in ("../admin", "a" * 40, "-x", "a--b", "a/b", ""):
+            with pytest.raises(github_link.GitHubLinkError, match="not a valid"):
+                github_link.lookup_github_account_id(bad)
+
+
+class TestCli:
+    def _run(self, monkeypatch: pytest.MonkeyPatch, *argv: str) -> None:
+        from ido import cli
+
+        monkeypatch.setattr("sys.argv", ["ido", *argv])
+        cli.main()
+
+    def test_users_create_links_the_github_id(
+        self, db_session, capsys, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.api.v1 import github_link
+        from ido.db.models_human import User
+
+        asked: list[str] = []
+        monkeypatch.setattr(
+            github_link, "lookup_github_account_id", lambda login: asked.append(login) or 4242
+        )
+        self._run(monkeypatch, "users", "create", "carol", "--role", "REVIEWER")
+        assert asked == ["carol"]
+        assert "linked carol to GitHub account id 4242" in capsys.readouterr().out
+        db_session.expire_all()
+        assert db_session.scalar(select(User.github_id)) == 4242
+
+    def test_lookup_failure_warns_and_bind_github_backfills(
+        self, db_session, capsys, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.api.v1 import github_link
+        from ido.db.models_human import User
+
+        def down(login: str) -> int:
+            raise github_link.GitHubLinkError("GitHub could not be reached (ConnectError)")
+
+        monkeypatch.setattr(github_link, "lookup_github_account_id", down)
+        self._run(monkeypatch, "users", "create", "dave")
+        err = capsys.readouterr().err
+        assert "ido users bind-github dave" in err
+        db_session.expire_all()
+        assert db_session.scalar(select(User.github_id)) is None
+        with pytest.raises(SystemExit):
+            self._run(monkeypatch, "users", "bind-github", "dave")
+        monkeypatch.setattr(github_link, "lookup_github_account_id", lambda login: 777)
+        self._run(monkeypatch, "users", "bind-github", "Dave")
+        db_session.expire_all()
+        assert db_session.scalar(select(User.github_id)) == 777
+        self._run(monkeypatch, "users", "bind-github", "dave", "--github-id", "778")
+        assert "(was 777)" in capsys.readouterr().out
+        self._run(monkeypatch, "users", "list")
+        assert "github:778" in capsys.readouterr().out
+
+
+class TestProxyTrust:
+    def test_compose_trusts_only_the_proxy_for_forwarded_headers(self) -> None:
+        """X-Forwarded-For decides the client IP the oauth:/authfail: limits count. It may be
+        trusted only from the reverse proxy, never from any address ("*")."""
+        import yaml
+
+        root = Path(__file__).resolve().parents[2]
+        base = yaml.safe_load((root / "docker-compose.yml").read_text())
+        prod = yaml.safe_load((root / "deploy" / "docker-compose.prod.yml").read_text())
+        for doc in (base, prod):
+            cmd = doc["services"]["api"]["command"]
+            allowed = cmd[cmd.index("--forwarded-allow-ips") + 1]
+            assert "*" not in allowed
+            assert allowed.startswith("${IDO_FORWARDED_ALLOW_IPS:-")
+        assert base["services"]["api"]["command"][-1] == "${IDO_FORWARDED_ALLOW_IPS:-127.0.0.1}"
+        # in production the proxy has a fixed address on its own network, and that is the default
+        web_ip = prod["services"]["web"]["networks"]["edge"]["ipv4_address"]
+        expected = "${IDO_FORWARDED_ALLOW_IPS:-" + web_ip + "}"
+        assert prod["services"]["api"]["command"][-1] == expected

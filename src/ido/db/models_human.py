@@ -73,6 +73,12 @@ class FindingStatus(enum.StrEnum):
 
 class User(Base):
     __tablename__ = "users"
+    # GitHub logins are case-insensitive: "Alice" and "alice" are one person.
+    __table_args__ = (
+        sa.Index(
+            "ix_users_github_username_lower", sa.func.lower(sa.text("github_username")), unique=True
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     github_username: Mapped[str] = mapped_column(sa.Text, unique=True, index=True)
@@ -119,11 +125,14 @@ class OAuthLogin(Base):
     state_hash: Mapped[str] = mapped_column(sa.Text, unique=True, index=True)
     browser_hash: Mapped[str] = mapped_column(sa.Text)
     code_verifier: Mapped[str] = mapped_column(sa.Text, default="")
+    # S256 of a random value the dashboard keeps in this tab's sessionStorage: the
+    # one-time exchange code only works together with that value (login CSRF).
+    exchange_binding: Mapped[str] = mapped_column(sa.Text, default="")
     created_at: Mapped[datetime] = mapped_column()
     expires_at: Mapped[datetime] = mapped_column()
     callback_at: Mapped[datetime | None] = mapped_column(default=None)
     user_id: Mapped[int | None] = mapped_column(
-        sa.ForeignKey("users.id", ondelete="CASCADE"), default=None
+        sa.ForeignKey("users.id", ondelete="CASCADE"), index=True, default=None
     )
     exchange_hash: Mapped[str | None] = mapped_column(
         sa.Text, unique=True, index=True, default=None

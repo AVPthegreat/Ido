@@ -31,9 +31,9 @@ The full, always-current contract is the OpenAPI document the running API serves
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/api/v1/auth/methods` | none | `{"apiKey": true, "github": bool, "githubStartUrl": ...}`; the dashboard hides the GitHub button when `github` is false |
-| GET | `/api/v1/auth/github/start` | none | new single-use state + PKCE, HttpOnly browser cookie, 302 to GitHub. 404 when GitHub sign-in is not configured |
-| GET | `/api/v1/auth/github/callback` | none (state + cookie) | GitHub returns here; 302 to the dashboard with `#/oauth?code=<one-time code>` or `#/signin?oauth_error=<reason>` (`denied`, `invalid`, `github_failed`, `not_allowed`, `account_mismatch`). 404 when not configured |
-| POST | `/api/v1/auth/github/exchange` | one-time code | `{"code"}` -> `{"token", "expiresAt", "login", "role"}`: a session API key (default 8 h). 401 for an unknown, used or expired code. 404 when not configured |
+| GET | `/api/v1/auth/github/start?binding=<S256 of a tab verifier>` | none | new single-use state + PKCE, HttpOnly browser cookie, 302 to GitHub. 404 when GitHub sign-in is not configured |
+| GET | `/api/v1/auth/github/callback` | none (state + cookie) | GitHub returns here; 302 to the dashboard with `#/oauth?code=<one-time code>` or `#/signin?oauth_error=<reason>` (`denied`, `invalid`, `github_failed`, `not_allowed`, `not_linked`, `account_mismatch`). 404 when not configured |
+| POST | `/api/v1/auth/github/exchange` | one-time code + tab verifier | `{"code", "verifier"}` -> `{"token", "expiresAt", "login", "role"}`: a session API key (default 8 h). 401 for an unknown, used or expired code. 404 when not configured |
 | POST | `/api/v1/auth/sign-out` | any key | revokes the calling key if it is a GitHub session key (`{"revoked": true}`); a pasted API key is left alone |
 
 Details and threat model: [security.md](security.md) section 6; settings:

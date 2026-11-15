@@ -58,11 +58,20 @@ API keys keep working exactly as before either way.
 | `IDO_GITHUB_OAUTH_DASHBOARD_URL` | no | `/dashboard` | where the browser lands afterwards: a path on the API's host, or an absolute URL if the dashboard is hosted elsewhere (then also list that origin in `IDO_CORS_ORIGINS`) |
 | `IDO_GITHUB_OAUTH_SESSION_HOURS` | no | `8` | how long a GitHub sign-in lasts (1-168 hours) |
 | `IDO_GITHUB_OAUTH_ATTEMPTS_PER_MINUTE` | no | `30` | sign-in requests per client IP per minute |
+| `IDO_FORWARDED_ALLOW_IPS` | no | `127.0.0.1` (prod overlay: Caddy's `172.30.250.10`) | the only address whose `X-Forwarded-For` the API believes (docs/DEPLOY.md); never `*` |
 
-Who can sign in: only a GitHub login that already has an active Ido user (`ido users create <login>
---role VIEWER|REVIEWER|REPO_ADMIN`); there is no self-registration. The role is the one Ido holds,
-so changing or deactivating the user takes effect on the next request. Anyone else sees "Ask your
-Ido administrator to add your GitHub login".
+Who can sign in: only a person whose GitHub **account id** is linked to an active Ido user; there is
+no self-registration. `ido users create <login> --role VIEWER|REVIEWER|REPO_ADMIN` looks the id up
+on GitHub and links it (it prints the id; check it is the right person). For users created before
+this, or when the lookup failed, run `ido users bind-github <login>` (or `--github-id <n>` when
+the server has no internet). `ido users list` shows `github:<id>` or `github:unlinked`.
+
+The login alone never signs anyone in: GitHub names can be renamed and re-registered by someone
+else. A person who renames their GitHub account keeps access (same id). The role is the one Ido
+holds, so changing or deactivating the user takes effect on the next request. Messages people see:
+no Ido user, "ask your Ido administrator to add your GitHub login"; user not linked, "ask your Ido
+admin to link your GitHub account"; a different account with that login, "linked to a different
+GitHub account".
 
 ## Creating the GitHub OAuth app
 

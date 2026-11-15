@@ -155,6 +155,36 @@ export async function authMethods(): Promise<AuthMethods> {
   }
 }
 
+const VERIFIER_KEY = "ido.oauthVerifier";
+
+function b64url(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** Start "Sign in with GitHub" from this tab: keep a random verifier in this tab's
+ * sessionStorage and send only its SHA-256 to the API. The one-time code GitHub's callback
+ * returns works only with the verifier, so a code sent from elsewhere is useless. */
+export async function githubSignInUrl(startHref: string): Promise<string> {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  sessionStorage.setItem(VERIFIER_KEY, verifier); // throws if storage is blocked
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const sep = startHref.includes("?") ? "&" : "?";
+  return `${startHref}${sep}binding=${b64url(new Uint8Array(digest))}`;
+}
+
+/** The verifier saved by githubSignInUrl, removed as it is read (single use). */
+export function takeOAuthVerifier(): string | null {
+  try {
+    const v = sessionStorage.getItem(VERIFIER_KEY);
+    sessionStorage.removeItem(VERIFIER_KEY);
+    return v;
+  } catch {
+    return null;
+  }
+}
+
 /** Full URL of "Sign in with GitHub" (a top-level navigation, not a fetch). */
 export function githubStartHref(methods: AuthMethods): string | null {
   const path = methods.githubStartUrl;
@@ -165,8 +195,12 @@ export function githubStartHref(methods: AuthMethods): string | null {
 
 export const api = {
   me: (token?: string) => request<Me>("/me", { token }),
-  githubExchange: (code: string) =>
-    request<GitHubSession>("/auth/github/exchange", { method: "POST", body: { code }, token: null }),
+  githubExchange: (code: string, verifier: string) =>
+    request<GitHubSession>("/auth/github/exchange", {
+      method: "POST",
+      body: { code, verifier },
+      token: null,
+    }),
   signOut: (token: string) => request<{ revoked: boolean }>("/auth/sign-out", { method: "POST", token }),
   summary: () => request<Summary>(PATHS.summary),
   repositories: (query?: Query) => request<Paged<Repository>>("/repositories", { query }),

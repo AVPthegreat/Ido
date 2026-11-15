@@ -185,17 +185,20 @@ Optional; off (routes 404, button hidden) unless `IDO_GITHUB_OAUTH_CLIENT_ID`,
 
 | Threat | Control |
 |---|---|
-| Self-registration / privilege grab | Only a login with an existing, active Ido user signs in; the role and repository allowlist come from Ido, never from GitHub. A demotion or deactivation applies on the next request (scopes are re-intersected with the current role every time). |
+| Self-registration / privilege grab | Only a GitHub account whose numeric id an admin linked to an active Ido user signs in; the role and repository allowlist come from Ido, never from GitHub. A demotion or deactivation applies on the next request (scopes are re-intersected with the current role every time). |
 | CSRF on the callback, login CSRF | `state` is 256-bit random, stored only as a SHA-256, single-use (conditional UPDATE, so two racing callbacks cannot both win), valid 10 minutes, and bound to the browser that started the flow by an HttpOnly, SameSite=Lax, path-scoped cookie (Secure when the callback URL is https) compared in constant time. A callback URL replayed in another browser is refused. |
 | Code interception | PKCE (S256, 86-character verifier); the verifier is cleared after use. |
 | Open redirect | Every redirect target comes from configuration (`IDO_GITHUB_OAUTH_DASHBOARD_URL`, validated as a path or http(s) URL; `//host` is refused); query parameters are never used as a destination. |
 | Credential in a URL | The callback puts only a one-time exchange code (2 minutes, stored as a hash) in the URL **fragment**, which browsers do not send to servers or in `Referer`; the dashboard removes it from the address bar before trading it (POST) for the session key. |
 | GitHub token misuse | No scopes are requested; the token is used once to read the login + numeric id, then revoked at GitHub and never stored or logged. |
-| Login recycling (a renamed GitHub name re-registered by someone else) | The first GitHub sign-in binds the user's GitHub account id (`users.github_id`, unique); later a different account with that login is refused (`account_mismatch`) and audited. |
+| Login recycling (a renamed GitHub name re-registered by someone else) | Sign-in matches `users.github_id` (unique) only, never the login. The id is linked by an admin (`ido users create` looks it up and prints it; `ido users bind-github` backfills), never by a sign-in, so the first person to use a recycled name gets nothing: an unlinked user is refused (`not_linked`), a different account with the login is refused (`account_mismatch`); both audited. |
+| Login CSRF with a stolen/sent code | The dashboard keeps a random verifier in the tab's sessionStorage and sends only its S256 to `/start`; `/exchange` needs the verifier (constant-time compare) and a wrong one burns the code. A `#/oauth?code=` link opened in another tab or browser is refused before any request. A tab that already has a session asks before replacing it. |
+| Spoofed client IPs | The per-IP limits read `X-Forwarded-For` only from the reverse proxy (`IDO_FORWARDED_ALLOW_IPS`: Caddy's fixed address on the `edge` network in production, `127.0.0.1` otherwise; never `*`). |
+| Case-variant logins | A unique index on `lower(github_username)`; `ido users create Alice` updates `alice`. The migration stops with the names if existing users differ only by case. A concurrent id link that loses the unique index is a clean error, not a 500. |
 | Session theft / lifetime | The session is an ordinary Ido API key (hashed, rate-limited, scoped) named `session:github-oauth`, expiring after `IDO_GITHUB_OAUTH_SESSION_HOURS` (default 8). It lives in the tab's sessionStorage like a pasted key (a Bearer header, not a cookie, so no CSRF on the API). Sign-out revokes it server-side. |
 | Error leaks | The callback returns only fixed reason codes; GitHub's error text and exceptions stay in the server log (type names only). Failed exchanges count toward the per-IP auth-failure limit; start, callback and exchange share a per-IP limit (30/min). |
 | Audit | `oauth_sign_in`, `oauth_sign_in_refused` (unknown/disabled login, account mismatch) and `oauth_sign_out` events. |
 
-Known limit: `oauth_logins` rows older than a day are deleted when a new sign-in starts; expired
-session keys stay in `api_keys` as expired rows (like any expired key).
+Housekeeping: on every sign-in start and exchange, `oauth_logins` rows older than a day and
+expired or revoked `session:github-oauth` keys are deleted (other API keys are never touched).
 

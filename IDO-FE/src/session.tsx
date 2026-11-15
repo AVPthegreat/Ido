@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, ApiError, getToken, setToken } from "./api";
+import { api, ApiError, getToken, setToken, takeOAuthVerifier } from "./api";
 import type { Me } from "./types";
 
 interface Session {
@@ -30,21 +30,50 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const code = readOAuthCode(window.location.hash);
     if (code) {
-      // Take the code out of the address bar (and history) before using it: it is single-use.
+      // Take the code out of the address bar (and history) before anything else: it is single-use.
       window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/oauth`);
-      api
-        .githubExchange(code)
-        .then(async (session) => {
-          const who = await api.me(session.token);
-          setToken(session.token);
-          setMe(who);
-          window.location.hash = "#/repositories";
-        })
-        .catch(() => {
-          window.location.hash = "#/signin?oauth_error=expired";
-        })
-        .finally(() => setChecking(false));
-      return;
+      const verifier = takeOAuthVerifier();
+      const existing = getToken();
+      const replace =
+        !existing ||
+        window.confirm(
+          "You are already signed in in this tab. Replace that session with the GitHub sign-in that just finished?",
+        );
+      if (replace) {
+        if (!verifier) {
+          // Not started in this tab: possibly a link someone sent (login CSRF). Never use it.
+          window.location.hash = "#/signin?oauth_error=other_tab";
+          setChecking(Boolean(existing));
+          if (!existing) return;
+        } else {
+          api
+            .githubExchange(code, verifier)
+            .then(async (session) => {
+              const who = await api.me(session.token);
+              setToken(session.token);
+              setMe(who);
+              window.location.hash = "#/repositories";
+            })
+            .catch(async (e: unknown) => {
+              const otherTab = e instanceof ApiError && e.message.includes("another tab");
+              if (existing) {
+                // the GitHub sign-in failed: keep the session this tab already had
+                try {
+                  setMe(await api.me(existing));
+                  window.location.hash = "#/repositories";
+                  return;
+                } catch {
+                  setToken(null);
+                }
+              }
+              window.location.hash = `#/signin?oauth_error=${otherTab ? "other_tab" : "expired"}`;
+            })
+            .finally(() => setChecking(false));
+          return;
+        }
+      } else {
+        window.location.hash = "#/repositories";
+      }
     }
     const token = getToken();
     if (!token) return;
