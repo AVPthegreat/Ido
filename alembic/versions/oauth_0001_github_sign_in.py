@@ -1,10 +1,9 @@
 """GitHub OAuth sign-in for the dashboard: oauth_logins + users.github_id + lower(login) unique
 
-Chained after human_0001 (main's head when written). If another lane adds a
-revision on human_0001 at the same time, the integrator chains them.
+Chained after outcomes_0001 (main's head after PR #18).
 
 Revision ID: oauth_0001
-Revises: human_0001
+Revises: outcomes_0001
 Create Date: 2026-11-15
 
 """
@@ -16,7 +15,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "oauth_0001"
-down_revision: Union[str, None] = "human_0001"
+down_revision: Union[str, None] = "outcomes_0001"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
