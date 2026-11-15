@@ -23,6 +23,8 @@ import type {
   Spend,
   Summary,
   Job,
+  Team,
+  TeamList,
 } from "./types";
 
 const TOKEN_KEY = "ido.apiKey";
@@ -227,4 +229,29 @@ export const api = {
   acceptance: (days: number) => request<Acceptance>(PATHS.acceptance, { query: { days } }),
   benchLatest,
   realSummary,
+  teams: () => request<TeamList>("/teams"),
+  team: (id: number) => request<Team>(`/teams/${id}`),
+  invite: (teamId: number, login: string, role: "admin" | "member") =>
+    request<{ id: number }>(`/teams/${teamId}/invites`, { method: "POST", body: { login, role } }),
+  revokeInvite: (teamId: number, inviteId: number) =>
+    request<{ ok: boolean }>(`/teams/${teamId}/invites/${inviteId}/revoke`, { method: "POST" }),
+  removeMember: (teamId: number, userId: number) =>
+    request<{ ok: boolean }>(`/teams/${teamId}/members/${userId}/remove`, { method: "POST" }),
+  setCovered: (teamId: number, repositoryIds: number[]) =>
+    request<{ ok: boolean }>(`/teams/${teamId}/covered-repositories`, {
+      method: "POST",
+      body: { repositoryIds },
+    }),
+  checkout: (teamId: number, currency: "INR" | "USD", seats: number) =>
+    request<{ url: string; provider: string; testMode: boolean }>(`/teams/${teamId}/billing/checkout`, {
+      method: "POST",
+      body: { currency, seats },
+    }),
+  changeSeats: (teamId: number, seats: number) =>
+    request<{ ok: boolean; message: string }>(`/teams/${teamId}/billing/seats`, {
+      method: "POST",
+      body: { seats },
+    }),
+  cancelPlan: (teamId: number) =>
+    request<{ ok: boolean; message: string }>(`/teams/${teamId}/billing/cancel`, { method: "POST" }),
 };

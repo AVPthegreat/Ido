@@ -365,3 +365,77 @@ export interface Acceptance {
     atUtc: string;
   }[];
 }
+
+// --- self-serve teams, plans and billing (/api/v1/teams, /api/v1/billing) ---------------
+
+export interface PlanInfo {
+  code: string;
+  name: string;
+  reviewsPerMonth: number;
+  maxRepositories: number | null;
+  perSeat: boolean;
+  priceInr: number;
+  priceUsd: number;
+}
+
+export interface TeamSummary {
+  id: number;
+  name: string;
+  role: "admin" | "member";
+  status: string;
+}
+
+export interface TeamList {
+  data: TeamSummary[];
+  selfServe: boolean;
+}
+
+export interface TeamUsage {
+  plan: PlanInfo;
+  state: "free" | "active" | "grace" | "lapsed" | "ending";
+  seats: number;
+  reviewsUsed: number;
+  reviewLimit: number;
+  resetsAt: string;
+  paused: boolean;
+  banner: string | null;
+  subscriptionStatus: string | null;
+  subscriptionProvider: string | null;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  duplicateSubscription: boolean;
+}
+
+export interface BillingProviderInfo {
+  name: string;
+  currency: "INR" | "USD";
+  state: "ok" | "not_configured" | "refused_live" | "invalid_key";
+  live: boolean;
+}
+
+export interface BillingConfig {
+  configured: boolean;
+  live: boolean;
+  providers: BillingProviderInfo[];
+  plans: PlanInfo[];
+}
+
+export interface Team {
+  id: number;
+  name: string;
+  role: "admin" | "member";
+  status: string;
+  installationStatus: string;
+  checklist: {
+    appInstalled: boolean;
+    repositoriesSelected: boolean;
+    firstReview: boolean;
+    teammatesInvited: boolean;
+    done: boolean;
+  };
+  usage: TeamUsage;
+  members: { userId: number; login: string; role: "admin" | "member" }[];
+  invites: { id: number; login: string; role: string; expiresAt: string | null; status: string }[];
+  repositories: { id: number; fullName: string; isActive: boolean; covered: boolean }[];
+  billing: BillingConfig;
+}

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CheckCheck, FolderGit2, GitPullRequest, Gauge, History, LogIn, LogOut, Wallet, Workflow } from "lucide-react";
+import { CheckCheck, FolderGit2, GitPullRequest, Gauge, History, LogIn, LogOut, Users, Wallet, Workflow } from "lucide-react";
 import { useSession } from "../session";
 import { Backdrop } from "./Backdrop";
 import { PaletteSwitcher } from "./PaletteSwitcher";
@@ -10,6 +10,7 @@ export const NAV = [
   { path: "pulls", label: "Pull requests", icon: GitPullRequest },
   { path: "audit", label: "Audit trail", icon: History },
   { path: "usage", label: "Usage", icon: Wallet },
+  { path: "team", label: "Team", icon: Users },
   { path: "acceptance", label: "Acceptance", icon: CheckCheck },
   { path: "benchmark", label: "Benchmark", icon: Gauge },
   { path: "how-it-works", label: "How Ido works", icon: Workflow },
