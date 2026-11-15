@@ -343,9 +343,7 @@ def propose_patch(llm, *, target: FixTarget, original: str, max_lines: int) -> F
         schema=PatchOutput,
         temperature=0.0,
     )
-    patch = output.patch.strip()
-    if patch and not patch.endswith("\n"):
-        patch += "\n"  # git apply requires a newline-terminated patch
+    patch = normalize_patch(output.patch)
     checks = (
         validate_patch(
             patch, expected_path=target.file_path, original=original, max_lines=max_lines
@@ -354,6 +352,51 @@ def propose_patch(llm, *, target: FixTarget, original: str, max_lines: int) -> F
         else []
     )
     return FixProposal(patch=patch, checks=checks, usage=usage, prompt_version=version)
+
+
+_HUNK_COUNTS = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+
+
+def normalize_patch(raw: str) -> str:
+    """Tidy the model's patch text without changing what it means.
+
+    The worker used to call `.strip()`, which also strips a final blank
+    context line (" " + newline): the last hunk then has fewer lines than its
+    header says and `git apply` rejects it as corrupt. A diff very often ends
+    on a blank line, so this refused correct fixes (on real_v2 it refused 18
+    of 142 of the projects' own fixes). Now only leading blank lines and
+    trailing newlines go, and when the last hunk is short only by context
+    lines on both sides, the missing lines are restored as blank context.
+    Restoring is safe: `git apply` still checks every context line against
+    the file, so a wrong guess fails validation instead of applying.
+    """
+    lines = raw.split("\n")
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and lines[-1] == "":
+        lines.pop()
+    if not lines:
+        return ""
+    # count what the last hunk still owes
+    last = max((i for i, ln in enumerate(lines) if _HUNK_COUNTS.match(ln)), default=None)
+    if last is not None:
+        m = _HUNK_COUNTS.match(lines[last])
+        assert m is not None
+        want_old = int(m.group(1)) if m.group(1) is not None else 1
+        want_new = int(m.group(2)) if m.group(2) is not None else 1
+        old = new = 0
+        for ln in lines[last + 1 :]:
+            tag = ln[:1]
+            if tag in (" ", ""):
+                old, new = old + 1, new + 1
+            elif tag == "-":
+                old += 1
+            elif tag == "+":
+                new += 1
+        missing = want_old - old
+        if missing > 0 and want_new - new == missing:
+            lines.extend([" "] * missing)
+    return "\n".join(lines) + "\n"
 
 
 def _checks_line(checks: list[dict]) -> str:

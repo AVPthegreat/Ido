@@ -10,6 +10,7 @@ from ido.fixes.worker import (
     FixTarget,
     _checks_line,
     build_fix_user_prompt,
+    normalize_patch,
     propose_patch,
     syntax_check,
     validate_patch,
@@ -204,3 +205,61 @@ class TestProposePatch:
         line = _checks_line(checks)
         assert "Not checked: syntax_check (no syntax checker" in line
         assert "all" not in line.split(".")[0]
+
+
+ORIG_BLANK = "def average(total, n):\n    return total / n\n\n\ndef other():\n    pass\n"
+
+
+class TestNormalizePatch:
+    def test_trailing_blank_context_survives(self) -> None:
+        # the old .strip() removed the final " \n" context line, so git apply
+        # called the patch corrupt and a correct fix was refused
+        patch = (
+            "--- a/src/math.py\n+++ b/src/math.py\n@@ -1,4 +1,4 @@\n"
+            " def average(total, n):\n-    return total / n\n"
+            "+    return total / n if n else 0.0\n \n \n"
+        )
+        assert "corrupt" in _git_detail(patch.strip() + "\n")
+        fixed = normalize_patch(patch)
+        checks = validate_patch(
+            fixed, expected_path="src/math.py", original=ORIG_BLANK, max_lines=200
+        )
+        assert all(c["result"] == "pass" for c in checks), checks
+
+    def test_model_that_dropped_blank_context_is_repaired(self) -> None:
+        stripped = (
+            "--- a/src/math.py\n+++ b/src/math.py\n@@ -1,4 +1,4 @@\n"
+            " def average(total, n):\n-    return total / n\n"
+            "+    return total / n if n else 0.0\n"
+        )
+        checks = validate_patch(
+            normalize_patch(stripped),
+            expected_path="src/math.py",
+            original=ORIG_BLANK,
+            max_lines=200,
+        )
+        assert all(c["result"] == "pass" for c in checks), checks
+
+    def test_wrong_guess_still_fails_safely(self) -> None:
+        # the header claims 2 more context lines, but they are not blank in the file
+        stripped = (
+            "--- a/src/math.py\n+++ b/src/math.py\n@@ -4,3 +4,3 @@\n"
+            "-def other():\n+def other_fixed():\n"
+        )
+        checks = validate_patch(
+            normalize_patch(stripped),
+            expected_path="src/math.py",
+            original=ORIG_BLANK,
+            max_lines=200,
+        )
+        git = next(c for c in checks if c["check"] == "git_apply_check")
+        assert git["result"] == "fail"
+
+    def test_leading_blank_lines_and_empty(self) -> None:
+        assert normalize_patch("\n\n" + GOOD_PATCH + "\n\n") == GOOD_PATCH
+        assert normalize_patch("  \n\n") == ""
+
+
+def _git_detail(patch: str) -> str:
+    checks = validate_patch(patch, expected_path="src/math.py", original=ORIG_BLANK, max_lines=200)
+    return next(c for c in checks if c["check"] == "git_apply_check")["detail"]
