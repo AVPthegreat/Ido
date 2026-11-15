@@ -76,15 +76,61 @@ def test_labels_sit_on_the_diff_and_carry_the_v2_bug_lines() -> None:
                 ), (c["case_id"], loc)
             if gt["label_source"] != "ai":
                 continue
-            # the labelled head lines hold exactly the code real_v2 labelled
+            # the labelled head lines hold the code real_v2 labelled (minus blank edge
+            # lines and removed hint comments; a label moved off a blank line may
+            # name the next code line, so allow 3 lines around the old label)
             v2 = json.loads((V2 / "cases" / f"{c['source']['from_real_v2']}.json").read_text())
             for loc, old in zip(gt["locations"], v2["ground_truth"][0]["locations"], strict=True):
                 new_lines = c["head_files"][loc["file_path"]].splitlines()
                 old_lines = v2["head_files"][old["file_path"]].splitlines()
-                assert (
-                    new_lines[loc["line_start"] - 1 : loc["line_end"]]
-                    == old_lines[old["line_start"] - 1 : old["line_end"]]
-                ), (c["case_id"], loc)
+                got = [x.strip() for x in new_lines[loc["line_start"] - 1 : loc["line_end"]]]
+                assert any(got), (c["case_id"], loc, "label on blank lines only")
+                lo = max(0, old["line_start"] - 4)
+                window = {x.strip() for x in old_lines[lo : old["line_end"] + 3]}
+                assert all(x in window or "the issue" in x for x in got), (c["case_id"], loc)
+                if not gt.get("label_adjusted"):
+                    assert got == [
+                        x.strip() for x in old_lines[old["line_start"] - 1 : old["line_end"]]
+                    ], (c["case_id"], loc)
+
+
+def test_file_order_and_title_do_not_point_at_the_bug() -> None:
+    buggy = [c for c in _raw() if c["ground_truth"]]
+    first = sum(
+        [f["filename"] for f in c["files"]].index(c["ground_truth"][0]["file_path"]) == 0
+        for c in buggy
+    )
+    expected = sum(1 / len(c["files"]) for c in buggy)  # a uniform position
+    sd = sum((1 / len(c["files"])) * (1 - 1 / len(c["files"])) for c in buggy) ** 0.5
+    assert first <= expected + 3 * sd, (first, expected)
+    for c in _raw():
+        assert c["pr_title"] == f"Update {len(c['files'])} files"
+        assert list(c["head_files"]) == [f["filename"] for f in c["files"]]
+
+
+def test_no_advisory_ids_or_fix_notes_reach_the_reviewer() -> None:
+    ids = re.compile(r"GHSA-|CVE-\d{4}", re.IGNORECASE)
+    note = re.compile(r"vulnerab|security (fix|issue|bug|patch)|\badvisory\b", re.IGNORECASE)
+    comment = re.compile(r"^[+-]\s*(#|//|/\*|\*)")
+    for c in _raw():
+        seen = json.dumps([c["pr_title"], c["files"], c["base_files"], c["head_files"]])
+        assert not ids.search(seen), c["case_id"]
+        for f in c["files"]:
+            for ln in f["patch"].splitlines():
+                if comment.match(ln):
+                    assert not note.search(ln), (c["case_id"], ln)
+
+
+def test_scrub_keeps_head_labels_aligned() -> None:
+    b = _script("build_real_v3")
+    head = "a = 1\n# See GHSA-abcd-efgh-ijkl for details\nb = check(x)  # CVE-2024-12345\n\nc = 3\n"
+    text, mapping = b.scrub(head)
+    assert text == "a = 1\nb = check(x)  # the issue\n\nc = 3\n"
+    assert mapping == {1: 1, 2: None, 3: 2, 4: 3, 5: 4}
+    lines = text.splitlines()
+    assert b.remap_label(2, 3, mapping, lines)[:2] == (2, 2)  # removed line, then code
+    lo, hi, note = b.remap_label(4, 4, mapping, lines)  # a blank line moves to code
+    assert (lo, hi) == (2, 2) and note  # the line before wins a tie
 
 
 def test_no_case_claims_a_human_label_it_does_not_have() -> None:
@@ -109,8 +155,11 @@ def test_provenance_licences_titles_and_no_secrets() -> None:
         c = json.loads(text)
         s = c["source"]
         assert s["license"] and s["compare_url"].startswith("https://github.com/")
+        assert s["license_files"], path.name
+        for rel in s["license_files"]:
+            assert (DATASET / rel).is_file(), rel
         assert c["case_id"] in sources
-        assert c["pr_title"].startswith("Update ") and c["pr_description"] == ""
+        assert c["pr_description"] == ""
         if c["ground_truth"]:
             assert s["kind"] == "embedded-reversed-fix"
             assert s["fix_commit_url"].startswith("https://github.com/")
@@ -191,7 +240,7 @@ def test_label_kit_subset_import_and_conflicts(tmp_path, monkeypatch: pytest.Mon
     subset = kit.pick_subset(cases, 60)
     assert len(subset) == 60 and len({cases[c]["language"] for c in subset}) == 7
     assert subset == json.loads((DATASET / "label_kit" / "subset.json").read_text())["cases"]
-    page = (DATASET / "label_kit" / "index.html").read_text()
+    page = kit.cmd_make(60, tmp_path / "kit.html").read_text()
     assert all(cid in page for cid in subset) and "Download answers" in page
 
     # a sandbox copy of the dataset so the test never edits the committed cases
@@ -254,3 +303,26 @@ def test_label_kit_subset_import_and_conflicts(tmp_path, monkeypatch: pytest.Mon
     f1.write_text(json.dumps(bad))
     with pytest.raises(ValueError):
         kit.merge_answers(local, [f1], {})
+
+    # A imported alone, then B disagrees: the case goes back to the AI label
+    f1.write_text(json.dumps(dict(one, answers=one["answers"][:1])))
+    record = kit.merge_answers(local, [f1], {})
+    kit.apply_labels(sandbox / "cases", record)
+    assert json.loads((sandbox / "cases" / f"{a}.json").read_text())["label_source"] == "human"
+    f2.write_text(json.dumps(dict(two, answers=[{"case_id": a, "verdict": "unusable"}])))
+    record = kit.merge_answers(local, [f2], record)
+    assert record["cases"][a]["status"] == "conflict"
+    assert a in kit.apply_labels(sandbox / "cases", record)
+    back = json.loads((sandbox / "cases" / f"{a}.json").read_text())
+    assert back["label_source"] == "ai" and "human_label" not in back and "exclude" not in back
+    assert back["ground_truth"][0]["label_source"] == "ai"
+    assert back["ground_truth"][0]["locations"] == local[a]["ground_truth"][0]["locations"]
+    assert not list((sandbox / "cases").glob(".*.tmp"))  # atomic writes leave no temp files
+
+    # answers of the wrong shape are refused, not half-imported
+    for lines in ([1, 2], {path: "12"}, {path: [True]}, {path: [-3]}):
+        f1.write_text(
+            json.dumps(dict(one, answers=[{"case_id": a, "verdict": "edited", "lines": lines}]))
+        )
+        with pytest.raises(SystemExit):
+            kit.merge_answers(local, [f1], {})

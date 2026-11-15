@@ -12,11 +12,14 @@ customers' PRs, and what does that cost?
   licensed projects. Every PR has 60-399 changed lines in 3-12 files (median 167 lines, 5 files;
   51 / 80 / 85 cases at 50-99 / 100-199 / 200-400 lines). A buggy PR is a slice of real upstream
   commits applied forward plus a real fix reversed; the bug lines are a median 1.4% of the
-  changed lines, so commenting on every hunk no longer earns location credit. Method and limits:
+  changed lines, so commenting on every hunk no longer earns location credit. File order is a seeded
+  shuffle, titles name no file, and advisory ids / fix notes are removed from what the reviewer sees.
+  Licence and notice texts are stored per project (`real_v3/licenses/`). Method and limits:
   [`eval/datasets/real_v3/README.md`](../../eval/datasets/real_v3/README.md).
 - **Held-out split kept**: a buggy case inherits its real_v2 split (real_v2's held-out bugs were
   never read while tuning). Tuning 84 cases (60 buggy, 24 clean), held out 132 (100 buggy, 32 clean).
-- **Human-labelling kit** for 60 buggy cases (`real_v3/label_kit/index.html`). No case is
+- **Human-labelling kit** for 60 buggy cases (`scripts/real_v3_label_kit.py make` writes
+  `real_v3/label_kit/index.html`; not committed). No case is
   human-labelled yet: all 160 bugs carry `label_source: "ai"`.
 - **Repeat runs**: `ido eval run ... --repeats N` reviews every case N times per LLM
   configuration and reports, per metric and split, the mean and a 95% CI across runs (Student t;
@@ -78,7 +81,8 @@ It checks the cost estimate ($/review on 10 large PRs) before the full run is ap
 
 ## What the founder or Pranjal must do (human labels)
 
-1. Open `eval/datasets/real_v3/label_kit/index.html` in a browser (works offline, phone or laptop).
+1. We generate the page (`python scripts/real_v3_label_kit.py make`) and send
+   `eval/datasets/real_v3/label_kit/index.html`; open it in a browser (works offline, phone or laptop).
 2. Type a name, then for each of the 60 cases read the one-line summary (and the upstream fix link
    if unsure), tick or untick the head lines where the bug is, and pick a verdict. About 2-4 minutes
    a case, 2-4 hours in all; it can be done in sittings (answers stay in the browser).

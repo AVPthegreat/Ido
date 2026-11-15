@@ -47,13 +47,20 @@ project itself labelled. 128 projects, at most 2 buggy cases each.
   **no known bug**, not proven bug-free.
 - **Labels.** The bug lines are real_v2's labels (AI-read and narrowed, see real_v2's README),
   mapped line for line into the new excerpt; a test checks that the labelled head lines hold
-  exactly the code real_v2 labelled. Every buggy case has `label_source: "ai"`. **No case is
+  the code real_v2 labelled (exactly, unless `label_adjusted` says otherwise). Every buggy case has `label_source: "ai"`. **No case is
   human-labelled yet** (see the kit below).
 - **Excerpts.** A file of at most 300 lines is stored whole. A longer file keeps 25 lines around
   every change and replaces each longer unchanged run with ONE marker comment
   (`// ... N unchanged lines omitted ...`), identical in base and head, so the diff is exact and
-  line numbers are excerpt-relative. Titles are neutral (`Update a.py, b.py, c.py and 2 more`),
-  descriptions empty.
+  line numbers are excerpt-relative.
+- **Nothing points at the bug.** Files are in a seeded random order (the bug's file is first in
+  20 of 160 PRs, about the 33 a uniform order gives), the title only counts files
+  (`Update 5 files`), and the description is empty. Before excerpting, comment-only lines that name
+  an advisory or read like a fix note (`GHSA-`, `CVE-`, `CWE-`, "vulnerability", "security fix",
+  "advisory", ...) are removed from both sides, and an advisory id inside code becomes
+  `the issue`; labels are remapped to the remaining head lines. Labels whose edge lines were blank
+  are trimmed (20 bugs), and the 2 labels that sat on a single blank line moved to the nearest
+  code line; each such bug says so in `label_adjusted`.
 
 ## Splits (held out stays unread)
 
@@ -70,25 +77,38 @@ Only permissively licensed projects: MIT 117, Apache-2.0 47, BSD-3-Clause 35, BS
 MIT-CMU 3, MulanPSL-2.0 2, ZPL-2.1 2, BlueOak-1.0.0 2, Apache-2.0 OR GPL-2.0-or-later 2 (used under
 Apache-2.0). Where GitHub reports no licence (NOASSERTION), the LICENSE file was read on 15 Nov 2026
 (`LICENSE_READ` in the build script). **31 candidates were dropped for copyleft or unclear licences**
-(AGPL, GPL, LGPL, MPL, EPL, the Craft licence, none). Each case records its licence in
-`source.license`; the excerpts are short and used only for evaluation. Every file is scanned for
-key-shaped strings (AWS, GitHub, Slack, OpenAI/Anthropic, Google keys, PEM private keys); 3
-candidates whose code contains PEM key markers (key-format parsers) were dropped.
+(AGPL, GPL, LGPL, MPL, EPL, the Craft licence, none).
+
+**Attribution.** Cases hold substantial code: files of up to 300 lines whole, longer ones as
+excerpts. So every project's licence and notice files (LICENSE, NOTICE, COPYING, COPYRIGHT, as they
+are at a case's head commit) are kept in `licenses/<owner>__<repo>/`, and each case names them in
+`source.license_files` (+ `license_files_commit`). For 9 cases whose project keeps no licence file
+at the top level, the text comes from GitHub's licence endpoint (default branch), noted in that
+folder's `SOURCE.txt`. Anyone who publishes or shares this dataset must ship `licenses/` with it.
+
+**Secrets.** Every file is scanned for key-shaped strings (AWS, GitHub, Slack, OpenAI/Anthropic,
+Google keys, PEM private keys); 3 candidates whose code contains PEM key markers (key-format
+parsers) were dropped.
 
 ## Human-labelling kit (60 cases)
 
-`eval/datasets/real_v3/label_kit/index.html` (one self-contained page, works offline) shows 60
-buggy cases (8-9 per language, both splits, `subset.json`, seed 3): what the fix was about, links
-to the upstream fix and commit range, and the diff with the AI-proposed bug lines pre-ticked. The
-person ticks or unticks head lines, picks a verdict (the AI lines are right / I corrected them /
+One self-contained page (works offline) shows 60 buggy cases (8-9 per language, both splits; the
+list is `label_kit/subset.json`, seed 3): what the fix was about, links to the upstream fix and
+commit range, and the diff with the AI-proposed bug lines pre-ticked. The page (about 2.5 MB) is
+not committed; make it with
+
+    python scripts/real_v3_label_kit.py make        # writes label_kit/index.html (git-ignored)
+
+The person ticks or unticks head lines, picks a verdict (the AI lines are right / I corrected them /
 unusable), and presses **Download answers**. Import:
 
     python scripts/real_v3_label_kit.py import real_v3_labels_<name>.json [more files]
     python scripts/build_real_v3.py manifest
 
 Answers go to `human_labels.json` and the cases get `label_source: "human"` (an unusable case gets
-`exclude: true`, which the runner skips). Two people who disagree on a case leave it `ai` and the
-conflict is printed. A rebuild re-applies `human_labels.json`.
+`exclude: true`, which the runner skips). Two people who disagree on a case put it back to `ai`
+(even if one answer was imported earlier) and the conflict is printed. Answers of the wrong shape
+are refused; files are written atomically. A rebuild re-applies `human_labels.json`.
 
 ## Limitations
 
