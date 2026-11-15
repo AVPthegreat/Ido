@@ -20,6 +20,7 @@ from ido.api.security import install_security
 from ido.api.v1.errors import install_error_handlers
 from ido.api.v1.oauth import router as oauth_router
 from ido.api.v1.routes import router as v1_router
+from ido.api.v1.teaching import router as teaching_router
 from ido.core.ids import new_request_id
 from ido.core.logging import setup_logging
 
@@ -44,6 +45,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_router)
     app.include_router(ops_router)
     app.include_router(v1_router)
+    app.include_router(teaching_router)
     app.include_router(oauth_router)
     install_error_handlers(app)
     install_security(app)

@@ -7,6 +7,7 @@
 import type {
   Acceptance,
   AuditEvent,
+  Concept,
   AuthMethods,
   GitHubSession,
   BenchLatest,
@@ -23,6 +24,7 @@ import type {
   Spend,
   Summary,
   Job,
+  TeachingOverview,
 } from "./types";
 
 const TOKEN_KEY = "ido.apiKey";
@@ -40,6 +42,9 @@ export const PATHS = {
   benchmark: "/stats/benchmark",
   spend: "/stats/spend",
   acceptance: "/stats/acceptance",
+  concepts: "/concepts",
+  teaching: "/teaching/overview",
+  teachingExport: "/teaching/overview/export",
   benchLatest: "/api/eval/bench/latest",
   realSummary: "/api/eval/real/summary",
 } as const;
@@ -195,6 +200,32 @@ export function githubStartHref(methods: AuthMethods): string | null {
   return `${API_BASE}${path}`;
 }
 
+/** The faculty view as a CSV file. The API key travels only in the Authorization header, so
+ * the file is fetched here and handed to the browser as a download (never a URL with the key). */
+export async function downloadTeachingCsv(query: Query): Promise<void> {
+  const token = getToken();
+  let resp: Response;
+  try {
+    resp = await fetch(`${API_BASE}/api/v1${PATHS.teachingExport}${qs(query)}`, {
+      headers: { Accept: "text/csv", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    });
+  } catch {
+    throw new ApiError(0, "NETWORK_ERROR", NETWORK_MESSAGE, null);
+  }
+  if (!resp.ok) {
+    throw new ApiError(resp.status, "HTTP_ERROR", `Export failed (${resp.status}).`, resp.headers.get("x-request-id"));
+  }
+  const blob = await resp.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `ido-teaching-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export const api = {
   me: (token?: string) => request<Me>("/me", { token }),
   githubExchange: (code: string, verifier: string) =>
@@ -225,6 +256,9 @@ export const api = {
   benchmark: (query?: Query) => request<Benchmark>(PATHS.benchmark, { query }),
   spend: (days: number) => request<Spend>(PATHS.spend, { query: { days } }),
   acceptance: (days: number) => request<Acceptance>(PATHS.acceptance, { query: { days } }),
+  /** The concept glossary is public: students arrive from a link in a PR comment, signed out. */
+  concepts: () => request<{ data: Concept[] }>(PATHS.concepts, { token: null }),
+  teaching: (query: Query) => request<TeachingOverview>(PATHS.teaching, { query }),
   benchLatest,
   realSummary,
 };

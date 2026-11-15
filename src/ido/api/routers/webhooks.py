@@ -206,8 +206,15 @@ def _handle_issue_comment(session: Session, payload: dict) -> JSONResponse | dic
         repository=repo,
         pr=pr,
         commenter=commenter,
+        commenter_id=_account_id(payload),
     )
     status = outcome.get("status", "ok")
     if status in ("refused", "ignored"):
         return {"status": status, "reason": outcome.get("reason", "")}
     return JSONResponse(status_code=202, content=outcome)
+
+
+def _account_id(payload: dict) -> int | None:
+    """The commenter's GitHub numeric account id (stable across renames)."""
+    uid = ((payload.get("comment") or {}).get("user") or {}).get("id")
+    return uid if isinstance(uid, int) and not isinstance(uid, bool) and uid > 0 else None

@@ -117,6 +117,9 @@ def run_multi_pipeline(
     pull_request.head_sha = head_sha
     pull_request.title = title
     job.commit_sha = head_sha
+    from ido.teaching import review as teaching
+
+    teaching.prepare(cfg, repository, pr_data)
     audit(
         session,
         actor=ACTOR,
@@ -186,6 +189,7 @@ def run_multi_pipeline(
         path_allowed=cfg.path_allowed,
     )
     ctx.scope_note = plan.prompt_scope
+    ctx.teaching_level = cfg.teaching.level if cfg.teaching is not None else ""
     mcp_info = maybe_enrich(
         session,
         ctx,
@@ -709,6 +713,7 @@ def run_multi_pipeline(
         commit_sha=head_sha,
         review_models=review.models,
     )
+    teaching.annotate(session, cfg, rows)
     session.commit()
     result.review_id = review.id
     result.stored_findings = len(gate.gated)
@@ -728,6 +733,9 @@ def run_multi_pipeline(
         total_usage["models"].append(u.get("model", ""))
 
     def compose_summary(now_posted: list[GatedFinding]) -> str:
+        return teaching.finish_summary(cfg, _summary(now_posted), now_posted)
+
+    def _summary(now_posted: list[GatedFinding]) -> str:
         return format_summary(
             categories_off_note=categories_off_note(cfg),
             postable=now_posted,
@@ -739,7 +747,9 @@ def run_multi_pipeline(
             # injection_flag is kept in the agent output and audit trail, not posted: on 13 Nov a
             # clean PR got the note because an agent flagged ordinary code.
             injection_flag=scan.detected,
-            model_summary=(judge_result.output.summary if judge_result else ""),
+            model_summary=teaching.model_text(
+                cfg, (judge_result.output.summary if judge_result else "")
+            ),
             prompt_version=(judge_result.prompt_version if judge_result else "n/a"),
             model_id=(judge_result.usage.model if judge_result else "multi"),
             degraded_note=degraded_note,
@@ -817,7 +827,12 @@ def run_multi_pipeline(
         return result
 
     posted_inline: list[InlineComment] = [
-        (g.draft.file_path, g.draft.line_start, format_inline_comment(g), g.external_key)
+        (
+            g.draft.file_path,
+            g.draft.line_start,
+            format_inline_comment(g, cfg.teaching),
+            g.external_key,
+        )
         for g in posted
     ]
     try:
@@ -847,7 +862,12 @@ def run_multi_pipeline(
         summary = compose_summary(posted)
         review.summary = summary
         posted_inline = [
-            (g.draft.file_path, g.draft.line_start, format_inline_comment(g), g.external_key)
+            (
+                g.draft.file_path,
+                g.draft.line_start,
+                format_inline_comment(g, cfg.teaching),
+                g.external_key,
+            )
             for g in posted
         ]
         session.commit()

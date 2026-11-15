@@ -13,6 +13,7 @@ from ido.github.client import GitHubClient
 from ido.github.fake import FakeGitHubClient
 from ido.github.sanitize import MAX_COMMENT_CHARS, sanitize_comment
 from ido.static_analysis.fusion import provenance_label
+from ido.teaching.config import TeachingConfig
 from ido.verify.gate import GatedFinding
 
 _SEVERITY_ICON = {"critical": "🚨", "high": "⚠️", "medium": "◈", "low": "•"}
@@ -29,7 +30,11 @@ def _verdict_label(g: GatedFinding) -> str:
     return "verified by G0"
 
 
-def format_inline_comment(g: GatedFinding) -> str:
+def format_inline_comment(g: GatedFinding, teaching: TeachingConfig | None = None) -> str:
+    if teaching is not None:
+        from ido.teaching.comments import format_teaching_comment
+
+        return format_teaching_comment(g, teaching)
     d = g.draft
     icon = _SEVERITY_ICON.get(d.severity.value if hasattr(d.severity, "value") else d.severity, "•")
     sev = d.severity.value if hasattr(d.severity, "value") else str(d.severity)

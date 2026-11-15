@@ -12,6 +12,7 @@ The full, always-current contract is the OpenAPI document the running API serves
 | POST | `/api/webhooks/github` (also `/api/v1/webhooks/github`) | GitHub webhooks, HMAC-verified on the raw body |
 | GET | `/api/eval/bench/latest` | the newest **measured** benchmark summary per configuration (`eval/results/bench/latest.json`); 404 before any run; fake-provider runs never appear |
 | GET | `/api/eval/real/summary` | the real-world benchmark (real_v1: 87 real pull requests from 52 open-source projects): headline numbers per run from `eval/results/real/summary.json`; 404 before any run |
+| GET | `/api/v1/concepts`, `/api/v1/concepts/{id}` | teaching mode's concept glossary (static teaching text, linked from PR comments) |
 
 ### Webhook behaviour
 
@@ -71,6 +72,8 @@ Errors use the spec's format `{"error": {"code", "message", "requestId"}}` with 
 | GET | `/api/v1/stats/benchmark` | read | tiny-harness eval runs stored in the database |
 | GET | `/api/v1/stats/spend?days=30` | read | LLM spend per UTC day, per repository (reviews and one-click fixes), per agent role and model; average/median/max review cost; `reviews.savedUsd` (estimated cost saved by incremental re-review and skipped pushes); today and this month against the caps (`days` 1-90). A key limited to some repositories sees only their spend; caps, organisation totals and unattributed spend are `null` for it |
 | GET | `/api/v1/stats/acceptance?days=30` | read | what happened to every finding posted inline in the window (by the day it was posted, `days` 1-365): counts of `accepted`, `fixed`, `dismissed`, `rejected`, `ignored`, `open`, the acceptance rate ((accepted + fixed) / decided) and dismissal rate, per repository, category, severity and agent (security / logic / quality agent, or the static tool exactly as the finding's provenance names it: `semgrep`, `codeql`, `static`), and the 20 latest outcomes with their reason. Scoped like `/stats/spend`: a key limited to some repositories sees only their findings and reasons. Rules: [Acceptance tracking](#acceptance-tracking) |
+| GET | `/api/v1/teaching/overview?days=90&installationId=&repository=&batch=` | read | teaching mode's faculty view: per student (PR author) in teaching-mode repositories, findings by concept, repeat concepts (2+ PRs), acted-on rate and its trend between the window's halves; filter choices. Scoped like `/stats/acceptance`; a key without `resolve` sees only its own PRs (`scope: "self"`). [teaching.md](teaching.md) |
+| GET | `/api/v1/teaching/overview/export` | read | the same as CSV, one row per student and concept |
 | GET | `/api/v1/metrics/summary`, `/api/v1/metrics/benchmark` | read | deprecated aliases of the two `/stats` paths (ad blockers block URLs containing "metrics", so the dashboard does not use them) |
 
 A finding's `source` (provenance) is `{kind: "agent" | "tool", name, agentType, model, promptVersion,

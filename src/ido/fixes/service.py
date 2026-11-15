@@ -211,8 +211,11 @@ def handle_fix_command(
     repository: Repository,
     pr: PullRequest,
     commenter: str,
+    commenter_id: int | None = None,
 ) -> dict:
-    """Dispatch one parsed /ido command. Returns a status dict for the API."""
+    """Dispatch one parsed /ido command. Returns a status dict for the API.
+    `commenter_id` is the GitHub account id from the webhook (teaching mode
+    matches instructors by id, ido.teaching.gating)."""
     if command.name == "review":
         # Only a repository writer can force a full review past the per-PR
         # re-review limits. Anyone else, the PR author included (on a public
@@ -257,7 +260,13 @@ def handle_fix_command(
 
     if command.name == "fix":
         return _handle_fix_request(
-            session, github, command=command, repository=repository, pr=pr, commenter=commenter
+            session,
+            github,
+            command=command,
+            repository=repository,
+            pr=pr,
+            commenter=commenter,
+            commenter_id=commenter_id,
         )
     if command.name in ("approve", "reject"):
         return _handle_fix_decision(
@@ -274,6 +283,7 @@ def _handle_fix_request(
     repository: Repository,
     pr: PullRequest,
     commenter: str,
+    commenter_id: int | None = None,
 ) -> dict:
     repo_full_name = repository.full_name
     if not command.target or command.target_kind != "F":
@@ -322,6 +332,38 @@ def _handle_fix_request(
     finding = _finding_for(session, pr, command.target)
     if finding is None:
         return {"status": "ignored", "reason": f"no passed finding {command.target} on this PR"}
+
+    # teaching mode: a hint first; the full fix is the instructor's call (ido.teaching.gating)
+    from ido.teaching.gating import decide_fix, instructor_ids, teaching_for
+
+    teaching = teaching_for(session, github, repository)
+    decision = decide_fix(
+        teaching,
+        commenter_id=commenter_id,
+        instructors=instructor_ids(repository, teaching) if teaching is not None else set(),
+        finding_created_at=finding.created_at,
+    )
+    if teaching is not None:
+        audit(
+            session,
+            actor=f"user:{commenter}",
+            action="fix_teaching_allowed" if decision.allowed else "fix_teaching_locked",
+            entity_type="finding",
+            entity_id=finding.external_key,
+            payload={"reason": decision.reason, "source": teaching.source},
+        )
+        session.commit()
+    if not decision.allowed:
+        _post_and_audit(
+            session,
+            github,
+            repo_full_name,
+            pr,
+            sanitize_comment(decision.message),
+            action="fix_teaching_locked_comment",
+        )
+        session.commit()
+        return {"status": "refused", "reason": "teaching"}
 
     existing = _active_fix_for_finding(session, finding.id)
     if existing is not None:

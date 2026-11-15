@@ -1,0 +1,479 @@
+{
+  "version": 1,
+  "concepts": [
+    {
+      "id": "sql-injection",
+      "title": "SQL injection",
+      "category": "security",
+      "cwe": ["CWE-89"],
+      "keywords": ["sql injection", "sqli", "query built", "string-built query", "string concatenation in sql", "f-string query", "raw sql", "parameterised", "parameterized"],
+      "summary": "User input pasted into a SQL string can change what the query does.",
+      "explanation": "A database cannot tell which part of a SQL string you wrote and which part a user typed. If input is glued into the query text, a user can close your quote and add their own SQL: read other people's rows, skip a login check or delete a table. Parameterised queries send the SQL and the values separately, so a value is always treated as data, never as code.",
+      "question": "Where does each value in this query come from, and could a user put a quote character in it?",
+      "example": {
+        "language": "python",
+        "risky": "cur.execute(\"SELECT * FROM users WHERE name = '\" + name + \"'\")",
+        "safer": "cur.execute(\"SELECT * FROM users WHERE name = %s\", (name,))"
+      }
+    },
+    {
+      "id": "command-injection",
+      "title": "Command injection",
+      "category": "security",
+      "cwe": ["CWE-78", "CWE-77"],
+      "keywords": ["command injection", "shell injection", "shell=true", "os.system", "os.popen", "child_process.exec", "runtime.exec", "shell command"],
+      "summary": "Input passed to a shell can run extra commands on the server.",
+      "explanation": "A shell treats characters such as ; | & and $( ) as instructions. When user input becomes part of a shell command line, those characters let the user start any program with your server's permissions. Calling the program directly with a list of arguments (no shell) keeps each input a single argument.",
+      "question": "If this input contained `; rm -rf /`, what would the shell do with it?",
+      "example": {
+        "language": "python",
+        "risky": "os.system(\"ping -c 1 \" + host)",
+        "safer": "subprocess.run([\"ping\", \"-c\", \"1\", host], check=True)"
+      }
+    },
+    {
+      "id": "xss",
+      "title": "Cross-site scripting (XSS)",
+      "category": "security",
+      "cwe": ["CWE-79", "CWE-80"],
+      "keywords": ["xss", "cross-site scripting", "innerhtml", "dangerouslysetinnerhtml", "unescaped html", "html injection", "document.write", "v-html", "|safe", "mark_safe"],
+      "summary": "Untrusted text placed into a page as HTML can run script in other users' browsers.",
+      "explanation": "Browsers run any <script> or event handler they find in HTML. If text from one user is inserted into a page as HTML instead of as text, that user can make the page run their JavaScript for every visitor: steal sessions, change content or act as the victim. Insert untrusted values as text (or escape them for the exact place they go) so they are shown, not executed.",
+      "question": "Is this value shown as text, or does the browser read it as HTML?",
+      "example": {
+        "language": "javascript",
+        "risky": "el.innerHTML = comment.body;",
+        "safer": "el.textContent = comment.body;"
+      }
+    },
+    {
+      "id": "path-traversal",
+      "title": "Path traversal",
+      "category": "security",
+      "cwe": ["CWE-22", "CWE-23", "CWE-73"],
+      "keywords": ["path traversal", "directory traversal", "../", "zip slip", "arbitrary file read", "arbitrary file write", "file path from user"],
+      "summary": "A user-supplied file name can climb out of the folder you meant with ../",
+      "explanation": "Joining a folder and a user-supplied name does not keep the result inside that folder: ../../etc/passwd walks up and out, and an absolute path can replace the folder entirely. Resolve the final path and check it is still inside the allowed directory, or map user choices to names you control.",
+      "question": "What file would this open if the name were `../../secret.txt`?",
+      "example": {
+        "language": "python",
+        "risky": "open(os.path.join(UPLOADS, request.args[\"f\"]))",
+        "safer": "p = (UPLOADS / name).resolve(); assert p.is_relative_to(UPLOADS)"
+      }
+    },
+    {
+      "id": "ssrf",
+      "title": "Server-side request forgery (SSRF)",
+      "category": "security",
+      "cwe": ["CWE-918"],
+      "keywords": ["ssrf", "server-side request forgery", "fetch user-supplied url", "request to user-controlled url", "internal network", "metadata endpoint"],
+      "summary": "Fetching a URL a user chose lets them reach machines only your server can see.",
+      "explanation": "Your server sits inside a network users cannot reach: databases, admin panels, cloud metadata services. If it fetches any URL a user gives it, the user can point it at those internal addresses and read the answers. Allow only known hosts and schemes, and check the address after DNS resolution.",
+      "question": "Which hosts should this code ever be allowed to contact?",
+      "example": {
+        "language": "python",
+        "risky": "requests.get(request.json[\"avatar_url\"])",
+        "safer": "if urlparse(u).hostname in ALLOWED_HOSTS: requests.get(u)"
+      }
+    },
+    {
+      "id": "missing-authorization",
+      "title": "Missing authorization check",
+      "category": "security",
+      "cwe": ["CWE-862", "CWE-863", "CWE-285", "CWE-639", "CWE-284"],
+      "keywords": ["authorization", "authorisation", "authz", "permission check", "access control", "idor", "insecure direct object", "any user can", "not checked that the user", "ownership check", "role check", "is_admin", "privilege"],
+      "summary": "Being signed in is not the same as being allowed to do this particular thing.",
+      "explanation": "Authentication answers who you are; authorization answers what you may do. An endpoint that loads or changes a record by id must check that the current user owns it or has the right role, otherwise anyone can change the id in the request and reach other people's data. Put the check on the server, next to the action, every time.",
+      "question": "If another signed-in user sent this same request with a different id, what would stop them?",
+      "example": {
+        "language": "python",
+        "risky": "order = Order.get(order_id)",
+        "safer": "order = Order.get(order_id, owner=current_user)"
+      }
+    },
+    {
+      "id": "authentication",
+      "title": "Broken authentication",
+      "category": "security",
+      "cwe": ["CWE-287", "CWE-306", "CWE-307", "CWE-384", "CWE-613"],
+      "keywords": ["authentication", "unauthenticated", "login bypass", "session fixation", "brute force", "password comparison", "token not verified", "jwt verify", "signature not verified", "verify=false"],
+      "summary": "The code accepts a user's identity without really proving it.",
+      "explanation": "Identity must be proven by something an attacker cannot forge or guess: a verified signature, a server-side session, a password checked against a slow hash. Skipping token verification, trusting an id sent by the client or allowing unlimited guesses lets someone become another user.",
+      "question": "What exactly proves that this request comes from the user it claims to be?",
+      "example": {
+        "language": "python",
+        "risky": "claims = jwt.decode(tok, options={\"verify_signature\": False})",
+        "safer": "claims = jwt.decode(tok, KEY, algorithms=[\"HS256\"])"
+      }
+    },
+    {
+      "id": "hardcoded-secrets",
+      "title": "Hard-coded secrets",
+      "category": "security",
+      "cwe": ["CWE-798", "CWE-259", "CWE-321"],
+      "keywords": ["hardcoded secret", "hard-coded secret", "hardcoded password", "hard-coded password", "hardcoded credential", "api key in code", "secret in source", "committed key", "hardcoded token", "hard-coded key"],
+      "summary": "A password or key written in the code is readable by everyone who can read the code.",
+      "explanation": "Source code is copied to laptops, CI logs, forks and backups, and git keeps every old version. A secret committed once should be treated as leaked. Read secrets from the environment or a secret store at run time, and rotate any key that was committed.",
+      "question": "Who can read this repository, and its history, today and in a year?",
+      "example": {
+        "language": "python",
+        "risky": "API_KEY = \"sk_live_123456\"",
+        "safer": "API_KEY = os.environ[\"PAYMENTS_API_KEY\"]"
+      }
+    },
+    {
+      "id": "input-validation",
+      "title": "Input validation",
+      "category": "security",
+      "cwe": ["CWE-20", "CWE-1284", "CWE-1287"],
+      "keywords": ["validation", "validate", "unvalidated", "untrusted input", "not validated", "user input", "sanitiz", "sanitis", "negative quantity", "bounds check", "allowlist"],
+      "summary": "Data from outside the program must be checked before the program relies on it.",
+      "explanation": "Anything a user, file or network sends can be missing, the wrong type, too long, negative or simply absurd. Code that assumes good input breaks in surprising ways or can be abused, for example a negative quantity that credits money. Check type, range, length and format at the boundary, and reject what does not fit.",
+      "question": "What values can actually arrive here, and which of them does the code assume never will?",
+      "example": {
+        "language": "python",
+        "risky": "qty = int(form[\"qty\"]); charge(price * qty)",
+        "safer": "qty = int(form[\"qty\"]); if not 1 <= qty <= 100: raise ValueError"
+      }
+    },
+    {
+      "id": "unsafe-deserialization",
+      "title": "Unsafe deserialization",
+      "category": "security",
+      "cwe": ["CWE-502"],
+      "keywords": ["deserializ", "deserialis", "pickle", "yaml.load", "unserialize", "objectinputstream", "marshal.load"],
+      "summary": "Some formats can rebuild arbitrary objects, and building them can run code.",
+      "explanation": "Formats like Python pickle or Java serialization describe objects and how to construct them. Loading such data from an untrusted source lets the sender choose what gets constructed, which can mean running their code on your machine. Use plain data formats (JSON) or safe loaders for anything that crossed a trust boundary.",
+      "question": "Could anyone other than this program have written the bytes being loaded here?",
+      "example": {
+        "language": "python",
+        "risky": "data = pickle.loads(request.body)",
+        "safer": "data = json.loads(request.body)"
+      }
+    },
+    {
+      "id": "weak-crypto",
+      "title": "Weak cryptography and randomness",
+      "category": "security",
+      "cwe": ["CWE-327", "CWE-328", "CWE-330", "CWE-338", "CWE-916", "CWE-326"],
+      "keywords": ["md5", "sha1", "weak hash", "weak crypto", "insecure random", "math.random", "random.random", "predictable token", "ecb", "des ", "password hash"],
+      "summary": "Old hashes and ordinary random numbers are not safe for passwords or secrets.",
+      "explanation": "MD5 and SHA-1 are fast and broken, so stored passwords hashed with them are cracked quickly; passwords need a slow, salted hash such as bcrypt or argon2. Ordinary random number generators are predictable, so tokens made from them can be guessed; use the language's cryptographic random source.",
+      "question": "If an attacker saw a few of these values, could they compute or guess the next one?",
+      "example": {
+        "language": "python",
+        "risky": "token = str(random.random())",
+        "safer": "token = secrets.token_urlsafe(32)"
+      }
+    },
+    {
+      "id": "sensitive-logging",
+      "title": "Sensitive data in logs or errors",
+      "category": "security",
+      "cwe": ["CWE-532", "CWE-209", "CWE-200", "CWE-359"],
+      "keywords": ["log the password", "logs the password", "logged token", "sensitive data in log", "secret in log", "stack trace to user", "information exposure", "leaks", "exposes internal"],
+      "summary": "Logs and error pages are read by more people than the data they contain was meant for.",
+      "explanation": "Logs are shipped to other systems, kept for months and read during incidents; error messages are read by whoever triggered them. Passwords, tokens, personal data or internal stack traces written there leak quietly. Log what happened and an id, not the secret itself, and show users a plain message without internals.",
+      "question": "Who can read this log line or error message, and should they see this value?",
+      "example": {
+        "language": "python",
+        "risky": "log.info(\"login %s %s\", user, password)",
+        "safer": "log.info(\"login attempt user=%s\", user)"
+      }
+    },
+    {
+      "id": "csrf",
+      "title": "Cross-site request forgery (CSRF)",
+      "category": "security",
+      "cwe": ["CWE-352"],
+      "keywords": ["csrf", "cross-site request forgery", "csrf_exempt", "state-changing get"],
+      "summary": "Another website can make a signed-in user's browser send requests to yours.",
+      "explanation": "Browsers attach cookies to requests automatically, even when another site triggered them. If a state-changing action (transfer, delete, change email) is accepted with just the cookie, a malicious page can perform it on the user's behalf. Require a CSRF token or a same-site cookie policy, and never change state on GET.",
+      "question": "Could a form on a different website trigger this action with the user's cookies?",
+      "example": {
+        "language": "python",
+        "risky": "@app.get(\"/account/delete\")",
+        "safer": "@app.post(\"/account/delete\")  # plus a CSRF token check"
+      }
+    },
+    {
+      "id": "open-redirect",
+      "title": "Open redirect",
+      "category": "security",
+      "cwe": ["CWE-601"],
+      "keywords": ["open redirect", "redirect to user-supplied", "next= parameter", "unvalidated redirect"],
+      "summary": "Redirecting to any URL a user supplies makes your domain a launchpad for phishing.",
+      "explanation": "Links that start on a trusted domain look safe. If your site redirects to whatever URL is in a parameter, attackers send victims a link to your site that silently forwards them to a fake login page. Redirect only to relative paths or a list of known destinations.",
+      "question": "Where could a user end up if they edited the redirect parameter?",
+      "example": {
+        "language": "python",
+        "risky": "return redirect(request.args[\"next\"])",
+        "safer": "return redirect(nxt if nxt.startswith(\"/\") and not nxt.startswith(\"//\") else \"/\")"
+      }
+    },
+    {
+      "id": "error-handling",
+      "title": "Error handling",
+      "category": "correctness",
+      "cwe": ["CWE-390", "CWE-391", "CWE-703", "CWE-754", "CWE-755", "CWE-252"],
+      "keywords": ["swallow", "except: pass", "except exception", "bare except", "catch-all", "error ignored", "ignores the error", "unhandled", "error handling", "return value not checked", "err is ignored", "empty catch", "silently"],
+      "summary": "Hiding or ignoring an error turns a loud failure into a silent wrong result.",
+      "explanation": "An error tells you the program is no longer in the state you expected. Catching everything and carrying on, or ignoring a returned error, lets the program continue with missing or half-written data and makes the real problem hard to find. Catch only the errors you can handle, handle them on purpose, and let the rest fail visibly.",
+      "question": "When this fails, what does the caller see, and is that the truth?",
+      "example": {
+        "language": "python",
+        "risky": "try: save(order)\nexcept Exception: pass",
+        "safer": "try: save(order)\nexcept DatabaseError: log.exception(\"save failed\"); raise"
+      }
+    },
+    {
+      "id": "resource-leak",
+      "title": "Resource leaks",
+      "category": "correctness",
+      "cwe": ["CWE-404", "CWE-772", "CWE-775", "CWE-401", "CWE-459"],
+      "keywords": ["leak", "not closed", "never closed", "close()", "file handle", "connection is not", "without closing", "context manager", "defer close", "try-with-resources", "finally"],
+      "summary": "Files, sockets and connections that are opened must be closed on every path.",
+      "explanation": "The operating system gives each program a limited number of file handles and connections. Code that opens one and closes it only on the happy path leaks it whenever an error happens; under load the program then runs out and fails in unrelated places. Use the language's scoped construct (with, try-with-resources, defer, using) so cleanup always runs.",
+      "question": "If an exception is raised on the line after the open, who closes this?",
+      "example": {
+        "language": "python",
+        "risky": "f = open(path); data = f.read()",
+        "safer": "with open(path) as f: data = f.read()"
+      }
+    },
+    {
+      "id": "race-condition",
+      "title": "Race conditions",
+      "category": "concurrency",
+      "cwe": ["CWE-362", "CWE-367", "CWE-366", "CWE-820"],
+      "keywords": ["race", "race condition", "check-then-act", "toctou", "time-of-check", "concurrent", "two requests", "not thread-safe", "thread safe", "without a lock", "missing lock", "atomic", "data race"],
+      "summary": "When two things run at once, a check can be stale by the time you act on it.",
+      "explanation": "Between reading a value and writing it back, another thread or request can change it: two withdrawals both see enough balance, two sign-ups both see the name free. Make the check and the change one atomic step: a lock, a database constraint, a conditional update or a transaction with the right isolation.",
+      "question": "What happens if two requests run this function at exactly the same moment?",
+      "example": {
+        "language": "python",
+        "risky": "if acct.balance >= amt: acct.balance -= amt",
+        "safer": "UPDATE accounts SET balance = balance - :amt WHERE id = :id AND balance >= :amt"
+      }
+    },
+    {
+      "id": "deadlock",
+      "title": "Deadlocks and lock ordering",
+      "category": "concurrency",
+      "cwe": ["CWE-833", "CWE-667"],
+      "keywords": ["deadlock", "lock ordering", "lock order", "never released", "lock not released", "holds the lock"],
+      "summary": "Two threads each waiting for a lock the other holds will wait forever.",
+      "explanation": "If one thread takes lock A then B while another takes B then A, each can end up holding one and waiting for the other. Always take locks in one agreed order, hold them for as short a time as possible, and release them in a finally block or scoped construct.",
+      "question": "Is there any other place that takes these same locks in the opposite order?",
+      "example": {
+        "language": "python",
+        "risky": "lock.acquire(); work()  # no release on error",
+        "safer": "with lock: work()"
+      }
+    },
+    {
+      "id": "off-by-one",
+      "title": "Off-by-one errors",
+      "category": "correctness",
+      "cwe": ["CWE-193"],
+      "keywords": ["off-by-one", "off by one", "one too many", "one too few", "fencepost", "<= len", "<= length", "range(0,", "inclusive", "exclusive", "last element", "first element skipped"],
+      "summary": "Loops and ranges are easy to make one step too long or too short.",
+      "explanation": "Most ranges in code include the start and exclude the end, so a loop over n items runs from 0 to n - 1. Using <= instead of <, adding 1 to a bound, or starting at 1 by habit gives one extra or one missing iteration: a skipped element, an index past the end, a retry too many.",
+      "question": "Count by hand: for a list of 3 items, how many times does this loop run, and with which indexes?",
+      "example": {
+        "language": "python",
+        "risky": "for i in range(len(xs) + 1): use(xs[i])",
+        "safer": "for x in xs: use(x)"
+      }
+    },
+    {
+      "id": "bounds-checking",
+      "title": "Out-of-bounds access",
+      "category": "correctness",
+      "cwe": ["CWE-125", "CWE-787", "CWE-129", "CWE-119"],
+      "keywords": ["out of bounds", "out-of-bounds", "index out of range", "indexerror", "arrayindexoutofbounds", "buffer overflow", "empty list", "empty array", "[0] on", "without checking length"],
+      "summary": "Reading or writing past the end of a list or buffer crashes, or worse, corrupts memory.",
+      "explanation": "An index is only valid if it is between 0 and the length minus one, and an empty collection has no valid index at all. In memory-safe languages a bad index throws; in C and C++ it silently reads or overwrites other data. Check the length, or use constructs that cannot go out of range.",
+      "question": "What happens on this line when the list is empty?",
+      "example": {
+        "language": "python",
+        "risky": "first = items[0]",
+        "safer": "first = items[0] if items else None"
+      }
+    },
+    {
+      "id": "null-handling",
+      "title": "Null and missing values",
+      "category": "correctness",
+      "cwe": ["CWE-476", "CWE-690"],
+      "keywords": ["null", "none", "nil", "undefined", "nullpointer", "null pointer", "dereference", "may be none", "can be null", "optional", "attributeerror", "typeerror: cannot read", "not found returns"],
+      "summary": "A lookup that can find nothing must be handled before its result is used.",
+      "explanation": "Functions that search, parse or fetch often return null, None or undefined when there is nothing to return. Using that result as if it were a real object crashes at a distance from the cause. Decide what \"not found\" means here (an error, a default, a 404) and handle it right after the call.",
+      "question": "What does this call return when the record does not exist, and what happens on the next line then?",
+      "example": {
+        "language": "javascript",
+        "risky": "const name = users.find(u => u.id === id).name;",
+        "safer": "const user = users.find(u => u.id === id); if (!user) return notFound();"
+      }
+    },
+    {
+      "id": "integer-overflow",
+      "title": "Integer overflow and numeric precision",
+      "category": "correctness",
+      "cwe": ["CWE-190", "CWE-191", "CWE-681", "CWE-1339"],
+      "keywords": ["overflow", "underflow", "wraparound", "wrap around", "int32", "precision", "floating point", "float for money", "rounding", "truncation", "integer division"],
+      "summary": "Numbers in a computer have limits; arithmetic can wrap, round or truncate silently.",
+      "explanation": "Fixed-size integers wrap around when they exceed their maximum, so a large total can become negative. Floating-point numbers cannot represent most decimal fractions exactly, so money computed in floats drifts by cents. Choose a type with enough range, use integers of the smallest unit or decimal types for money, and check limits where values come from users.",
+      "question": "What is the largest value this variable can hold, and can the input exceed it?",
+      "example": {
+        "language": "python",
+        "risky": "total = 0.1 + 0.2  # 0.30000000000000004",
+        "safer": "total = Decimal(\"0.1\") + Decimal(\"0.2\")"
+      }
+    },
+    {
+      "id": "logic-conditions",
+      "title": "Conditions and boolean logic",
+      "category": "correctness",
+      "cwe": ["CWE-480", "CWE-670", "CWE-783", "CWE-570", "CWE-571", "CWE-697"],
+      "keywords": ["inverted condition", "wrong operator", "always true", "always false", "condition is reversed", "negation", "and instead of or", "or instead of and", "precedence", "dead branch", "unreachable", "wrong comparison", "== instead of", "assignment instead of comparison"],
+      "summary": "A small slip in a condition makes code take the wrong branch every time.",
+      "explanation": "Swapped and/or, a missing not, the wrong comparison operator or an assignment where a comparison was meant all produce code that runs without error but decides wrongly. Read each condition aloud in plain words and test both branches with a value that should take each one.",
+      "question": "Say this condition aloud in plain words: is that what you meant?",
+      "example": {
+        "language": "python",
+        "risky": "if not user.is_admin or user.is_owner: deny()",
+        "safer": "if not (user.is_admin or user.is_owner): deny()"
+      }
+    },
+    {
+      "id": "equality-and-types",
+      "title": "Equality and type comparisons",
+      "category": "correctness",
+      "cwe": ["CWE-595", "CWE-597", "CWE-1024", "CWE-704"],
+      "keywords": ["== vs ===", "loose equality", "is instead of ==", "string comparison with ==", "compares references", "type coercion", "string vs number", ".equals"],
+      "summary": "Comparing two things can mean same value, same object or same type; pick the right one.",
+      "explanation": "Many languages have several kinds of equality: Java's == compares object references while .equals compares contents; JavaScript's == converts types before comparing while === does not; Python's is checks identity, not value. Using the wrong one works in small tests and fails on real data.",
+      "question": "Do you want to know whether these are the same object, or whether they hold the same value?",
+      "example": {
+        "language": "java",
+        "risky": "if (input == \"yes\") { ... }",
+        "safer": "if (\"yes\".equals(input)) { ... }"
+      }
+    },
+    {
+      "id": "shared-mutable-state",
+      "title": "Shared mutable state",
+      "category": "correctness",
+      "cwe": ["CWE-1188", "CWE-374", "CWE-375"],
+      "keywords": ["mutable default", "default argument", "shared mutable", "global variable", "module-level state", "singleton state", "aliasing", "mutates the input", "modifies the caller"],
+      "summary": "Data that several parts of the program can change will eventually be changed by the wrong one.",
+      "explanation": "A list used as a default argument, a global dictionary or an object passed by reference is shared: a change made in one call shows up in the next call or in the caller. This produces bugs that depend on call order. Create fresh objects per call, copy before changing input, and keep shared state behind a clear owner.",
+      "question": "After this function returns, has anything outside it changed that the caller did not expect?",
+      "example": {
+        "language": "python",
+        "risky": "def add(item, bag=[]): bag.append(item); return bag",
+        "safer": "def add(item, bag=None): bag = [] if bag is None else bag"
+      }
+    },
+    {
+      "id": "api-contract",
+      "title": "Function and API contracts",
+      "category": "contract",
+      "cwe": ["CWE-628", "CWE-686", "CWE-685"],
+      "keywords": ["contract", "breaking change", "caller", "callers", "signature change", "return type", "argument order", "wrong argument", "backward compat", "api change", "changes the behaviour", "changes the behavior"],
+      "summary": "A function promises something to its callers; changing that promise breaks them.",
+      "explanation": "Callers rely on a function's name, parameters, return value and errors. Changing the order of arguments, what is returned on failure or what a field means breaks every caller that still expects the old behaviour, often far from the change. Update the callers in the same change, or keep the old behaviour and add a new function.",
+      "question": "Who calls this function today, and what do they expect it to return?",
+      "example": {
+        "language": "python",
+        "risky": "def find(id): ...  # now raises instead of returning None",
+        "safer": "def find(id): ...  # keep returning None; add find_or_raise(id)"
+      }
+    },
+    {
+      "id": "n-plus-one",
+      "title": "N+1 queries and work in loops",
+      "category": "performance",
+      "cwe": ["CWE-1049", "CWE-1050"],
+      "keywords": ["n+1", "n + 1", "query in a loop", "query inside a loop", "database call in a loop", "per iteration", "inside the loop", "hoist", "repeated query", "each iteration"],
+      "summary": "One database or network call per item turns a page with 100 rows into 101 round trips.",
+      "explanation": "Each call to a database or remote service costs a round trip. Fetching a list and then querying once per item makes the cost grow with the data and is fast in tests with three rows, slow in production with thousands. Fetch related data in one query (a join, an IN list, eager loading) and move invariant work out of the loop.",
+      "question": "How many queries does this code run for a list of 1,000 items?",
+      "example": {
+        "language": "python",
+        "risky": "for o in orders: o.customer = Customer.get(o.customer_id)",
+        "safer": "customers = Customer.get_many({o.customer_id for o in orders})"
+      }
+    },
+    {
+      "id": "algorithmic-complexity",
+      "title": "Algorithmic complexity",
+      "category": "performance",
+      "cwe": ["CWE-407", "CWE-1333"],
+      "keywords": ["o(n^2)", "o(n²)", "quadratic", "nested loop", "linear search", "in a list inside a loop", "redos", "catastrophic backtracking", "exponential"],
+      "summary": "An approach that is fine for 10 items can be unusable for 100,000.",
+      "explanation": "Work that grows with the square of the input (a loop inside a loop, searching a list for every item) explodes as data grows: 1,000 items mean a million steps. Choosing the right data structure, such as a set or dictionary for lookups, often turns that into linear time. Some regular expressions also take exponential time on crafted input.",
+      "question": "If the input were 1,000 times larger, how much longer would this take?",
+      "example": {
+        "language": "python",
+        "risky": "dupes = [x for x in a if x in b_list]",
+        "safer": "b_set = set(b_list); dupes = [x for x in a if x in b_set]"
+      }
+    },
+    {
+      "id": "unbounded-resources",
+      "title": "Unbounded resource use",
+      "category": "performance",
+      "cwe": ["CWE-400", "CWE-770", "CWE-789", "CWE-834"],
+      "keywords": ["unbounded", "no limit", "without a limit", "without limit", "pagination", "loads all", "entire table", "memory exhaustion", "denial of service", "no timeout", "infinite loop", "unbounded growth", "rate limit"],
+      "summary": "Anything that grows with user input needs a limit: rows, bytes, time, retries.",
+      "explanation": "Reading a whole table, accepting an upload of any size, retrying forever or waiting on a network call with no timeout all work until real data or a hostile user arrives, then the service runs out of memory or threads. Put explicit limits on size, count and time, and paginate large results.",
+      "question": "What stops this from using all the memory, or waiting forever, if the input is huge or the other side never answers?",
+      "example": {
+        "language": "python",
+        "risky": "rows = db.query(\"SELECT * FROM events\").all()",
+        "safer": "rows = db.query(\"SELECT * FROM events LIMIT 100 OFFSET :o\")"
+      }
+    },
+    {
+      "id": "testing",
+      "title": "Testing changed behaviour",
+      "category": "tests",
+      "cwe": [],
+      "keywords": ["test", "tests", "untested", "no test", "missing test", "coverage", "assert", "test case"],
+      "summary": "A behaviour change without a test can break again silently next week.",
+      "explanation": "Tests are how the next person (often you) learns that a change broke something. Risky paths such as money, permissions, parsing and edge cases deserve a test that would fail if the behaviour regressed: the empty input, the boundary value, the error case.",
+      "question": "Which input would show this bug, and is there a test that uses it?",
+      "example": {
+        "language": "python",
+        "risky": "def test_discount(): assert discount(100) == 90",
+        "safer": "def test_discount_zero(): assert discount(0) == 0  # plus the boundary cases"
+      }
+    },
+    {
+      "id": "readability",
+      "title": "Readability that hides bugs",
+      "category": "style",
+      "cwe": ["CWE-1078", "CWE-1164", "CWE-561", "CWE-563"],
+      "keywords": ["shadow", "shadows", "misleading name", "dead code", "unused variable", "confusing name", "magic number", "duplicated logic", "copy-paste"],
+      "summary": "Code that misleads the reader eventually misleads the next person who changes it.",
+      "explanation": "A variable that shadows another, a name that says the opposite of what the value holds, or dead code that looks alive leads readers to wrong conclusions, and wrong conclusions become bugs. Name things for what they are, remove what is unused and avoid reusing names in nested scopes.",
+      "question": "Would someone reading only this function understand what each name holds?",
+      "example": {
+        "language": "python",
+        "risky": "is_valid = check(x)  # returns a list of errors",
+        "safer": "errors = check(x); is_valid = not errors"
+      }
+    }
+  ],
+  "category_fallback": {
+    "security": "input-validation",
+    "correctness": "logic-conditions",
+    "concurrency": "race-condition",
+    "performance": "unbounded-resources",
+    "contract": "api-contract",
+    "tests": "testing",
+    "style": "readability"
+  }
+}

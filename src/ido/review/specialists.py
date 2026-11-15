@@ -72,16 +72,23 @@ def specialist_system(role: str, ctx: ReviewContext) -> tuple[str, str]:
     from ido.core.config import get_settings
 
     system, version = _render_system(role)
-    if get_settings().multi_policy != "v2":
-        return system, version
-    from ido.llm.policies import policy_block
+    parts = [system]
+    if get_settings().multi_policy == "v2":
+        from ido.llm.policies import policy_block
 
-    addendum, add_version = load_prompt("specialist_addendum_v3")
-    parts = [system, addendum]
-    block = policy_block([f.new_path for f in ctx.included])
-    if block:
-        parts.append(block)
-    return "\n\n".join(parts), f"{version}+{add_version}"
+        addendum, add_version = load_prompt("specialist_addendum_v3")
+        parts.append(addendum)
+        version = f"{version}+{add_version}"
+        block = policy_block([f.new_path for f in ctx.included])
+        if block:
+            parts.append(block)
+    if ctx.teaching_level:
+        from ido.teaching.comments import PROMPT_VERSION as TEACH_VERSION
+        from ido.teaching.comments import teaching_addendum
+
+        parts.append(teaching_addendum(ctx.teaching_level))
+        version = f"{version}+{TEACH_VERSION}"
+    return "\n\n".join(parts), version
 
 
 def run_specialist(client: LLMClient, role: str, ctx: ReviewContext) -> AgentResult:

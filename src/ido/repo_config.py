@@ -23,6 +23,7 @@ from pathlib import Path
 import yaml
 
 from ido.llm.schema import FindingCategory, FindingSeverity
+from ido.teaching.config import TeachingConfig, parse_teaching
 
 logger = logging.getLogger("ido.repo_config")
 
@@ -48,6 +49,11 @@ class RepoConfig:
     # False: no repository context beyond the diff for this repo (it can only
     # turn the server setting off, never on: the operator pays for it)
     repo_context: bool | None = None
+    # teaching mode for student pull requests (ido.teaching); None = review mode
+    teaching: TeachingConfig | None = None
+    # .ido.yml could not be read (an error other than 404): teaching mode then
+    # falls back to the repository's last known settings (fail closed)
+    load_failed: bool = False
     issues: list[str] = field(default_factory=list)  # config problems, audited
 
     def path_allowed(self, path: str) -> bool:
@@ -79,6 +85,8 @@ class RepoConfig:
             "rereview_max_per_hour": self.rereview_max_per_hour,
             "rereview_max_usd_per_pr": self.rereview_max_usd_per_pr,
             "repo_context": self.repo_context,
+            "mode": "teaching" if self.teaching is not None else "review",
+            **({"teaching": self.teaching.to_dict()} if self.teaching is not None else {}),
         }
 
 
@@ -174,6 +182,8 @@ def parse_repo_config(raw: str | None) -> RepoConfig:
     else:
         cfg.issues.append("repo_context must be a boolean")
 
+    cfg.teaching = parse_teaching(data, cfg.issues)
+
     for issue in cfg.issues:
         logger.warning(".ido.yml issue: %s", issue)
     return cfg
@@ -187,9 +197,14 @@ def load_repo_config_local(repo_path: str) -> RepoConfig:
 
 
 def load_repo_config_github(github, repo_full_name: str, ref: str = "") -> RepoConfig:
-    """Fetch `.ido.yml` via the contents API. 404 → defaults (most repos)."""
+    """Fetch `.ido.yml` via the contents API. 404 → defaults (most repos); any
+    other error → defaults with `load_failed` set (teaching mode keeps its last
+    known settings then, see ido.teaching.config.resolve_teaching)."""
     try:
         raw = github.get_file_contents(repo_full_name, ".ido.yml", ref=ref)
-    except Exception:  # noqa: BLE001 - missing file or transient error → defaults
-        return RepoConfig()
+    except Exception as exc:  # noqa: BLE001 - missing file or transient error → defaults
+        cfg = RepoConfig()
+        if getattr(exc, "status", None) != 404:
+            cfg.load_failed = True
+        return cfg
     return parse_repo_config(raw)
