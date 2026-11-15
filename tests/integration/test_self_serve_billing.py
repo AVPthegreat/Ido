@@ -922,3 +922,40 @@ class TestConfiguration:
             resp = c.post("/api/v1/webhooks/billing/razorpay", content=b"{}")
             assert resp.status_code == 404
         limiter.reset()
+
+
+class TestEdges:
+    def test_checkout_paid_after_uninstall_is_cancelled_at_once(self, env) -> None:
+        c, session, _, api = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
+        tenant = _tenant(session, 101)
+        c.post(
+            f"/api/v1/teams/{tenant.id}/billing/checkout",
+            json={"currency": "INR", "seats": 1},
+            headers=_key(session, "alice"),
+        )
+        _gh_webhook(
+            c,
+            "installation",
+            {"action": "deleted", "installation": {"id": 101, "account": {"login": "acme"}}},
+        )
+        calls = len(api.calls)
+        assert _rzp(c, _rzp_event("subscription.activated", "sub_rzp1", "active")).json() == {
+            "status": "applied"
+        }
+        assert len(api.calls) == calls + 1 and api.calls[-1][1].endswith("/sub_rzp1/cancel")
+
+    def test_fix_previews_respect_the_plan(self, env) -> None:
+        c, session, _, _ = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api"), (12, "acme/web")])
+        from ido.billing.plans import check_extra_llm_work, ensure_plans
+
+        api = session.scalar(select(Repository).where(Repository.full_name == "acme/api"))
+        web = session.scalar(select(Repository).where(Repository.full_name == "acme/web"))
+        assert check_extra_llm_work(session, api).allowed
+        assert not check_extra_llm_work(session, web).allowed
+        ensure_plans(session)
+        session.get(Plan, "free").reviews_per_month = 0
+        session.commit()
+        refused = check_extra_llm_work(session, api)
+        assert not refused.allowed and refused.reason == "review_limit"

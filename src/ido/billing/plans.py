@@ -270,3 +270,32 @@ def reserve_review(
     )
     session.flush()
     return PlanDecision(allowed=True, tenant=tenant, period=period)
+
+
+def check_extra_llm_work(session: Session, repository: Repository) -> PlanDecision:
+    """For model work that is not a review (one-click fix previews): refused when the
+    team's plan does not cover the repository or its monthly reviews are used up.
+    Nothing is counted (fixes are covered by the cost caps)."""
+    tenant = session.scalar(
+        select(Tenant).where(Tenant.installation_id == repository.installation_id)
+    )
+    if tenant is None:
+        return PlanDecision(allowed=True)
+    now = utcnow_naive()
+    eff = effective_plan(session, tenant, now)
+    covered = covered_repository_ids(session, tenant, eff.max_repositories)
+    if covered is not None and repository.id not in covered:
+        return PlanDecision(
+            allowed=False,
+            reason="repository_not_covered",
+            message=f"the {eff.plan.name} plan does not cover this repository",
+            tenant=tenant,
+        )
+    if reviews_used(session, tenant.id, now) >= eff.review_limit:
+        return PlanDecision(
+            allowed=False,
+            reason="review_limit",
+            message=f"this month's {eff.plan.name} plan limit is used",
+            tenant=tenant,
+        )
+    return PlanDecision(allowed=True, tenant=tenant)

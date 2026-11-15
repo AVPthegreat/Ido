@@ -273,7 +273,13 @@ def _find_subscription(
     return None
 
 
-def apply_event(session: Session, provider: str, event: ProviderEvent, payload_sha256: str) -> str:
+def apply_event(
+    session: Session,
+    provider: str,
+    event: ProviderEvent,
+    payload_sha256: str,
+    providers: dict[str, BillingProvider] | None = None,
+) -> str:
     """Apply one verified provider event exactly once. Caller commits. Returns the outcome."""
     now = utcnow_naive()
     record = BillingEvent(
@@ -294,7 +300,28 @@ def apply_event(session: Session, provider: str, event: ProviderEvent, payload_s
     result = _apply(session, provider, event, now)
     record.result = result
     session.flush()
+    if result == "applied":
+        _stop_if_team_removed(session, provider, event, providers)
     return result
+
+
+def _stop_if_team_removed(
+    session: Session,
+    provider: str,
+    event: ProviderEvent,
+    providers: dict[str, BillingProvider] | None,
+) -> None:
+    """A checkout link opened before the App was uninstalled and paid afterwards: cancel
+    the renewal at once so a removed team is never billed again (audited)."""
+    sub = _find_subscription(session, provider, event)
+    tenant = session.get(Tenant, sub.tenant_id) if sub is not None else None
+    if (
+        sub is not None
+        and tenant is not None
+        and tenant.status == "removed"
+        and sub.status in _LIVE_STATUSES
+    ):
+        cancel_for_removed_tenant(session, tenant, providers)
 
 
 def _apply(session: Session, provider: str, event: ProviderEvent, now) -> str:  # noqa: ANN001

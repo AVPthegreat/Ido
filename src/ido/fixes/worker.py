@@ -85,6 +85,12 @@ def run_fix_request(fix_id: str) -> None:
         repo = session.get(Repository, pr.repository_id if pr else None)
         if pr is None or repo is None:
             raise RuntimeError(f"PR/repo rows missing for fix {fix.external_key}")
+        from ido.billing.plans import check_extra_llm_work
+
+        plan = check_extra_llm_work(session, repo)
+        if not plan.allowed:  # self-serve team over its plan: no model call, no charge
+            _fail(session, fix, f"Not generated: {plan.message}. Nothing was charged.")
+            return
         github = build_fix_github_client(session, repo)
         guard = BudgetGuard.for_job(
             session, fix_request_id=fix.external_key, installation_id=repo.installation_id

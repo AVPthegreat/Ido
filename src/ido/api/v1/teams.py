@@ -651,6 +651,8 @@ async def billing_webhook(
     except WebhookRejected as exc:
         logger.warning("billing webhook %s refused: %s", provider_name, exc.reason)
         return JSONResponse(status_code=exc.status, content={"error": exc.reason})
-    result = billing.apply_event(session, provider_name, event, hashlib.sha256(raw).hexdigest())
+    result = billing.apply_event(
+        session, provider_name, event, hashlib.sha256(raw).hexdigest(), providers
+    )
     session.commit()
     return JSONResponse(status_code=200, content={"status": result})
