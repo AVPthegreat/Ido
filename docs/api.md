@@ -21,8 +21,12 @@ The full, always-current contract is the OpenAPI document the running API serves
 3. `pull_request` (`opened`, `synchronize`, `reopened`, `ready_for_review`): upsert the installation,
    repository and PR, create a `review_jobs` row and enqueue it in the same transaction; drafts wait.
    Answer: `202 {"status":"enqueued","job_id":...}`.
+   On a push to a PR Ido already reviewed, the worker reviews only the hunks changed since the
+   last reviewed commit, debounces rapid pushes and applies the per-PR re-review limits (see
+   `docs/configuration.md`, "Re-review on push").
 4. `issue_comment`: `/ido resolve|dismiss|false-positive|fp|reopen F-XXXXX <reason>` (human
-   resolution) and the fix flow (`/ido fix F-XXXXX`, `/ido approve FX-XXXXX`, `/ido reject FX-XXXXX`).
+   resolution), the fix flow (`/ido fix F-XXXXX`, `/ido approve FX-XXXXX`, `/ido reject FX-XXXXX`)
+   and `/ido review` (a full review; forced past the per-PR limits for the PR author and writers).
 5. `installation` / `installation_repositories`: register or deactivate repositories; every verified
    delivery stamps the installation's `last_event_at`. `ping`: `200 {"status":"pong"}`.
 
@@ -52,7 +56,7 @@ Errors use the spec's format `{"error": {"code", "message", "requestId"}}` with 
 | GET | `/api/v1/audit-events` | read | the audit trail, with filters |
 | GET | `/api/v1/stats/summary` | read | counts by status, severity, category and source; dismissal rate per category |
 | GET | `/api/v1/stats/benchmark` | read | tiny-harness eval runs stored in the database |
-| GET | `/api/v1/stats/spend?days=30` | read | LLM spend per UTC day, per repository (reviews and one-click fixes), per agent role and model; average/median/max review cost; today and this month against the caps (`days` 1-90). A key limited to some repositories sees only their spend; caps, organisation totals and unattributed spend are `null` for it |
+| GET | `/api/v1/stats/spend?days=30` | read | LLM spend per UTC day, per repository (reviews and one-click fixes), per agent role and model; average/median/max review cost; `reviews.savedUsd` (estimated cost saved by incremental re-review and skipped pushes); today and this month against the caps (`days` 1-90). A key limited to some repositories sees only their spend; caps, organisation totals and unattributed spend are `null` for it |
 | GET | `/api/v1/metrics/summary`, `/api/v1/metrics/benchmark` | read | deprecated aliases of the two `/stats` paths (ad blockers block URLs containing "metrics", so the dashboard does not use them) |
 
 A finding's `source` (provenance) is `{kind: "agent" | "tool", name, agentType, model, promptVersion,
