@@ -12,11 +12,40 @@ interface Session {
 
 const Ctx = createContext<Session | null>(null);
 
+/** The one-time code the API's GitHub callback puts in the fragment: "#/oauth?code=...". */
+export function readOAuthCode(hash: string): string | null {
+  const raw = hash.replace(/^#/, "");
+  const [path, query = ""] = raw.split("?");
+  if (path.replace(/\/+$/, "") !== "/oauth") return null;
+  const code = new URLSearchParams(query).get("code");
+  return code && code.length <= 200 ? code : null;
+}
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
-  const [checking, setChecking] = useState<boolean>(() => Boolean(getToken()));
+  const [checking, setChecking] = useState<boolean>(
+    () => Boolean(getToken()) || Boolean(readOAuthCode(window.location.hash)),
+  );
 
   useEffect(() => {
+    const code = readOAuthCode(window.location.hash);
+    if (code) {
+      // Take the code out of the address bar (and history) before using it: it is single-use.
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/oauth`);
+      api
+        .githubExchange(code)
+        .then(async (session) => {
+          const who = await api.me(session.token);
+          setToken(session.token);
+          setMe(who);
+          window.location.hash = "#/repositories";
+        })
+        .catch(() => {
+          window.location.hash = "#/signin?oauth_error=expired";
+        })
+        .finally(() => setChecking(false));
+      return;
+    }
     const token = getToken();
     if (!token) return;
     api
@@ -35,6 +64,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(() => {
+    // A GitHub session key is revoked on the server too; a pasted API key is only forgotten here.
+    const token = getToken();
+    if (token) api.signOut(token).catch(() => undefined);
     setToken(null);
     setMe(null);
     window.location.hash = "#/";

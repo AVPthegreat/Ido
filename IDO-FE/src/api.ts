@@ -6,6 +6,8 @@
 
 import type {
   AuditEvent,
+  AuthMethods,
+  GitHubSession,
   BenchLatest,
   Benchmark,
   Finding,
@@ -142,8 +144,27 @@ export const benchLatest = () => publicResults<BenchLatest>(PATHS.benchLatest);
 /** The real-world benchmark (real_v1, 87 real pull requests): one entry per measured run. */
 export const realSummary = () => publicResults<RealSummary>(PATHS.realSummary);
 
+/** Which sign-in methods the server offers. An older server without the endpoint (404) or a
+ * failed call means "API key only": the GitHub button simply stays hidden. */
+export async function authMethods(): Promise<AuthMethods> {
+  try {
+    const m = await request<AuthMethods>("/auth/methods", { token: null });
+    return { apiKey: true, github: m.github === true, githubStartUrl: m.githubStartUrl ?? null };
+  } catch {
+    return { apiKey: true, github: false, githubStartUrl: null };
+  }
+}
+
+/** Full URL of "Sign in with GitHub" (a top-level navigation, not a fetch). */
+export function githubStartHref(methods: AuthMethods): string | null {
+  return methods.github && methods.githubStartUrl ? `${API_BASE}${methods.githubStartUrl}` : null;
+}
+
 export const api = {
   me: (token?: string) => request<Me>("/me", { token }),
+  githubExchange: (code: string) =>
+    request<GitHubSession>("/auth/github/exchange", { method: "POST", body: { code }, token: null }),
+  signOut: (token: string) => request<{ revoked: boolean }>("/auth/sign-out", { method: "POST", token }),
   summary: () => request<Summary>(PATHS.summary),
   repositories: (query?: Query) => request<Paged<Repository>>("/repositories", { query }),
   pullRequests: (query?: Query) => request<Paged<PullRequest>>("/pull-requests", { query }),

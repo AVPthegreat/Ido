@@ -43,6 +43,8 @@ function Routes() {
 
   let page;
   switch (section ?? "repositories") {
+    case "signin": // signed in already (e.g. back from GitHub): show the start page
+    case "oauth":
     case "repositories":
       page = <Repositories />;
       break;
