@@ -25,7 +25,8 @@ MAX_CHARS = 16_000_000  # about 16 MB of text across all entries
 
 _MISSING = object()
 _lock = threading.Lock()
-_entries: OrderedDict[tuple[str, str, str], Any] = OrderedDict()
+_Key = tuple[str, str, str, str]
+_entries: OrderedDict[_Key, Any] = OrderedDict()
 _chars = 0
 
 
@@ -40,7 +41,7 @@ def clear() -> None:
         _chars = 0
 
 
-def _get(key: tuple[str, str, str]) -> Any:
+def _get(key: _Key) -> Any:
     with _lock:
         if key not in _entries:
             return None
@@ -48,7 +49,7 @@ def _get(key: tuple[str, str, str]) -> Any:
         return _entries[key]
 
 
-def _put(key: tuple[str, str, str], value: Any) -> None:
+def _put(key: _Key, value: Any) -> None:
     global _chars
     size = len(value) if isinstance(value, str) else 0
     if size > MAX_CHARS // 8:
@@ -65,28 +66,52 @@ def _put(key: tuple[str, str, str], value: Any) -> None:
                 _chars -= len(dropped)
 
 
-def peek(repo_full_name: str, path: str, ref: str) -> tuple[bool, str | None]:
+def scope_of(github: Any) -> str:
+    """Which GitHub (API base URL) and which credentials (installation) a read
+    went through: one installation's cached text is never served to another,
+    and a GitHub Enterprise host never shares entries with github.com."""
+    base = str(getattr(github, "base_url", "") or "")
+    inst = getattr(github, "installation_id", None)
+    return f"{base}|{inst if inst is not None else 'pat'}|{type(github).__name__}"
+
+
+def peek(github: Any, repo_full_name: str, path: str, ref: str) -> tuple[bool, str | None]:
     """(in the cache, text or None for a cached 404) without any GitHub call."""
     if not cacheable(ref):
         return False, None
-    hit = _get((repo_full_name, ref, path))
+    hit = _get((scope_of(github), repo_full_name, ref, path))
     if hit is None:
         return False, None
     return True, (None if hit is _MISSING else hit)
 
 
-def fetch_text(github: Any, repo_full_name: str, path: str, ref: str) -> tuple[str | None, bool]:
+def fetch_text(
+    github: Any,
+    repo_full_name: str,
+    path: str,
+    ref: str,
+    *,
+    fast_timeout: float | None = None,
+) -> tuple[str | None, bool]:
     """(text or None when the file does not exist, served_from_cache).
 
-    Raises whatever the client raises for errors other than a 404."""
-    key = (repo_full_name, ref, path)
+    `fast_timeout` (repository context): one attempt with that HTTP timeout,
+    no retry and no rate-limit sleep, through the client's
+    `get_file_contents_fast` when it has one. Raises whatever the client
+    raises for errors other than a 404."""
+    key = (scope_of(github), repo_full_name, ref, path)
     use_cache = cacheable(ref)
     if use_cache:
         hit = _get(key)
         if hit is not None:
             return (None if hit is _MISSING else hit), True
     try:
-        text = github.get_file_contents(repo_full_name, path, ref=ref)
+        if fast_timeout is not None and hasattr(github, "get_file_contents_fast"):
+            text = github.get_file_contents_fast(
+                repo_full_name, path, ref=ref, timeout=fast_timeout
+            )
+        else:
+            text = github.get_file_contents(repo_full_name, path, ref=ref)
     except Exception as exc:
         if getattr(exc, "status", None) == 404:
             if use_cache:

@@ -141,18 +141,27 @@ a small sample of that code from the repository **at the PR head**:
   be anchored on lines inside the diff hunks and their evidence must be quoted from the diff:
   G0 does not accept a quote taken only from this block. Triage and the judge never see it.
 - **What is never sent.** Only source files of those seven languages are read. Paths excluded by
-  `.ido.yml` (`include`/`exclude`), lockfiles, vendored and generated files, and secret-looking
-  files (`.env*`, `*.pem`, `*.key`, keystores, `credentials*`, `secrets.*`, ...) are never
-  fetched. A snippet containing secret-looking text (private keys, provider tokens,
-  `password = "..."`) or instruction-like text aimed at the reviewer is dropped, and repository
-  text cannot close the untrusted block.
-- **Bounded.** At most `IDO_REPO_CONTEXT_MAX_TOKENS` tokens of context (about 4 characters per
-  token), `IDO_REPO_CONTEXT_MAX_CALLS` GitHub contents/directory calls and
-  `IDO_REPO_CONTEXT_MAX_SEARCHES` code searches per review. Code search has its own small GitHub
-  limit (about 10 a minute): Ido makes one attempt, never retries or sleeps, and stops searching
-  in this worker until the limit resets when GitHub says it is low. File contents and results
-  are cached in the worker's memory per commit (nothing is written to disk), so a re-review of the
-  same head costs no calls. Any error skips that piece, never the review.
+  `.ido.yml` (`include`/`exclude`), lockfiles, vendored and generated files, secret-looking
+  files (`.env*`, `*.pem`, `*.key`, keystores, `credentials*`, `secrets.*`, ...), anything under
+  a `secrets/`, `credentials/`, `private/`, `keys/` or `.ssh/` directory, and production/local
+  settings files are never fetched. A snippet is dropped whole when it contains secret-looking
+  text: key material, provider tokens (GitHub, Slack, Stripe, OpenAI/Anthropic, Google, AWS,
+  JWTs, Slack/Discord webhooks), a URL with a password, a secret-named value assigned a literal
+  in any language or quote style (`SECRET_KEY = "..."`, `password := "..."`, `token: '...'`),
+  or a long high-entropy base64/hex run. Text is NFKC-normalised and stripped of zero-width
+  characters first; a snippet with instruction-like text aimed at the reviewer (also split over
+  comment lines) is dropped; repository text cannot close the untrusted block, copy Ido's
+  "trusted instruction" marker or fake the block's random per-review delimiter.
+- **Bounded.** At most `IDO_REPO_CONTEXT_MAX_TOKENS` tokens of context, counted at 3 characters
+  per token for the block and its instruction together, `IDO_REPO_CONTEXT_MAX_CALLS` GitHub
+  contents/directory calls and `IDO_REPO_CONTEXT_MAX_SEARCHES` code searches per review. Every
+  call is one attempt with a 5 s timeout and no retry or rate-limit sleep; after the first
+  error (a limit, a 5xx, a timeout) no further call is made, and nothing starts after 15 s of
+  wall clock, so the context step cannot hold a review up. Code search has its own small GitHub
+  limit (about 10 a minute): when GitHub says it is low, Ido stops searching for that
+  installation until the reset. File contents and results are cached in the worker's memory per
+  commit, keyed by GitHub host and installation (nothing is written to disk), so a re-review of
+  the same head costs no calls. Any error skips that piece, never the review.
 - **Cost.** The block is extra input tokens on every agent call that receives it (one call in
   the single pipeline; each specialist and the verifier in the multi pipeline). Each review
   stores `models.repo_context` (`tokens`, `extra_input_tokens`, `usd_estimate`, files, calls);

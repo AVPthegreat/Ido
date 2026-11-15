@@ -124,13 +124,45 @@ class GitHubClient:
             return base64.b64decode(data["content"]).decode("utf-8")
         return data.get("content", "")
 
-    def list_directory(self, repo_full_name: str, path: str, ref: str = "") -> list[dict]:
-        """Entries of one directory at `ref`: [{name, path, type, size}]. 404 raises."""
+    def _get_once(self, path: str, *, timeout: float) -> Any:
+        """One GET with its own timeout: no retry, no rate-limit sleep. For
+        optional enrichment (repository context) that must never hold a review
+        up; a 403/429/5xx raises GitHubError at once."""
+        resp = self.http.request(
+            "GET", f"{self.base_url}{path}", headers=self._headers(), timeout=timeout
+        )
+        if resp.status_code >= 400:
+            raise GitHubError(resp.status_code, resp.text[:200])
+        return resp.json()
+
+    def get_file_contents_fast(
+        self, repo_full_name: str, path: str, ref: str = "", *, timeout: float = 5.0
+    ) -> str:
+        """Like get_file_contents, one attempt with a short timeout (see _get_once)."""
+        import base64
         from urllib.parse import quote
 
         query = f"?ref={quote(ref, safe='')}" if ref else ""
-        data = self._request_json(
-            "GET", f"/repos/{repo_full_name}/contents/{quote(path.strip('/'), safe='/')}{query}"
+        data = self._get_once(
+            f"/repos/{repo_full_name}/contents/{quote(path, safe='/')}{query}", timeout=timeout
+        )
+        if not isinstance(data, dict):
+            return ""  # a directory listing, not a file
+        if data.get("encoding") == "base64":
+            return base64.b64decode(data["content"]).decode("utf-8")
+        return str(data.get("content", ""))
+
+    def list_directory(
+        self, repo_full_name: str, path: str, ref: str = "", *, timeout: float = 5.0
+    ) -> list[dict]:
+        """Entries of one directory at `ref`: [{name, path, type, size}]. One
+        attempt, no retry or sleep (see _get_once). A 404 raises."""
+        from urllib.parse import quote
+
+        query = f"?ref={quote(ref, safe='')}" if ref else ""
+        data = self._get_once(
+            f"/repos/{repo_full_name}/contents/{quote(path.strip('/'), safe='/')}{query}",
+            timeout=timeout,
         )
         if not isinstance(data, list):
             return []  # a file, not a directory
@@ -145,7 +177,9 @@ class GitHubClient:
             if isinstance(e, dict)
         ]
 
-    def search_code(self, repo_full_name: str, term: str, *, per_page: int = 20) -> dict:
+    def search_code(
+        self, repo_full_name: str, term: str, *, per_page: int = 20, timeout: float = 5.0
+    ) -> dict:
         """GitHub code search for one term in one repository (default branch only).
 
         One attempt, never a retry or a sleep: code search has its own small
@@ -157,7 +191,7 @@ class GitHubClient:
 
         q = quote(f'"{term}" repo:{repo_full_name}', safe="")
         url = f"{self.base_url}/search/code?q={q}&per_page={max(1, min(per_page, 50))}"
-        resp = self.http.request("GET", url, headers=self._headers())
+        resp = self.http.request("GET", url, headers=self._headers(), timeout=timeout)
         remaining = _int_header(resp, "X-RateLimit-Remaining")
         reset = _int_header(resp, "X-RateLimit-Reset")
         if resp.status_code >= 400:

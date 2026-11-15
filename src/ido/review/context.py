@@ -81,6 +81,7 @@ class ReviewContext:
     # code from other files at the PR head (review/repo_context.py): the
     # rendered untrusted block, empty when off or nothing relevant was found
     repo_context: str = ""
+    repo_context_note: str = ""  # the trusted instruction naming the block's delimiter
 
     @property
     def token_estimate(self) -> int:
@@ -115,10 +116,9 @@ class ReviewContext:
                 f"{sf.rendered}\n</untrusted_source>"
             )
         if self.repo_context and with_repo_context:
-            from ido.review.repo_context import TRUSTED_NOTE
-
             blocks.append(self.repo_context)
-            blocks.append(TRUSTED_NOTE)
+            if self.repo_context_note:
+                blocks.append(self.repo_context_note)
         if self.scope_note:
             blocks.append(self.scope_note + " (trusted instruction from Ido)")
         blocks.append(wrap_untrusted("diff", self.render_diff()))

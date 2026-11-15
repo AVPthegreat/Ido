@@ -170,7 +170,14 @@ class FakeGitHubClient:
 
         raise GitHubError(404, "Not Found")
 
-    def list_directory(self, repo_full_name: str, path: str, ref: str = "") -> list[dict]:
+    def get_file_contents_fast(
+        self, repo_full_name: str, path: str, ref: str = "", *, timeout: float = 5.0
+    ) -> str:
+        return self.get_file_contents(repo_full_name, path, ref=ref)
+
+    def list_directory(
+        self, repo_full_name: str, path: str, ref: str = "", *, timeout: float = 5.0
+    ) -> list[dict]:
         """Directory entries derived from the scripted file contents."""
         self.calls.append(
             {"op": "list_directory", "repo": repo_full_name, "path": path, "ref": ref}
@@ -194,7 +201,9 @@ class FakeGitHubClient:
             {"name": n, "path": prefix + n, "type": t, "size": 0} for n, t in sorted(names.items())
         ]
 
-    def search_code(self, repo_full_name: str, term: str, *, per_page: int = 20) -> dict:
+    def search_code(
+        self, repo_full_name: str, term: str, *, per_page: int = 20, timeout: float = 5.0
+    ) -> dict:
         self.calls.append({"op": "search_code", "repo": repo_full_name, "term": term})
         if self._search_error is not None:
             raise self._search_error

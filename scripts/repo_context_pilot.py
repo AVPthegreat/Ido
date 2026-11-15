@@ -168,7 +168,14 @@ class TreeGitHub:
             raise GitHubError(404, "Not Found")
         return p.read_text(encoding="utf-8", errors="replace")
 
-    def list_directory(self, repo: str, path: str, ref: str = "") -> list[dict]:
+    def get_file_contents_fast(
+        self, repo: str, path: str, ref: str = "", *, timeout: float = 5.0
+    ) -> str:
+        return self.get_file_contents(repo, path, ref=ref)
+
+    def list_directory(
+        self, repo: str, path: str, ref: str = "", *, timeout: float = 5.0
+    ) -> list[dict]:
         d = (self._tree / path).resolve() if path else self._tree.resolve()
         if not d.is_dir() or not str(d).startswith(str(self._tree.resolve())):
             from ido.github.client import GitHubError
@@ -181,7 +188,9 @@ class TreeGitHub:
             out.append({"name": e.name, "path": p, "type": "dir" if e.is_dir() else "file"})
         return out
 
-    def search_code(self, repo: str, term: str, *, per_page: int = 20) -> dict:
+    def search_code(
+        self, repo: str, term: str, *, per_page: int = 20, timeout: float = 5.0
+    ) -> dict:
         if self._index is None:
             root = self._tree.resolve()
             self._index = sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
