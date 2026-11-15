@@ -455,3 +455,134 @@ describe("usage and spend", () => {
     await waitFor(() => expect(screen.queryByText("Updating to the last 90 days…")).toBeNull());
   });
 });
+
+describe("acceptance", () => {
+  const counts = (o: Partial<Record<string, number>> = {}) => {
+    const c = { open: 0, fixed: 0, accepted: 0, dismissed: 0, rejected: 0, ignored: 0, ...o };
+    const decided = c.fixed + c.accepted + c.dismissed + c.rejected + c.ignored;
+    return {
+      ...c,
+      posted: decided + c.open,
+      decided,
+      acceptanceRate: decided ? (c.accepted + c.fixed) / decided : null,
+      dismissalRate: decided ? (c.dismissed + c.rejected) / decided : null,
+    };
+  };
+  const ACC = {
+    scope: "all",
+    days: 30,
+    windowStartUtc: "2026-10-17",
+    generatedAtUtc: "2026-11-15T04:00:00Z",
+    totals: counts({ accepted: 2, fixed: 4, dismissed: 1, rejected: 1, ignored: 2, open: 3 }),
+    byRepository: [
+      { repositoryId: 1, fullName: "acme/api", ...counts({ accepted: 2, fixed: 4, dismissed: 1, rejected: 1, ignored: 2, open: 3 }) },
+    ],
+    byCategory: [{ category: "security", ...counts({ accepted: 2, fixed: 4, open: 1 }) }],
+    bySeverity: [{ severity: "high", ...counts({ accepted: 2, fixed: 4 }) }],
+    byAgent: [
+      { agent: "security", ...counts({ accepted: 2, fixed: 3 }) },
+      { agent: "semgrep", ...counts({ fixed: 1, rejected: 1 }) },
+    ],
+    recent: [
+      {
+        findingKey: "F-ABC12",
+        title: "SQL built from user input",
+        category: "security",
+        severity: "high",
+        repository: "acme/api",
+        pullRequestNumber: 12,
+        outcome: "rejected",
+        reason: "the input is an enum, not user text",
+        decidedBy: "user:alice",
+        atUtc: "2026-11-14T10:00:00Z",
+      },
+      {
+        findingKey: "F-DEF34",
+        title: "Retry loop runs one extra time",
+        category: "correctness",
+        severity: "medium",
+        repository: "acme/api",
+        pullRequestNumber: 13,
+        outcome: "fixed",
+        reason: "flagged lines changed by 1a2b3c4d5e6f",
+        decidedBy: "ido",
+        atUtc: "2026-11-13T10:00:00Z",
+      },
+    ],
+  };
+
+  it("shows the rate, the breakdowns and the latest outcomes with reasons, and switches the window", async () => {
+    const m = signedIn((url) => {
+      if (url.pathname === "/api/v1/stats/acceptance") return { body: { ...ACC, days: Number(url.searchParams.get("days")) } };
+      return undefined;
+    });
+    window.location.hash = "#/acceptance";
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Acceptance" })).toBeTruthy();
+    expect(await screen.findByText("acme/api")).toBeTruthy();
+    expect(screen.getAllByText("60%")).toHaveLength(2); // the headline and acme/api: (2 + 4) / 10
+    expect(screen.getByText("6 of 10 decided findings")).toBeTruthy();
+    expect(screen.getByText("Semgrep")).toBeTruthy();
+    expect(screen.getByText("Security agent")).toBeTruthy();
+    expect(screen.getByText(/the input is an enum, not user text/)).toBeTruthy();
+    expect(screen.getByText("(user:alice)")).toBeTruthy();
+    expect(screen.getByText("(observed by Ido)")).toBeTruthy();
+    expect(screen.getByRole("img", { name: /All posted findings: 2 accepted, 4 fixed/ })).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "Acceptance", current: "page" }).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "90 days" }));
+    await waitFor(() =>
+      expect(
+        m.calls.some((c) => c.url.pathname === "/api/v1/stats/acceptance" && c.url.searchParams.get("days") === "90"),
+      ).toBe(true),
+    );
+    expect(screen.getByRole("button", { name: "90 days" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("shows n/a while nothing is decided", async () => {
+    signedIn((url) => {
+      if (url.pathname === "/api/v1/stats/acceptance")
+        return { body: { ...ACC, totals: counts({ open: 2 }), byRepository: [], byCategory: [], bySeverity: [], byAgent: [], recent: [] } };
+      return undefined;
+    });
+    window.location.hash = "#/acceptance";
+    render(<App />);
+    expect(await screen.findByText("n/a")).toBeTruthy();
+    expect(screen.getByText("Nothing decided yet")).toBeTruthy();
+  });
+
+  it("explains a repository-limited key and the empty state", async () => {
+    signedIn((url) => {
+      if (url.pathname === "/api/v1/stats/acceptance")
+        return {
+          body: { ...ACC, scope: "repositories", totals: counts(), byRepository: [], byCategory: [], bySeverity: [], byAgent: [], recent: [] },
+        };
+      return undefined;
+    });
+    window.location.hash = "#/acceptance";
+    render(<App />);
+    expect(await screen.findByText("Showing your repositories only")).toBeTruthy();
+    expect(screen.getByText("No findings posted in the last 30 days")).toBeTruthy();
+  });
+
+  it("shows a loading state, then the error with its request id", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    setToken("ido_abcdefghij_secretsecretsecret");
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/me") return new Response(JSON.stringify(ME), { status: 200 });
+      await gate;
+      return new Response(
+        JSON.stringify({ error: { code: "SERVICE_UNAVAILABLE", message: "DB down", requestId: "req_88" } }),
+        { status: 503 },
+      );
+    });
+    window.location.hash = "#/acceptance";
+    render(<App />);
+    expect(await screen.findByText("Loading acceptance…")).toBeTruthy();
+    release?.();
+    expect(await screen.findByText("DB down")).toBeTruthy();
+    expect(screen.getByText("req_88")).toBeTruthy();
+  });
+});

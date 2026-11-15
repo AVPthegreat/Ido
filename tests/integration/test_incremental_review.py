@@ -282,7 +282,7 @@ class TestIncremental:
         assert "compute_util_marker" in _diff_sent(llm)
         meta = review.models["incremental"]
         assert meta["mode"] == "full" and "unreachable" in meta["reason"]
-        assert any(c["op"] == "compare" for c in gh.calls)
+        assert any(c["op"] == "compare_commits" for c in gh.calls)
 
     def test_diverged_history_and_base_merge_fall_back_to_full(self, db_session) -> None:
         pr, repo = _first_push(db_session)
@@ -867,3 +867,72 @@ def test_queued_in_redis_is_false_when_redis_is_unreachable() -> None:
     from ido.review.incremental import queued_in_redis
 
     assert queued_in_redis(uuid.uuid4()) is False
+
+
+class TestOutcomeObservation:
+    """#18's acceptance tracking runs after a review: incremental posted reviews
+    observe outcomes; debounced and skipped jobs judge nothing."""
+
+    def test_only_posted_reviews_observe_outcomes(self, db_session, monkeypatch) -> None:
+        import ido.outcomes as outcomes
+        from ido.review.jobs import run_review_job
+
+        real = outcomes.observe_after_review
+        seen: list[tuple[str, dict]] = []
+
+        def spy(session, github, *, job_id, **kw):
+            counts = real(session, github, job_id=job_id, **kw)
+            seen.append((str(job_id), counts))
+            return counts
+
+        monkeypatch.setattr(outcomes, "observe_after_review", spy)
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: True)
+        pr, repo = _seed(db_session)
+        state: dict = {}
+        monkeypatch.setattr(
+            "ido.review.jobs.build_router", lambda: ModelRouter.single(state["llm"])
+        )
+        monkeypatch.setattr("ido.review.jobs.build_github_client", lambda s, r: state["gh"])
+
+        def job(sha: str, minutes_ago: int) -> ReviewJob:
+            j = ReviewJob(
+                pull_request_id=pr.id,
+                trigger="webhook",
+                commit_sha=sha,
+                enqueued_at=utcnow_naive() - timedelta(minutes=minutes_ago),
+            )
+            db_session.add(j)
+            db_session.commit()
+            return j
+
+        compares = {f"{SHA_A}...{SHA_B}": COMPARE_A_B}
+        # push 1 (full): posts the import finding
+        state.update(
+            llm=FakeLLM([_resp(UNUSED_IMPORT)]),
+            gh=FakeGitHubClient(pull=_pull(SHA_A), files=FILES_A, compares=compares),
+        )
+        first = job(SHA_A, 10)
+        run_review_job(str(first.id))
+
+        # push 2 arrives twice: the older job is debounced, the newer reviews incrementally
+        state.update(
+            llm=FakeLLM([_resp(NONE_DEREF)]),
+            gh=FakeGitHubClient(pull=_pull(SHA_B), files=FILES_B, compares=compares),
+        )
+        debounced = job(SHA_B, 5)
+        newest = job(SHA_B, 4)
+        run_review_job(str(debounced.id))
+        run_review_job(str(newest.id))
+
+        # the same head again: skipped without an AI call
+        again = job(SHA_B, 1)
+        run_review_job(str(again.id))
+
+        by_job = dict(seen)
+        assert str(debounced.id) not in by_job  # closed before any review
+        db_session.expire_all()
+        inc = db_session.scalar(select(Review).where(Review.review_job_id == newest.id))
+        assert inc.models["incremental"]["mode"] == "incremental"
+        assert inc.status == ReviewStatus.posted.value
+        assert by_job[str(newest.id)]["skipped"] == 0  # the incremental review judged
+        assert by_job[str(again.id)]["skipped"] == 1  # a skipped review judges nothing

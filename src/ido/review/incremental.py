@@ -549,7 +549,7 @@ class ReviewPlan:
             and _SHA_RE.match(self.head_sha)
         ):
             try:
-                cmp = self.github.compare(self.repo_full_name, anchor_sha, self.head_sha)
+                cmp = self.github.compare_commits(self.repo_full_name, anchor_sha, self.head_sha)
                 if (
                     str(cmp.get("status") or "") == "ahead"
                     and len(cmp.get("files") or []) < COMPARE_MAX_FILES
@@ -756,7 +756,7 @@ def _plan_limited(
     if not (_SHA_RE.match(prev.reviewed_sha) and _SHA_RE.match(head_sha)):
         return _full(plan, "unusable commit id")
     try:
-        cmp = plan.github.compare(plan.repo_full_name, prev.reviewed_sha, head_sha)
+        cmp = plan.github.compare_commits(plan.repo_full_name, prev.reviewed_sha, head_sha)
     except Exception as exc:  # noqa: BLE001 - 404/422: the old commit is gone
         return _full(
             plan,

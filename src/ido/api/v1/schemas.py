@@ -392,6 +392,62 @@ class SpendOut(ApiModel):
     unattributed_usd: float | None
 
 
+class AcceptanceCounts(ApiModel):
+    posted: int = Field(description="Findings posted inline in the window")
+    open: int
+    fixed: int = Field(description="A later push changed the flagged lines (not reported again)")
+    accepted: int = Field(description="Marked RESOLVED by a human")
+    dismissed: int
+    rejected: int = Field(description="Marked FALSE_POSITIVE by a human")
+    ignored: int = Field(description="PR merged or closed with the finding open, no decision")
+    decided: int = Field(description="Everything except open")
+    acceptance_rate: float | None = Field(description="(accepted + fixed) / decided")
+    dismissal_rate: float | None = Field(description="(dismissed + rejected) / decided")
+
+
+class AcceptanceRepository(AcceptanceCounts):
+    repository_id: int
+    full_name: str
+
+
+class AcceptanceCategory(AcceptanceCounts):
+    category: str
+
+
+class AcceptanceSeverity(AcceptanceCounts):
+    severity: str
+
+
+class AcceptanceAgent(AcceptanceCounts):
+    agent: str
+
+
+class AcceptanceDecision(ApiModel):
+    finding_key: str
+    title: str
+    category: str
+    severity: str
+    repository: str
+    pull_request_number: int
+    outcome: Literal["fixed", "accepted", "dismissed", "rejected", "ignored"]
+    reason: str
+    decided_by: str = Field(description='"user:<login>" for a human decision, "ido" otherwise')
+    at_utc: str
+
+
+class AcceptanceOut(ApiModel):
+    scope: Literal["all", "repositories"]
+    days: int
+    window_start_utc: str
+    generated_at_utc: str
+    totals: AcceptanceCounts
+    by_repository: list[AcceptanceRepository]
+    by_category: list[AcceptanceCategory]
+    by_severity: list[AcceptanceSeverity]
+    by_agent: list[AcceptanceAgent]
+    recent: list[AcceptanceDecision]
+
+
 class InstallCallbackRequest(ApiModel):
     installation_id: int = Field(gt=0)
     setup_action: str = Field(default="install", max_length=40)

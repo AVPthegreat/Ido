@@ -165,6 +165,7 @@ def run_review_job(job_id: str) -> None:
             budget=guard,
         )
         guard.flush(session)
+        _observe_outcomes(session, github, job, pr, repo)
         job.status = JobStatus.succeeded.value
         job.finished_at = utcnow()
         job.error = None
@@ -225,6 +226,28 @@ def run_review_job(job_id: str) -> None:
         raise
     finally:
         session.close()
+
+
+def _observe_outcomes(
+    session: Session, github: GitHubClient, job: ReviewJob, pr: PullRequest, repo: Repository
+) -> None:
+    """Acceptance tracking (ido.outcomes): after a push is reviewed, check
+    whether earlier findings' flagged lines changed. File reads only, no model
+    calls; a failure here never fails the review."""
+    from ido.outcomes import observe_after_review
+
+    try:
+        with session.begin_nested():
+            observe_after_review(
+                session,
+                github,
+                job_id=job.id,
+                commit_sha=job.commit_sha,
+                pull_request=pr,
+                repository=repo,
+            )
+    except Exception:  # noqa: BLE001 - tracking must never fail a review
+        logger.exception("outcome tracking failed for job %s", job.id)
 
 
 def on_review_job_death(rq_job, connection, exc_type, exc_value, traceback) -> None:

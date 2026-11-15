@@ -16,7 +16,7 @@ class FakeGitHubClient:
         files_by_call: list[list[dict]] | None = None,  # successive files fetches
         file_contents: dict[str, str] | None = None,  # path -> text (.ido.yml tests)
         post_review_errors: list[Exception] | None = None,  # raised by post_review, in order
-        compares: dict[str, dict] | None = None,  # "base...head" -> compare payload
+        compares: dict[str, dict] | None = None,  # "base...head" -> compare response
     ) -> None:
         self._compares = compares or {}
         self._pull = pull or {}
@@ -50,15 +50,6 @@ class FakeGitHubClient:
             return self._files_by_call[0]
         return list(self._files)
 
-    def compare(self, repo_full_name: str, base: str, head: str) -> dict:
-        self.calls.append({"op": "compare", "repo": repo_full_name, "base": base, "head": head})
-        key = f"{base}...{head}"
-        if key in self._compares:
-            return self._compares[key]
-        from ido.github.client import GitHubError
-
-        raise GitHubError(404, "No common ancestor / commit not found")
-
     def post_review(
         self,
         repo_full_name: str,
@@ -89,6 +80,17 @@ class FakeGitHubClient:
         return {"id": 42424243}
 
     # --- git data API (fix workflow) ---------------------------------------
+
+    def compare_commits(self, repo_full_name: str, base: str, head: str) -> dict:
+        self.calls.append(
+            {"op": "compare_commits", "repo": repo_full_name, "base": base, "head": head}
+        )
+        key = f"{base}...{head}"
+        if key in self._compares:
+            return self._compares[key]
+        from ido.github.client import GitHubError
+
+        raise GitHubError(404, "Not Found")
 
     def get_commit(self, repo_full_name: str, sha: str) -> dict:
         self.calls.append({"op": "get_commit", "repo": repo_full_name, "sha": sha})

@@ -179,7 +179,7 @@ class TestReviewFixesUnit:
             def __init__(self) -> None:
                 self.calls: list[tuple[str, str]] = []
 
-            def compare(self, repo: str, base: str, head: str) -> dict:
+            def compare_commits(self, repo: str, base: str, head: str) -> dict:
                 self.calls.append((base, head))
                 return {
                     "status": "ahead",
