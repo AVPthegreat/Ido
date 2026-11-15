@@ -111,6 +111,10 @@ are data in `src/ido/teaching/concepts.json` (validated on load) and can be edit
 
 Dashboard, **Teaching** (`GET /api/v1/teaching/overview`, CSV at `/teaching/overview/export`):
 
+On a self-serve team ([billing.md](billing.md)) the view is for the team's **admins and
+instructors** only; a plain member is refused (403) and a **student** sees only their own record.
+Invite students with the `student` role so they never see classmates' pull requests.
+
 - every student (pull request author) in the teaching-mode repositories the key can see, with pull
   requests, findings, and the share they **acted on** (fixed by a later push or marked resolved,
   out of the findings that are no longer open; from Ido's acceptance tracking);

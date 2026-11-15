@@ -44,6 +44,33 @@ The full, always-current contract is the OpenAPI document the running API serves
 Details and threat model: [security.md](security.md) section 6; settings:
 [configuration.md](configuration.md#server-setting-sign-in-with-github).
 
+### Teams, plans and billing (`/api/v1/teams`, `/api/v1/billing`)
+
+Self-serve teams ([billing.md](billing.md)). A team is visible only to its members (anything else:
+404). Writes need the team's `admin` role (else 403) and a key with the `resolve` scope.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/teams` | the caller's teams (`id`, `name`, `role`, `status`) and whether self-serve is on |
+| GET | `/api/v1/teams/{id}` | onboarding checklist, plan and usage (`paused`, `banner`), members, invites (admins only), repositories with `covered`, billing config |
+| POST | `/api/v1/teams/{id}/invites` | `{"login", "role": "member"|"student"|"instructor"|"admin"}` (default member): invite a GitHub account (bound to its numeric id); 422 for an unknown account, 409 if already a member |
+| POST | `/api/v1/teams/{id}/invites/{inviteId}/revoke` | revoke an open invite |
+| POST | `/api/v1/teams/{id}/members/{userId}/remove` | remove a member (409 for the last admin) |
+| POST | `/api/v1/teams/{id}/members/{userId}/role` | `{"role"}` |
+| POST | `/api/v1/teams/{id}/covered-repositories` | `{"repositoryIds": [...]}`: which repositories a limited plan covers |
+| POST | `/api/v1/teams/{id}/billing/checkout` | `{"currency": "INR"|"USD", "seats"}` -> `{"url", "provider", "testMode"}` (hosted checkout). 409 if already subscribed, 503 `BILLING_OFF` when not configured |
+| POST | `/api/v1/teams/{id}/billing/seats` | `{"seats"}`: asks the provider; applied when its webhook arrives |
+| POST | `/api/v1/teams/{id}/billing/cancel` | cancel at the end of the paid period |
+| POST | `/api/v1/teams/{id}/billing/resume` | keep a subscription set to end: Stripe un-cancels; Razorpay returns `url` for a new one starting at the period end |
+| POST | `/api/v1/teams/{id}/invites/{inviteId}/confirm` | bring back a former member after a reinstall |
+| GET | `/api/v1/billing/refunds` | operators only (REPO_ADMIN, all repositories): refunds owed |
+| POST | `/api/v1/billing/refunds/{id}/handled` | operators only: `{"note"}` marks a refund issued |
+| GET | `/api/v1/billing/config` | `{"configured", "live", "providers": [{"name", "currency", "state"}], "plans": [...]}` |
+| POST | `/api/v1/webhooks/billing/razorpay` | Razorpay webhook (`X-Razorpay-Signature`, `X-Razorpay-Event-Id`); 401 bad signature, 400 stale/invalid, 404 when Razorpay is off |
+| POST | `/api/v1/webhooks/billing/stripe` | Stripe webhook (`Stripe-Signature`, 5-minute tolerance); same answers |
+
+Webhook answers: `200 {"status": "applied" | "duplicate" | "stale" | "ignored"}`; `409 {"status": "unknown_subscription"}` only for a recent event carrying Ido's own team id (not stored; the provider retries).
+
 ## `/api/v1` (the spec's versioned API; API key + role)
 
 Authentication: `Authorization: Bearer ido_<prefix>_<secret>` (create with `ido users create` and

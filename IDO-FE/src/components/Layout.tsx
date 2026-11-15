@@ -9,6 +9,7 @@ import {
   History,
   LogIn,
   LogOut,
+  Users,
   Wallet,
   Workflow,
 } from "lucide-react";
@@ -22,6 +23,7 @@ export const NAV = [
   { path: "pulls", label: "Pull requests", icon: GitPullRequest },
   { path: "audit", label: "Audit trail", icon: History },
   { path: "usage", label: "Usage", icon: Wallet },
+  { path: "team", label: "Team", icon: Users },
   { path: "acceptance", label: "Acceptance", icon: CheckCheck },
   { path: "teaching", label: "Teaching", icon: GraduationCap },
   { path: "benchmark", label: "Benchmark", icon: Gauge },

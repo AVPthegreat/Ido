@@ -24,7 +24,7 @@ from collections import defaultdict
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session
 
 from ido.api.deps import get_session
@@ -104,10 +104,26 @@ def _scoped_repos(principal: Principal) -> Any:
     return q
 
 
+def _own_prs_only(principal: Principal) -> Any:
+    """SQL condition for a `student` principal: in their own-only repositories just the
+    pull requests they authored (GitHub numeric id). None when nothing is restricted."""
+    if not principal.own_only_repositories:
+        return None
+    restricted = select(Repository.id).where(
+        Repository.full_name.in_(principal.own_only_repositories)
+    )
+    mine = (
+        PullRequest.author_github_id == principal.github_id
+        if principal.github_id is not None
+        else false()
+    )
+    return or_(PullRequest.repository_id.not_in(restricted), mine)
+
+
 def _get_pr(session: Session, principal: Principal, pr_id: int) -> tuple[PullRequest, Repository]:
     pr = session.get(PullRequest, pr_id)
     repo = session.get(Repository, pr.repository_id) if pr else None
-    if pr is None or repo is None or not principal.can_see(repo.full_name):
+    if pr is None or repo is None or not principal.can_see_pr(repo.full_name, pr.author_github_id):
         raise _not_found("Pull request")
     return pr, repo
 
@@ -251,6 +267,8 @@ def list_pull_requests(
 ) -> PullRequestList:
     repo_ids = select(_scoped_repos(principal).subquery().c.id)
     query = select(PullRequest).where(PullRequest.repository_id.in_(repo_ids))
+    if (own := _own_prs_only(principal)) is not None:
+        query = query.where(own)
     if repository_id is not None:
         query = query.where(PullRequest.repository_id == repository_id)
     if state:
@@ -569,6 +587,8 @@ def search_findings(
         .join(PullRequest, PullRequest.id == latest.c.pull_request_id)
         .where(PullRequest.repository_id.in_(repo_ids), Finding.gate_status != "rejected")
     )
+    if (own := _own_prs_only(principal)) is not None:
+        query = query.where(own)
     if repository_id is not None:
         query = query.where(PullRequest.repository_id == repository_id)
     if severity:
@@ -721,9 +741,10 @@ def metrics_summary(
     principal: Principal = Depends(READ),
 ) -> SummaryOut:
     repo_ids = list(session.scalars(select(_scoped_repos(principal).subquery().c.id)))
-    pr_ids = list(
-        session.scalars(select(PullRequest.id).where(PullRequest.repository_id.in_(repo_ids)))
-    )
+    pr_q = select(PullRequest.id).where(PullRequest.repository_id.in_(repo_ids))
+    if (own := _own_prs_only(principal)) is not None:
+        pr_q = pr_q.where(own)
+    pr_ids = list(session.scalars(pr_q))
     jobs_by_status: dict[str, int] = defaultdict(int)
     if pr_ids:
         for status in session.scalars(

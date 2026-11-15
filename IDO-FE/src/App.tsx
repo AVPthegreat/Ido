@@ -12,6 +12,7 @@ import { PullRequestDetail } from "./pages/PullRequestDetail";
 import { PullRequests } from "./pages/PullRequests";
 import { Repositories } from "./pages/Repositories";
 import { SignIn } from "./pages/SignIn";
+import { TeamPage } from "./pages/Team";
 import { Teaching } from "./pages/Teaching";
 import { Usage } from "./pages/Usage";
 import { SessionProvider, useSession } from "./session";
@@ -66,6 +67,9 @@ function Routes() {
       break;
     case "usage":
       page = <Usage />;
+      break;
+    case "team":
+      page = <TeamPage />;
       break;
     case "acceptance":
       page = <Acceptance />;

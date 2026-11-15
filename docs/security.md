@@ -202,3 +202,32 @@ Optional; off (routes 404, button hidden) unless `IDO_GITHUB_OAUTH_CLIENT_ID`,
 Housekeeping: on every sign-in start and exchange, `oauth_logins` rows older than a day and
 expired or revoked `session:github-oauth` keys are deleted (other API keys are never touched).
 
+
+## 7. Self-serve teams and billing (test mode)
+
+Optional; off unless `IDO_SELF_SERVE_ENABLED=true` (teams) and provider keys are set (billing).
+Code: `src/ido/tenancy/`, `src/ido/billing/`, `src/ido/api/v1/teams.py`; tests:
+`tests/integration/test_self_serve_billing.py` (fake GitHub, fake provider APIs, no network).
+Guide: [billing.md](billing.md).
+
+| Threat | Control |
+|---|---|
+| Claiming someone else's installation | A team is created only from a signed `installation.created` webhook (HMAC, section 2 T1). The browser install callback, whose installation id is untrusted, never creates one. The admin is the webhook's `sender` by numeric GitHub id. If another Ido user already holds the installer's login without that id, nobody becomes admin (`tenant_created_without_admin`, an operator decides). A team is keyed by the GitHub account id: a reinstall reattaches it (usage and subscription kept), so reinstalling never resets the Free quota. Only the installer returns (admin); former members need an admin's confirmation and old open invites are revoked. |
+| Cross-tenant reads | Self-serve users have an empty stored allowlist; their visible repositories are computed on every request from team membership (the installation's repositories), so every existing `/api/v1` scope check (404 outside it, audit log needs `pullRequestId`, spend totals hidden) applies unchanged. Team ids of other teams answer 404. Removing a member applies on their next request. |
+| Self-registration through sign-in | "Sign in with GitHub" still refuses anyone without a linked id, unless an open invite is bound to that exact numeric id. A signed-in person never gets an installation they were not made admin or member of. |
+| Invite takeover (renamed login) | The invite stores the numeric id GitHub reported for the login when the invite was made; acceptance needs a sign-in with that id. The login is only for display. Expired, revoked or removed-team invites never bind. At most 50 open invites per team. |
+| Classmates' data (college teams) | Team roles: admin, instructor, member, student. The teaching view (JSON and CSV) is for admins and instructors only (members get 403); a `student` sees only pull requests whose author has their GitHub numeric id (lists, details, findings, jobs, audit, summary) and no team-wide spend or acceptance totals, and the teaching view shows only their own record. |
+| Admin escalation | Only team admins invite, remove, change roles, pick covered repositories or touch billing (403 otherwise), and writes need the `resolve` scope (a read-only key cannot spend). Self-serve users get REVIEWER, never REPO_ADMIN (whose `admin` scope is the operator's). The last admin cannot be removed or demoted. |
+| Webhook forgery | Razorpay: hex HMAC-SHA256 of the raw body with the webhook secret; Stripe: `t=,v1=` HMAC over `t.body`. Both checked before parsing, constant-time. A provider without full configuration answers 404 and writes nothing. Bodies capped at 256 KB. |
+| Information leak in PR notes | Plan notes on pull requests name no team, plan or repository (public on public repositories); details only on the dashboard. |
+| Webhook replay | `billing_events` has unique (provider, event id) AND unique (provider, body SHA-256): a resent body with a new `X-Razorpay-Event-Id` header (the header is not signed) is still a duplicate. Stripe events older than 5 minutes are refused; Razorpay bodies whose signed `created_at` is more than 3 days off are refused. |
+| Out-of-order, racing or late events | Every billing path locks the team row first, then subscription rows (`FOR UPDATE`), so events apply one after the other and two webhooks cannot deadlock. An event older than the newest applied one is `stale`; `cancelled` is final; `past_due` only follows `active` (a failed first payment gives no grace). An event with Ido's own team id, or a Stripe invoice (which carries none), that matches nothing yet and is under an hour old is not stored and answered 409 (retried); every other unmatched event is stored as ignored and answered 200, so a provider never disables the endpoint; ours still unmatched after the hour raise an operator alert. |
+| Forged subscription linkage | A subscription row is created by Ido at checkout with the provider's id. Stripe metadata (`ido_tenant_id`, set by Ido, inside a signed event) only links a pending checkout of that same team that has no subscription yet; it can never move a subscription between teams, and it links only when exactly one such checkout exists. |
+| Plan-limit bypass | The limit is checked in the worker for every review job (webhook, `/ido review`, re-analyze), under a row lock on the team (Postgres), counted once per job id; one-click fix previews are refused too. Debounced and paused jobs are not counted. |
+| Surprise charges | Over the limit Ido pauses and says so (one PR note per month, dashboard banner); it never bills overage. Seat changes never charge mid-cycle. Uninstall cancels renewal; a checkout paid after uninstall is cancelled on arrival. A repeated checkout returns the same open page; if two subscriptions are still paid (activations serialised on the team row), the healthy one is kept, the other cancelled at the provider at once, and a refund-owed record stays open (team banner, operator list, error log) until an operator marks it handled. |
+| Live money by accident | Live keys (`rzp_live_`, `sk_live_`, `rk_live_`) are refused unless `IDO_BILLING_LIVE=1`; unknown key kinds (e.g. a publishable `pk_` key) are refused. Keys are read by env var name, never logged, stored or returned. |
+| Open redirect via checkout | The checkout URL comes from the provider's API response (https only); the dashboard opens it only for `checkout.stripe.com`, `rzp.io` and `razorpay.com`. Return URLs come from configuration. |
+
+Known gaps: a review that failed after a model call still counts; a repository transferred to
+another organisation's installation takes its review history with it (as on GitHub); members of an
+uninstalled team keep read access to its past reviews.

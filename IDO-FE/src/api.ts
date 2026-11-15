@@ -24,6 +24,9 @@ import type {
   Spend,
   Summary,
   Job,
+  Team,
+  TeamList,
+  TeamRole,
   TeachingOverview,
 } from "./types";
 
@@ -261,4 +264,35 @@ export const api = {
   teaching: (query: Query) => request<TeachingOverview>(PATHS.teaching, { query }),
   benchLatest,
   realSummary,
+  teams: () => request<TeamList>("/teams"),
+  team: (id: number) => request<Team>(`/teams/${id}`),
+  invite: (teamId: number, login: string, role: TeamRole) =>
+    request<{ id: number }>(`/teams/${teamId}/invites`, { method: "POST", body: { login, role } }),
+  revokeInvite: (teamId: number, inviteId: number) =>
+    request<{ ok: boolean }>(`/teams/${teamId}/invites/${inviteId}/revoke`, { method: "POST" }),
+  removeMember: (teamId: number, userId: number) =>
+    request<{ ok: boolean }>(`/teams/${teamId}/members/${userId}/remove`, { method: "POST" }),
+  setCovered: (teamId: number, repositoryIds: number[]) =>
+    request<{ ok: boolean }>(`/teams/${teamId}/covered-repositories`, {
+      method: "POST",
+      body: { repositoryIds },
+    }),
+  checkout: (teamId: number, currency: "INR" | "USD", seats: number) =>
+    request<{ url: string; provider: string; testMode: boolean }>(`/teams/${teamId}/billing/checkout`, {
+      method: "POST",
+      body: { currency, seats },
+    }),
+  changeSeats: (teamId: number, seats: number) =>
+    request<{ ok: boolean; message: string }>(`/teams/${teamId}/billing/seats`, {
+      method: "POST",
+      body: { seats },
+    }),
+  resumePlan: (teamId: number) =>
+    request<{ ok: boolean; message: string; url: string | null }>(`/teams/${teamId}/billing/resume`, {
+      method: "POST",
+    }),
+  confirmMember: (teamId: number, inviteId: number) =>
+    request<{ ok: boolean }>(`/teams/${teamId}/invites/${inviteId}/confirm`, { method: "POST" }),
+  cancelPlan: (teamId: number) =>
+    request<{ ok: boolean; message: string }>(`/teams/${teamId}/billing/cancel`, { method: "POST" }),
 };

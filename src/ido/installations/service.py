@@ -126,11 +126,13 @@ def handle_installation_event(session: Session, event: str, payload: dict) -> di
         installation.status = new_status
         if action == "created":
             added = _register_repos(session, installation, payload.get("repositories") or [])
+            _self_serve_created(session, installation, payload)
         elif action == "deleted":
             repos = session.scalars(
                 select(Repository).where(Repository.installation_id == installation.id)
             ).all()
             removed = _deactivate_repos(session, [r.github_repo_id for r in repos])
+            _self_serve_removed(session, installation)
     elif event == "installation_repositories":
         added = _register_repos(session, installation, payload.get("repositories_added") or [])
         removed = _deactivate_repos(
@@ -161,6 +163,24 @@ def handle_installation_event(session: Session, event: str, payload: dict) -> di
         "repositories_added": len(added),
         "repositories_removed": removed,
     }
+
+
+def _self_serve_created(session: Session, installation: Installation, payload: dict) -> None:
+    """Self-serve onboarding: the signed webhook's installer becomes the team admin."""
+    from ido.tenancy.service import on_installation_created
+
+    on_installation_created(session, installation, payload)
+
+
+def _self_serve_removed(session: Session, installation: Installation) -> None:
+    """Uninstalled: the team is marked removed and any paid plan is cancelled at the
+    provider (at the end of the paid period), so nobody pays for a removed App."""
+    from ido.billing.service import cancel_for_removed_tenant
+    from ido.tenancy.service import on_installation_removed
+
+    tenant = on_installation_removed(session, installation)
+    if tenant is not None:
+        cancel_for_removed_tenant(session, tenant)
 
 
 # --- install callback (POST /api/v1/repositories/install-callback) -----------

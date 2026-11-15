@@ -366,6 +366,84 @@ export interface Acceptance {
   }[];
 }
 
+// --- self-serve teams, plans and billing (/api/v1/teams, /api/v1/billing) ---------------
+
+export interface PlanInfo {
+  code: string;
+  name: string;
+  reviewsPerMonth: number;
+  maxRepositories: number | null;
+  perSeat: boolean;
+  priceInr: number;
+  priceUsd: number;
+}
+
+export type TeamRole = "admin" | "instructor" | "member" | "student";
+
+export interface TeamSummary {
+  id: number;
+  name: string;
+  role: TeamRole;
+  status: string;
+}
+
+export interface TeamList {
+  data: TeamSummary[];
+  selfServe: boolean;
+}
+
+export interface TeamUsage {
+  plan: PlanInfo;
+  state: "free" | "active" | "grace" | "lapsed" | "ending";
+  seats: number;
+  reviewsUsed: number;
+  reviewLimit: number;
+  resetsAt: string;
+  paused: boolean;
+  banner: string | null;
+  subscriptionStatus: string | null;
+  subscriptionProvider: string | null;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  duplicateSubscription: boolean;
+  refundOwed: boolean;
+  canResume: boolean;
+}
+
+export interface BillingProviderInfo {
+  name: string;
+  currency: "INR" | "USD";
+  state: "ok" | "not_configured" | "refused_live" | "invalid_key";
+  live: boolean;
+}
+
+export interface BillingConfig {
+  configured: boolean;
+  live: boolean;
+  providers: BillingProviderInfo[];
+  plans: PlanInfo[];
+}
+
+export interface Team {
+  id: number;
+  name: string;
+  role: TeamRole;
+  status: string;
+  installationStatus: string;
+  checklist: {
+    appInstalled: boolean;
+    repositoriesSelected: boolean;
+    firstReview: boolean;
+    teammatesInvited: boolean;
+    done: boolean;
+  };
+  usage: TeamUsage;
+  members: { userId: number; login: string; role: TeamRole }[];
+  invites: { id: number; login: string; role: string; expiresAt: string | null; status: string }[];
+  repositories: { id: number; fullName: string; isActive: boolean; covered: boolean }[];
+  billing: BillingConfig;
+}
+
 // --- teaching mode (/api/v1/concepts, /api/v1/teaching/overview) -----------------
 
 export interface Concept {
