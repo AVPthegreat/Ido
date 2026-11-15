@@ -15,6 +15,14 @@
 # scraping and admin calls from the host); Postgres and Redis publish nothing.
 services:
   api:
+    # Trust X-Forwarded-For only from Caddy (the `web` container's fixed address on the
+    # `edge` network). Anything else, including host processes using 127.0.0.1:8000,
+    # counts as its own address for the rate limits (docs/security.md).
+    command: ["uvicorn", "ido.api.app:app", "--host", "0.0.0.0", "--port", "8000",
+              "--proxy-headers", "--forwarded-allow-ips", "${IDO_FORWARDED_ALLOW_IPS:-172.30.250.10}"]
+    networks:
+      default:
+      edge:
     volumes:
       - ${IDO_KEYS_DIR:-/etc/ido/keys}:/run/secrets/ido:ro
       # measured benchmark results (latest.json) for the dashboard's Benchmark page
@@ -59,11 +67,23 @@ services:
     volumes:
       - caddy_data:/data
       - caddy_config:/config
+    # only on the edge network, at a fixed address (the API trusts its forwarded headers);
+    # if 172.30.250.0/24 collides with a host network, change the subnet, this
+    # address and IDO_FORWARDED_ALLOW_IPS together
+    networks:
+      edge:
+        ipv4_address: 172.30.250.10
     depends_on:
       api:
         condition: service_healthy
     restart: unless-stopped
     logging: *logging
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24
 
 volumes:
   caddy_data:
