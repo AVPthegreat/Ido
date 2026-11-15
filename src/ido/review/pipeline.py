@@ -46,6 +46,7 @@ from ido.security.injection import scan as scan_injection
 from ido.static_analysis.fusion import fuse
 from ido.static_analysis.stage import persist_static, run_static_stage
 from ido.verify.gate import GatedFinding, run_gate
+from ido.verify.repeats import Repeat, apply_repeat_suppression, still_open_lines
 from ido.verify.staleness import ReanchorOutcome, reanchor
 
 ACTOR = "ido-worker"
@@ -422,6 +423,17 @@ def _run_single(
             job_id=job.id,
             findings=list(gate.postable) + list(fusion.static),
         )
+    # a finding already posted on an earlier commit of this PR and still open
+    # is not posted again (listed in the summary instead)
+    repeats: list[Repeat] = []
+    if settings.review_skip_repeats:
+        repeats = apply_repeat_suppression(
+            session,
+            pull_request_id=pull_request.id,
+            head_sha=head_sha,
+            job_id=job.id,
+            findings=list(gate.postable) + list(fusion.static),
+        )
     post_order = fusion.attach(gate, max_inline=max_inline)
     severity_filtered = [g for g in gate.postable if not cfg.severity_allowed(g.draft.severity)]
     postable = [g for g in post_order if cfg.severity_allowed(g.draft.severity)]
@@ -521,7 +533,7 @@ def _run_single(
     session.commit()
     result.review_id = review.id
     result.stored_findings = len(gate.gated)
-    result.rejected_findings = len(gate.rejected) + len(severity_filtered)
+    result.rejected_findings = len(gate.rejected) + len(severity_filtered) - len(repeats)
 
     def build_inline(items: list[GatedFinding]) -> list[InlineComment]:
         return [
@@ -546,6 +558,7 @@ def _run_single(
             model_id=agent.usage.model,
             degraded_note=degraded_note,
             static_line=static_report.summary_line(),
+            still_open=still_open_lines(repeats),
         )
 
     if not post:

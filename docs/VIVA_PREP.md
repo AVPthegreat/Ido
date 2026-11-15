@@ -74,6 +74,13 @@ When the verifier rejects a finding, or a human dismisses one or marks it a fals
 a fingerprint (file, line bucket, normalised title). Next time a near-identical candidate appears in
 that repository, it is suppressed before posting, with a visible `learnings` gate check.
 
+**No repeats across pushes (`verify/repeats.py`).** Each push re-reviews the whole diff. A candidate
+that matches a finding Ido already posted on an earlier commit of the same PR, still open (same file;
+a similar title within 15 lines, or the same category and a shared evidence quote), is not posted
+again and costs no verifier or judge call. It is stored with a `repeat_of_open` gate check, and the
+PR summary lists the earlier findings that are still open. A finding someone marked resolved that
+comes back is posted again (the fix did not hold).
+
 ### 10. The verifier G2 and the judge (`verify/verifier.py`, `review/judge.py`)
 The verifier is a separate model call that is told to attack each finding: CONFIRMED, PLAUSIBLE
 (posted with softer wording), UNCERTAIN or REJECTED (not posted). The judge ranks the survivors, writes
