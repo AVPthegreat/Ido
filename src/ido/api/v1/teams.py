@@ -173,11 +173,11 @@ class TeamOut(ApiModel):
 
 class InviteIn(ApiModel):
     login: str = Field(min_length=1, max_length=40)
-    role: Literal["admin", "member"] = "member"
+    role: Literal["admin", "instructor", "member", "student"] = "member"
 
 
 class RoleIn(ApiModel):
-    role: Literal["admin", "member"]
+    role: Literal["admin", "instructor", "member", "student"]
 
 
 class CoveredIn(ApiModel):

@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -38,7 +39,9 @@ logger = logging.getLogger("ido.billing")
 PROVIDER_FOR_CURRENCY = {"INR": "razorpay", "USD": "stripe"}
 _LIVE_STATUSES = (SubscriptionStatus.active.value, SubscriptionStatus.past_due.value)
 CHECKOUT_REUSE = timedelta(hours=1)
-RETRY_WINDOW = timedelta(hours=1)  # how long an unmatched event of ours is retried
+RETRY_WINDOW = timedelta(hours=1)
+# Stripe Checkout requires a trial end at least 48 h ahead (UNVERIFIED: docs/billing.md)
+STRIPE_MIN_TRIAL = timedelta(hours=48)  # how long an unmatched event of ours is retried
 
 
 class BillingError(Exception):
@@ -111,8 +114,25 @@ def create_checkout(
             code="RESUME_AVAILABLE",
         )
     # a team whose plan is ending re-subscribes: the new one starts when the paid
-    # period ends, so no day is paid twice
-    start_at = current.current_period_end if current is not None else None
+    # period ends, so no day is paid twice. Without a known end date Ido refuses
+    # rather than start (and charge) a second subscription at once.
+    start_at = None
+    if current is not None:
+        start_at = current.current_period_end
+        if start_at is None:
+            raise BillingError(
+                "The end of the current paid period is not known yet, so a new subscription "
+                "could overlap it. Try again after the provider confirms the subscription.",
+                status=409,
+                code="PERIOD_END_UNKNOWN",
+            )
+        if name == "stripe" and start_at - utcnow_naive() < STRIPE_MIN_TRIAL:
+            raise BillingError(
+                "The current plan ends in less than two days. Subscribe again once it has "
+                "ended (the team stays on its plan until then).",
+                status=409,
+                code="CONFLICT",
+            )
     provider = _provider(providers, name)
     plan = get_plan(session, TEAM)
     _lock_tenant(session, tenant.id)  # two admins / a double click: one at a time
@@ -338,29 +358,29 @@ def cancel_for_removed_tenant(
 
 
 def _find_subscription(
-    session: Session, provider: str, event: ProviderEvent
+    session: Session, provider: str, event: ProviderEvent, *, lock: bool = True
 ) -> Subscription | None:
-    """The subscription row an event is about, LOCKED (Postgres row lock) so two events
-    of the same subscription are applied one after the other, never interleaved."""
+    """The subscription row an event is about. With `lock`, read FOR UPDATE; apply_event
+    reads without a lock, locks the team row, then locks the subscription (one order)."""
+
+    def one(stmt: Any) -> Subscription | None:
+        return session.scalar(stmt.with_for_update() if lock else stmt)
+
     if event.subscription_id:
-        sub = session.scalar(
-            select(Subscription)
-            .where(
+        sub = one(
+            select(Subscription).where(
                 Subscription.provider == provider,
                 Subscription.provider_subscription_id == event.subscription_id,
             )
-            .with_for_update()
         )
         if sub is not None:
             return sub
     if event.checkout_id:
-        sub = session.scalar(
-            select(Subscription)
-            .where(
+        sub = one(
+            select(Subscription).where(
                 Subscription.provider == provider,
                 Subscription.provider_checkout_id == event.checkout_id,
             )
-            .with_for_update()
         )
         if sub is not None:
             return sub
@@ -370,19 +390,17 @@ def _find_subscription(
         # only when exactly ONE open checkout of that team has no subscription yet;
         # otherwise the event is answered 409 and Stripe retries it after
         # checkout.session.completed has linked the right row by its checkout id.
-        rows = list(
-            session.scalars(
-                select(Subscription)
-                .where(
-                    Subscription.provider == provider,
-                    Subscription.tenant_id == event.tenant_hint,
-                    Subscription.status == SubscriptionStatus.pending.value,
-                    Subscription.provider_subscription_id.is_(None),
-                )
-                .limit(2)
-                .with_for_update()
+        stmt = (
+            select(Subscription)
+            .where(
+                Subscription.provider == provider,
+                Subscription.tenant_id == event.tenant_hint,
+                Subscription.status == SubscriptionStatus.pending.value,
+                Subscription.provider_subscription_id.is_(None),
             )
+            .limit(2)
         )
+        rows = list(session.scalars(stmt.with_for_update() if lock else stmt))
         if len(rows) == 1:
             return rows[0]
     return None
@@ -413,12 +431,22 @@ def apply_event(
     )
     if seen is not None:
         return "duplicate"
-    sub = _find_subscription(session, provider, event)
+    # Lock order is always TEAM row, then SUBSCRIPTION rows (checkout and duplicate
+    # handling use the same order), so two webhooks can never deadlock on Postgres.
+    sub = _find_subscription(session, provider, event, lock=False)
+    if sub is not None:
+        _lock_tenant(session, sub.tenant_id)
+        sub = session.scalar(
+            select(Subscription)
+            .where(Subscription.id == sub.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
     linked = bool(event.subscription_id or event.checkout_id)
     if (
         sub is None
         and linked
-        and event.tenant_hint is not None
+        and (event.tenant_hint is not None or event.may_precede_link)
         and event.created_at is not None
         and now - event.created_at < RETRY_WINDOW
     ):
@@ -475,9 +503,8 @@ def apply_event(
             )
         session.flush()
         return "ignored"
-    # Activations of one team are serialised on the team row, so two subscriptions
-    # activating at the same moment always see each other (duplicate handling).
-    _lock_tenant(session, sub.tenant_id)
+    # (the team row is locked above: activations of one team are serialised, so two
+    # subscriptions activating at the same moment always see each other)
     result = _apply(session, provider, sub, event, now, providers)
     record.result = result
     session.flush()

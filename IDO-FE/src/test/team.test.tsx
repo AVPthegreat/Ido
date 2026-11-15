@@ -119,6 +119,8 @@ describe("team page", () => {
       return undefined;
     });
     fireEvent.change(await screen.findByLabelText(/GitHub username/), { target: { value: "@ghost" } });
+    expect(screen.getByRole("option", { name: "Student" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Instructor" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Invite" }));
     expect((await screen.findByRole("alert")).textContent).toContain("no account named");
     const call = m.calls.find((c) => c.url.pathname.endsWith("/invites"));

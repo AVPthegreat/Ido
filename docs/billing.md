@@ -23,9 +23,15 @@ Billing is **test mode only** unless the founder sets `IDO_BILLING_LIVE=1` (see 
    moment and ties the invite to it. The teammate joins at their next "Sign in with GitHub";
    a renamed login re-registered by someone else cannot use the invite. Invites expire after
    `IDO_INVITE_DAYS` (default 14).
-4. Team roles: **admin** (people, covered repository, plan and payment) and **member** (sees and
-   resolves findings). Both get the REVIEWER role on the team's repositories only. Self-serve never
-   grants REPO_ADMIN (the operator's role).
+4. Team roles, chosen on the invite (default **member**):
+   - **admin**: people, covered repository, plan and payment, the teaching view;
+   - **instructor**: the teaching (faculty) view, plus everything a member sees;
+   - **member**: sees and resolves findings of the team's repositories; no teaching view;
+   - **student**: sees only their OWN pull requests (matched by GitHub numeric id), no team-wide
+     totals (spend, acceptance), and in the teaching view only their own record.
+   All get the REVIEWER role on the team's repositories only. Self-serve never grants REPO_ADMIN
+   (the operator's role). In a college team, invite students as **student**: as members they
+   would see every classmate's pull requests.
 
 The browser install callback (`/repositories/install-callback`) never creates a team: its
 installation id comes from a browser redirect and is untrusted.
@@ -37,7 +43,11 @@ back on their own (they may have left): only the installer returns, as admin; fo
 listed as "to confirm" and return only when an admin confirms them; invites open before the
 uninstall are revoked. If the paid plan was set to end by the uninstall, the admin can **Resume
 subscription**: Stripe un-cancels it; Razorpay cannot undo a scheduled cancellation, so Ido opens a
-new subscription that starts when the paid period ends (no day paid twice).
+new subscription that starts when the paid period ends (Razorpay `start_at`; no day paid twice).
+Switching provider while a plan is ending works the same way (Razorpay `start_at`, Stripe
+`subscription_data[trial_end]` at the old period end; Stripe needs at least 48 hours, so with less
+left Ido asks the admin to subscribe after the plan ends). If the end of the paid period is not
+known yet, Ido refuses rather than start a second subscription at once.
 
 Sign-in needs "Sign in with GitHub" configured ([configuration.md](configuration.md)).
 
@@ -152,6 +162,22 @@ Everything below uses test accounts; no real money moves.
 - Test payments: Stripe test card `4242 4242 4242 4242`; Razorpay test cards and the test UPI id
   `success@razorpay` (see each provider's test-mode docs). Watch the webhook deliveries in the
   provider's dashboard: each should answer `200 {"status": "applied"}` (or `duplicate` on retry).
+
+## UNVERIFIED against the real provider APIs
+
+The tests use fake provider APIs (no network). These behaviours follow the providers' public
+documentation but have **not** been run against the real APIs; check each in test mode before
+going live:
+
+| Behaviour | Where | How to check in test mode |
+|---|---|---|
+| Razorpay `start_at` delays the first charge of a new subscription | `RazorpayProvider.create_checkout` | Cancel a test subscription (Team page), press Resume, pay with a test card: the dashboard should show no charge until the old `current_end` |
+| Razorpay cancel with `cancel_at_cycle_end: 1` keeps the plan to period end; `0` ends it at once | `RazorpayProvider.cancel` | Cancel from the Team page; the subscription stays `active` until its end and then sends `subscription.cancelled`. Create a duplicate (two checkouts paid) and confirm the extra one ends at once |
+| Razorpay `PATCH /subscriptions/{id}` with `schedule_change_at: cycle_end` changes seats at renewal | `update_seats` | Change seats; the next invoice uses the new quantity, the current one is unchanged |
+| Stripe `subscription_data[trial_end]` at the old period end; Stripe's 48-hour minimum | `StripeProvider.create_checkout` | Switch from a test Razorpay plan with more and with less than two days left |
+| Stripe `cancel_at_period_end=false` resumes; `DELETE /subscriptions/{id}` ends at once | `resume`, `cancel` | Cancel, then Resume; check `customer.subscription.updated` shows `cancel_at_period_end: false` |
+| Stripe invoices carry `parent.subscription_details.subscription` (newer API versions) | `verify_and_parse` | Watch an `invoice.paid` delivery: Ido answers `applied`, not `ignored` |
+| Webhook retry behaviour on `409` (Stripe retries for days, Razorpay for about 24 h) | `billing_webhook` | Send a test event before checkout completes; it should succeed on a later retry |
 
 ## Going live (the founder's decision)
 

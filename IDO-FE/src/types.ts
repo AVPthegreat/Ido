@@ -378,10 +378,12 @@ export interface PlanInfo {
   priceUsd: number;
 }
 
+export type TeamRole = "admin" | "instructor" | "member" | "student";
+
 export interface TeamSummary {
   id: number;
   name: string;
-  role: "admin" | "member";
+  role: TeamRole;
   status: string;
 }
 
@@ -425,7 +427,7 @@ export interface BillingConfig {
 export interface Team {
   id: number;
   name: string;
-  role: "admin" | "member";
+  role: TeamRole;
   status: string;
   installationStatus: string;
   checklist: {
@@ -436,7 +438,7 @@ export interface Team {
     done: boolean;
   };
   usage: TeamUsage;
-  members: { userId: number; login: string; role: "admin" | "member" }[];
+  members: { userId: number; login: string; role: TeamRole }[];
   invites: { id: number; login: string; role: string; expiresAt: string | null; status: string }[];
   repositories: { id: number; fullName: string; isActive: boolean; covered: boolean }[];
   billing: BillingConfig;

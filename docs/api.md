@@ -53,7 +53,7 @@ Self-serve teams ([billing.md](billing.md)). A team is visible only to its membe
 |---|---|---|
 | GET | `/api/v1/teams` | the caller's teams (`id`, `name`, `role`, `status`) and whether self-serve is on |
 | GET | `/api/v1/teams/{id}` | onboarding checklist, plan and usage (`paused`, `banner`), members, invites (admins only), repositories with `covered`, billing config |
-| POST | `/api/v1/teams/{id}/invites` | `{"login", "role": "member"|"admin"}`: invite a GitHub account (bound to its numeric id); 422 for an unknown account, 409 if already a member |
+| POST | `/api/v1/teams/{id}/invites` | `{"login", "role": "member"|"student"|"instructor"|"admin"}` (default member): invite a GitHub account (bound to its numeric id); 422 for an unknown account, 409 if already a member |
 | POST | `/api/v1/teams/{id}/invites/{inviteId}/revoke` | revoke an open invite |
 | POST | `/api/v1/teams/{id}/members/{userId}/remove` | remove a member (409 for the last admin) |
 | POST | `/api/v1/teams/{id}/members/{userId}/role` | `{"role"}` |

@@ -15,6 +15,7 @@ requests (ido.teaching.faculty).
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -27,7 +28,7 @@ from ido.api.deps import get_session
 from ido.api.v1.auth import Principal, require
 from ido.api.v1.errors import ApiError, ErrorResponse
 from ido.api.v1.schemas import ApiModel
-from ido.db.models_human import Role, Scope
+from ido.db.models_human import Role, Scope, User
 from ido.teaching.faculty import MAX_DAYS, faculty_overview, overview_csv
 from ido.teaching.glossary import glossary
 
@@ -173,6 +174,7 @@ def _overview(
     repository: str | None,
     batch: str | None,
 ) -> dict:
+    principal = _teaching_principal(session, principal)
     # A faculty key (REVIEWER) must be limited to its class repositories: without
     # an allowlist it would read every college's students on this server. The
     # operator's REPO_ADMIN keys and student (VIEWER, own PRs only) keys are exempt.
@@ -190,6 +192,33 @@ def _overview(
         installation_id=installation_id,
         repository=repository or None,
         batch=batch or None,
+    )
+
+
+def _teaching_principal(session: Session, principal: Principal) -> Principal:
+    """Self-serve teams: the faculty view is for team admins and instructors only.
+    A `student` gets the self view (own pull requests only); a plain `member` gets
+    nothing (in a college team, members would otherwise read every classmate)."""
+    from ido.tenancy.service import has_memberships, teaching_repositories
+
+    if principal.allowed_repositories is None or not has_memberships(session, principal.user_id):
+        return principal  # operator-managed key: unchanged rules
+    user = session.get(User, principal.user_id)
+    stored = frozenset((user.allowed_repositories or []) if user else [])
+    faculty = stored | frozenset(teaching_repositories(session, principal.user_id))
+    if faculty:
+        return replace(principal, allowed_repositories=faculty, own_only_repositories=frozenset())
+    if principal.own_only_repositories:
+        return replace(
+            principal,
+            allowed_repositories=principal.own_only_repositories,
+            own_only_repositories=frozenset(),  # the self view below filters by author id
+            scopes=principal.scopes - {Scope.resolve.value},  # -> own pull requests only
+        )
+    raise ApiError(
+        403,
+        "FORBIDDEN",
+        "The teaching view is for team admins and instructors. Ask a team admin for access.",
     )
 
 

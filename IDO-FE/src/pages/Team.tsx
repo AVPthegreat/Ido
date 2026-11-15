@@ -3,7 +3,14 @@ import { AlertTriangle, CheckCircle2, Circle, CreditCard, Users } from "lucide-r
 import { api, ApiError } from "../api";
 import { Empty, ErrorState, Loading, Note, PageHeader, Stat } from "../components/ui";
 import { useAsync } from "../lib";
-import type { Team, TeamList } from "../types";
+import type { Team, TeamList, TeamRole } from "../types";
+
+const ROLE_TEXT: Record<TeamRole, string> = {
+  member: "Member",
+  student: "Student",
+  instructor: "Instructor",
+  admin: "Admin",
+};
 
 /** Hosts the dashboard may send the browser to for payment. Anything else is refused. */
 const CHECKOUT_HOSTS = ["checkout.stripe.com", "rzp.io", "razorpay.com"];
@@ -293,7 +300,7 @@ function People({ team, reload }: { team: Team; reload: () => void }) {
   const admin = team.role === "admin";
   const act = useAction(reload);
   const [login, setLogin] = useState("");
-  const [role, setRole] = useState<"member" | "admin">("member");
+  const [role, setRole] = useState<TeamRole>("member");
   const open = team.invites.filter((i) => i.status === "open");
   const toConfirm = team.invites.filter((i) => i.status === "to_confirm");
   return (
@@ -307,7 +314,7 @@ function People({ team, reload }: { team: Team; reload: () => void }) {
             <li key={m.userId} className="flex items-center justify-between gap-3 py-2 text-sm">
               <span className="font-mono text-fg">{m.login}</span>
               <span className="flex items-center gap-3 text-fg/80">
-                {m.role === "admin" ? "Admin" : "Member"}
+                {ROLE_TEXT[m.role] ?? m.role}
                 {admin && (
                   <button
                     type="button"
@@ -357,9 +364,12 @@ function People({ team, reload }: { team: Team; reload: () => void }) {
               </label>
               <label className="text-sm text-fg/90">
                 Role
-                <select value={role} onChange={(e) => setRole(e.target.value as "member" | "admin")} className="input ml-2">
-                  <option value="member">Member</option>
-                  <option value="admin">Admin</option>
+                <select value={role} onChange={(e) => setRole(e.target.value as TeamRole)} className="input ml-2">
+                  {(Object.keys(ROLE_TEXT) as TeamRole[]).map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_TEXT[r]}
+                    </option>
+                  ))}
                 </select>
               </label>
               <button type="submit" className="btn-secondary" disabled={act.busy || !login.trim()}>
@@ -367,7 +377,8 @@ function People({ team, reload }: { team: Team; reload: () => void }) {
               </button>
             </form>
             <p className="mt-2 text-xs text-fg/80">
-              The invite is tied to that GitHub account itself, so it still works if they rename, and nobody else can use
+              Member: sees the team's pull requests. Instructor: also the teaching view. Student: only their own pull
+              requests. The invite is tied to that GitHub account itself, so it still works if they rename, and nobody else can use
               it. It expires after 14 days.
             </p>
             {toConfirm.length > 0 && (

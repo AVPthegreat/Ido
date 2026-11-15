@@ -76,6 +76,9 @@ class ProviderEvent:
     cancel_at_period_end: bool | None = None
     customer_id: str | None = None
     item_id: str | None = None
+    # an event that can legitimately arrive before the row it belongs to is linked
+    # (Stripe invoices carry no Ido metadata): retried for a while when unmatched
+    may_precede_link: bool = False
 
 
 class BillingProvider(Protocol):
@@ -304,10 +307,17 @@ class StripeProvider:
     def create_checkout(
         self, *, tenant_id: int, seats: int, start_at: datetime | None = None
     ) -> CheckoutResult:
-        # (start_at unused: an ending Stripe subscription is resumed, never re-bought)
+        form: dict[str, str] = {}
+        if start_at is not None:
+            # switching from an ending Razorpay plan: the first charge waits until the
+            # paid period ends (UNVERIFIED against the live API: docs/billing.md)
+            form["subscription_data[trial_end]"] = str(
+                int(start_at.replace(tzinfo=UTC).timestamp())
+            )
         data = self._call(
             "/checkout/sessions",
-            {
+            form
+            | {
                 "mode": "subscription",
                 "line_items[0][price]": self._price_id,
                 "line_items[0][quantity]": str(seats),
@@ -409,13 +419,22 @@ class StripeProvider:
             )
         if event_type in ("invoice.payment_failed", "invoice.paid"):
             sub = obj.get("subscription")
+            details = (obj.get("parent") or {}).get("subscription_details") or {}
+            if not isinstance(details, dict):
+                details = {}
             if not isinstance(sub, str):  # newer API versions nest it
-                details = (obj.get("parent") or {}).get("subscription_details") or {}
-                sub = details.get("subscription") if isinstance(details, dict) else None
+                sub = details.get("subscription")
+            hint = _tenant_hint(details.get("metadata")) or _tenant_hint(
+                (obj.get("subscription_details") or {}).get("metadata")
+                if isinstance(obj.get("subscription_details"), dict)
+                else None
+            )
             return ProviderEvent(
                 event_id=event_id,
                 event_type=event_type,
                 created_at=created,
+                tenant_hint=hint,
+                may_precede_link=True,
                 subscription_id=sub if isinstance(sub, str) else None,
                 status=SubscriptionStatus.past_due.value
                 if event_type == "invoice.payment_failed"

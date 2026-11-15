@@ -28,7 +28,14 @@ from sqlalchemy.orm import Session
 from ido.audit.service import audit
 from ido.core.config import get_settings
 from ido.db.models import Installation, Repository, utcnow_naive
-from ido.db.models_billing import Tenant, TenantInvite, TenantMember, TenantRole
+from ido.db.models_billing import (
+    TEACHING_ROLES,
+    TENANT_ROLES,
+    Tenant,
+    TenantInvite,
+    TenantMember,
+    TenantRole,
+)
 from ido.db.models_human import Role, User
 
 logger = logging.getLogger("ido.tenancy")
@@ -64,13 +71,46 @@ def membership(session: Session, tenant_id: int, user_id: int) -> TenantMember |
 
 def member_repositories(session: Session, user_id: int) -> set[str]:
     """Full names of every repository of every installation the user's tenants own."""
-    rows = session.scalars(
-        select(Repository.full_name)
+    full, student = repositories_by_access(session, user_id)
+    return full | student
+
+
+def repositories_by_access(session: Session, user_id: int) -> tuple[set[str], set[str]]:
+    """(repositories seen in full, repositories where only the user's OWN pull requests
+    are visible because their role in that team is `student`)."""
+    full: set[str] = set()
+    student: set[str] = set()
+    for name, role in session.execute(
+        select(Repository.full_name, TenantMember.role)
         .join(Tenant, Tenant.installation_id == Repository.installation_id)
         .join(TenantMember, TenantMember.tenant_id == Tenant.id)
         .where(TenantMember.user_id == user_id)
+    ).all():
+        (student if role == TenantRole.student.value else full).add(name)
+    return full, student - full
+
+
+def teaching_repositories(session: Session, user_id: int) -> set[str]:
+    """Repositories whose teaching (faculty) view the user may open: teams where they
+    are admin or instructor."""
+    return set(
+        session.scalars(
+            select(Repository.full_name)
+            .join(Tenant, Tenant.installation_id == Repository.installation_id)
+            .join(TenantMember, TenantMember.tenant_id == Tenant.id)
+            .where(
+                TenantMember.user_id == user_id,
+                TenantMember.role.in_(TEACHING_ROLES),
+            )
+        )
     )
-    return set(rows)
+
+
+def has_memberships(session: Session, user_id: int) -> bool:
+    return (
+        session.scalar(select(TenantMember.id).where(TenantMember.user_id == user_id).limit(1))
+        is not None
+    )
 
 
 def tenants_of(session: Session, user_id: int) -> list[tuple[Tenant, str]]:
@@ -313,8 +353,8 @@ def create_invite(
     login = login.strip().lstrip("@")
     if not valid_login(login):
         raise TenancyError(f"{login!r} is not a valid GitHub login.")
-    if role not in (TenantRole.admin.value, TenantRole.member.value):
-        raise TenancyError("Role must be 'admin' or 'member'.")
+    if role not in TENANT_ROLES:
+        raise TenancyError("Role must be admin, instructor, member or student.")
     if tenant.status != "active":
         raise TenancyError("This team's GitHub App was uninstalled.", status=409, code="CONFLICT")
     now = utcnow_naive()
@@ -486,8 +526,8 @@ def remove_member(session: Session, tenant: Tenant, user_id: int, *, actor: str)
 def set_member_role(
     session: Session, tenant: Tenant, user_id: int, role: str, *, actor: str
 ) -> None:
-    if role not in (TenantRole.admin.value, TenantRole.member.value):
-        raise TenancyError("Role must be 'admin' or 'member'.")
+    if role not in TENANT_ROLES:
+        raise TenancyError("Role must be admin, instructor, member or student.")
     member = membership(session, tenant.id, user_id)
     if member is None:
         raise TenancyError("Member not found.", status=404, code="NOT_FOUND")

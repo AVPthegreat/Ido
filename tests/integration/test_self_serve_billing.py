@@ -1333,3 +1333,131 @@ class TestRecheckFixes:
             )
             == 0
         )
+
+
+class TestFinalRecheck:
+    """The last four items of the final re-check of PR #24."""
+
+    def test_14_webhook_locks_the_team_row_before_the_subscription(self, env, monkeypatch) -> None:
+        c, session, _, _ = env
+        tenant, sub = TestWebhooks()._sub(c, session)
+        from ido.billing import service
+
+        order: list[str] = []
+        real = session.scalar
+
+        def spy(stmt, *a, **k):
+            if getattr(stmt, "_for_update_arg", None) is not None:
+                order.append(stmt.column_descriptions[0]["name"])
+            return real(stmt, *a, **k)
+
+        monkeypatch.setattr(session, "scalar", spy)
+        event = service.ProviderEvent(
+            event_id="e-lock",
+            event_type="subscription.charged",
+            created_at=utcnow_naive(),
+            subscription_id=sub.provider_subscription_id,
+            status="active",
+        )
+        assert service.apply_event(session, "razorpay", event, "sha-lock") == "applied"
+        assert order[:2] == ["Tenant", "Subscription"]
+
+    def test_15_resume_refused_without_a_known_period_end(self, env) -> None:
+        c, session, _, api = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
+        tenant = _tenant(session, 101)
+        session.add(
+            Subscription(
+                tenant_id=tenant.id,
+                provider="razorpay",
+                plan_code="team",
+                currency="INR",
+                status="active",
+                provider_subscription_id="sub_noend",
+                cancel_at_period_end=True,
+            )
+        )
+        session.commit()
+        calls = len(api.calls)
+        resp = c.post(f"/api/v1/teams/{tenant.id}/billing/resume", headers=_key(session, "alice"))
+        assert resp.status_code == 409 and resp.json()["error"]["code"] == "PERIOD_END_UNKNOWN"
+        assert len(api.calls) == calls  # nothing started, nothing charged
+
+    def test_16_switch_from_razorpay_to_stripe_waits_for_the_paid_period(self, env) -> None:
+        c, session, _, api = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
+        tenant = _tenant(session, 101)
+        end = (utcnow_naive() + timedelta(days=10)).replace(microsecond=0)
+        sub = Subscription(
+            tenant_id=tenant.id,
+            provider="razorpay",
+            plan_code="team",
+            currency="INR",
+            status="active",
+            provider_subscription_id="sub_ending",
+            cancel_at_period_end=True,
+            current_period_end=end,
+        )
+        session.add(sub)
+        session.commit()
+        h = _key(session, "alice")
+        path = f"/api/v1/teams/{tenant.id}/billing/checkout"
+        resp = c.post(path, json={"currency": "USD", "seats": 1}, headers=h)
+        assert resp.status_code == 200, resp.text
+        from urllib.parse import parse_qs
+
+        form = parse_qs(api.calls[-1][2])
+        assert form["subscription_data[trial_end]"] == [
+            str(int(end.replace(tzinfo=UTC).timestamp()))
+        ]
+        # under two days left: refused instead of an overlapping charge
+        session.query(Subscription).filter(Subscription.provider == "stripe").delete()
+        sub = session.get(Subscription, sub.id)
+        sub.current_period_end = utcnow_naive() + timedelta(hours=20)
+        session.commit()
+        assert c.post(path, json={"currency": "USD", "seats": 1}, headers=h).status_code == 409
+
+    def test_17_students_see_only_their_own_prs_and_teaching_needs_admin(self, env) -> None:
+        c, session, gh, _ = env
+        _install(c, 101, "college", ("alice", 1001), [(11, "college/lab")])
+        tenant = _tenant(session, 101)
+        h = _key(session, "alice")
+        c.post(
+            f"/api/v1/teams/{tenant.id}/invites",
+            json={"login": "bob", "role": "student"},
+            headers=h,
+        )
+        c.post(f"/api/v1/teams/{tenant.id}/invites", json={"login": "carol"}, headers=h)
+        _sign_in_as(c, gh, "bob", 2002)
+        _sign_in_as(c, gh, "carol", 3003)
+        mine = _pr(session, "college/lab", 1)
+        theirs = _pr(session, "college/lab", 2)
+        mine.author_github_id, theirs.author_github_id = 2002, 3003
+        session.commit()
+        hb, hc = _key(session, "bob"), _key(session, "carol")
+        listed = c.get("/api/v1/pull-requests", headers=hb).json()["data"]
+        assert [p["id"] for p in listed] == [mine.id]
+        assert c.get(f"/api/v1/pull-requests/{theirs.id}", headers=hb).status_code == 404
+        assert c.get(f"/api/v1/pull-requests/{mine.id}", headers=hb).status_code == 200
+        assert c.get("/api/v1/stats/spend", headers=hb).json()["byRepository"] == []
+        assert c.get("/api/v1/teaching/overview", headers=hc).status_code == 403  # member
+        assert c.get("/api/v1/teaching/overview/export", headers=hc).status_code == 403
+        assert c.get("/api/v1/teaching/overview", headers=hb).json()["scope"] == "self"
+        assert c.get("/api/v1/teaching/overview", headers=h).status_code == 200  # admin
+        assert len(c.get("/api/v1/pull-requests", headers=hc).json()["data"]) == 2
+
+    def test_18_stripe_invoice_before_the_link_is_retried_not_lost(self, env) -> None:
+        c, session, _, _ = env
+        _install(c, 101, "acme", ("alice", 1001), [(11, "acme/api")])
+        now = int(time.time())
+        invoice = {
+            "id": "evt_inv1",
+            "type": "invoice.paid",
+            "created": now,
+            "data": {"object": {"id": "in_1", "subscription": "sub_not_yet"}},
+        }
+        resp = _stripe(c, invoice)
+        assert resp.status_code == 409
+        assert session.scalar(select(func.count(BillingEvent.id))) == 0
+        old = dict(invoice, id="evt_inv2", created=now - 2 * 3600)
+        assert _stripe(c, old).json() == {"status": "ignored"}  # after the window: acked

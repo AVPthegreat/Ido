@@ -26,6 +26,7 @@ import type {
   Job,
   Team,
   TeamList,
+  TeamRole,
   TeachingOverview,
 } from "./types";
 
@@ -265,7 +266,7 @@ export const api = {
   realSummary,
   teams: () => request<TeamList>("/teams"),
   team: (id: number) => request<Team>(`/teams/${id}`),
-  invite: (teamId: number, login: string, role: "admin" | "member") =>
+  invite: (teamId: number, login: string, role: TeamRole) =>
     request<{ id: number }>(`/teams/${teamId}/invites`, { method: "POST", body: { login, role } }),
   revokeInvite: (teamId: number, inviteId: number) =>
     request<{ ok: boolean }>(`/teams/${teamId}/invites/${inviteId}/revoke`, { method: "POST" }),

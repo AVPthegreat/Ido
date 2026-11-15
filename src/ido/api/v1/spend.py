@@ -52,7 +52,10 @@ def _r(x: float | None) -> float:
 def _visible_repos(session: Session, principal: Principal) -> dict[int, str]:
     q = select(Repository.id, Repository.full_name)
     if principal.allowed_repositories is not None:
-        q = q.where(Repository.full_name.in_(principal.allowed_repositories))
+        # a `student` sees no class-wide totals for the repositories where they see only
+        # their own pull requests (spend and acceptance would reveal classmates' work)
+        visible = principal.allowed_repositories - principal.own_only_repositories
+        q = q.where(Repository.full_name.in_(visible))
     return {rid: name for rid, name in session.execute(q).all()}
 
 

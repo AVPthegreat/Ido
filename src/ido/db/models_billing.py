@@ -32,8 +32,14 @@ def _now() -> datetime:
 
 
 class TenantRole(enum.StrEnum):
-    admin = "admin"  # invite/remove people, choose the plan, pay
-    member = "member"  # sees and resolves findings of the team's repositories
+    admin = "admin"  # invite/remove people, choose the plan, pay; teaching view
+    instructor = "instructor"  # teaching (faculty) view of the team; sees and resolves
+    member = "member"  # sees and resolves findings of the team's repositories; no teaching view
+    student = "student"  # sees only their OWN pull requests (by GitHub numeric id)
+
+
+TENANT_ROLES = tuple(r.value for r in TenantRole)
+TEACHING_ROLES = (TenantRole.admin.value, TenantRole.instructor.value)
 
 
 class SubscriptionStatus(enum.StrEnum):

@@ -69,6 +69,10 @@ class Principal:
     scopes: frozenset[str]
     allowed_repositories: frozenset[str] | None  # None = all repositories
     key_prefix: str
+    # Self-serve `student` role: in these repositories only pull requests whose author
+    # has this GitHub numeric id are visible (ido.tenancy).
+    own_only_repositories: frozenset[str] = frozenset()
+    github_id: int | None = None
 
     @property
     def actor(self) -> str:
@@ -76,6 +80,13 @@ class Principal:
 
     def can_see(self, repo_full_name: str) -> bool:
         return self.allowed_repositories is None or repo_full_name in self.allowed_repositories
+
+    def can_see_pr(self, repo_full_name: str, author_github_id: int | None) -> bool:
+        if not self.can_see(repo_full_name):
+            return False
+        if repo_full_name in self.own_only_repositories:
+            return self.github_id is not None and author_github_id == self.github_id
+        return True
 
 
 # --- administration (CLI + tests) ---------------------------------------------
@@ -197,12 +208,16 @@ def authenticate(request: Request, session: Session = Depends(get_session)) -> P
 
     scopes = frozenset(key.scopes or []) & ROLE_SCOPES.get(user.role, frozenset())
     allowed: frozenset[str] | None = None
+    own_only: frozenset[str] = frozenset()
     if user.allowed_repositories is not None:
         # Self-serve team members (empty stored list) see exactly their teams'
         # repositories, computed now, so removal from a team applies at once.
-        from ido.tenancy.service import member_repositories
+        from ido.tenancy.service import repositories_by_access
 
-        allowed = frozenset(user.allowed_repositories) | member_repositories(session, user.id)
+        full, student = repositories_by_access(session, user.id)
+        stored = frozenset(user.allowed_repositories)
+        allowed = stored | full | student
+        own_only = frozenset(student - stored)
     principal = Principal(
         user_id=user.id,
         login=user.github_username,
@@ -210,6 +225,8 @@ def authenticate(request: Request, session: Session = Depends(get_session)) -> P
         scopes=scopes,
         allowed_repositories=allowed,
         key_prefix=key.prefix,
+        own_only_repositories=own_only,
+        github_id=user.github_id,
     )
     request.state.principal = principal
     return principal
