@@ -1,0 +1,1 @@
+LICENSE fetched from https://github.com/rubyzip/rubyzip (default branch): the top level at df8dfbcff31aaf1bcd97094b02fa352cf04396df has no licence file.

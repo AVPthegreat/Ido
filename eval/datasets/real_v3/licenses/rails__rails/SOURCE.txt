@@ -1,0 +1,1 @@
+LICENSE fetched from https://github.com/rails/rails (default branch): the top level at 55b551496d68c30eed79c49cea58c30ae7a385d2 has no licence file.

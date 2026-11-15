@@ -61,3 +61,6 @@ eval/reports/*.png
 *.sqlite3
 .ido/
 .venv-pragent/
+
+# real_v3 labelling page: generated on demand (scripts/real_v3_label_kit.py make)
+eval/datasets/real_v3/label_kit/index.html

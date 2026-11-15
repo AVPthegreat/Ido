@@ -1,0 +1,1 @@
+LICENSE fetched from https://github.com/jnunemaker/httparty (default branch): the top level at a936eaab931f352f1f452e925db643385049f253 has no licence file.
