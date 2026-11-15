@@ -415,4 +415,43 @@ describe("usage and spend", () => {
     expect(await screen.findByText("DB down")).toBeTruthy();
     expect(screen.getByText("req_77")).toBeTruthy();
   });
+
+  it("does not call a window empty when only unattributed spend exists", async () => {
+    signedIn((url) => {
+      if (url.pathname === "/api/v1/stats/spend")
+        return {
+          body: {
+            ...SPEND,
+            daily: SPEND.daily.map((d) => ({ ...d, costUsd: 0, calls: 0, reviews: 0 })),
+            byRepository: [],
+            byRoleModel: [],
+            unattributedUsd: 0.25,
+          },
+        };
+      return undefined;
+    });
+    window.location.hash = "#/usage";
+    render(<App />);
+    expect(await screen.findByText(/\$0\.2500 in this window is not tied to a repository/)).toBeTruthy();
+    expect(screen.queryByText(/No model spend/)).toBeNull();
+  });
+
+  it("marks the old numbers as updating while another window loads", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    setToken("ido_abcdefghij_secretsecretsecret");
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/me") return new Response(JSON.stringify(ME), { status: 200 });
+      if (url.searchParams.get("days") === "90") await gate;
+      return new Response(JSON.stringify({ ...SPEND, days: Number(url.searchParams.get("days")) }), { status: 200 });
+    });
+    window.location.hash = "#/usage";
+    render(<App />);
+    expect(await screen.findByText("acme/api")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "90 days" }));
+    expect(await screen.findByText("Updating to the last 90 days…")).toBeTruthy();
+    release?.();
+    await waitFor(() => expect(screen.queryByText("Updating to the last 90 days…")).toBeNull());
+  });
 });

@@ -178,3 +178,40 @@ class TestSpend:
         assert len(body["daily"]) == 30 and all(d["costUsd"] == 0 for d in body["daily"])
         assert c.get("/api/v1/stats/spend?days=0", headers=_h(token)).status_code in (400, 422)
         assert c.get("/api/v1/stats/spend?days=91", headers=_h(token)).status_code in (400, 422)
+
+    def test_money_lands_on_the_day_of_each_call(self, env) -> None:
+        """A review that spans midnight UTC is split across both days, counted once."""
+        c, s = env
+        _, pr = _repo(s, "org/gamma", 103)
+        today = utcnow_naive().replace(hour=0, minute=0, second=0, microsecond=0)
+        job = ReviewJob(pull_request_id=pr.id, trigger="webhook", commit_sha="a" * 40)
+        s.add(job)
+        s.flush()
+        for at, cost in (
+            (today - timedelta(seconds=2), 0.01),
+            (today + timedelta(seconds=2), 0.03),
+        ):
+            s.add(
+                LlmSpend(
+                    created_at=at, review_job_id=job.id, role="reviewer", model="m", cost_usd=cost
+                )
+            )
+        s.commit()
+        body = c.get("/api/v1/stats/spend?days=7", headers=_h(_key(s, "root", "REPO_ADMIN"))).json()
+
+        assert body["daily"][-2]["costUsd"] == pytest.approx(0.01)
+        assert body["daily"][-1]["costUsd"] == pytest.approx(0.03)
+        assert [d["reviews"] for d in body["daily"][-2:]] == [1, 0]
+        assert body["reviews"]["count"] == 1
+        assert body["today"]["spent"] == pytest.approx(0.03)
+        assert body["unattributedUsd"] == 0
+
+    def test_role_table_includes_fixes_and_sums_to_the_total(self, env) -> None:
+        c, s = env
+        _seed(s)
+        body = c.get("/api/v1/stats/spend?days=7", headers=_h(_key(s, "root", "REPO_ADMIN"))).json()
+        roles = {r["role"]: r for r in body["byRoleModel"]}
+        assert roles["fix"]["costUsd"] == pytest.approx(0.03)
+        assert sum(r["costUsd"] for r in body["byRoleModel"]) == pytest.approx(
+            sum(r["costUsd"] for r in body["byRepository"])
+        )

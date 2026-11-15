@@ -187,6 +187,8 @@ export function Usage() {
   const spend = useAsync(() => api.spend(days), [days]);
   const s = spend.data;
   const windowSpend = s ? s.daily.reduce((a, d) => a + d.costUsd, 0) : 0;
+  // unattributed spend (CLI runs, deleted jobs) is still spend: never call that window empty
+  const anySpend = s ? windowSpend > 0 || (s.unattributedUsd ?? 0) > 0 || s.byRepository.length > 0 : false;
 
   return (
     <>
@@ -215,7 +217,12 @@ export function Usage() {
       ) : !s ? (
         <Loading label="Loading usage" />
       ) : (
-        <>
+        <div aria-busy={spend.loading} className={`transition-opacity ${spend.loading ? "opacity-60" : ""}`}>
+          {spend.loading && (
+            <p role="status" className="mb-3 text-sm text-fg/80">
+              Updating to the last {days} days…
+            </p>
+          )}
           <dl className="rise grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <CapMeter label="Today (UTC)" w={s.today} />
             <CapMeter label="This month" w={s.month} />
@@ -244,7 +251,7 @@ export function Usage() {
             </div>
           )}
 
-          {windowSpend === 0 && s.byRepository.length === 0 ? (
+          {!anySpend ? (
             <Empty title={`No model spend in the last ${s.days} days`} icon={Wallet}>
               Every AI review writes its cost here as it runs. Open or update a pull request on a repository where Ido
               is installed, and its cost appears within a minute. If Ido runs with static analysis only, there is
@@ -267,7 +274,7 @@ export function Usage() {
             Window from {s.windowStartUtc} (UTC). Each model call's cost is computed when it returns, from
             LiteLLM's price list or the price override set on the server.
           </p>
-        </>
+        </div>
       )}
     </>
   );

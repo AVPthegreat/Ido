@@ -8,7 +8,9 @@ are we to the caps.
 Attribution: a review's calls carry its `review_job_id` (job -> PR ->
 repository); a one-click fix's calls carry the fix's external key (fix ->
 finding -> review -> PR -> repository). Calls that match neither (a deleted
-job, a manual `review-local` run) are "unattributed".
+job, a manual `review-local` run) are "unattributed". Money is counted on the
+UTC day of each call (a review that spans midnight is split across both days);
+a review is counted once, on the day of its first call.
 
 Tenant isolation: a key limited to some repositories sees only those
 repositories' spend. The organisation-wide totals, the remaining room under
@@ -18,9 +20,8 @@ tenants' usage, so they are null for such a key.
 
 from __future__ import annotations
 
-import uuid
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from statistics import median
 from typing import Any
 
@@ -55,51 +56,42 @@ def _visible_repos(session: Session, principal: Principal) -> dict[int, str]:
     return {rid: name for rid, name in session.execute(q).all()}
 
 
-def _review_jobs(
-    session: Session, since: datetime, repo_ids: list[int]
-) -> list[tuple[uuid.UUID | None, int, int, int, float, datetime]]:
-    """(job_id, repository_id, calls, tokens, cost, first_call_at) per review job."""
-    if not repo_ids:
-        return []
-    rows = session.execute(
-        select(
-            LlmSpend.review_job_id,
-            PullRequest.repository_id,
-            func.count(LlmSpend.id),
-            func.coalesce(func.sum(LlmSpend.prompt_tokens + LlmSpend.completion_tokens), 0),
-            func.coalesce(func.sum(LlmSpend.cost_usd), 0.0),
-            func.min(LlmSpend.created_at),
-        )
-        .join(ReviewJob, ReviewJob.id == LlmSpend.review_job_id)
-        .join(PullRequest, PullRequest.id == ReviewJob.pull_request_id)
-        .where(LlmSpend.created_at >= since, PullRequest.repository_id.in_(repo_ids))
-        .group_by(LlmSpend.review_job_id, PullRequest.repository_id)
-    ).all()
-    return [(j, int(r), int(c), int(t), float(u), first) for j, r, c, t, u, first in rows]
+_TOKENS = LlmSpend.prompt_tokens + LlmSpend.completion_tokens
 
 
-def _fix_spend(
-    session: Session, since: datetime, repo_ids: list[int]
-) -> list[tuple[int, int, int, float, datetime]]:
-    """(repository_id, calls, tokens, cost, first_call_at) per fix request."""
-    if not repo_ids:
-        return []
-    rows = session.execute(
-        select(
-            PullRequest.repository_id,
-            func.count(LlmSpend.id),
-            func.coalesce(func.sum(LlmSpend.prompt_tokens + LlmSpend.completion_tokens), 0),
-            func.coalesce(func.sum(LlmSpend.cost_usd), 0.0),
-            func.min(LlmSpend.created_at),
+def _day(value: object) -> str:
+    """func.date() is a str on SQLite and a date on Postgres: one ISO form."""
+    return str(value)[:10]
+
+
+def _attributed(kind: str, *cols: Any) -> Any:
+    """select(cols) over the calls of one kind ("review" or "fix"), joined to
+    the PR so `PullRequest.repository_id` is available for filtering."""
+    q = select(*cols)
+    if kind == "review":
+        return q.join(ReviewJob, ReviewJob.id == LlmSpend.review_job_id).join(
+            PullRequest, PullRequest.id == ReviewJob.pull_request_id
         )
-        .join(FixRequest, FixRequest.external_key == LlmSpend.fix_request_id)
+    return (
+        q.join(FixRequest, FixRequest.external_key == LlmSpend.fix_request_id)
         .join(Finding, Finding.id == FixRequest.finding_id)
         .join(Review, Review.id == Finding.review_id)
         .join(PullRequest, PullRequest.id == Review.pull_request_id)
-        .where(LlmSpend.created_at >= since, PullRequest.repository_id.in_(repo_ids))
-        .group_by(LlmSpend.fix_request_id, PullRequest.repository_id)
-    ).all()
-    return [(int(r), int(c), int(t), float(u), first) for r, c, t, u, first in rows]
+    )
+
+
+def _sum_since(session: Session, since: datetime, repo_ids: list[int]) -> float:
+    total = 0.0
+    for kind in ("review", "fix"):
+        total += float(
+            session.scalar(
+                _attributed(kind, func.coalesce(func.sum(LlmSpend.cost_usd), 0.0)).where(
+                    LlmSpend.created_at >= since, PullRequest.repository_id.in_(repo_ids)
+                )
+            )
+            or 0.0
+        )
+    return total
 
 
 def spend_overview(session: Session, principal: Principal, *, days: int = 30) -> dict:
@@ -109,19 +101,15 @@ def spend_overview(session: Session, principal: Principal, *, days: int = 30) ->
     today = day_start(now)
     window_start = today - timedelta(days=days - 1)
     month = month_start(now)
-    since = min(window_start, month)  # month totals need the whole month too
 
     repos = _visible_repos(session, principal)
     repo_ids = list(repos)
     scoped = principal.allowed_repositories is not None
+    in_window = (LlmSpend.created_at >= window_start, PullRequest.repository_id.in_(repo_ids))
 
-    jobs = _review_jobs(session, since, repo_ids)
-    fixes = _fix_spend(session, since, repo_ids)
-
-    # daily series over the window, zero-filled so a chart has no gaps
-    day_keys = [(window_start + timedelta(days=i)).date() for i in range(days)]
-    daily: dict[date, dict] = {
-        d: {"date": d.isoformat(), "cost_usd": 0.0, "calls": 0, "reviews": 0} for d in day_keys
+    day_keys = [(window_start + timedelta(days=i)).date().isoformat() for i in range(days)]
+    daily: dict[str, dict] = {
+        d: {"date": d, "cost_usd": 0.0, "calls": 0, "reviews": 0} for d in day_keys
     }
     per_repo: dict[int, dict] = defaultdict(
         lambda: {
@@ -133,45 +121,81 @@ def spend_overview(session: Session, principal: Principal, *, days: int = 30) ->
             "review_usd": 0.0,
         }
     )
+    roles: dict[tuple[str, str], dict] = {}
     review_costs: list[float] = []
-    mine_today = mine_month = 0.0
 
-    for _job, repo_id, calls, tokens, cost, first in jobs:
-        if first >= today:
-            mine_today += cost
-        if first >= month:
-            mine_month += cost
-        if first < window_start:
-            continue
-        bucket = daily.get(first.date())
-        if bucket is not None:
-            bucket["cost_usd"] += cost
-            bucket["calls"] += calls
-            bucket["reviews"] += 1
-        row = per_repo[repo_id]
-        row["reviews"] += 1
-        row["calls"] += calls
-        row["tokens"] += tokens
-        row["cost_usd"] += cost
-        row["review_usd"] += cost
-        review_costs.append(cost)
+    if repo_ids:
+        # money and calls per repository and UTC day of each call
+        for kind in ("review", "fix"):
+            day_col = func.date(LlmSpend.created_at)
+            for repo_id, day, calls, tokens, cost in session.execute(
+                _attributed(
+                    kind,
+                    PullRequest.repository_id,
+                    day_col,
+                    func.count(LlmSpend.id),
+                    func.coalesce(func.sum(_TOKENS), 0),
+                    func.coalesce(func.sum(LlmSpend.cost_usd), 0.0),
+                )
+                .where(*in_window)
+                .group_by(PullRequest.repository_id, day_col)
+            ).all():
+                bucket = daily.get(_day(day))
+                if bucket is not None:
+                    bucket["cost_usd"] += float(cost)
+                    bucket["calls"] += int(calls)
+                row = per_repo[int(repo_id)]
+                row["calls"] += int(calls)
+                row["tokens"] += int(tokens)
+                row["cost_usd"] += float(cost)
+                if kind == "review":
+                    row["review_usd"] += float(cost)
 
-    for repo_id, calls, tokens, cost, first in fixes:
-        if first >= today:
-            mine_today += cost
-        if first >= month:
-            mine_month += cost
-        if first < window_start:
-            continue
-        bucket = daily.get(first.date())
-        if bucket is not None:
-            bucket["cost_usd"] += cost
-            bucket["calls"] += calls
-        row = per_repo[repo_id]
-        row["fixes"] += 1
-        row["calls"] += calls
-        row["tokens"] += tokens
-        row["cost_usd"] += cost
+            # per role and model (fixes included, so the table sums to the total)
+            for role, model, calls, tokens, cost in session.execute(
+                _attributed(
+                    kind,
+                    LlmSpend.role,
+                    LlmSpend.model,
+                    func.count(LlmSpend.id),
+                    func.coalesce(func.sum(_TOKENS), 0),
+                    func.coalesce(func.sum(LlmSpend.cost_usd), 0.0),
+                )
+                .where(*in_window)
+                .group_by(LlmSpend.role, LlmSpend.model)
+            ).all():
+                r = roles.setdefault(
+                    (role, model),
+                    {"role": role, "model": model, "calls": 0, "tokens": 0, "cost_usd": 0.0},
+                )
+                r["calls"] += int(calls)
+                r["tokens"] += int(tokens)
+                r["cost_usd"] += float(cost)
+
+        # reviews: one per job, on the day of its first call in the window
+        for _job, repo_id, cost, first in session.execute(
+            _attributed(
+                "review",
+                LlmSpend.review_job_id,
+                PullRequest.repository_id,
+                func.coalesce(func.sum(LlmSpend.cost_usd), 0.0),
+                func.min(LlmSpend.created_at),
+            )
+            .where(*in_window)
+            .group_by(LlmSpend.review_job_id, PullRequest.repository_id)
+        ).all():
+            per_repo[int(repo_id)]["reviews"] += 1
+            review_costs.append(float(cost))
+            bucket = daily.get(first.date().isoformat())
+            if bucket is not None:
+                bucket["reviews"] += 1
+
+        for repo_id, _fix in session.execute(
+            _attributed("fix", PullRequest.repository_id, LlmSpend.fix_request_id)
+            .where(*in_window)
+            .group_by(PullRequest.repository_id, LlmSpend.fix_request_id)
+        ).all():
+            per_repo[int(repo_id)]["fixes"] += 1
 
     by_repository = sorted(
         (
@@ -191,30 +215,8 @@ def spend_overview(session: Session, principal: Principal, *, days: int = 30) ->
         ),
         key=lambda r: (-r["cost_usd"], r["full_name"]),
     )
-
-    # by role and model, inside the window, for the visible repositories only
-    role_rows: list[Any] = []
-    if repo_ids:
-        role_rows = list(
-            session.execute(
-                select(
-                    LlmSpend.role,
-                    LlmSpend.model,
-                    func.count(LlmSpend.id),
-                    func.coalesce(func.sum(LlmSpend.prompt_tokens + LlmSpend.completion_tokens), 0),
-                    func.coalesce(func.sum(LlmSpend.cost_usd), 0.0),
-                )
-                .join(ReviewJob, ReviewJob.id == LlmSpend.review_job_id)
-                .join(PullRequest, PullRequest.id == ReviewJob.pull_request_id)
-                .where(LlmSpend.created_at >= window_start, PullRequest.repository_id.in_(repo_ids))
-                .group_by(LlmSpend.role, LlmSpend.model)
-            ).all()
-        )
     by_role_model = sorted(
-        (
-            {"role": r, "model": m, "calls": int(c), "tokens": int(t), "cost_usd": _r(u)}
-            for r, m, c, t, u in role_rows
-        ),
+        ({**r, "cost_usd": _r(r["cost_usd"])} for r in roles.values()),
         key=lambda x: -x["cost_usd"],
     )
 
@@ -228,6 +230,8 @@ def spend_overview(session: Session, principal: Principal, *, days: int = 30) ->
     }
 
     if scoped:
+        mine_today = _sum_since(session, today, repo_ids) if repo_ids else 0.0
+        mine_month = _sum_since(session, month, repo_ids) if repo_ids else 0.0
         today_block = {"spent": _r(mine_today), "cap": None, "remaining": None}
         month_block = {"spent": _r(mine_month), "cap": None, "remaining": None}
         unattributed = None
@@ -245,7 +249,7 @@ def spend_overview(session: Session, principal: Principal, *, days: int = 30) ->
             "remaining": _r(max(0.0, s.max_usd_per_month - org_month)),
         }
         window_total = spend_since(session, window_start)
-        attributed = sum(r["cost_usd"] for r in by_repository)
+        attributed = sum(row["cost_usd"] for row in per_repo.values())
         unattributed = _r(max(0.0, window_total - attributed))
 
     return {
@@ -262,7 +266,7 @@ def spend_overview(session: Session, principal: Principal, *, days: int = 30) ->
             "per_installation_day_usd": s.max_usd_per_installation_day,
         },
         "reviews": reviews,
-        "daily": [{**v, "cost_usd": _r(v["cost_usd"])} for v in (daily[d] for d in day_keys)],
+        "daily": [{**daily[d], "cost_usd": _r(daily[d]["cost_usd"])} for d in day_keys],
         "by_repository": by_repository,
         "by_role_model": by_role_model,
         "unattributed_usd": unattributed,
