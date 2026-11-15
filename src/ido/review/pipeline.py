@@ -274,6 +274,31 @@ def _run_single(
     )
     session.commit()
 
+    # -- incremental re-review / per-PR limits (review/incremental.py) -------
+    from ido.review.incremental import merge_still_open, plan_review, remap_earlier, skip_review
+
+    plan = plan_review(
+        session,
+        job=job,
+        pull_request=pull_request,
+        repository=repository,
+        github=github,
+        cfg=cfg,
+        pr_data=pr_data,
+        files_data=files_data,
+    )
+    if plan.mode == "skip":
+        return skip_review(
+            session,
+            job=job,
+            pull_request=pull_request,
+            repository=repository,
+            github=github,
+            plan=plan,
+            post=post,
+        )
+    files_data = plan.files_data
+
     # -- injection scan + neutralize (PR prose only; diffs stay intact) -----
     scan = scan_injection(title + "\n" + description)
     if scan.detected:
@@ -330,6 +355,7 @@ def _run_single(
             "token_estimate": ctx.token_estimate,
             "surrounding_lines": surrounding_lines,
             "repo_config_issues": cfg.issues,
+            "scope": plan.meta(reviewed_sha=head_sha),
             **({"mcp": mcp_info} if mcp_info is not None else {}),
         },
     )
@@ -439,6 +465,7 @@ def _run_single(
             head_sha=head_sha,
             job_id=job.id,
             findings=list(gate.postable) + list(fusion.static),
+            remap=remap_earlier(plan),
         )
     post_order = fusion.attach(gate, max_inline=max_inline)
     severity_filtered = [g for g in gate.postable if not cfg.severity_allowed(g.draft.severity)]
@@ -480,6 +507,13 @@ def _run_single(
             "reviewer": {"prompt_version": agent.prompt_version, "usage": agent.usage.cost_dict()},
             "routing": {"reviewer": router.model_of("reviewer")},
             "budget": budget.summary() if budget is not None else None,
+            "incremental": {
+                **plan.meta(
+                    reviewed_sha=head_sha, cost_usd=budget.run_usd if budget is not None else 0.0
+                ),
+                # files cut by the review budget were not read: not a full baseline
+                "truncated": ctx.truncated,
+            },
             "degraded": "static_only" if degraded_note else None,
         },
         status=ReviewStatus.draft.value,
@@ -565,7 +599,8 @@ def _run_single(
             model_id=agent.usage.model,
             degraded_note=degraded_note,
             static_line=static_report.summary_line(),
-            still_open=still_open_lines(repeats),
+            still_open=merge_still_open(still_open_lines(repeats), plan.carried),
+            scope_note=plan.note,
         )
 
     if not post:

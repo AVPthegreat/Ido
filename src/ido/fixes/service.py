@@ -127,7 +127,15 @@ def handle_fix_command(
 ) -> dict:
     """Dispatch one parsed /ido command. Returns a status dict for the API."""
     if command.name == "review":
-        job = ReviewJob(pull_request_id=pr.id, trigger="manual", commit_sha=pr.head_sha)
+        # Only the PR author or a repository writer can force a full review
+        # past the per-PR re-review limits; anyone else gets a normal
+        # (incremental, limited, debounced) review.
+        forced = _is_authorized(github, repository.full_name, commenter, pr)
+        job = ReviewJob(
+            pull_request_id=pr.id,
+            trigger="manual" if forced else "comment",
+            commit_sha=pr.head_sha,
+        )
         session.add(job)
         session.flush()
         audit(
@@ -137,7 +145,7 @@ def handle_fix_command(
             entity_type="pull_request",
             entity_id=pr.id,
             job_id=job.id,
-            payload={},
+            payload={"forced": forced},
         )
         session.commit()
         enqueue_review_job(str(job.id))
