@@ -1,0 +1,1 @@
+LICENSE fetched from https://github.com/rack/rack (default branch): the top level at 528a5e23bf2b517c6fd1af510e272ee83a2b12d9 has no licence file.

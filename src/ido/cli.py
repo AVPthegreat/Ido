@@ -61,7 +61,7 @@ def main() -> None:
         "--config",
         default="static,single,multi",
         help="Comma list of: static (Semgrep/CodeQL only), signals (built-in regexes), "
-        "single, multi, multi-mcp, pragent",
+        "single, multi, multi-mcp, pragent, first-file, smallest-file (trivial baselines)",
     )
     eval_run.add_argument(
         "--split", choices=["all", "tuning", "heldout"], default="all", help="Dataset split"
@@ -82,6 +82,13 @@ def main() -> None:
         type=float,
         default=10.0,
         help="(run, --llm real) stop the benchmark once recorded spend passes this (default $10)",
+    )
+    eval_run.add_argument(
+        "--repeats",
+        type=int,
+        default=1,
+        help="(run) review every case N times per LLM configuration; reports the mean and "
+        "95%% CI across runs (run-to-run noise). --max-usd counts every repeat",
     )
     eval_run.add_argument("--results-dir", default=None, help="Where reports are written")
     eval_run.add_argument(
@@ -210,6 +217,7 @@ def main() -> None:
                 results_dir=args.results_dir or "eval/results/bench",
                 pragent_python=args.pragent_python,
                 max_usd=args.max_usd,
+                repeats=args.repeats,
             )
         except (ConfigurationError, RuntimeError, ValueError) as exc:
             raise SystemExit(
@@ -225,6 +233,10 @@ def main() -> None:
                 f"FPR={o['fpr_clean_prs']} grounding={o['line_grounding']} "
                 f"p50={o['latency_ms_p50']}ms usd/review={o['cost_usd_per_review']}{tag}"
             )
+            stats = c.get("repeat_stats")
+            if stats:
+                f1 = stats["overall"]["f1"]
+                print(f"{'':10s} {stats['runs']} runs: F1 mean={f1['mean']} 95% CI={f1['ci95']}")
         for kind, path in outcome["paths"].items():
             print(f"{kind:9s} {path}")
 

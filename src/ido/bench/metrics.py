@@ -305,3 +305,63 @@ def cost_by_stage(results: list[CaseResult]) -> dict:
         row["cost_usd"] = round(row["cost_usd"], 5)
         row["share"] = _ratio(row["cost_usd"], total)
     return dict(sorted(out.items()))
+
+
+# ---------------------------------------------------------------- repeat runs
+#
+# One LLM run of a configuration is one sample: real_v2 showed a 0.04 F1 move
+# between two runs of the same configuration, as large as most differences
+# between configurations. `ido eval run --repeats N` runs every case N times
+# and reports, per metric, the mean of the N run-level values and a 95%
+# confidence interval for that mean (Student t with N-1 degrees of freedom:
+# mean +- t * sd / sqrt(N)). It covers run-to-run (model) noise only; the
+# per-case bootstrap covers case sampling. With N = 1 there is no interval.
+
+REPEAT_METRICS = (
+    "precision",
+    "recall",
+    "f1",
+    "fpr_clean_prs",
+    "false_discovery",
+    "line_grounding",
+    "cost_usd_per_review",
+    "latency_ms_p50",
+)
+
+# two-sided 97.5% Student t quantiles, df 1..30 (beyond: the normal 1.96)
+_T975 = (
+    12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
+    2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
+    2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042,
+)  # fmt: skip
+
+
+def t975(df: int) -> float:
+    if df < 1:
+        raise ValueError("a confidence interval needs at least 2 runs")
+    return _T975[df - 1] if df <= len(_T975) else 1.96
+
+
+def mean_ci(values: list[float | None]) -> dict:
+    """Mean, sample sd and 95% CI of run-level values (None values skipped)."""
+    xs = [float(v) for v in values if v is not None]
+    n = len(xs)
+    if not n:
+        return {"n": 0, "mean": None, "sd": None, "ci95": None, "values": []}
+    mean = sum(xs) / n
+    if n == 1:
+        return {"n": 1, "mean": round(mean, 5), "sd": None, "ci95": None, "values": xs}
+    sd = math.sqrt(sum((x - mean) ** 2 for x in xs) / (n - 1))
+    half = t975(n - 1) * sd / math.sqrt(n)
+    return {
+        "n": n,
+        "mean": round(mean, 5),
+        "sd": round(sd, 5),
+        "ci95": [round(mean - half, 5), round(mean + half, 5)],
+        "values": [round(x, 5) for x in xs],
+    }
+
+
+def repeat_summary(runs: list[dict], metrics: tuple[str, ...] = REPEAT_METRICS) -> dict:
+    """`runs` = one `aggregate()` dict per repeat; mean and 95% CI per metric."""
+    return {m: mean_ci([r.get(m) for r in runs]) for m in metrics}

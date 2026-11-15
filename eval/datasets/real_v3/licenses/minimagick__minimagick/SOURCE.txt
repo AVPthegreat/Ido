@@ -1,0 +1,1 @@
+LICENSE fetched from https://github.com/minimagick/minimagick (default branch): the top level at 152d33ac824ecce993134735d1aefc092567d661 has no licence file.

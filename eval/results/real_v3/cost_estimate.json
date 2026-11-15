@@ -1,0 +1,58 @@
+{
+ "method": [
+  "",
+  "No model is called. The offline fake provider runs the REAL pipeline on every case of",
+  "real_v2 and real_v3 and records the size of every prompt it builds (characters / 4,",
+  "the same estimate for both datasets). The ratio real_v3 / real_v2 of input tokens per",
+  "review, applied to the input part of each configuration's MEASURED real_v2 cost per",
+  "review (docs/report/real_world_v2.md, improvements.md), gives real_v3's input cost;",
+  "output is scaled by the ratio of changed lines, capped at 3x (larger PRs give more"
+ ],
+ "prompt_tokens_per_review_fake_estimate": {
+  "single": {
+   "real_v2": 2975,
+   "real_v3": 6698,
+   "ratio": 2.25,
+   "errors": {
+    "real_v2": 0,
+    "real_v3": 0
+   }
+  },
+  "multi": {
+   "real_v2": 5888,
+   "real_v3": 17224,
+   "ratio": 2.93,
+   "errors": {
+    "real_v2": 0,
+    "real_v3": 0
+   }
+  }
+ },
+ "mean_changed_lines": {
+  "real_v2": 13.2,
+  "real_v3": 177.1
+ },
+ "output_scale": 3.0,
+ "configs": {
+  "single Sonnet (quality v2, the default)": {
+   "real_v2_usd_per_review": 0.015,
+   "real_v3_usd_per_review": 0.038
+  },
+  "single Haiku (quality v2, budget tier)": {
+   "real_v2_usd_per_review": 0.0015,
+   "real_v3_usd_per_review": 0.0042
+  },
+  "multi v2, all Haiku": {
+   "real_v2_usd_per_review": 0.0042,
+   "real_v3_usd_per_review": 0.0126
+  },
+  "multi, default routing (Sonnet security + verifier)": {
+   "real_v2_usd_per_review": 0.0135,
+   "real_v3_usd_per_review": 0.0405
+  },
+  "PR-Agent 0.49 /review (Sonnet)": {
+   "real_v2_usd_per_review": 0.0128,
+   "real_v3_usd_per_review": 0.0384
+  }
+ }
+}
