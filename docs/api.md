@@ -53,12 +53,41 @@ Errors use the spec's format `{"error": {"code", "message", "requestId"}}` with 
 | GET | `/api/v1/stats/summary` | read | counts by status, severity, category and source; dismissal rate per category |
 | GET | `/api/v1/stats/benchmark` | read | tiny-harness eval runs stored in the database |
 | GET | `/api/v1/stats/spend?days=30` | read | LLM spend per UTC day, per repository (reviews and one-click fixes), per agent role and model; average/median/max review cost; today and this month against the caps (`days` 1-90). A key limited to some repositories sees only their spend; caps, organisation totals and unattributed spend are `null` for it |
+| GET | `/api/v1/stats/acceptance?days=30` | read | what happened to every finding posted inline in the window (by the day it was posted, `days` 1-365): counts of `accepted`, `fixed`, `dismissed`, `rejected`, `ignored`, `open`, the acceptance rate ((accepted + fixed) / decided) and dismissal rate, per repository, category, severity and agent (security / logic / quality agent, or `semgrep` / `codeql`), and the 20 latest outcomes with their reason. Scoped like `/stats/spend`: a key limited to some repositories sees only their findings and reasons. Rules: [Acceptance tracking](#acceptance-tracking) |
 | GET | `/api/v1/metrics/summary`, `/api/v1/metrics/benchmark` | read | deprecated aliases of the two `/stats` paths (ad blockers block URLs containing "metrics", so the dashboard does not use them) |
 
 A finding's `source` (provenance) is `{kind: "agent" | "tool", name, agentType, model, promptVersion,
 toolVersion, ruleId, pipeline, cwe, contributors, mergedInto}`. `contributors` lists every source after
 static/LLM fusion (for example `["Semgrep (ido.python.sql-injection.string-built-query, CWE-89)",
 "Security agent"]`); `mergedInto` marks an agent finding that was folded into a static finding.
+
+## Acceptance tracking
+
+Every finding Ido posts inline gets one outcome (`src/ido/outcomes.py`, table `finding_outcomes`, migration
+`outcomes_0001`). No model is called to track any of it.
+
+| Outcome | Rule |
+|---|---|
+| `accepted` | a human marked it `RESOLVED` (API, dashboard or `/ido resolve`) |
+| `dismissed` | a human marked it `DISMISSED`, with a reason |
+| `rejected` | a human marked it `FALSE_POSITIVE`, with a reason |
+| `fixed` | after a later push is reviewed, the flagged lines (`line_start`..`line_end`, first 40, whitespace-normalised, read at the commit the finding was posted on) no longer appear as one contiguous block in the file at the new head commit, AND the review of that push did not report the finding again (`repeat_of_open`) |
+| `ignored` | the `pull_request` `closed` webhook arrived (merged or not, kept as evidence) while the finding was not fixed |
+| `open` | none of the above |
+
+Precedence: a human decision always wins; then `fixed` / `ignored`; otherwise `open`. `REOPENED` falls back
+to what Ido observed. Details that keep "fixed" honest:
+- Files are read by commit SHA, so a force push or rebase is judged on the code really at the new head.
+  Code that comes back (a revert, a force push to older code) or a finding reported again turns `fixed`
+  back into `open` (or `ignored` once the PR is closed); `reopened` turns `ignored` back into `open`.
+- Moved code is still present (not a fix). A deleted file counts as fixed; a renamed file is followed.
+- Flagged lines with fewer than 8 non-space characters in all (a lone `}`) are not tracked: only a human
+  can close such a finding. A file that cannot be read (error, too large for the contents API, or more than
+  40 file reads in one push) changes nothing.
+- Findings posted before this release have no row (read as `open`); their flagged lines are captured at
+  the next push of their PR. Their PR's past closes are not replayed.
+- Cost: after each review job, one file read per distinct (file, commit) still to check, at most 40; a
+  `closed` / `reopened` webhook is database work only.
 
 ## Operator endpoints (`IDO_ADMIN_TOKEN` bearer; keep them off the public internet)
 
