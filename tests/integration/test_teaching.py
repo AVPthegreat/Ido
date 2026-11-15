@@ -470,7 +470,9 @@ class TestFacultyView:
         assert data["scope"] == "all"
         names = [x["fullName"] for x in data["repositories"]]
         assert names == ["uni/cs101", "uni/cs102"]  # the review-mode repository is excluded
-        assert data["batches"] == ["cse-a", "cse-b", "cse-c"]
+        assert data["options"]["batches"] == ["cse-a", "cse-b", "cse-c"]
+        assert data["options"]["repositories"] == ["uni/cs101", "uni/cs102"]
+        assert data["options"]["installations"][0]["account"] == "uni"
         students = {x["login"]: x for x in data["students"]}
         assert set(students) == {"alice", "bob", "Carol", "dave"}
         alice = students["alice"]

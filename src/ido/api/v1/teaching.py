@@ -114,8 +114,20 @@ class ConceptTotalOut(ApiModel):
 class TeachingRepoOut(ApiModel):
     id: int
     full_name: str
+    installation_id: int
     level: str
     batch: str | None
+
+
+class InstallationChoice(ApiModel):
+    id: int
+    account: str
+
+
+class FacultyOptions(ApiModel):
+    installations: list[InstallationChoice]
+    repositories: list[str]
+    batches: list[str]
 
 
 class FacultyOut(ApiModel):
@@ -127,7 +139,7 @@ class FacultyOut(ApiModel):
     midpoint_utc: str
     generated_at_utc: str
     repositories: list[TeachingRepoOut]
-    batches: list[str]
+    options: FacultyOptions
     students: list[StudentOut]
     concepts: list[ConceptTotalOut]
 

@@ -31,7 +31,15 @@ from sqlalchemy.orm import Session
 from ido.api.v1.acceptance import OUTCOME_SQL
 from ido.api.v1.auth import Principal
 from ido.api.v1.spend import _visible_repos
-from ido.db.models import Finding, PullRequest, Repository, Review, ReviewStatus, utcnow_naive
+from ido.db.models import (
+    Finding,
+    Installation,
+    PullRequest,
+    Repository,
+    Review,
+    ReviewStatus,
+    utcnow_naive,
+)
 from ido.db.models_human import FindingState, Scope
 from ido.db.models_outcomes import FindingOutcome
 from ido.outcomes import OUTCOMES
@@ -96,28 +104,42 @@ def _batch_of(snapshot: dict[str, Any], author: str) -> str | None:
     return label or snapshot.get("batch") or snapshot.get("topic_batch") or None
 
 
-def _teaching_repos(
-    session: Session,
-    principal: Principal,
-    *,
-    installation_id: int | None,
-    repository: str | None,
-) -> dict[int, tuple[str, dict[str, Any]]]:
+@dataclass
+class _Repo:
+    name: str
+    snap: dict[str, Any]
+    installation_id: int
+    installation: str
+
+
+def _teaching_repos(session: Session, principal: Principal) -> dict[int, _Repo]:
+    """Every repository this key may see whose last review ran in teaching mode."""
     visible = _visible_repos(session, principal)
     if not visible:
         return {}
-    q = select(Repository.id, Repository.full_name, Repository.config, Repository.installation_id)
-    q = q.where(Repository.id.in_(list(visible)))
-    if installation_id is not None:
-        q = q.where(Repository.installation_id == installation_id)
-    if repository:
-        q = q.where(Repository.full_name == repository)
-    out: dict[int, tuple[str, dict[str, Any]]] = {}
-    for rid, name, config, _inst in session.execute(q).all():
+    q = (
+        select(
+            Repository.id,
+            Repository.full_name,
+            Repository.config,
+            Repository.installation_id,
+            Installation.account_login,
+        )
+        .join(Installation, Installation.id == Repository.installation_id)
+        .where(Repository.id.in_(list(visible)))
+    )
+    out: dict[int, _Repo] = {}
+    for rid, name, config, inst_id, account in session.execute(q).all():
         snap = (config or {}).get("teaching") if isinstance(config, dict) else None
         if isinstance(snap, dict) and snap.get("mode") == "teaching":
-            out[int(rid)] = (str(name), snap)
+            out[int(rid)] = _Repo(str(name), snap, int(inst_id), str(account or ""))
     return out
+
+
+def _labels(snap: dict[str, Any]) -> set[str]:
+    raw = snap.get("batches")
+    batches: dict[str, Any] = raw if isinstance(raw, dict) else {}
+    return {str(x) for x in (*batches.values(), snap.get("batch"), snap.get("topic_batch")) if x}
 
 
 def faculty_overview(
@@ -134,21 +156,15 @@ def faculty_overview(
     window_start = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days - 1)
     midpoint = (window_start + (now - window_start) / 2).date().isoformat()
     self_only = Scope.resolve.value not in principal.scopes
-    repos = _teaching_repos(
-        session, principal, installation_id=installation_id, repository=repository
-    )
+    every = _teaching_repos(session, principal)
+    repos = {
+        rid: r
+        for rid, r in every.items()
+        if (installation_id is None or r.installation_id == installation_id)
+        and (not repository or r.name == repository)
+    }
     g = glossary()
-
     students: dict[str, _Student] = {}
-    all_batches: set[str] = set()
-    for _name, snap in repos.values():
-        for label in (
-            *((snap.get("batches") or {}).values()),
-            snap.get("batch"),
-            snap.get("topic_batch"),
-        ):
-            if label:
-                all_batches.add(str(label))
 
     if repos:
         concept = CONCEPT_SQL.label("concept")
@@ -189,7 +205,7 @@ def faculty_overview(
             q = q.where(func.lower(PullRequest.author_login) == principal.login.lower())
         for repo_id, author, pr_id, cid, category, out, day_v, n in session.execute(q).all():
             author = str(author or "").strip() or "(unknown)"
-            name, snap = repos[int(repo_id)]
+            name, snap = repos[int(repo_id)].name, repos[int(repo_id)].snap
             label = _batch_of(snap, author)
             if batch and label != batch:
                 continue
@@ -277,13 +293,22 @@ def faculty_overview(
         "repositories": [
             {
                 "id": rid,
-                "full_name": name,
-                "level": snap.get("level") or "intermediate",
-                "batch": snap.get("batch") or snap.get("topic_batch"),
+                "full_name": r.name,
+                "installation_id": r.installation_id,
+                "level": r.snap.get("level") or "intermediate",
+                "batch": r.snap.get("batch") or r.snap.get("topic_batch"),
             }
-            for rid, (name, snap) in sorted(repos.items(), key=lambda kv: kv[1][0])
+            for rid, r in sorted(repos.items(), key=lambda kv: kv[1].name)
         ],
-        "batches": sorted(all_batches),
+        # filter choices: everything this key may see in teaching mode, unfiltered
+        "options": {
+            "installations": [
+                {"id": i, "account": a}
+                for i, a in sorted({(r.installation_id, r.installation) for r in every.values()})
+            ],
+            "repositories": sorted(r.name for r in every.values()),
+            "batches": sorted(set().union(*(_labels(r.snap) for r in every.values()))),
+        },
         "students": rows,
         "concepts": concept_rows,
     }
