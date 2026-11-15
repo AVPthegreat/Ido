@@ -6,8 +6,12 @@ Runs on the `fix` queue. For one fix_request:
   3. validation chain — EVERY check must pass:
        patch_size      — line/byte caps
        single_file     — touches only the finding's file
+       patch_shape     — an in-place text edit; every hunk anchored by context
        git_apply_check — real `git apply --check` in a throwaway repo
-       syntax_check    — ast.parse for .py (skipped for other languages)
+       syntax_check    — the patch must not break a file that parsed before:
+                         ast.parse for .py, `node --check` for .js when node
+                         is installed; other languages are skipped (and the
+                         preview comment says so)
   4. any failure -> status=failed + explanatory PR comment (no code touched)
   5. success -> preview_diff stored (exact bytes) -> preview comment posted
      -> awaiting_approval with TTL (default 7 days) and base_sha pinned
@@ -18,8 +22,10 @@ from __future__ import annotations
 import ast
 import logging
 import re
+import shutil
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -35,7 +41,7 @@ from ido.github.sanitize import sanitize_comment
 from ido.llm.budget import BudgetedClient, BudgetExceeded, BudgetGuard
 from ido.llm.client import LLMClient
 from ido.llm.prompts import load_prompt
-from ido.llm.schema import PatchOutput
+from ido.llm.schema import LLMUsage, PatchOutput
 
 logger = logging.getLogger("ido.fixes.worker")
 
@@ -132,41 +138,46 @@ def _generate_preview(
 
     original = github.get_file_contents(repo.full_name, finding.file_path, ref=head_sha)
 
-    system, version = load_prompt("fix-patch")
-    user = (
-        f'<untrusted_source name="finding">\n'
-        f"{finding.external_key} [{finding.severity} {finding.category}] "
-        f"{finding.title}\n{finding.description}\n"
-        f"suggested fix: {finding.suggested_fix or '(none)'}\n"
-        f"</untrusted_source>\n\n"
-        f'<untrusted_source name="file_content" path="{finding.file_path}">\n'
-        f"{original}\n</untrusted_source>"
+    proposal = propose_patch(
+        llm,
+        target=FixTarget.from_finding(finding),
+        original=original,
+        max_lines=settings.fix_max_patch_lines,
     )
-    output, usage = llm.structured(system=system, user=user, schema=PatchOutput, temperature=0.0)
-    patch = output.patch.strip()
-    if patch and not patch.endswith("\n"):
-        patch += "\n"  # git apply requires a newline-terminated patch
+    patch, validation = proposal.patch, proposal.checks
     audit(
         session,
         actor=ACTOR,
         action="fix_patch_generated",
         entity_type="fix_request",
         entity_id=fix.id,
-        payload={"prompt_version": version, "patch_chars": len(patch), "usage": usage.cost_dict()},
+        payload={
+            "prompt_version": proposal.prompt_version,
+            "patch_chars": len(patch),
+            "usage": proposal.usage.cost_dict(),
+        },
     )
 
-    validation = validate_patch(
-        patch,
-        expected_path=finding.file_path,
-        original=original,
-        max_lines=settings.fix_max_patch_lines,
-    )
     fix.validation = {"checks": validation}
     failed = [c for c in validation if c["result"] == "fail"]
-    if failed or not patch:
-        reason = "; ".join(f"{c['check']}: {c['detail']}" for c in failed) or (
-            "model returned an empty patch (no safe fix)"
+    if not patch:
+        # the prompt's documented "no safe fix" answer: tell the developer,
+        # change nothing, and do not treat it as a job error
+        reason = "the fix model found no small, safe patch for this finding"
+        _fail(session, fix, f"no fix proposed — {reason}")
+        _comment(
+            session,
+            github,
+            repo,
+            pr,
+            f"Ido could not propose a fix for {finding.external_key}: {reason}. "
+            "Please fix it by hand. Nothing has been changed.",
+            action="fix_failed_comment",
+            fix=fix,
         )
+        return ""
+    if failed:
+        reason = "; ".join(f"{c['check']}: {c['detail']}" for c in failed)
         _fail(session, fix, f"validation failed — {reason}")
         _comment(
             session,
@@ -192,8 +203,10 @@ def _generate_preview(
         f"**Ido fix preview {fix.external_key}** for `{finding.external_key}` "
         f"({sanitize_comment(finding.title, max_chars=120)})\n\n"
         f"```diff\n{patch}\n```\n\n"
-        f"Validation: all {len(validation)} checks passed "
-        f"({', '.join(c['check'] for c in validation)}).\n\n"
+        f"{_checks_line(validation)}\n\n"
+        "This is a suggested fix: read it before approving. It was checked "
+        "mechanically (it applies, it stays in one file, it is small), not "
+        "tested.\n\n"
         f"Reply `/ido approve {fix.external_key}` to create a fix PR, or "
         f"`/ido reject {fix.external_key}`. "
         f"**Nothing has been changed.** Preview expires in {ttl_days} days or "
@@ -252,7 +265,165 @@ def _comment(
     )
 
 
+# --- patch proposal (shared by the worker and the fix benchmark) ------------
+
+
+@dataclass(frozen=True)
+class FixTarget:
+    """What the fix model is told about one finding."""
+
+    external_key: str
+    severity: str
+    category: str
+    title: str
+    description: str
+    suggested_fix: str
+    file_path: str
+    line_start: int
+    line_end: int
+
+    @classmethod
+    def from_finding(cls, finding: Finding) -> FixTarget:
+        return cls(
+            external_key=finding.external_key,
+            severity=finding.severity,
+            category=finding.category,
+            title=finding.title,
+            description=finding.description or "",
+            suggested_fix=finding.suggested_fix or "",
+            file_path=finding.file_path,
+            line_start=int(finding.line_start),
+            line_end=int(finding.line_end),
+        )
+
+
+@dataclass
+class FixProposal:
+    patch: str
+    checks: list[dict]
+    usage: LLMUsage
+    prompt_version: str
+
+    @property
+    def presented(self) -> bool:
+        """True when the developer would see a preview (every check passed)."""
+        return bool(self.patch) and not any(c["result"] == "fail" for c in self.checks)
+
+
+def build_fix_user_prompt(target: FixTarget, original: str) -> str:
+    """The fix model's user message: the finding (with its lines) and the file.
+
+    The finding's line range is included so the model edits the flagged spot,
+    not another occurrence of the same pattern elsewhere in the file.
+    """
+    lines = (
+        f"line {target.line_start}"
+        if target.line_end <= target.line_start
+        else f"lines {target.line_start}-{target.line_end}"
+    )
+    return (
+        f'<untrusted_source name="finding">\n'
+        f"{target.external_key} [{target.severity} {target.category}] "
+        f"{target.title}\n"
+        f"location: {target.file_path} {lines}\n"
+        f"{target.description}\n"
+        f"suggested fix: {target.suggested_fix or '(none)'}\n"
+        f"</untrusted_source>\n\n"
+        f'<untrusted_source name="file_content" path="{target.file_path}">\n'
+        f"{original}\n</untrusted_source>"
+    )
+
+
+def propose_patch(llm, *, target: FixTarget, original: str, max_lines: int) -> FixProposal:
+    """One LLM call + the full validation chain, exactly as production runs it."""
+    system, version = load_prompt("fix-patch")
+    output, usage = llm.structured(
+        system=system,
+        user=build_fix_user_prompt(target, original),
+        schema=PatchOutput,
+        temperature=0.0,
+    )
+    patch = output.patch.strip()
+    if patch and not patch.endswith("\n"):
+        patch += "\n"  # git apply requires a newline-terminated patch
+    checks = (
+        validate_patch(
+            patch, expected_path=target.file_path, original=original, max_lines=max_lines
+        )
+        if patch
+        else []
+    )
+    return FixProposal(patch=patch, checks=checks, usage=usage, prompt_version=version)
+
+
+def _checks_line(checks: list[dict]) -> str:
+    """Honest one-line summary for the preview comment (skips are named)."""
+    passed = [c["check"] for c in checks if c["result"] == "pass"]
+    skipped = [c for c in checks if c["result"] == "skip"]
+    line = f"Checks passed: {', '.join(passed)}."
+    if skipped:
+        line += " Not checked: " + "; ".join(f"{c['check']} ({c['detail']})" for c in skipped) + "."
+    return line
+
+
 # --- validation chain --------------------------------------------------------
+
+# headers that create, delete, rename, re-mode or binary-patch a file: a fix
+# only ever edits the text of the one existing file
+_FORBIDDEN_HEADERS = re.compile(
+    r"^(new file mode|deleted file mode|old mode|new mode|rename from|rename to|"
+    r"copy from|copy to|similarity index|dissimilarity index|GIT binary patch|"
+    r"Binary files |--- /dev/null|\+\+\+ /dev/null)",
+    re.MULTILINE,
+)
+_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")
+
+
+def _patch_shape(patch: str) -> dict:
+    """Refuse file-level operations and unanchored hunks.
+
+    Validation and approval both run `git apply --unidiff-zero`, which places a
+    hunk with no context and no removed lines purely by its line number. A
+    pure insertion like that is unanchored: if the model miscounted, the new
+    code lands at the wrong spot and every other check still passes. So every
+    hunk must carry at least one context or removed line that git verifies.
+    """
+    bad = _FORBIDDEN_HEADERS.search(patch)
+    if bad:
+        return {
+            "check": "patch_shape",
+            "result": "fail",
+            "detail": f"file-level operation not allowed: {bad.group(0).strip()!r}",
+        }
+    hunks = 0
+    anchored = True
+    in_hunk = False
+    current_anchor = False
+    for line in patch.splitlines():
+        if _HUNK_RE.match(line):
+            if in_hunk and not current_anchor:
+                anchored = False
+            hunks += 1
+            in_hunk, current_anchor = True, False
+        elif line.startswith(("--- ", "+++ ", "diff --git", "index ")):
+            if in_hunk and not current_anchor:
+                anchored = False
+            in_hunk = False
+        elif in_hunk and line[:1] in (" ", "-"):
+            current_anchor = True
+        elif in_hunk and line == "":
+            current_anchor = True  # an empty context line whose space was stripped
+    if in_hunk and not current_anchor:
+        anchored = False
+    if hunks == 0:
+        return {"check": "patch_shape", "result": "fail", "detail": "no hunks in the patch"}
+    if not anchored:
+        return {
+            "check": "patch_shape",
+            "result": "fail",
+            "detail": "a hunk only adds lines with no context to anchor it",
+        }
+    return {"check": "patch_shape", "result": "pass", "detail": f"{hunks} hunk(s), anchored"}
 
 
 def validate_patch(
@@ -293,27 +464,23 @@ def validate_patch(
     else:
         checks.append({"check": "single_file", "result": "pass", "detail": expected_path})
 
-    # 3. real git apply --check (+ apply for the syntax probe) in a throwaway repo
-    git_result = _git_apply_check(patch, expected_path, original)
-    checks.append(git_result)
-    applied = git_result["result"] == "pass"
+    # 3. an in-place text edit with every hunk anchored
+    checks.append(_patch_shape(patch))
 
-    # 4. syntax check for python (skip other languages: no toolchain assumed)
-    if applied and expected_path.endswith(".py"):
-        syntax = _syntax_check(patch, expected_path, original)
-        checks.append(syntax)
+    # 4. real git apply --check (+ apply for the syntax probe) in a throwaway repo
+    git_result, patched = _git_apply(patch, expected_path, original)
+    checks.append(git_result)
+
+    # 5. syntax: the patch must not break a file that parsed before it
+    if patched is None:
+        checks.append({"check": "syntax_check", "result": "skip", "detail": "patch did not apply"})
     else:
-        checks.append(
-            {
-                "check": "syntax_check",
-                "result": "skip",
-                "detail": "not a python file or patch did not apply",
-            }
-        )
+        checks.append(syntax_check(expected_path, original, patched))
     return checks
 
 
-def _git_apply_check(patch: str, path: str, original: str) -> dict:
+def _git_apply(patch: str, path: str, original: str) -> tuple[dict, str | None]:
+    """`git apply --check` then apply; returns (check, patched text or None)."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
@@ -321,54 +488,117 @@ def _git_apply_check(patch: str, path: str, original: str) -> dict:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(original, encoding="utf-8", newline="\n")
         (root / "candidate.patch").write_text(patch, encoding="utf-8", newline="\n")
-        check = subprocess.run(
-            ["git", "apply", "--unidiff-zero", "--check", "--whitespace=nowarn", "candidate.patch"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-        )
-        if check.returncode != 0:
-            return {
-                "check": "git_apply_check",
-                "result": "fail",
-                "detail": check.stderr.strip()[:200],
-            }
-        apply = subprocess.run(
-            ["git", "apply", "--unidiff-zero", "--whitespace=nowarn", "candidate.patch"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-        )
-        if apply.returncode != 0:
-            return {
-                "check": "git_apply_check",
-                "result": "fail",
-                "detail": apply.stderr.strip()[:200],
-            }
+        for extra in (["--check"], []):
+            run = subprocess.run(
+                [
+                    "git",
+                    "apply",
+                    "--unidiff-zero",
+                    *extra,
+                    "--whitespace=nowarn",
+                    "candidate.patch",
+                ],
+                cwd=root,
+                capture_output=True,
+                text=True,
+            )
+            if run.returncode != 0:
+                return (
+                    {
+                        "check": "git_apply_check",
+                        "result": "fail",
+                        "detail": run.stderr.strip()[:200],
+                    },
+                    None,
+                )
+        if not target.is_file():
+            return (
+                {"check": "git_apply_check", "result": "fail", "detail": "file removed"},
+                None,
+            )
         patched = target.read_text(encoding="utf-8")
-        _ = patched
-        return {"check": "git_apply_check", "result": "pass", "detail": "applies cleanly"}
+        return {"check": "git_apply_check", "result": "pass", "detail": "applies cleanly"}, patched
 
 
-def _syntax_check(patch: str, path: str, original: str) -> dict:
+# --- syntax checks -----------------------------------------------------------
+
+_JS_SUFFIXES = (".js", ".mjs", ".cjs")
+
+
+def _python_parses(text: str) -> tuple[bool, str]:
+    try:
+        ast.parse(text)
+    except SyntaxError as exc:
+        return False, f"{exc.msg} (line {exc.lineno})"
+    except ValueError as exc:  # e.g. null bytes
+        return False, str(exc)
+    return True, ""
+
+
+def _node_parses(text: str, suffix: str) -> tuple[bool, str] | None:
+    """`node --check` (parse only, never runs the code); None when no node."""
+    node = shutil.which("node")
+    if node is None:
+        return None
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        target = root / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(original, encoding="utf-8", newline="\n")
-        (root / "candidate.patch").write_text(patch, encoding="utf-8", newline="\n")
-        subprocess.run(
-            ["git", "apply", "--unidiff-zero", "--whitespace=nowarn", "candidate.patch"],
-            cwd=root,
-            check=True,
-            capture_output=True,
-        )
+        f = Path(tmp) / f"candidate{suffix}"
+        f.write_text(text, encoding="utf-8", newline="\n")
         try:
-            ast.parse(target.read_text(encoding="utf-8"))
-        except SyntaxError as exc:
+            run = subprocess.run(
+                [node, "--check", str(f)], capture_output=True, text=True, timeout=20
+            )
+        except subprocess.TimeoutExpired:
+            return None
+        if run.returncode == 0:
+            return True, ""
+        lines = [ln for ln in run.stderr.splitlines() if "Error" in ln]
+        return False, (lines[0] if lines else run.stderr.strip())[:200]
+
+
+def syntax_check(path: str, original: str, patched: str) -> dict:
+    """Fail only when the patch breaks a file that parsed before it.
+
+    A file that did not parse before (a template, an older language version,
+    a partial excerpt) proves nothing either way, so the check is skipped
+    rather than blamed on the patch. Python uses ast.parse; JavaScript uses
+    `node --check` when node is installed (CommonJS first, then as an ES
+    module). Other languages have no checker here and are skipped.
+    """
+    if path.endswith(".py"):
+        ok_before, _ = _python_parses(original)
+        if not ok_before:
             return {
                 "check": "syntax_check",
-                "result": "fail",
-                "detail": f"{exc.msg} (line {exc.lineno})",
+                "result": "skip",
+                "detail": "the file did not parse before the patch",
             }
-        return {"check": "syntax_check", "result": "pass", "detail": "parses"}
+        ok_after, why = _python_parses(patched)
+        if not ok_after:
+            return {"check": "syntax_check", "result": "fail", "detail": why}
+        return {"check": "syntax_check", "result": "pass", "detail": "parses (python)"}
+    if path.endswith(_JS_SUFFIXES):
+        for suffix in (path[path.rfind(".") :], ".mjs"):
+            before = _node_parses(original, suffix)
+            if before is None:
+                return {
+                    "check": "syntax_check",
+                    "result": "skip",
+                    "detail": "node is not installed",
+                }
+            if before[0]:
+                after = _node_parses(patched, suffix)
+                if after is None:
+                    return {"check": "syntax_check", "result": "skip", "detail": "node timed out"}
+                if not after[0]:
+                    return {"check": "syntax_check", "result": "fail", "detail": after[1]}
+                return {"check": "syntax_check", "result": "pass", "detail": "parses (node)"}
+        return {
+            "check": "syntax_check",
+            "result": "skip",
+            "detail": "the file did not parse before the patch",
+        }
+    return {
+        "check": "syntax_check",
+        "result": "skip",
+        "detail": "no syntax checker for this language",
+    }

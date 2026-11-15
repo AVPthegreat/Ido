@@ -131,6 +131,10 @@ class TestFixFlow:
         assert fix.base_sha == PULL["head"]["sha"]
         assert fix.expires_at is not None
         assert any(c["check"] == "git_apply_check" for c in fix.validation["checks"])
+        # the preview names what was and was not checked, and says it is a suggestion
+        preview = next(c for c in gh.calls if c["op"] == "post_issue_comment")
+        assert "Checks passed:" in preview["body"]
+        assert "suggested fix" in preview["body"]
 
         # approve by a writer
         outcome = handle_fix_command(
@@ -299,6 +303,38 @@ class TestFixFlow:
         assert "single_file" in fix.error
         # explanatory comment posted
         assert any(c["op"] == "post_issue_comment" for c in gh.calls)
+
+    def test_model_declines_posts_no_fix_comment_without_crash(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # {"patch": ""} is the prompt's "no safe fix" answer; it used to fail the
+        # PatchOutput schema twice and crash the job with no PR comment
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        from ido.fixes.service import handle_fix_command
+        from ido.fixes.worker import run_fix_request
+
+        monkeypatch.setattr(
+            "ido.fixes.worker.build_fix_github_client", lambda session, repository: gh
+        )
+        monkeypatch.setattr("ido.fixes.worker.build_fix_llm", lambda: FakeLLM([{"patch": ""}]))
+        handle_fix_command(
+            db_session,
+            gh,
+            command=IdoCommand(name="fix", target=finding.external_key),
+            repository=repo,
+            pr=pr,
+            commenter="test-author",
+        )
+        fix = db_session.scalar(select(FixRequest))
+        run_fix_request(str(fix.id))  # no exception
+        db_session.expire_all()
+        fix = db_session.get(FixRequest, fix.id)
+        assert fix.status == FixStatus.failed.value
+        assert "no fix proposed" in fix.error
+        comments = [c for c in gh.calls if c["op"] == "post_issue_comment"]
+        assert comments and "could not propose a fix" in comments[-1]["body"]
+        assert not [c for c in gh.calls if c["op"] in ("create_ref", "create_pull")]
 
     def test_reject_flow(self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch) -> None:
         _, pr, repo, finding = review_seeded
