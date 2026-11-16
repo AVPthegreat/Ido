@@ -136,3 +136,79 @@ def test_day_and_month_start() -> None:
     now = utcnow_naive()
     assert day_start(now).hour == 0 and day_start(now).date() == now.date()
     assert month_start(now).day == 1
+
+
+class TestRetryAndParallel:
+    """Review fixes (PR #25): a retried job keeps its earlier spend, calls in
+    flight count against the caps, and a per-job hard cap can be tightened."""
+
+    def test_retry_continues_the_jobs_spend(self, db_session) -> None:
+        import uuid
+
+        job_id = uuid.uuid4()
+        db_session.add(
+            LlmSpend(
+                created_at=utcnow_naive(),
+                review_job_id=job_id,
+                role="security",
+                model="m",
+                prompt_tokens=100,
+                completion_tokens=50,
+                cost_usd=0.45,
+            )
+        )
+        db_session.commit()
+        _spend(db_session, 0.30)  # another job, same day
+        guard = BudgetGuard.for_job(
+            db_session, review_job_id=job_id, limits=_limits(usd_per_run=0.50)
+        )
+        assert guard.run_usd == pytest.approx(0.45) and guard.carried_usd == pytest.approx(0.45)
+        assert guard.run_tokens == 150
+        # the earlier attempt is counted once, not in both the day total and the run
+        assert guard.prior_day_usd == pytest.approx(0.30)
+        usd, _ = guard.headroom()
+        assert usd == pytest.approx(0.05)
+        fake = FakeLLM([{"findings": []}], cost_per_call=0.10)
+        with pytest.raises(BudgetExceeded):
+            # worst case of one call > the $0.05 the job has left
+            BudgetedClient(fake, guard, "logic").structured(
+                system="s" * 40_000, user="u", schema=ReviewerOutput
+            )
+        assert fake.calls == []
+
+    def test_parallel_calls_cannot_overshoot_the_cap(self) -> None:
+        import threading
+
+        entered, release = threading.Event(), threading.Event()
+
+        class Slow:
+            model = "unknown/model"
+
+            def structured(self, *, system, user, schema, temperature=None):  # noqa: ANN001
+                entered.set()
+                release.wait(5)
+                return schema(), LLMUsage(model=self.model, cost_usd=0.0)
+
+        # unknown model: $10/$50 per M; 4,000 chars ~ 1,000 tokens + 10 out = ~$0.0105
+        guard = BudgetGuard(limits=_limits(usd_per_run=0.015))
+        client = BudgetedClient(Slow(), guard, "logic")
+        first = threading.Thread(
+            target=lambda: client.structured(system="x" * 4000, user="", schema=ReviewerOutput)
+        )
+        first.start()
+        assert entered.wait(5)
+        try:
+            with pytest.raises(BudgetExceeded):  # the first call's worst case is held
+                client.structured(system="x" * 4000, user="", schema=ReviewerOutput)
+        finally:
+            release.set()
+            first.join(5)
+        assert guard.headroom()[0] == pytest.approx(0.015)  # released after the call
+
+    def test_tightened_run_cap_is_hard(self) -> None:
+        guard = BudgetGuard(limits=_limits(usd_per_run=1.0))
+        guard.tighten_run_cap(0.005)
+        with pytest.raises(BudgetExceeded):
+            guard.check("security", "unknown/model", "x" * 4000)
+        guard.tighten_run_cap(5.0)  # never loosens
+        assert guard.summary()["caps"]["per_review_usd"] == 0.005
