@@ -19,6 +19,8 @@ incremental: true             # on a push, review only the hunks changed since t
 rereview_max_per_hour: 4      # at most 4 AI reviews of one PR per hour (may only tighten the server limit)
 rereview_max_usd_per_pr: 0.50 # at most $0.50 of AI spend per PR (may only tighten the server limit)
 repo_context: false           # do not send code from outside the diff (definitions, callers) to the model
+chunked_review: false         # big PRs: static analysis only instead of a review in parts
+max_review_chunks: 4          # big PRs: at most 4 parts get the AI review (may only tighten the server limit)
 mode: teaching                # tutor, not fixer, for student pull requests (docs/teaching.md)
 ```
 
@@ -34,6 +36,8 @@ mode: teaching                # tutor, not fixer, for student pull requests (doc
 | `rereview_max_per_hour` | server setting (6) | 1-60. AI reviews of one PR per rolling hour. Can only lower the server limit. |
 | `rereview_max_usd_per_pr` | server setting ($1.00) | Up to 1000. AI spend on one PR, in USD. Can only lower the server limit. |
 | `repo_context` | server setting (`false`) | `false`: the agents see only the diff and the surrounding window, no code from other files. Can only turn the server setting off, never on. |
+| `chunked_review` | server setting (`true`) | `false`: a PR over the full-review limit gets static analysis only instead of a [review in parts](#big-pull-requests-chunked-review). Can only turn the server setting off. |
+| `max_review_chunks` | server setting (8) | 1-50. Parts of a big PR that get the AI review. Can only lower the server limit. |
 | `mode` | `review` | `teaching`: comments explain why, name and link a concept, give a hint instead of the fix (no code blocks); `/ido fix` needs a listed instructor (by GitHub account id). With `level`, `concepts_link_base`, `reveal_fix_after`, `instructors`, `batch`, `batches`. The organisation's `.github/.ido.yml` wins when it says `mode: teaching`. See [teaching.md](teaching.md). |
 
 ## `skip_categories`
@@ -46,6 +50,64 @@ mode: teaching                # tutor, not fixer, for student pull requests (doc
   "no style comments" for "no style problems".
 - Turning `security` off is allowed (some teams run a separate security scanner) but removes Ido's
   strongest category; think twice.
+
+## Big pull requests (chunked review)
+
+A PR over the full-review limit (`IDO_FULL_REVIEW_MAX_LINES` 1,000 changed lines or
+`IDO_FULL_REVIEW_MAX_FILES` 20 files; lockfiles and vendored files not counted) used to get static
+analysis only. With the multi-agent pipeline (the default) it is now **reviewed in parts** and
+still gets **one** review on the PR. Design, cost model and trade-offs:
+[adr/0001-chunked-review.md](adr/0001-chunked-review.md).
+
+- **What the AI skips:** lockfiles, vendored/build directories, generated files (name patterns
+  and `@generated` / `DO NOT EDIT` markers), minified files, binaries and diffs too large for
+  GitHub to return, pure renames, and `.ido.yml` `exclude`d paths. Static analysis still runs on
+  every allowed file with a text diff.
+- **Order:** files are ranked by risk (security-sensitive paths and code first: auth, sessions,
+  tokens, crypto, SQL, shell, network, payments; then other source, config, tests, docs) and
+  packed into parts that keep a directory together and put a test next to the file it tests.
+- **Each part** gets triage, the specialists and the verifier on its own diff, plus a short
+  overview of the whole PR (every changed file, a one-line summary of the other parts), so
+  issues across files stay visible. Findings are merged: one gate, one comment per root cause
+  across parts ("The same issue also appears at ..."), the usual severity threshold, comment
+  cap, learnings and repeat rule, one judge, one posted review.
+- **Limits:** at most `IDO_MAX_REVIEW_CHUNKS` parts and `IDO_MAX_CHUNKED_LINES` changed lines;
+  the lowest-risk rest gets static analysis only. A file larger than a part is read up to
+  `IDO_FULL_REVIEW_MAX_LINES` lines and marked "partly read".
+- **Money:** every call stays under the existing caps (per review, day, month, installation),
+  with calls running in parallel held at their worst case until they finish. The bound per big
+  PR is `min(IDO_CHUNKED_MAX_USD_PER_PR, IDO_MAX_USD_PER_RUN)` **including retries**: a retried
+  job continues from what its earlier attempts spent.
+  Parts are started in risk order only while the planned cost of the part, the verifier of every
+  started part and the judge still fit; when the next part does not fit, it and every later part
+  get static analysis only. The summary says which parts were reviewed and which were not, and
+  why. At the default `IDO_MAX_USD_PER_RUN` ($0.50) expect about 2-3 parts (1,200-1,800 lines of
+  the riskiest code) on Sonnet/Haiku; raise that cap to review more of each big PR.
+- **Time:** the review must finish inside the job timeout. Parts are started only while a part
+  (`IDO_CHUNK_PART_SECONDS`) plus the verifier/judge/posting tail (`IDO_CHUNK_TAIL_SECONDS`) fit
+  before the pipeline deadline (`IDO_REVIEW_DEADLINE_FRACTION` x `IDO_JOB_TIMEOUT_SECONDS`, 420 s
+  by default); after the deadline no new model call starts and the review is posted, with the
+  parts left listed as "stopped: time budget".
+- **Re-review:** a small push to a big PR is measured on its own narrowed diff and gets a normal
+  review. A review in parts that read every reviewable file is the baseline for the next push's
+  incremental review; one that left anything out makes the next push a full review.
+
+| Server setting | Default | What it does |
+|---|---|---|
+| `IDO_CHUNKED_REVIEW` | `true` | `false`: big PRs get static analysis only (the old behaviour). |
+| `IDO_CHUNK_LINES` | `600` | Changed lines per part. |
+| `IDO_CHUNK_FILES` | `15` | Files per part. |
+| `IDO_MAX_REVIEW_CHUNKS` | `8` | Parts per PR that get the AI review. |
+| `IDO_MAX_CHUNKED_LINES` | `5000` | Changed lines per PR sent to the AI in parts. |
+| `IDO_CHUNK_PARALLELISM` | `2` | Parts reviewed at the same time. |
+| `IDO_CHUNKED_MAX_USD_PER_PR` | `0` (= `IDO_MAX_USD_PER_RUN`) | Hard cap on what one review in parts may spend, retries included; never above the per-run cap. |
+| `IDO_JOB_TIMEOUT_SECONDS` | `600` | RQ timeout of a review job. |
+| `IDO_REVIEW_DEADLINE_FRACTION` | `0.7` | The pipeline's own deadline as a fraction of the job timeout (0.1-0.95). |
+| `IDO_CHUNK_PART_SECONDS` | `120` | Time a part is assumed to take, for deciding whether to start it. |
+| `IDO_CHUNK_TAIL_SECONDS` | `90` | Time kept for the verifier, the judge and posting. |
+| `IDO_CHUNK_EXPECTED_OUTPUT_TOKENS` | `1200` | Output tokens per call assumed when planning which parts fit the budget. |
+
+The single reviewer pipeline (`IDO_PIPELINE=single`) keeps the static-only fallback.
 
 ## Re-review on push (incremental review and per-PR limits)
 

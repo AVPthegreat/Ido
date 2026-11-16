@@ -49,6 +49,11 @@ class RepoConfig:
     # False: no repository context beyond the diff for this repo (it can only
     # turn the server setting off, never on: the operator pays for it)
     repo_context: bool | None = None
+    # chunked review of big PRs (review/chunked.py): False turns it off for this
+    # repository (it can only turn the server setting off, never on), and
+    # max_review_chunks can only tighten the server limit
+    chunked_review: bool | None = None
+    max_review_chunks: int | None = None
     # teaching mode for student pull requests (ido.teaching); None = review mode
     teaching: TeachingConfig | None = None
     # .ido.yml could not be read (an error other than 404): teaching mode then
@@ -85,6 +90,8 @@ class RepoConfig:
             "rereview_max_per_hour": self.rereview_max_per_hour,
             "rereview_max_usd_per_pr": self.rereview_max_usd_per_pr,
             "repo_context": self.repo_context,
+            "chunked_review": self.chunked_review,
+            "max_review_chunks": self.max_review_chunks,
             "mode": "teaching" if self.teaching is not None else "review",
             **({"teaching": self.teaching.to_dict()} if self.teaching is not None else {}),
         }
@@ -181,6 +188,22 @@ def parse_repo_config(raw: str | None) -> RepoConfig:
         cfg.repo_context = repo_context
     else:
         cfg.issues.append("repo_context must be a boolean")
+
+    chunked = data.get("chunked_review")
+    if chunked is None:
+        pass
+    elif isinstance(chunked, bool):
+        cfg.chunked_review = chunked
+    else:
+        cfg.issues.append("chunked_review must be a boolean")
+
+    chunks = data.get("max_review_chunks")
+    if chunks is None:
+        pass
+    elif isinstance(chunks, int) and not isinstance(chunks, bool) and 1 <= chunks <= 50:
+        cfg.max_review_chunks = chunks
+    else:
+        cfg.issues.append("max_review_chunks must be an int in 1..50")
 
     cfg.teaching = parse_teaching(data, cfg.issues)
 

@@ -260,8 +260,8 @@ def _release_if_no_model_call(
 ) -> None:
     """A review that made no model call (static-only, caps reached, repo disabled, a
     failure before the first call) does not use the team's plan allowance."""
-    if guard.calls:
-        return
+    if guard.calls or guard.carried_usd > 0:
+        return  # a model was called (in this attempt or an earlier one)
     from ido.billing.plans import release_review
 
     job_id = job.id if isinstance(job, ReviewJob) else job

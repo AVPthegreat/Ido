@@ -13,6 +13,7 @@ Two jobs (plan Section 8.1):
 from __future__ import annotations
 
 import fnmatch
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -49,8 +50,25 @@ def _skippable(path: str) -> str | None:
     return None
 
 
+_TAG_RE = re.compile(r"<(\s*/?\s*)(untrusted_source)", re.IGNORECASE)
+
+
+def neutralize_tags(content: str) -> str:
+    """Untrusted text must not open or close an untrusted block itself: a
+    `</untrusted_source>` inside a diff or a file path would end the data
+    block early and make the rest read like Ido's own words. The tag's `<` is
+    written as `&lt;`, which reads the same to a model and closes nothing."""
+    return _TAG_RE.sub(r"&lt;\1\2", content)
+
+
+def _attr(value: str) -> str:
+    return (
+        value.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+    )
+
+
 def wrap_untrusted(name: str, content: str) -> str:
-    return f'<untrusted_source name="{name}">\n{content}\n</untrusted_source>'
+    return f'<untrusted_source name="{name}">\n{neutralize_tags(content)}\n</untrusted_source>'
 
 
 @dataclass
@@ -85,6 +103,12 @@ class ReviewContext:
     # teaching mode (ido.teaching): the student's level, "" = review mode. Trusted:
     # an enumerated .ido.yml value, never text from the PR
     teaching_level: str = ""
+    # chunked review of a big PR (review/chunked.py): an overview of the whole
+    # PR (paths and hunk headers come from the PR, so it is rendered as
+    # untrusted data) and the trusted note naming this part. Both empty for a
+    # normal review, which then renders exactly as before.
+    pr_overview: str = ""
+    chunk_note: str = ""
 
     @property
     def token_estimate(self) -> int:
@@ -107,18 +131,18 @@ class ReviewContext:
         ]
         for path, content in self.related:
             blocks.append(
-                f'<untrusted_source name="related_file" path="{path}">'
-                f"\n{content}\n</untrusted_source>"
+                f'<untrusted_source name="related_file" path="{_attr(path)}">'
+                f"\n{neutralize_tags(content)}\n</untrusted_source>"
             )
         if self.static_context:
             blocks.append(self.static_context)
         for sf in self.surrounding:
             blocks.append(
-                f'<untrusted_source name="surrounding_code" path="{sf.path}">\n'
+                f'<untrusted_source name="surrounding_code" path="{_attr(sf.path)}">\n'
                 "Read-only code of this file at the PR head, just outside the diff hunks "
                 "(new-side line numbers). Use it to understand the change; anchor findings "
                 "only on lines inside the diff hunks.\n"
-                f"{sf.rendered}\n</untrusted_source>"
+                f"{neutralize_tags(sf.rendered)}\n</untrusted_source>"
             )
         if self.repo_context and with_repo_context:
             blocks.append(self.repo_context)
@@ -126,6 +150,10 @@ class ReviewContext:
                 blocks.append(self.repo_context_note)
         if self.scope_note:
             blocks.append(self.scope_note + " (trusted instruction from Ido)")
+        if self.pr_overview:
+            blocks.append(wrap_untrusted("pr_overview", self.pr_overview))
+        if self.chunk_note:
+            blocks.append(self.chunk_note + " (trusted instruction from Ido)")
         blocks.append(wrap_untrusted("diff", self.render_diff()))
         if self.static_hints:
             hits = "\n".join(

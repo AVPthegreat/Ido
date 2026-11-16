@@ -94,10 +94,22 @@ def run_multi_pipeline(
     if router is None:
         router = ModelRouter.single(llm)
     degraded_note = ""
+    # the pipeline's own deadline, well inside the RQ job timeout (chunked
+    # review stops admitting parts near it and skips late LLM stages)
+    from ido.review.chunked import _clock
+
+    deadline = _clock() + settings.review_deadline_seconds()
+
+    def time_left() -> float:
+        return deadline - _clock()
 
     def flush_spend() -> None:
         if budget is not None:
             budget.flush(session)
+
+    def checkpoint() -> None:
+        flush_spend()
+        session.commit()
 
     def budget_stop(exc: BudgetExceeded | LLMError, stage: str) -> None:
         """A cost cap or an LLM outage stopped an agent stage (TEST-010)."""
@@ -250,19 +262,120 @@ def run_multi_pipeline(
         ctx=ctx,
     )
 
-    # -- STATIC-ONLY DECISION (spec overflow rule; IDO_STATIC_ONLY) -----------
-    degraded_note = llm_skip_reason(
-        session,
-        job_id=job.id,
-        files=files,
-        path_allowed=cfg.path_allowed,
-        static_only=settings.static_only,
-        max_lines=settings.full_review_max_lines,
-        max_files=settings.full_review_max_files,
+    # -- CHUNKED REVIEW of a PR over the single-pass limit (review/chunked.py) -
+    chunk_plan, oversize = _plan_chunked(
+        session, job=job, files=files, files_data=files_data, cfg=cfg, settings=settings
     )
+    # -- STATIC-ONLY DECISION (spec overflow rule; IDO_STATIC_ONLY) -----------
+    if chunk_plan is None:
+        degraded_note = llm_skip_reason(
+            session,
+            job_id=job.id,
+            files=files,
+            path_allowed=cfg.path_allowed,
+            static_only=settings.static_only,
+            max_lines=settings.full_review_max_lines,
+            max_files=settings.full_review_max_files,
+        )
 
     # -- TRIAGE ---------------------------------------------------------------
-    if degraded_note:
+    chunk_runs: list = []
+    overview_flag = False
+    chunk_of_draft: dict[int, int] = {}
+    specialist_results: dict = {}
+    specialist_stops: dict = {}
+    if chunk_plan is not None:
+        from ido.review import chunked
+
+        overview_scans: list = []
+        chunk_runs = chunked.prepare_runs(
+            chunk_plan,
+            base=ctx,
+            static_report=static_report,
+            attach_surrounding=lambda c: attach_surrounding(c, github, repo_full_name, head_sha),
+            overview_scans=overview_scans,
+        )
+        if overview_scans:
+            overview_flag = True
+            audit(
+                session,
+                actor=ACTOR,
+                action="injection_detected",
+                entity_type="pull_request",
+                entity_id=pull_request.id,
+                job_id=job.id,
+                payload={
+                    "names": sorted({m["name"] for sc in overview_scans for m in sc.matches}),
+                    "snippets": [m["snippet"] for m in overview_scans[0].matches][:10],
+                    "scanned": "pr_overview (changed file paths, hunk headers)",
+                    "neutralized": True,
+                },
+            )
+        judge_usd, judge_tokens = chunked.judge_estimate(router, settings, chunk_plan)
+        cap = settings.max_usd_per_run
+        if settings.chunked_max_usd_per_pr > 0:
+            cap = min(cap, settings.chunked_max_usd_per_pr)
+            if budget is not None:
+                # a hard cap on every call of this review, not only on admissions
+                budget.tighten_run_cap(cap)
+        try:
+            if budget is not None:
+                budget.preflight()
+        except BudgetExceeded as exc:
+            # a shared cap is already spent: no part can run
+            record_stop(session, job_id=job.id, exc=exc, stage="part 1 triage")
+            for r in chunk_runs:
+                r.status, r.reason = "budget", exc.cap
+        chunked.run_chunk_agents(
+            chunk_runs,
+            router=router,
+            cfg=cfg,
+            settings=settings,
+            budget=chunked.ChunkBudget(
+                guard=budget,
+                judge_usd=judge_usd,
+                judge_tokens=judge_tokens,
+                deadline=deadline,
+                part_seconds=settings.chunk_part_seconds,
+                tail_seconds=settings.chunk_tail_seconds,
+            ),
+            parallelism=settings.chunk_parallelism,
+            # after each part, on this thread: spend reaches llm_spend at once, so
+            # a crash or a timeout kill cannot hide it from the retry's budget
+            on_part_done=lambda _run: checkpoint(),
+        )
+        triage, specialist_results = chunked.aggregate(chunk_runs)
+        roles = list(triage.output.run_specialists)
+        chunk_of_draft = {id(d): r.index for r in chunk_runs for d in r.drafts()}
+        for r in chunk_runs:
+            for stage, stop in r.stops.items():
+                record_stop(session, job_id=job.id, exc=stop, stage=f"part {r.index} {stage}")
+        degraded_note = chunked.stop_note(chunk_runs)
+        audit(
+            session,
+            actor=ACTOR,
+            action="chunked_review_completed",
+            entity_type="review_job",
+            entity_id=job.id,
+            job_id=job.id,
+            payload={
+                "parts": [
+                    {
+                        "index": r.index,
+                        "status": r.status,
+                        "reason": r.reason,
+                        "roles": r.roles,
+                        "drafts": len(r.drafts()),
+                        "planned_usd": round(r.agents_usd + r.verifier_usd, 6),
+                    }
+                    for r in chunk_runs
+                ],
+                "spent_usd": budget.run_usd if budget is not None else None,
+                "cap_usd": cap,
+            },
+        )
+        session.commit()
+    elif degraded_note:
         triage = TriageResult(
             output=TriageOutput(pr_type="code"),
             prompt_version="n/a",
@@ -309,7 +422,9 @@ def run_multi_pipeline(
     from ido.review.repo_context import attach_repo_context, extra_cost
 
     repo_ctx_meta: dict = {"enabled": False, "reason": "no specialists"}
-    if roles:
+    if chunk_plan is not None:
+        repo_ctx_meta = {"enabled": False, "reason": "chunked review"}
+    elif roles:
         repo_ctx_meta = attach_repo_context(
             ctx,
             github,
@@ -321,7 +436,8 @@ def run_multi_pipeline(
         )
 
     # -- SPECIALISTS (parallel; skipped entirely for docs-only PRs) -----------
-    specialist_results, specialist_stops = run_specialists_routed(router, ctx, roles)
+    if chunk_plan is None:
+        specialist_results, specialist_stops = run_specialists_routed(router, ctx, roles)
     if specialist_stops:
         down = [r for r, e in specialist_stops.items() if isinstance(e, LLMError)]
         if down and specialist_results and len(down) == len(specialist_stops):
@@ -371,13 +487,24 @@ def run_multi_pipeline(
         if cfg.max_inline_comments is not None
         else settings.review_max_inline_comments
     )
+    # chunked: anchors are checked against every reviewed file's full diff
+    gate_files = (
+        [f for f in files if f.new_path in chunk_plan.chunk_of()]
+        if chunk_plan is not None
+        else ctx.included
+    )
+    surrounding = (
+        [s for r in chunk_runs for s in r.ctx.surrounding]
+        if chunk_plan is not None
+        else ctx.surrounding
+    )
     gate = run_gate(
         drafts,
-        ctx.included,
+        gate_files,
         min_confidence=settings.min_confidence_for("multi"),
         max_inline_comments=max_inline,
         require_evidence=settings.review_require_evidence,
-        extra_evidence=evidence_text(ctx.surrounding),
+        extra_evidence=evidence_text(surrounding),
         policy=settings.gate_policy,
     )
     for g in list(gate.postable):
@@ -398,7 +525,10 @@ def run_multi_pipeline(
         entity_type="review_job",
         entity_id=job.id,
         job_id=job.id,
-        payload={"passed": len(gate.postable), "rejected": len(gate.rejected)},
+        payload={
+            "passed": len(gate.postable),
+            "rejected": len(gate.rejected),
+        },
     )
     session.commit()
 
@@ -464,10 +594,39 @@ def run_multi_pipeline(
     survivors = list(gate.postable)
     verifier_result = None
     if survivors:
-        try:
-            verifier_result = run_verifier(router.for_role("verifier"), ctx, survivors)
-        except (BudgetExceeded, LLMError) as exc:
-            budget_stop(exc, "verifier")
+        if chunk_plan is not None:
+            from ido.review.chunked import TimeBudget, run_chunk_verifiers
+
+            verifier_result, verifier_stops = run_chunk_verifiers(
+                router,
+                chunk_runs,
+                survivors,
+                chunk_of_draft,
+                parallelism=settings.chunk_parallelism,
+                time_left=time_left,
+            )
+            for idx, stop in verifier_stops.items():
+                if isinstance(stop, TimeBudget):
+                    _record_time_stop(session, job, stage=f"part {idx} verifier")
+                else:
+                    record_stop(session, job_id=job.id, exc=stop, stage=f"part {idx} verifier")
+            if verifier_stops and not degraded_note:
+                parts = ", ".join(str(i) for i in sorted(verifier_stops))
+                why = (
+                    "stopped: time budget"
+                    if all(isinstance(e, TimeBudget) for e in verifier_stops.values())
+                    else "review budget, language model or time budget"
+                )
+                degraded_note = (
+                    f"Partial AI review: the verifier could not run for part(s) {parts} "
+                    f"({why}); their AI findings were not posted."
+                )
+            session.commit()
+        else:
+            try:
+                verifier_result = run_verifier(router.for_role("verifier"), ctx, survivors)
+            except (BudgetExceeded, LLMError) as exc:
+                budget_stop(exc, "verifier")
         flush_spend()
         confirmed = plausible = rejected = uncertain = 0
         for g in survivors:
@@ -533,7 +692,7 @@ def run_multi_pipeline(
         # G3 static corroboration: evidence only, never a verdict
         from ido.verify.static import corroborate
 
-        for key, corr in corroborate(survivors, ctx.included).items():
+        for key, corr in corroborate(survivors, gate_files).items():
             g = next(x for x in survivors if x.external_key == key)
             g.verifier = {**g.verifier, "corroboration": corr.signals}
             g.checks.append(
@@ -561,16 +720,55 @@ def run_multi_pipeline(
             )
             session.commit()
 
+    if chunk_plan is not None:
+        # one comment per root cause across parts, among the findings that
+        # SURVIVED the verifier (a rejected representative loses nothing)
+        from ido.review.chunked import dedupe_across_chunks
+
+        folded = dedupe_across_chunks(
+            [g for g in survivors if g.passed],
+            chunk_of_draft,
+            still_open=[
+                g for g in gate.gated if any(c.check_name == "repeat_of_open" for c in g.checks)
+            ],
+        )
+        if folded:
+            audit(
+                session,
+                actor=ACTOR,
+                action="cross_chunk_deduped",
+                entity_type="review_job",
+                entity_id=job.id,
+                job_id=job.id,
+                payload={"folded": folded},
+            )
+            session.commit()
     keepers = [g for g in survivors if g.passed]
 
     # -- JUDGE (rank/final severity/summary; code enforces the budget) -----------
     judge_result = None
     posted: list[GatedFinding] = []
     if keepers:
+        judge_ctx = ctx
+        if chunk_plan is not None:
+            from ido.review.chunked import judge_context
+
+            judge_ctx = judge_context(
+                chunk_runs, chunk_plan, ctx, keepers, max_lines=settings.chunk_lines
+            )
         try:
-            judge_result = run_judge(router.for_role("judge"), ctx, keepers)
+            if chunk_plan is not None and time_left() < 0:
+                _record_time_stop(session, job, stage="judge")  # code ranks instead
+                session.commit()
+            else:
+                judge_result = run_judge(router.for_role("judge"), judge_ctx, keepers)
         except (BudgetExceeded, LLMError) as exc:
-            budget_stop(exc, "judge")
+            if chunk_plan is not None:
+                # the parts were reviewed and verified: code ranks instead
+                record_stop(session, job_id=job.id, exc=exc, stage="judge")
+                session.commit()
+            else:
+                budget_stop(exc, "judge")
         flush_spend()
         by_key = {g.external_key: g for g in keepers}
         posted_keys: list[str] = []
@@ -635,8 +833,17 @@ def run_multi_pipeline(
                     reviewed_sha=head_sha, cost_usd=budget.run_usd if budget is not None else 0.0
                 ),
                 # files cut by the review budget were not read: not a full baseline
-                "truncated": ctx.truncated,
+                "truncated": (
+                    not chunked.fully_covered(chunk_plan, chunk_runs)
+                    if chunk_plan is not None
+                    else ctx.truncated
+                ),
             },
+            **(
+                {"chunked": {**chunk_plan.meta(), "parts": _parts_meta(chunk_runs)}}
+                if chunk_plan is not None
+                else {}
+            ),
             "degraded": (
                 ("partial" if degraded_note.startswith("Partial") else "static_only")
                 if degraded_note
@@ -732,6 +939,17 @@ def run_multi_pipeline(
             total_usage[key] = total_usage.get(key, 0) + int(u.get(key, 0))
         total_usage["models"].append(u.get("model", ""))
 
+    coverage = ""
+    if chunk_plan is not None:
+        coverage = chunked.coverage_note(
+            chunk_plan,
+            chunk_runs,
+            lines=oversize[1],
+            files=oversize[2],
+            max_lines=settings.full_review_max_lines,
+            max_files=settings.full_review_max_files,
+        )
+
     def compose_summary(now_posted: list[GatedFinding]) -> str:
         return teaching.finish_summary(cfg, _summary(now_posted), now_posted)
 
@@ -740,13 +958,15 @@ def run_multi_pipeline(
             categories_off_note=categories_off_note(cfg),
             postable=now_posted,
             rejected_count=result.rejected_findings,
-            truncated=ctx.truncated,
-            skipped=ctx.skipped,
+            # chunked: the coverage block says what was read, cut or skipped
+            truncated=ctx.truncated if chunk_plan is None else False,
+            skipped=ctx.skipped if chunk_plan is None else [],
+            coverage_note=coverage,
             # The PR note claims instruction-like text was found in the PR title/description, so it
             # is shown only when the deterministic scan of that text found it. A model's own
             # injection_flag is kept in the agent output and audit trail, not posted: on 13 Nov a
             # clean PR got the note because an agent flagged ordinary code.
-            injection_flag=scan.detected,
+            injection_flag=scan.detected or overview_flag,
             model_summary=teaching.model_text(
                 cfg, (judge_result.output.summary if judge_result else "")
             ),
@@ -938,3 +1158,90 @@ def _models_meta(triage, specialist_results, verifier_result, judge_result) -> d
             "usage": judge_result.usage.cost_dict(),
         }
     return meta
+
+
+def _plan_chunked(
+    session: Session,
+    *,
+    job: ReviewJob,
+    files: list,
+    files_data: list[dict],
+    cfg: RepoConfig,
+    settings,  # noqa: ANN001 - Settings
+):  # noqa: ANN202 - (ChunkPlan | None, (over, lines, files))
+    """A chunk plan when this PR is over the single-pass limit and chunked
+    review is on (server IDO_CHUNKED_REVIEW and .ido.yml chunked_review);
+    None keeps the normal path, including the static-only fallback."""
+    from ido.review.degrade import is_oversized
+
+    no = (False, 0, 0)
+    if settings.static_only or not settings.chunked_review or cfg.chunked_review is False:
+        return None, no
+    oversize = is_oversized(
+        files,
+        path_allowed=cfg.path_allowed,
+        max_lines=settings.full_review_max_lines,
+        max_files=settings.full_review_max_files,
+    )
+    if not oversize[0]:
+        return None, oversize
+    from ido.review.chunking import plan_chunks
+
+    max_chunks = settings.max_review_chunks
+    if cfg.max_review_chunks is not None:
+        max_chunks = min(max_chunks, cfg.max_review_chunks)
+    plan = plan_chunks(
+        files,
+        files_data=files_data,
+        path_allowed=cfg.path_allowed,
+        chunk_lines=settings.chunk_lines,
+        chunk_files=settings.chunk_files,
+        max_chunks=max(1, max_chunks),
+        max_total_lines=settings.max_chunked_lines,
+        max_file_lines=settings.full_review_max_lines,
+    )
+    if not plan.chunks:
+        return None, oversize
+    audit(
+        session,
+        actor=ACTOR,
+        action="chunked_review_planned",
+        entity_type="review_job",
+        entity_id=job.id,
+        job_id=job.id,
+        payload={
+            "changed_lines": oversize[1],
+            "files": oversize[2],
+            "max_lines": settings.full_review_max_lines,
+            "max_files": settings.full_review_max_files,
+            **plan.meta(),
+        },
+    )
+    session.commit()
+    return plan, oversize
+
+
+def _parts_meta(runs: list) -> list[dict]:
+    return [
+        {
+            "index": r.index,
+            "status": r.status,
+            "reason": r.reason,
+            "roles": r.roles,
+            "files": r.chunk.paths,
+            "lines": r.chunk.lines,
+        }
+        for r in runs
+    ]
+
+
+def _record_time_stop(session: Session, job: ReviewJob, *, stage: str) -> None:
+    audit(
+        session,
+        actor=ACTOR,
+        action="time_budget_stop",
+        entity_type="review_job",
+        entity_id=job.id,
+        job_id=job.id,
+        payload={"stage": stage, "deadline_seconds": get_settings().review_deadline_seconds()},
+    )

@@ -81,6 +81,7 @@ def format_summary(
     static_line: str = "",
     still_open: list[tuple[str, str, int, str]] | None = None,
     scope_note: str = "",
+    coverage_note: str = "",
 ) -> str:
     counts: dict[str, int] = {}
     for g in postable:
@@ -94,6 +95,8 @@ def format_summary(
         lines += [f"> ⚠️ {degraded_note}", ""]
     if scope_note:
         lines += [f"*{scope_note}*", ""]
+    if coverage_note:
+        lines += [coverage_note, ""]
     if model_summary:
         lines += [sanitize_comment(model_summary, max_chars=1000), ""]
     if postable:

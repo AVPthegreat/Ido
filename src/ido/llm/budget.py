@@ -83,14 +83,23 @@ def spend_since(session: Session, since: datetime, *, installation_id: int | Non
     return float(session.scalar(q) or 0.0)
 
 
-def job_spend(session: Session, job_id: uuid.UUID) -> float:
-    return float(
+def job_spend(session: Session, job_id: uuid.UUID, *, since: datetime | None = None) -> float:
+    q = select(func.coalesce(func.sum(LlmSpend.cost_usd), 0.0)).where(
+        LlmSpend.review_job_id == job_id
+    )
+    if since is not None:
+        q = q.where(LlmSpend.created_at >= since)
+    return float(session.scalar(q) or 0.0)
+
+
+def job_tokens(session: Session, job_id: uuid.UUID) -> int:
+    return int(
         session.scalar(
-            select(func.coalesce(func.sum(LlmSpend.cost_usd), 0.0)).where(
-                LlmSpend.review_job_id == job_id
-            )
+            select(
+                func.coalesce(func.sum(LlmSpend.prompt_tokens + LlmSpend.completion_tokens), 0)
+            ).where(LlmSpend.review_job_id == job_id)
         )
-        or 0.0
+        or 0
     )
 
 
@@ -106,7 +115,17 @@ class BudgetGuard:
 
     run_usd: float = 0.0
     run_tokens: int = 0
+    # spend of earlier attempts of the same review job (RQ retries), already in
+    # run_usd / run_tokens: a retry continues the job's budget, never a fresh one
+    carried_usd: float = 0.0
     calls: int = 0
+    # a tighter per-run USD cap for this job only (chunked review,
+    # IDO_CHUNKED_MAX_USD_PER_PR); None = limits.usd_per_run
+    run_cap_usd: float | None = None
+    # worst-case cost of calls that have started but not been recorded yet,
+    # so parallel calls cannot together cross a cap
+    _reserved_usd: float = 0.0
+    _reserved_tokens: int = 0
     by_role: dict[str, dict] = field(default_factory=dict)
     exceeded: BudgetExceeded | None = None
     _pending: list[LlmSpend] = field(default_factory=list)
@@ -123,15 +142,29 @@ class BudgetGuard:
         limits: BudgetLimits | None = None,
     ) -> BudgetGuard:
         now = utcnow_naive()
+        # a retried job (RQ retry after a crash or timeout) keeps what its
+        # earlier attempts spent: counted in run_usd, and taken out of the
+        # day/month totals so it is not counted twice
+        carried = carried_day = carried_month = 0.0
+        carried_tokens = 0
+        if review_job_id is not None:
+            carried = job_spend(session, review_job_id)
+            if carried:
+                carried_day = job_spend(session, review_job_id, since=day_start(now))
+                carried_month = job_spend(session, review_job_id, since=month_start(now))
+                carried_tokens = job_tokens(session, review_job_id)
         return cls(
             limits=limits or BudgetLimits.from_settings(),
-            prior_day_usd=spend_since(session, day_start(now)),
-            prior_month_usd=spend_since(session, month_start(now)),
+            prior_day_usd=spend_since(session, day_start(now)) - carried_day,
+            prior_month_usd=spend_since(session, month_start(now)) - carried_month,
             prior_installation_day_usd=(
-                spend_since(session, day_start(now), installation_id=installation_id)
+                spend_since(session, day_start(now), installation_id=installation_id) - carried_day
                 if installation_id is not None
                 else 0.0
             ),
+            run_usd=carried,
+            run_tokens=carried_tokens,
+            carried_usd=carried,
             review_job_id=review_job_id,
             fix_request_id=fix_request_id,
             installation_id=installation_id,
@@ -144,9 +177,9 @@ class BudgetGuard:
     ) -> BudgetExceeded | None:
         """A cap that the projection would cross (or, for preflight, has reached)."""
         lim = self.limits
-        run_usd = self.run_usd + extra_usd
+        run_usd = self.run_usd + self._reserved_usd + extra_usd
         checks = [
-            ("per_review_usd", run_usd, lim.usd_per_run),
+            ("per_review_usd", run_usd, self._run_cap()),
             ("per_day_usd", self.prior_day_usd + run_usd, lim.usd_per_day),
             ("per_month_usd", self.prior_month_usd + run_usd, lim.usd_per_month),
         ]
@@ -161,18 +194,45 @@ class BudgetGuard:
         for cap, projected, limit in checks:
             if projected > limit or (spent_counts and projected >= limit):
                 return BudgetExceeded(cap, f"projected ${projected:.4f} > cap ${limit:.2f}")
-        tokens = self.run_tokens + extra_tokens
+        tokens = self.run_tokens + self._reserved_tokens + extra_tokens
         if tokens > lim.tokens_per_run:
             return BudgetExceeded(
                 "per_review_tokens", f"projected {tokens} tokens > cap {lim.tokens_per_run}"
             )
         return None
 
+    def _run_cap(self) -> float:
+        if self.run_cap_usd is None:
+            return self.limits.usd_per_run
+        return min(self.limits.usd_per_run, self.run_cap_usd)
+
+    def tighten_run_cap(self, usd: float) -> None:
+        """A hard per-run cap below IDO_MAX_USD_PER_RUN for this job (never above it)."""
+        with self._lock:
+            self.run_cap_usd = usd if self.run_cap_usd is None else min(self.run_cap_usd, usd)
+
+    def headroom(self) -> tuple[float, int]:
+        """(USD, tokens) this job may still spend before the tightest cap
+        (per run, day, month, installation-day), after the calls in flight.
+        Never negative."""
+        with self._lock:
+            lim = self.limits
+            spent = self.run_usd + self._reserved_usd
+            usd = [
+                self._run_cap() - spent,
+                lim.usd_per_day - self.prior_day_usd - spent,
+                lim.usd_per_month - self.prior_month_usd - spent,
+            ]
+            if self.installation_id is not None:
+                usd.append(lim.usd_per_installation_day - self.prior_installation_day_usd - spent)
+            tokens = lim.tokens_per_run - self.run_tokens - self._reserved_tokens
+            return max(0.0, min(usd)), max(0, tokens)
+
     def preflight(self) -> None:
         """Before any LLM call: refuse at once if a shared cap is already spent."""
         with self._lock:
             problem = self._violation(0.0, 0, spent_counts=True)
-            if problem is None and self.limits.usd_per_run <= 0:
+            if problem is None and self._run_cap() <= 0:
                 problem = BudgetExceeded("per_review_usd", "cap is $0")
             if problem is not None:
                 self.exceeded = self.exceeded or problem
@@ -187,6 +247,26 @@ class BudgetGuard:
             if problem is not None:
                 self.exceeded = self.exceeded or problem
                 raise problem
+
+    def reserve(self, role: str, model: str, prompt_text: str) -> tuple[float, int]:
+        """`check` + hold the call's worst case (full output cap) until
+        `release`: calls running in parallel count against the caps."""
+        est_in = estimate_tokens(prompt_text)
+        est_out = self.limits.max_output_tokens
+        est_cost = cost_usd(model, est_in, est_out)
+        with self._lock:
+            problem = self._violation(est_cost, est_in + est_out)
+            if problem is not None:
+                self.exceeded = self.exceeded or problem
+                raise problem
+            self._reserved_usd += est_cost
+            self._reserved_tokens += est_in + est_out
+        return est_cost, est_in + est_out
+
+    def release(self, reservation: tuple[float, int]) -> None:
+        with self._lock:
+            self._reserved_usd = max(0.0, self._reserved_usd - reservation[0])
+            self._reserved_tokens = max(0, self._reserved_tokens - reservation[1])
 
     def record(self, role: str, usage: LLMUsage) -> None:
         with self._lock:
@@ -227,11 +307,12 @@ class BudgetGuard:
     def summary(self) -> dict:
         return {
             "cost_usd": round(self.run_usd, 6),
+            "carried_usd": round(self.carried_usd, 6),
             "tokens": self.run_tokens,
             "calls": self.calls,
             "by_role": self.by_role,
             "caps": {
-                "per_review_usd": self.limits.usd_per_run,
+                "per_review_usd": self._run_cap(),
                 "per_review_tokens": self.limits.tokens_per_run,
                 "per_day_usd": self.limits.usd_per_day,
                 "per_month_usd": self.limits.usd_per_month,
@@ -257,10 +338,13 @@ class BudgetedClient:
     def structured(
         self, *, system: str, user: str, schema: type[T], temperature: float | None = None
     ) -> tuple[T, LLMUsage]:
-        self.guard.check(self.role, self.model, system + user)
-        parsed, usage = self.inner.structured(
-            system=system, user=user, schema=schema, temperature=temperature
-        )
+        reservation = self.guard.reserve(self.role, self.model, system + user)
+        try:
+            parsed, usage = self.inner.structured(
+                system=system, user=user, schema=schema, temperature=temperature
+            )
+        finally:
+            self.guard.release(reservation)
         self.guard.record(self.role, usage)
         return parsed, usage
 
