@@ -178,6 +178,25 @@ class Settings(BaseSettings):
     # analysis only, with a summary note on the PR saying why.
     full_review_max_lines: int = 1000  # env: IDO_FULL_REVIEW_MAX_LINES
     full_review_max_files: int = 20  # env: IDO_FULL_REVIEW_MAX_FILES
+    # Chunked review (review/chunked.py, docs/adr/0001-chunked-review.md): a
+    # PR over the full-review limit is split into risk-ranked chunks that each
+    # get the multi-agent review, merged into ONE posted review. Off = the old
+    # static-only fallback. Multi pipeline only (the single pipeline is the
+    # A/B baseline and keeps the static-only fallback).
+    chunked_review: bool = True  # env: IDO_CHUNKED_REVIEW
+    chunk_lines: int = 600  # env: IDO_CHUNK_LINES, changed lines per chunk
+    chunk_files: int = 15  # env: IDO_CHUNK_FILES, files per chunk
+    max_review_chunks: int = 8  # env: IDO_MAX_REVIEW_CHUNKS
+    # changed lines sent to the AI in one chunked review; the rest (lowest
+    # risk first) is static analysis only and the summary lists it
+    max_chunked_lines: int = 5000  # env: IDO_MAX_CHUNKED_LINES
+    chunk_parallelism: int = 2  # env: IDO_CHUNK_PARALLELISM, chunks reviewed at once
+    # USD one chunked review may spend. 0 = IDO_MAX_USD_PER_RUN. Never above
+    # it: the per-run, day, month and installation caps still bound every call.
+    chunked_max_usd_per_pr: float = 0.0  # env: IDO_CHUNKED_MAX_USD_PER_PR
+    # expected completion tokens per agent call, for planning which chunks fit
+    # the budget (the guard still checks every call against the full output cap)
+    chunk_expected_output_tokens: int = 1200  # env: IDO_CHUNK_EXPECTED_OUTPUT_TOKENS
     # Run without any LLM: every review is Semgrep/CodeQL only and says so on
     # the PR. Needs no API key (useful before a key exists, or to stop spend).
     static_only: bool = False  # env: IDO_STATIC_ONLY

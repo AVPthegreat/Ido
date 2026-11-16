@@ -168,6 +168,22 @@ class BudgetGuard:
             )
         return None
 
+    def headroom(self) -> tuple[float, int]:
+        """(USD, tokens) this job may still spend before the tightest cap
+        (per run, day, month, installation-day). Never negative."""
+        with self._lock:
+            lim = self.limits
+            usd = [
+                lim.usd_per_run - self.run_usd,
+                lim.usd_per_day - self.prior_day_usd - self.run_usd,
+                lim.usd_per_month - self.prior_month_usd - self.run_usd,
+            ]
+            if self.installation_id is not None:
+                usd.append(
+                    lim.usd_per_installation_day - self.prior_installation_day_usd - self.run_usd
+                )
+            return max(0.0, min(usd)), max(0, lim.tokens_per_run - self.run_tokens)
+
     def preflight(self) -> None:
         """Before any LLM call: refuse at once if a shared cap is already spent."""
         with self._lock:

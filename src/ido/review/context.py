@@ -85,6 +85,12 @@ class ReviewContext:
     # teaching mode (ido.teaching): the student's level, "" = review mode. Trusted:
     # an enumerated .ido.yml value, never text from the PR
     teaching_level: str = ""
+    # chunked review of a big PR (review/chunked.py): an overview of the whole
+    # PR (paths and hunk headers come from the PR, so it is rendered as
+    # untrusted data) and the trusted note naming this part. Both empty for a
+    # normal review, which then renders exactly as before.
+    pr_overview: str = ""
+    chunk_note: str = ""
 
     @property
     def token_estimate(self) -> int:
@@ -126,6 +132,10 @@ class ReviewContext:
                 blocks.append(self.repo_context_note)
         if self.scope_note:
             blocks.append(self.scope_note + " (trusted instruction from Ido)")
+        if self.pr_overview:
+            blocks.append(wrap_untrusted("pr_overview", self.pr_overview))
+        if self.chunk_note:
+            blocks.append(self.chunk_note + " (trusted instruction from Ido)")
         blocks.append(wrap_untrusted("diff", self.render_diff()))
         if self.static_hints:
             hits = "\n".join(
