@@ -44,14 +44,15 @@ baseline and keeps the static-only fallback.
    is and to anchor findings only on its diff. Triage and the specialists run per chunk, at most
    `IDO_CHUNK_PARALLELISM` (2) chunks at once.
 3. **Merge.** One G0 gate over all drafts, against every reviewed file's full diff (G0 already
-   drops same-file, same-line duplicates; chunks never share a file). Then a cross-chunk dedupe:
+   drops same-file, same-line duplicates; chunks never share a file). Then the pipeline's own
+   steps unchanged: severity threshold, static fusion, `.ido.yml` categories, incremental scope,
+   learnings, repeat suppression. The G2 verifier runs per chunk (each sees its own diff) and its
+   verdicts are merged. Then, among the findings the verifier kept, a cross-chunk dedupe:
    findings of different chunks with the same category and a similar title are one root cause;
    the strongest is kept and names the other places ("The same issue also appears at ...").
-   Then the pipeline's own steps unchanged: severity threshold, static fusion, `.ido.yml`
-   categories, incremental scope, learnings, repeat suppression. The G2 verifier runs per chunk
-   (each sees its own diff) and its verdicts are merged; the judge runs once, on the PR overview
-   and the diff of the files that have findings. The comment cap, storing, the G1 head re-check
-   and posting are the pipeline's own code: **one** review per PR head.
+   The judge runs once, on the PR overview and the diff of the files that have findings. The
+   comment cap, storing, the G1 head re-check and posting are the pipeline's own code: **one**
+   review per PR head.
 4. **Summary.** A "Large PR, reviewed in parts" block lists the AI-reviewed parts and files,
    partly read files, parts left to static analysis by the budget or an outage, deferred files,
    and the files not for AI review with their reasons.
@@ -59,9 +60,27 @@ baseline and keeps the static-only fallback.
 ## Cost model
 
 Every call still goes through the `BudgetGuard` (per run, per day, per month, per installation
-per day, tokens per run), so a chunked review can never cross a cap. A chunked review's total is
-also bounded by `IDO_CHUNKED_MAX_USD_PER_PR` (default 0 = `IDO_MAX_USD_PER_RUN`, $0.50; it can
-only be lower than the per-run cap, never higher).
+per day, tokens per run), so a chunked review can never cross a cap:
+
+- **Calls in flight count.** Before a call starts, the guard holds its worst case (estimated
+  prompt + the full output cap) and releases it when the real cost is recorded, so calls running
+  in parallel (parts, specialists, verifiers) cannot together cross a cap.
+- **Hard chunked cap.** `IDO_CHUNKED_MAX_USD_PER_PR` (default 0 = `IDO_MAX_USD_PER_RUN`, $0.50; it
+  can only be lower than the per-run cap) tightens the guard's per-run cap for that job, so it
+  bounds every call of the review (parts, verifiers, judge), not only part admission.
+- **Retries continue the budget.** A review job is retried by RQ up to 3 times (after a crash
+  or a timeout kill). The guard starts from what the job's earlier attempts already spent
+  (`llm_spend` rows of the job), so the per-run cap is per job, not per attempt; and each finished
+  part's spend is written and committed at once, so a timeout kill cannot hide it from the retry.
+  **Bound per big PR, retries included: `min(IDO_CHUNKED_MAX_USD_PER_PR, IDO_MAX_USD_PER_RUN)`
+  ($0.50 by default), and never over the day, month and installation caps.**
+- **Time.** The pipeline has its own deadline: `IDO_REVIEW_DEADLINE_FRACTION` (0.7) of
+  `IDO_JOB_TIMEOUT_SECONDS` (600, also the RQ job timeout), so 420 s. A part is started only when
+  `IDO_CHUNK_PART_SECONDS` (120) plus `IDO_CHUNK_TAIL_SECONDS` (90, verifier + judge + posting)
+  still fit before it; once the deadline has passed no verifier or judge call starts (unverified
+  findings are not posted; code ranks instead of the judge) and the review is posted inside the
+  remaining 30% of the job timeout. Parts not started are listed as "stopped: time budget". A
+  model call already running is not interrupted (its own timeout and retries apply).
 
 Before a chunk starts, its cost is planned: triage + every specialist the repository allows +
 its verifier, each at the estimated prompt tokens and `IDO_CHUNK_EXPECTED_OUTPUT_TOKENS` (1,200)
@@ -90,7 +109,16 @@ These are estimates; the live spend per chunk is in `llm_spend` and in the
   next push; one that deferred, cut or skipped anything stores `true` (or `degraded = "partial"`),
   so the next push gets a full review.
 - **Repeat suppression (PR #14) and learnings:** they run on the merged findings exactly as
-  before; a finding still open from an earlier commit is listed, not posted again.
+  before; a finding still open from an earlier commit is listed, not posted again, and a copy of
+  it from another place is folded into it (its earlier comment already named that place).
+- **Folding after verification.** The cross-part dedupe runs on the findings that passed the G2
+  verifier, so a representative that its part's verifier rejected (or could not verify) never
+  takes the other parts' copies with it. This costs a little more verifier input than folding
+  first; correctness wins.
+- **Untrusted overview.** File paths and hunk-header names come from the PR author, so the
+  overview goes through the same injection scan as the PR title and description (audited,
+  flagged in the summary), and every untrusted block neutralises a `</untrusted_source>` (or an
+  opening tag) inside its content, so data can never close its own block.
 - **Off switches:** `IDO_CHUNKED_REVIEW=false` (server) or `chunked_review: false` (`.ido.yml`,
   can only turn it off) restore the static-only fallback; `max_review_chunks` in `.ido.yml` can
   only lower the server limit.

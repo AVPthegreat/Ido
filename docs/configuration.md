@@ -74,12 +74,20 @@ still gets **one** review on the PR. Design, cost model and trade-offs:
 - **Limits:** at most `IDO_MAX_REVIEW_CHUNKS` parts and `IDO_MAX_CHUNKED_LINES` changed lines;
   the lowest-risk rest gets static analysis only. A file larger than a part is read up to
   `IDO_FULL_REVIEW_MAX_LINES` lines and marked "partly read".
-- **Money:** every call stays under the existing caps (per review, day, month, installation).
+- **Money:** every call stays under the existing caps (per review, day, month, installation),
+  with calls running in parallel held at their worst case until they finish. The bound per big
+  PR is `min(IDO_CHUNKED_MAX_USD_PER_PR, IDO_MAX_USD_PER_RUN)` **including retries**: a retried
+  job continues from what its earlier attempts spent.
   Parts are started in risk order only while the planned cost of the part, the verifier of every
   started part and the judge still fit; when the next part does not fit, it and every later part
   get static analysis only. The summary says which parts were reviewed and which were not, and
   why. At the default `IDO_MAX_USD_PER_RUN` ($0.50) expect about 2-3 parts (1,200-1,800 lines of
   the riskiest code) on Sonnet/Haiku; raise that cap to review more of each big PR.
+- **Time:** the review must finish inside the job timeout. Parts are started only while a part
+  (`IDO_CHUNK_PART_SECONDS`) plus the verifier/judge/posting tail (`IDO_CHUNK_TAIL_SECONDS`) fit
+  before the pipeline deadline (`IDO_REVIEW_DEADLINE_FRACTION` x `IDO_JOB_TIMEOUT_SECONDS`, 420 s
+  by default); after the deadline no new model call starts and the review is posted, with the
+  parts left listed as "stopped: time budget".
 - **Re-review:** a small push to a big PR is measured on its own narrowed diff and gets a normal
   review. A review in parts that read every reviewable file is the baseline for the next push's
   incremental review; one that left anything out makes the next push a full review.
@@ -92,7 +100,11 @@ still gets **one** review on the PR. Design, cost model and trade-offs:
 | `IDO_MAX_REVIEW_CHUNKS` | `8` | Parts per PR that get the AI review. |
 | `IDO_MAX_CHUNKED_LINES` | `5000` | Changed lines per PR sent to the AI in parts. |
 | `IDO_CHUNK_PARALLELISM` | `2` | Parts reviewed at the same time. |
-| `IDO_CHUNKED_MAX_USD_PER_PR` | `0` (= `IDO_MAX_USD_PER_RUN`) | USD one review in parts may spend; never above the per-run cap. |
+| `IDO_CHUNKED_MAX_USD_PER_PR` | `0` (= `IDO_MAX_USD_PER_RUN`) | Hard cap on what one review in parts may spend, retries included; never above the per-run cap. |
+| `IDO_JOB_TIMEOUT_SECONDS` | `600` | RQ timeout of a review job. |
+| `IDO_REVIEW_DEADLINE_FRACTION` | `0.7` | The pipeline's own deadline as a fraction of the job timeout (0.1-0.95). |
+| `IDO_CHUNK_PART_SECONDS` | `120` | Time a part is assumed to take, for deciding whether to start it. |
+| `IDO_CHUNK_TAIL_SECONDS` | `90` | Time kept for the verifier, the judge and posting. |
 | `IDO_CHUNK_EXPECTED_OUTPUT_TOKENS` | `1200` | Output tokens per call assumed when planning which parts fit the budget. |
 
 The single reviewer pipeline (`IDO_PIPELINE=single`) keeps the static-only fallback.
