@@ -141,7 +141,10 @@ def _big_pr(n_files: int, lines_each: int) -> tuple[list[dict], dict[str, str]]:
 
 @pytest.mark.parametrize("pipeline", ["single", "multi"])
 def test_oversized_diff_skips_agents(db_session, monkeypatch, pipeline: str) -> None:
-    _settings(monkeypatch, pipeline)
+    """With chunked review off (IDO_CHUNKED_REVIEW=false; the single pipeline
+    never chunks) the spec's static-only fallback is unchanged. Chunked review
+    of big PRs: tests/integration/test_chunked_review.py."""
+    _settings(monkeypatch, pipeline, IDO_CHUNKED_REVIEW="false")
     files, contents = _big_pr(21, 5)  # 21 files > the spec's 20-file limit
     llm = FakeLLM([LLM_RESPONSE])
     result, post, _ = _run(db_session, llm, files, contents)

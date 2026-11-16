@@ -207,16 +207,6 @@ class Chunk:
     def security(self) -> bool:
         return any(r.security for r in self.risks)
 
-    def label(self) -> str:
-        """The common directory of the chunk's files ("" = repository root)."""
-        dirs = [_dir(p).split("/") for p in self.paths]
-        common: list[str] = []
-        for parts in zip(*dirs, strict=False):
-            if len(set(parts)) != 1:
-                break
-            common.append(parts[0])
-        return "/".join(p for p in common if p)
-
 
 @dataclass
 class ChunkPlan:
