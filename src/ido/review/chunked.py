@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
@@ -63,7 +64,7 @@ _FUNC_RE = re.compile(r"^@@[^@]*@@\s*(.+)$")
 class ChunkRun:
     chunk: Chunk
     ctx: ReviewContext
-    # pending | reviewed | partial | budget | llm_down | not_run
+    # pending | reviewed | partial | budget | time | llm_down | not_run
     status: str = "pending"
     reason: str = ""
     triage: TriageResult | None = None
@@ -177,11 +178,19 @@ def prepare_runs(
     base: ReviewContext,
     static_report,  # noqa: ANN001 - StaticReport | None
     attach_surrounding: Callable[[ReviewContext], int] | None = None,
+    overview_scans: list | None = None,
 ) -> list[ChunkRun]:
     """One ReviewContext per chunk, sharing the PR's title, description, scope
-    note and teaching level."""
+    note and teaching level. The overview (file paths and hunk-header names
+    come from the PR author) goes through the same injection scan as the PR
+    text; `overview_scans` collects the scans that found something."""
+    from ido.security.injection import scan as scan_injection
+
     runs: list[ChunkRun] = []
     for c in plan.chunks:
+        overview = scan_injection(pr_overview(plan, c.index, base.title))
+        if overview.detected and overview_scans is not None:
+            overview_scans.append(overview)
         ctx = ReviewContext(
             repo_full_name=base.repo_full_name,
             pr_number=base.pr_number,
@@ -191,7 +200,7 @@ def prepare_runs(
             included=list(c.files),
             scope_note=base.scope_note,
             teaching_level=base.teaching_level,
-            pr_overview=pr_overview(plan, c.index, base.title),
+            pr_overview=overview.neutralized,
             chunk_note=chunk_note(c.index, len(plan.chunks)),
         )
         ctx.static_context = _static_block(static_report, set(c.paths))
@@ -254,32 +263,44 @@ def candidate_roles(cfg) -> list[str]:  # noqa: ANN001 - RepoConfig
     return [r for r in SPECIALIST_ROLES if cfg.category_allowed(r)]
 
 
+def _clock() -> float:
+    """Monotonic seconds (a function, so tests can move time)."""
+    return time.monotonic()
+
+
 @dataclass
 class ChunkBudget:
-    """What a chunked review may still spend, and what it has promised.
+    """What a chunked review may still spend and how long it may still run.
 
-    `cap_usd` is the chunked-review cap (IDO_CHUNKED_MAX_USD_PER_PR, never
-    above IDO_MAX_USD_PER_RUN); the guard's own headroom (per run, day,
-    month, installation-day, tokens) is read live, so spend by other jobs
-    counts too. A chunk is admitted only when its expected agent cost, the
-    verifier reserved for every admitted chunk, the judge reserve and one
-    worst-case call all fit."""
+    Money: the guard's live headroom (per run, which includes the chunked
+    cap set with `BudgetGuard.tighten_run_cap`, day, month, installation-day,
+    tokens; calls in flight held at their worst case) is read at every
+    admission, so spend by other jobs and earlier attempts counts too. A part
+    is admitted only when its planned agent cost, the verifier reserved for
+    every admitted part, the judge reserve and one worst-case call all fit.
+
+    Time: `deadline` (monotonic seconds) is the pipeline's own deadline, set
+    well inside the RQ job timeout. A part is admitted only when
+    `part_seconds` for the part plus `tail_seconds` for the verifier, judge
+    and posting still fit before it."""
 
     guard: BudgetGuard | None
-    cap_usd: float
     judge_usd: float = 0.0
     judge_tokens: int = 0
+    deadline: float | None = None
+    part_seconds: float = 0.0
+    tail_seconds: float = 0.0
 
-    def headroom(self) -> tuple[float, int]:
+    def time_left(self) -> float:
+        return float("inf") if self.deadline is None else self.deadline - _clock()
+
+    def admit(self, run: ChunkRun, inflight: list[ChunkRun], done: list[ChunkRun]) -> str:
+        """ "" = start the part; "time" or "budget" = why not."""
+        if self.time_left() < self.part_seconds + self.tail_seconds:
+            return "time"
         if self.guard is None:
-            return float("inf"), 1 << 62
+            return ""
         usd, tokens = self.guard.headroom()
-        return min(usd, max(0.0, self.cap_usd - self.guard.run_usd)), tokens
-
-    def fits(self, run: ChunkRun, inflight: list[ChunkRun], done: list[ChunkRun]) -> bool:
-        if self.guard is None:
-            return True
-        usd, tokens = self.headroom()
         need_usd = (
             run.agents_usd
             + run.verifier_usd
@@ -295,7 +316,7 @@ class ChunkBudget:
             + sum(r.verifier_tokens for r in done if r.ran)
             + self.judge_tokens
         )
-        return need_usd <= usd and need_tokens <= tokens
+        return "" if need_usd <= usd and need_tokens <= tokens else "budget"
 
 
 # --- agents ------------------------------------------------------------------------
@@ -345,6 +366,7 @@ def run_chunk_agents(
     settings: Settings,
     budget: ChunkBudget,
     parallelism: int,
+    on_part_done: Callable[[ChunkRun], object] | None = None,
 ) -> None:
     """Triage + specialists for every chunk that fits, in priority order.
 
@@ -367,7 +389,12 @@ def run_chunk_agents(
         while True:
             while not halt and i < len(runs) and len(inflight) < parallelism:
                 run = runs[i]
-                if not budget.fits(run, list(inflight.values()), done):
+                why = budget.admit(run, list(inflight.values()), done)
+                if why == "time":
+                    halt = "time"  # waiting only makes it later
+                    run.reason = "time budget"
+                    break
+                if why:
                     if not inflight:
                         halt = "budget"
                         run.reason = "planned cost over the remaining budget"
@@ -385,6 +412,8 @@ def run_chunk_agents(
                     logger.exception("chunk %s failed", run.index)
                     run.status, run.reason = "not_run", "internal error"
                 done.append(run)
+                if on_part_done is not None:
+                    on_part_done(run)
                 if run.status in ("budget", "llm_down") or (
                     run.status == "partial"
                     and any(isinstance(e, BudgetExceeded) for e in run.stops.values())
@@ -392,9 +421,11 @@ def run_chunk_agents(
                     halt = halt or ("llm_down" if run.status == "llm_down" else "budget")
     for run in runs:
         if run.status == "pending":
-            run.status = "budget" if halt == "budget" else "not_run"
+            run.status = halt if halt in ("budget", "time") else "not_run"
             if halt == "llm_down":
                 run.reason = "language model unavailable"
+            elif halt == "time":
+                run.reason = "time budget"
 
 
 def aggregate(
@@ -452,12 +483,23 @@ def aggregate(
 # --- merging -----------------------------------------------------------------------
 
 
-def dedupe_across_chunks(passed: list[GatedFinding], chunk_of_draft: dict[int, int]) -> int:
+def dedupe_across_chunks(
+    passed: list[GatedFinding],
+    chunk_of_draft: dict[int, int],
+    *,
+    still_open: list[GatedFinding] | None = None,
+) -> int:
     """One comment per root cause across chunks: findings of different chunks
     with the same category and a similar title fold into the strongest one
     (G0 order: severity, then confidence), which then names the other places.
-    G0 already removed same-file duplicates. Returns how many were folded."""
-    keepers: list[GatedFinding] = []
+    G0 already removed same-file duplicates. Call it on the findings that
+    passed the verifier, so a rejected representative never takes the other
+    parts' copies with it. `still_open`: findings not re-posted because the
+    same comment is still open from an earlier commit; a copy of one of them
+    from another place is folded into it too (its earlier comment already
+    named that place). Returns how many were folded."""
+    open_keys = {id(g) for g in still_open or []}
+    keepers: list[GatedFinding] = list(still_open or [])
     also: dict[str, list[str]] = {}
     folded = 0
     for g in passed:
@@ -466,7 +508,7 @@ def dedupe_across_chunks(passed: list[GatedFinding], chunk_of_draft: dict[int, i
             (
                 k
                 for k in keepers
-                if chunk_of_draft.get(id(k.draft)) != mine
+                if (id(k) in open_keys or chunk_of_draft.get(id(k.draft)) != mine)
                 and k.draft.category == g.draft.category
                 and _claims_similar(k.draft.title, g.draft.title)
             ),
@@ -487,6 +529,8 @@ def dedupe_across_chunks(passed: list[GatedFinding], chunk_of_draft: dict[int, i
         also.setdefault(hit.external_key, []).append(f"{g.draft.file_path}:{g.draft.line_start}")
         folded += 1
     for k in keepers:
+        if id(k) in open_keys:
+            continue  # not posted again: its comment stays as it is
         places = also.get(k.external_key)
         if not places:
             continue
@@ -505,6 +549,10 @@ def _fail():  # noqa: ANN202
     return CheckResult.fail
 
 
+class TimeBudget(Exception):
+    """A stage was not started: the pipeline's deadline had passed."""
+
+
 def run_chunk_verifiers(
     router: ModelRouter,
     runs: list[ChunkRun],
@@ -512,10 +560,11 @@ def run_chunk_verifiers(
     chunk_of_draft: dict[int, int],
     *,
     parallelism: int,
+    time_left: Callable[[], float] | None = None,
 ):  # noqa: ANN201 - (VerifierResult | None, dict[int, exception])
     """The G2 verifier per chunk (each with its own diff), merged. A finding
-    whose chunk's verifier could not run gets no verdict, so the pipeline
-    treats it as UNCERTAIN and does not post it."""
+    whose chunk's verifier could not run (budget, outage, or the deadline had
+    passed when it would start) gets UNCERTAIN, so it is not posted."""
     from ido.verify.verifier import VerifierResult, run_verifier
 
     by_index = {r.index: r for r in runs}
@@ -528,6 +577,8 @@ def run_chunk_verifiers(
         return None, {}
 
     def one(idx: int):  # noqa: ANN202
+        if time_left is not None and time_left() < 0:
+            return TimeBudget("deadline passed before the verifier")
         try:
             return run_verifier(router.for_role("verifier"), by_index[idx].ctx, groups[idx])
         except (BudgetExceeded, LLMError) as exc:
@@ -539,9 +590,9 @@ def run_chunk_verifiers(
     verdicts: dict[str, tuple[str, str]] = {}
     usage: LLMUsage | None = None
     version = "n/a"
-    stops: dict[int, BudgetExceeded | LLMError] = {}
+    stops: dict[int, BudgetExceeded | LLMError | TimeBudget] = {}
     for idx, out in outcomes.items():
-        if isinstance(out, (BudgetExceeded, LLMError)):
+        if isinstance(out, (BudgetExceeded, LLMError, TimeBudget)):
             stops[idx] = out
             continue
         verdicts.update(out.verdicts)
@@ -553,7 +604,8 @@ def run_chunk_verifiers(
         for g in groups[idx]:
             verdicts[g.external_key] = (
                 "UNCERTAIN",
-                "verifier did not run for this part (budget or LLM outage): not posted",
+                "verifier did not run for this part (budget, LLM outage or time budget): "
+                "not posted",
             )
     return VerifierResult(verdicts=verdicts, prompt_version=version, usage=usage), stops
 
@@ -568,6 +620,8 @@ def judge_context(
 ) -> ReviewContext:
     """The judge's view: the PR overview and the diff of the files that have
     findings (in the judge's ranking order, up to `max_lines`)."""
+    from ido.security.injection import scan as scan_injection
+
     view = {f.new_path: f for r in runs for f in r.ctx.included}
     included: list[FileDiff] = []
     lines = 0
@@ -589,7 +643,7 @@ def judge_context(
         included=included,
         scope_note=base.scope_note,
         teaching_level=base.teaching_level,
-        pr_overview=pr_overview(plan, None, base.title),
+        pr_overview=scan_injection(pr_overview(plan, None, base.title)).neutralized,
         chunk_note=(
             "This large pull request was reviewed in parts; the diff block holds only the "
             "files that have findings, and the pr_overview block lists every part."
@@ -614,6 +668,7 @@ def judge_estimate(router: ModelRouter, settings: Settings, plan: ChunkPlan) -> 
 
 _STATUS_WORDS = {
     "budget": "the review budget was reached",
+    "time": "stopped: time budget (the review must finish inside the job timeout)",
     "llm_down": "the language model was unavailable",
     "not_run": "it could not be reviewed",
 }
@@ -664,7 +719,7 @@ def coverage_note(
         out.append(f"- **Partly read (file larger than a part):** {shown}.")
     missed = [r for r in runs if not r.ran]
     if missed:
-        for status in ("budget", "llm_down", "not_run"):
+        for status in ("budget", "time", "llm_down", "not_run"):
             group = [r for r in missed if r.status == status]
             if not group:
                 continue
@@ -702,7 +757,7 @@ def fully_covered(plan: ChunkPlan, runs: list[ChunkRun]) -> bool:
 def stop_note(runs: list[ChunkRun]) -> str:
     """The degraded note when some parts got no (or partial) AI review; starts
     with "Partial" so the review is stored as degraded="partial"."""
-    missed = [r for r in runs if r.status in ("budget", "llm_down", "not_run")]
+    missed = [r for r in runs if r.status in ("budget", "time", "llm_down", "not_run")]
     partial = [r for r in runs if r.status == "partial"]
     if not missed and not partial:
         return ""
@@ -710,6 +765,8 @@ def stop_note(runs: list[ChunkRun]) -> str:
         isinstance(e, BudgetExceeded) for r in partial for e in r.stops.values()
     ):
         why = "the review budget was reached"
+    elif any(r.status == "time" for r in missed):
+        why = "the time budget was reached (stopped: time budget)"
     elif any(r.status == "llm_down" for r in missed) or partial:
         why = "the language model was unavailable"
     else:

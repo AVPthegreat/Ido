@@ -362,3 +362,192 @@ def test_offline_bench_planted_bugs_in_a_200_file_30k_line_pr(db_session, monkey
     pr2, repo2 = pr, repo
     _, gh2, _, _ = _run(db_session, pr2, repo2, sha=SHA_B, files=files, llm=FakeLLM([]))
     assert "over the full-review limit" in _post(gh2)["body"]
+
+
+# --- review fixes (PR #25) ---------------------------------------------------------
+
+
+def _selector_with(**overrides):  # noqa: ANN202
+    """_selector, with one stage replaced: overrides[stage](call) -> response."""
+
+    def selector(call: dict) -> dict:
+        system = call["system"]
+        for marker, fn in overrides.items():
+            if f"{marker}Agent" in system:
+                return fn(call)
+        return _selector(call)
+
+    return selector
+
+
+def _verdicts(call: dict, reject_path: str = "") -> dict:
+    user = call["user"]
+    blocks = re.split(r"### (\d+)\. F-", user)[1:]
+    out = []
+    for i in range(0, len(blocks), 2):
+        idx, body = int(blocks[i]), blocks[i + 1]
+        verdict = (
+            "REJECTED" if reject_path and reject_path in body.split("\n", 1)[0] else "CONFIRMED"
+        )
+        out.append({"index": idx, "verdict": verdict, "justification": "checked"})
+    return {"verdicts": out}
+
+
+def test_fold_then_reject_keeps_the_surviving_copy(db_session) -> None:
+    """The representative of a root cause is REJECTED by its part's verifier:
+    the other part's copy must still be posted (folding happens after G2)."""
+    pr, repo = _seed(db_session)
+    llm = FakeLLM(
+        selector=_selector_with(Verifier=lambda c: _verdicts(c, reject_path="src/admin/users.py"))
+    )
+    _, gh, _, _ = _run(db_session, pr, repo, sha=SHA_A, files=BIG_PR, llm=llm)
+    lines = {(c["path"], c["line"]) for c in _post(gh)["comments"]}
+    assert ("src/api/views.py", 3) in lines
+    assert ("src/admin/users.py", 3) not in lines
+
+
+def test_verifier_stop_in_one_part_posts_the_other_parts(db_session) -> None:
+    from ido.llm.client import LLMError
+
+    def verifier(call: dict) -> dict:
+        if "b/src/auth/login.py" in _diff_of(call["user"]):
+            raise LLMError("verifier model down")
+        return _verdicts(call)
+
+    pr, repo = _seed(db_session)
+    llm = FakeLLM(selector=_selector_with(Verifier=verifier))
+    _, gh, review, _ = _run(db_session, pr, repo, sha=SHA_A, files=BIG_PR, llm=llm)
+    post = _post(gh)
+    lines = {(c["path"], c["line"]) for c in post["comments"]}
+    assert ("src/auth/login.py", 2) not in lines  # unverified: not posted
+    assert ("src/admin/users.py", 3) in lines
+    assert "the verifier could not run for part(s) 1" in post["body"]
+    assert review.models["degraded"] == "partial"
+    (event,) = [
+        e for e in _events(db_session, "llm_unavailable") if "verifier" in e.payload["stage"]
+    ]
+    assert event.payload["stage"] == "part 1 verifier"
+
+
+def test_judge_budget_stop_still_posts_ranked_by_code(db_session) -> None:
+    from ido.llm.budget import BudgetExceeded
+
+    def judge(call: dict) -> dict:
+        raise BudgetExceeded("per_review_usd", "projected over")
+
+    pr, repo = _seed(db_session)
+    _, gh, review, _ = _run(
+        db_session,
+        pr,
+        repo,
+        sha=SHA_A,
+        files=BIG_PR,
+        llm=FakeLLM(selector=_selector_with(Judge=judge)),
+    )
+    lines = {(c["path"], c["line"]) for c in _post(gh)["comments"]}
+    assert ("src/auth/login.py", 2) in lines and ("src/admin/users.py", 3) in lines
+    stops = [e.payload["stage"] for e in _events(db_session, "budget_exceeded")]
+    assert stops == ["judge"]
+    assert review.models["degraded"] is None  # every part was reviewed and verified
+
+
+def test_chunked_cap_is_a_hard_cap_on_every_call(db_session, monkeypatch) -> None:
+    monkeypatch.setenv("IDO_CHUNKED_MAX_USD_PER_PR", "0.2")
+    from ido.core.config import get_settings
+
+    get_settings.cache_clear()
+    pr, repo = _seed(db_session)
+    _, _, review, _ = _run(
+        db_session, pr, repo, sha=SHA_A, files=BIG_PR, llm=FakeLLM(selector=_selector), budget=True
+    )
+    assert review.models["budget"]["caps"]["per_review_usd"] == 0.2
+
+
+def test_a_retried_job_does_not_get_a_fresh_budget(db_session, monkeypatch) -> None:
+    """The first attempt spent the per-run cap and died: the retry runs no part.
+    (Cheap prices: a fresh $0.50 would easily cover every part.)"""
+    from ido.core.config import get_settings
+
+    monkeypatch.setenv("IDO_LLM_PRICE_OVERRIDES", '{"fake-model": {"input": 0.01, "output": 0.01}}')
+    get_settings.cache_clear()
+    from ido.db.models import LlmSpend, ReviewJob, utcnow_naive
+    from ido.llm.budget import BudgetGuard, budget_router
+    from ido.llm.router import ModelRouter
+    from ido.review.pipeline import run_pipeline
+
+    pr, repo = _seed(db_session)
+    job = ReviewJob(pull_request_id=pr.id, trigger="webhook", commit_sha=SHA_A)
+    db_session.add(job)
+    db_session.commit()
+    db_session.add(
+        LlmSpend(
+            created_at=utcnow_naive(),
+            review_job_id=job.id,
+            role="security",
+            model="fake-model",
+            prompt_tokens=1000,
+            completion_tokens=500,
+            cost_usd=0.4999,  # nearly IDO_MAX_USD_PER_RUN, spent by attempt 1
+        )
+    )
+    db_session.commit()
+    llm = FakeLLM(selector=_selector)
+    guard = BudgetGuard.for_job(db_session, review_job_id=job.id)
+    router = budget_router(ModelRouter.single(llm), guard)
+    gh = FakeGitHubClient(pull=_pull(SHA_A), files=BIG_PR)
+    run_pipeline(
+        db_session,
+        job=job,
+        pull_request=pr,
+        repository=repo,
+        llm=router.default,
+        github=gh,
+        router=router,
+        budget=guard,
+        repo_config=RepoConfig(),
+    )
+    assert llm.calls == []
+    assert "AI review did not run: the review budget was reached" in _post(gh)["body"]
+
+
+def test_parts_beyond_the_time_budget_are_reported(db_session, monkeypatch) -> None:
+    # 100 s job: a 70 s deadline cannot fit one part (120 s) plus the tail (90 s)
+    monkeypatch.setenv("IDO_JOB_TIMEOUT_SECONDS", "100")
+    from ido.core.config import get_settings
+
+    get_settings.cache_clear()
+    pr, repo = _seed(db_session)
+    llm = FakeLLM(selector=_selector)
+    _, gh, review, _ = _run(db_session, pr, repo, sha=SHA_A, files=BIG_PR, llm=llm)
+    body = _post(gh)["body"]
+    assert llm.calls == []
+    assert "stopped: time budget" in body
+    assert {p["status"] for p in review.models["chunked"]["parts"]} == {"time"}
+
+
+def test_spend_is_checkpointed_after_each_part(db_session, monkeypatch) -> None:
+    """Every part's spend reaches llm_spend before the next stage, so a
+    timeout kill cannot hide it from the retry's budget."""
+    from ido.core.config import get_settings
+    from ido.db.models import LlmSpend
+
+    monkeypatch.setenv("IDO_LLM_PRICE_OVERRIDES", '{"fake-model": {"input": 0.01, "output": 0.01}}')
+    get_settings.cache_clear()
+
+    from ido.db.session import get_session_factory
+
+    seen: list[int] = []
+
+    def triage(call: dict) -> dict:
+        if "b/src/api/views.py" in _diff_of(call["user"]):  # the last part
+            other = get_session_factory()()  # a different connection: sees commits only
+            try:
+                seen.append(len(list(other.scalars(select(LlmSpend)))))
+            finally:
+                other.close()
+        return {"pr_type": "code", "run_specialists": ["correctness", "security"]}
+
+    pr, repo = _seed(db_session)
+    llm = FakeLLM(selector=_selector_with(Triage=triage), cost_per_call=0.0001)
+    _run(db_session, pr, repo, sha=SHA_A, files=BIG_PR, llm=llm, budget=True)
+    assert seen and seen[0] >= 3  # a finished part (triage + 2 specialists) is committed

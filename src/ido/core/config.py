@@ -197,6 +197,15 @@ class Settings(BaseSettings):
     # expected completion tokens per agent call, for planning which chunks fit
     # the budget (the guard still checks every call against the full output cap)
     chunk_expected_output_tokens: int = 1200  # env: IDO_CHUNK_EXPECTED_OUTPUT_TOKENS
+    # Time: the RQ job timeout of a review job, and the pipeline's own deadline
+    # as a fraction of it. A chunked review starts a part only when
+    # IDO_CHUNK_PART_SECONDS + IDO_CHUNK_TAIL_SECONDS (verifier, judge, post)
+    # still fit before the deadline; after it, no further LLM stage starts
+    # and the review is posted with the parts left listed as "time budget".
+    job_timeout_seconds: int = 600  # env: IDO_JOB_TIMEOUT_SECONDS
+    review_deadline_fraction: float = 0.7  # env: IDO_REVIEW_DEADLINE_FRACTION
+    chunk_part_seconds: float = 120.0  # env: IDO_CHUNK_PART_SECONDS
+    chunk_tail_seconds: float = 90.0  # env: IDO_CHUNK_TAIL_SECONDS
     # Run without any LLM: every review is Semgrep/CodeQL only and says so on
     # the PR. Needs no API key (useful before a key exists, or to stop spend).
     static_only: bool = False  # env: IDO_STATIC_ONLY
@@ -275,6 +284,11 @@ class Settings(BaseSettings):
     # repository sets no concepts_link_base. Empty: falls back to an absolute
     # IDO_GITHUB_OAUTH_DASHBOARD_URL, else comments carry no link.
     dashboard_public_url: str = ""  # env: IDO_DASHBOARD_PUBLIC_URL
+
+    def review_deadline_seconds(self) -> float:
+        """Seconds a review pipeline may run: a fraction (0.1-0.95) of the job timeout."""
+        fraction = min(0.95, max(0.1, self.review_deadline_fraction))
+        return self.job_timeout_seconds * fraction
 
     def min_confidence_for(self, pipeline: str) -> float:
         """The G0 confidence floor for a pipeline ("single" or "multi")."""
