@@ -9,7 +9,7 @@ Spec endpoints (Base URL /api/v1):
 Additions (same auth and error rules): GET /me, /repositories/{id},
 /jobs/{id}, /findings, /findings/{id}, /findings/{id}/resolutions,
 /pull-requests/{id}/audit, /audit-events, /stats/summary, /stats/benchmark, /stats/spend,
-/stats/acceptance.
+/stats/acceptance, /stats/overview, /audit-events/facets.
 (/metrics/summary and /metrics/benchmark stay as deprecated aliases: ad blockers block
 URLs containing "metrics", so the dashboard uses the /stats paths.)
 
@@ -46,6 +46,7 @@ from ido.api.v1.schemas import (
     InstallCallbackRequest,
     JobOut,
     MeOut,
+    OverviewOut,
     PullRequestDetail,
     PullRequestList,
     ReanalyzeOut,
@@ -907,6 +908,22 @@ def stats_acceptance(
     from ido.api.v1.acceptance import acceptance_overview
 
     return AcceptanceOut.model_validate(acceptance_overview(session, principal, days=days))
+
+
+@router.get(
+    "/stats/overview",
+    response_model=OverviewOut,
+    tags=["stats"],
+    summary="Overview: reviews by how they ran, new and open findings, cost, time to review",
+)
+def stats_overview(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    days: int = Query(default=30, ge=1, le=365, description="Window in UTC days, today included"),
+) -> OverviewOut:
+    from ido.api.v1.overview import overview
+
+    return OverviewOut.model_validate(overview(session, principal, days=days))
 
 
 @router.get(

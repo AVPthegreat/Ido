@@ -1,0 +1,407 @@
+"""The dashboard rework's API: stable PR order and filters, review modes, PR review
+history, /stats/overview, repository sort/filter, audit filters/context/facets,
+and the spend/acceptance additions, with period math and tenant isolation."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from ido.db.models import (
+    AuditEvent,
+    Finding,
+    Installation,
+    LlmSpend,
+    PullRequest,
+    Repository,
+    Review,
+    ReviewJob,
+    utcnow_naive,
+)
+from ido.llm.budget import day_start
+
+
+@pytest.fixture
+def env(db_session):
+    from ido.api.app import app
+    from ido.api.v1.ratelimit import limiter
+
+    limiter.reset()
+    with TestClient(app) as c:
+        yield c, db_session
+    limiter.reset()
+
+
+def _key(session, login: str, role: str = "VIEWER", repos=None) -> str:
+    from ido.api.v1.auth import create_api_key, create_user
+
+    user = create_user(session, login, role, repos)
+    _, token = create_api_key(session, user)
+    session.commit()
+    return token
+
+
+def _h(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _repo(s, name: str, gh_id: int) -> Repository:
+    inst = s.query(Installation).first()
+    if inst is None:
+        inst = Installation(installation_id=1, account_login="org", account_type="Organization")
+        s.add(inst)
+        s.flush()
+    repo = Repository(github_repo_id=gh_id, installation_id=inst.id, full_name=name)
+    s.add(repo)
+    s.flush()
+    return repo
+
+
+def _pr(s, repo: Repository, number: int, title: str = "") -> PullRequest:
+    pr = PullRequest(
+        repository_id=repo.id, number=number, head_sha="a" * 40, title=title or f"PR {number}"
+    )
+    s.add(pr)
+    s.flush()
+    return pr
+
+
+def _job(s, pr: PullRequest, *, status="succeeded", at=None, minutes=3.0) -> ReviewJob:
+    at = at or utcnow_naive()
+    job = ReviewJob(
+        pull_request_id=pr.id,
+        commit_sha="a" * 40,
+        status=status,
+        enqueued_at=at,
+        finished_at=at + timedelta(minutes=minutes) if status == "succeeded" else None,
+    )
+    s.add(job)
+    s.flush()
+    return job
+
+
+def _review(
+    s,
+    pr: PullRequest,
+    *,
+    at=None,
+    models=None,
+    status="posted",
+    findings=(),
+    job=None,
+    cost=None,
+    events=(),
+) -> Review:
+    """findings: (severity, gate_status) pairs. events: (action, payload) on the job."""
+    at = at or utcnow_naive()
+    job = job or _job(s, pr, at=at)
+    review = Review(
+        review_job_id=job.id,
+        pull_request_id=pr.id,
+        commit_sha=uuid.uuid4().hex,
+        models=models or {"pipeline": "multi"},
+        status=status,
+        created_at=at,
+        comment_id=123 if status == "posted" else None,
+    )
+    s.add(review)
+    s.flush()
+    for i, (sev, gate) in enumerate(findings):
+        s.add(
+            Finding(
+                review_id=review.id,
+                external_key=f"F-{uuid.uuid4().hex[:8]}",
+                category="security" if i % 2 == 0 else "correctness",
+                severity=sev,
+                file_path="a.py",
+                line_start=1,
+                line_end=1,
+                title=f"{sev} thing",
+                gate_status=gate,
+                comment_id=1 if gate != "rejected" else None,
+                created_at=at,
+            )
+        )
+    if cost is not None:
+        s.add(
+            LlmSpend(created_at=at, review_job_id=job.id, role="reviewer", model="m", cost_usd=cost)
+        )
+    for action, payload in events:
+        s.add(
+            AuditEvent(
+                actor="ido-worker",
+                action=action,
+                entity_type="review_job",
+                entity_id=str(job.id),
+                job_id=job.id,
+                payload=payload,
+                occurred_at=at,
+            )
+        )
+    s.flush()
+    return review
+
+
+BUDGET_MODELS = {
+    "pipeline": "multi",
+    "degraded": "static_only",
+    "budget": {
+        "caps": {"per_installation_day_usd": 1.0},
+        "exceeded": {
+            "cap": "per_installation_day_usd",
+            "detail": "projected $1.0152 > cap $1.00",
+        },
+    },
+}
+OVERSIZED_MODELS = {"pipeline": "multi", "degraded": "static_only"}
+OVERSIZED_EVENT = (
+    "diff_oversized",
+    {"changed_lines": 1147, "files": 23, "max_lines": 1000, "max_files": 20},
+)
+SKIP_MODELS = {"incremental": {"mode": "skip", "skip": "nothing_new"}}
+
+
+# --- review mode -------------------------------------------------------------------------
+
+
+class TestReviewMode:
+    def test_modes_and_reasons(self, db_session) -> None:
+        from ido.api.v1.views import review_modes
+
+        s = db_session
+        pr = _pr(s, _repo(s, "o/a", 1), 1)
+        ai = _review(s, pr)
+        budget = _review(s, pr, models=BUDGET_MODELS)
+        big = _review(s, pr, models=OVERSIZED_MODELS, events=[OVERSIZED_EVENT])
+        skipped = _review(s, pr, models=SKIP_MODELS, status="skipped")
+        config = _review(
+            s, pr, models=OVERSIZED_MODELS, events=[("static_only_mode", {"degraded": "x"})]
+        )
+        down = _review(s, pr, models=OVERSIZED_MODELS, events=[("llm_unavailable", {})])
+        partial = _review(s, pr, models={"degraded": "partial"}, events=[("llm_unavailable", {})])
+        modes = review_modes(s, [ai, budget, big, skipped, config, down, partial])
+        assert modes[ai.id] == ("ai", None)
+        assert modes[budget.id] == (
+            "static_only_budget",
+            "Today's AI cost cap for this installation ($1.00) was reached, so only the "
+            "free static tools ran.",
+        )
+        assert modes[big.id][0] == "static_only_oversized"
+        assert "1,147 changed lines" in modes[big.id][1]
+        assert "1,000 lines" in modes[big.id][1]
+        assert modes[skipped.id] == ("skipped", "Nothing new to review on this push.")
+        assert modes[config.id] == (
+            "static_only_config",
+            "This server runs in static-analysis-only mode.",
+        )
+        assert modes[down.id][0] == "static_only_llm_error"
+        assert modes[partial.id][0] == "ai"
+
+    def test_budget_reason_from_detail_when_caps_missing(self, db_session) -> None:
+        from ido.api.v1.views import review_mode
+
+        s = db_session
+        pr = _pr(s, _repo(s, "o/a", 1), 1)
+        models = {
+            "degraded": "static_only",
+            "budget": {"exceeded": {"cap": "per_installation_day_usd", "detail": "x > cap $2.50"}},
+        }
+        mode, reason = review_mode(_review(s, pr, models=models), {})
+        assert mode == "static_only_budget"
+        assert "($2.50)" in reason
+
+
+# --- pull requests -------------------------------------------------------------------------
+
+
+class TestPullRequests:
+    def test_default_order_is_stable_newest_first(self, env) -> None:
+        client, s = env
+        repo = _repo(s, "o/a", 1)
+        old, mid, new = (_pr(s, repo, n) for n in (1, 2, 3))
+        s.commit()
+        token = _key(s, "boss", "REPO_ADMIN")
+        ids = [
+            p["id"] for p in client.get("/api/v1/pull-requests", headers=_h(token)).json()["data"]
+        ]
+        assert ids == [new.id, mid.id, old.id]
+        old.updated_at = utcnow_naive() + timedelta(hours=1)
+        old.title = "bumped"
+        s.commit()
+        again = client.get("/api/v1/pull-requests", headers=_h(token)).json()["data"]
+        assert [p["id"] for p in again] == ids
+        by_update = client.get("/api/v1/pull-requests?sort=updated", headers=_h(token)).json()
+        assert by_update["data"][0]["id"] == old.id
+
+    def test_filters_and_new_fields(self, env) -> None:
+        client, s = env
+        repo = _repo(s, "o/a", 1)
+        crit = _pr(s, repo, 1)
+        _review(s, crit, at=utcnow_naive() - timedelta(days=2), findings=[("low", "passed")])
+        _review(s, crit, findings=[("critical", "passed"), ("high", "rejected")])
+        clean = _pr(s, repo, 2)
+        _review(s, clean, findings=[("high", "rejected")], models=BUDGET_MODELS)
+        running = _pr(s, repo, 3)
+        _job(s, running, status="running")
+        failed = _pr(s, repo, 4)
+        _job(s, failed, status="dead")
+        never = _pr(s, repo, 5)
+        s.commit()
+        token = _key(s, "boss", "REPO_ADMIN")
+
+        def ids(qs: str) -> list[int]:
+            body = client.get(f"/api/v1/pull-requests?{qs}", headers=_h(token)).json()
+            assert body["pagination"]["total"] == len(body["data"])
+            return [p["id"] for p in body["data"]]
+
+        assert ids("review=reviewed") == [clean.id, crit.id]
+        assert ids("review=in_progress") == [running.id]
+        assert ids("review=failed") == [failed.id]
+        assert ids("review=not_reviewed") == [never.id]
+        assert ids("severity=critical") == [crit.id]
+        assert ids("severity=high") == []  # rejected findings do not count
+        assert ids("severity=low") == []  # only the latest review counts
+        assert ids("hasFindings=true") == [crit.id]
+        assert set(ids("hasFindings=false")) == {clean.id, running.id, failed.id, never.id}
+        assert ids("review=reviewed&hasFindings=false&perPage=1") == [clean.id]
+        assert client.get("/api/v1/pull-requests?sort=bogus", headers=_h(token)).status_code in (
+            400,
+            422,
+        )
+
+        data = {
+            p["id"]: p
+            for p in client.get("/api/v1/pull-requests", headers=_h(token)).json()["data"]
+        }
+        assert data[crit.id]["reviewCount"] == 2
+        assert data[crit.id]["latestReviewMode"] == "ai"
+        assert data[crit.id]["firstSeenAt"] is not None
+        assert data[crit.id]["lastReviewAt"] is not None
+        assert data[clean.id]["latestReviewMode"] == "static_only_budget"
+        assert data[never.id]["reviewCount"] == 0
+        assert data[never.id]["firstSeenAt"] is None
+        assert data[never.id]["latestReviewMode"] is None
+
+    def test_detail_review_history(self, env) -> None:
+        client, s = env
+        pr = _pr(s, _repo(s, "o/a", 1), 1)
+        first = _review(
+            s,
+            pr,
+            at=utcnow_naive() - timedelta(hours=2),
+            findings=[("high", "passed"), ("low", "rejected")],
+            cost=0.25,
+        )
+        second = _review(s, pr, models=OVERSIZED_MODELS, events=[OVERSIZED_EVENT])
+        s.commit()
+        token = _key(s, "boss", "REPO_ADMIN")
+        body = client.get(f"/api/v1/pull-requests/{pr.id}", headers=_h(token)).json()
+        reviews = body["reviews"]
+        assert [r["id"] for r in reviews] == [second.id, first.id]
+        assert reviews[0]["mode"] == "static_only_oversized"
+        assert reviews[0]["costUsd"] is None
+        assert reviews[1]["mode"] == "ai" and reviews[1]["modeReason"] is None
+        assert reviews[1]["findingCount"] == 1
+        assert reviews[1]["bySeverity"] == {"high": 1}
+        assert reviews[1]["costUsd"] == 0.25
+        assert reviews[1]["commentPosted"] is True
+        assert body["latestReview"]["mode"] == "static_only_oversized"
+        assert "too large" in body["latestReview"]["modeReason"]
+
+
+# --- overview -----------------------------------------------------------------------------
+
+
+class TestOverview:
+    def test_fields_and_period_math(self, env) -> None:
+        client, s = env
+        repo = _repo(s, "o/a", 1)
+        today = day_start(utcnow_naive())
+        start7 = today - timedelta(days=6)
+        pr_in = _pr(s, repo, 1, "in window")
+        _review(
+            s,
+            pr_in,
+            at=start7,  # exactly window start 00:00: in
+            findings=[("critical", "passed"), ("high", "passed"), ("low", "rejected")],
+            cost=0.5,
+        )
+        pr_edge = _pr(s, repo, 2)
+        _review(
+            s,
+            pr_edge,
+            at=start7 - timedelta(seconds=1),  # 23:59:59 the day before: out of days=7
+            findings=[("medium", "passed")],
+            cost=0.25,
+            models=BUDGET_MODELS,
+        )
+        pr_old = _pr(s, repo, 3)
+        _review(s, pr_old, at=today - timedelta(days=20), models=SKIP_MODELS, status="skipped")
+        pr_clean = _pr(s, repo, 4)
+        _review(s, pr_clean, at=today + timedelta(hours=1))
+        s.commit()
+        token = _key(s, "boss", "REPO_ADMIN")
+
+        week = client.get("/api/v1/stats/overview?days=7", headers=_h(token)).json()
+        assert week["windowStartUtc"] == start7.date().isoformat()
+        assert len(week["daily"]) == 7
+        t = week["totals"]
+        assert t["reviews"] == 2
+        assert t["pullRequestsReviewed"] == 2
+        assert t["findings"] == 2
+        assert t["costUsd"] == 0.5
+        assert t["cleanPullRequests"] == 1
+        assert t["repositories"] == 1 and t["activeRepositories"] == 1
+        assert t["pullRequests"] == 4
+        assert t["openFindings"] == 3  # crit + high + medium (latest reviews, any time)
+        assert week["reviewModes"]["ai"] == 2 and week["reviewModes"]["total"] == 2
+        assert week["daily"][0]["reviews"] == 1
+        assert week["daily"][0]["critical"] == 1 and week["daily"][0]["findings"] == 2
+        assert week["daily"][0]["costUsd"] == 0.5
+        assert week["findingsBySeverity"] == {"critical": 1, "high": 1}
+        assert {c["category"] for c in week["findingsByCategory"]} == {"security", "correctness"}
+        assert [n["severity"] for n in week["notableFindings"]] == ["high", "critical"]
+        assert week["notableFindings"][0]["pullRequestTitle"] == "in window"
+        # by finish time: the job queued at 23:59:59 the day before finished inside
+        assert week["timeToReview"]["count"] == 3
+        assert week["timeToReview"]["p50Minutes"] == 3.0
+        assert week["topRepositories"][0]["fullName"] == "o/a"
+        assert week["topRepositories"][0]["openFindings"] == 3
+        assert week["spendTrackingSince"] == (start7 - timedelta(days=1)).date().isoformat()
+        assert week["firstReviewAt"] == (today - timedelta(days=20)).date().isoformat()
+
+        month = client.get("/api/v1/stats/overview?days=30", headers=_h(token)).json()
+        assert month["totals"]["reviews"] == 4
+        assert month["totals"]["findings"] == 3
+        assert month["totals"]["costUsd"] == 0.75
+        assert month["reviewModes"] == {
+            "total": 4,
+            "ai": 2,
+            "staticOnlyBudget": 1,
+            "staticOnlyOversized": 0,
+            "staticOnlyOther": 0,
+            "skipped": 1,
+        }
+        assert month["timeToReview"]["count"] == 3  # the skipped push is excluded
+        assert client.get("/api/v1/stats/overview?days=0", headers=_h(token)).status_code in (
+            400,
+            422,
+        )
+
+    def test_tenant_isolation(self, env) -> None:
+        client, s = env
+        a, b = _repo(s, "o/a", 1), _repo(s, "o/b", 2)
+        _review(s, _pr(s, a, 1), findings=[("high", "passed")], cost=0.1)
+        _review(s, _pr(s, b, 1), findings=[("critical", "passed")], cost=9.0)
+        s.commit()
+        token = _key(s, "alice", "VIEWER", ["o/a"])
+        body = client.get("/api/v1/stats/overview", headers=_h(token)).json()
+        assert body["scope"] == "repositories"
+        assert body["totals"]["repositories"] == 1
+        assert body["totals"]["costUsd"] == 0.1
+        assert body["findingsBySeverity"] == {"high": 1}
+        assert {r["fullName"] for r in body["topRepositories"]} == {"o/a"}
+        assert all(n["repository"] == "o/a" for n in body["notableFindings"])

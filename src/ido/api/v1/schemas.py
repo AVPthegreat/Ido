@@ -506,3 +506,97 @@ class InstallCallbackOut(ApiModel):
 class ReanalyzeOut(ApiModel):
     status: Literal["enqueued"]
     job: JobOut
+
+
+class ReviewModeCounts(ApiModel):
+    total: int = 0
+    ai: int = 0
+    static_only_budget: int = 0
+    static_only_oversized: int = 0
+    static_only_other: int = Field(
+        default=0, description="Static-only: static-only mode, model unavailable or unknown"
+    )
+    skipped: int = 0
+
+
+class OverviewTotals(ApiModel):
+    repositories: int
+    active_repositories: int = Field(description="Repositories with at least one reviewed PR")
+    pull_requests: int
+    pull_requests_reviewed: int = Field(description="PRs with a review in the window")
+    reviews: int
+    findings: int
+    open_findings: int
+    cost_usd: float
+    clean_pull_requests: int
+
+
+class OverviewDay(ApiModel):
+    date: str
+    reviews: int
+    ai_reviews: int
+    static_only_reviews: int
+    skipped_reviews: int
+    findings: int
+    critical: int
+    high: int
+    medium: int
+    low: int
+    cost_usd: float
+    median_minutes_to_review: float | None
+
+
+class CategoryCount(ApiModel):
+    category: str
+    count: int
+
+
+class OverviewRepository(ApiModel):
+    repository_id: int
+    full_name: str
+    pull_requests: int
+    reviews: int
+    findings: int
+    critical: int
+    high: int
+    open_findings: int
+    cost_usd: float
+
+
+class NotableFinding(ApiModel):
+    finding_id: int
+    key: str
+    title: str
+    severity: str
+    category: str
+    repository_id: int
+    repository: str
+    pull_request_id: int
+    pull_request_number: int
+    pull_request_title: str
+    file_path: str
+    line_start: int
+    created_at: str | None
+
+
+class TimeToReview(ApiModel):
+    count: int
+    p50_minutes: float | None
+    p90_minutes: float | None
+
+
+class OverviewOut(ApiModel):
+    scope: Literal["all", "repositories"]
+    days: int
+    window_start_utc: str
+    generated_at_utc: str
+    totals: OverviewTotals
+    review_modes: ReviewModeCounts
+    daily: list[OverviewDay]
+    findings_by_severity: dict[str, int]
+    findings_by_category: list[CategoryCount]
+    top_repositories: list[OverviewRepository]
+    notable_findings: list[NotableFinding]
+    time_to_review: TimeToReview
+    spend_tracking_since: str | None
+    first_review_at: str | None
