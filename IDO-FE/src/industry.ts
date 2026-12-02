@@ -80,7 +80,7 @@ export const INDUSTRY: ToolRow[] = [
     cells: {
       f1: { text: "58.5%", ...M },
       caught: { text: "62.0%", ...M },
-      right: { text: "55.4%", ...M },
+      right: { text: "55% (98 of 177)", ...M },
       falseAlarms: { text: "79 extra comments", ...M },
       price: { text: "~$1.55 / review", origin: "p", src: "qodo.ai", url: "https://www.qodo.ai/pricing/", date: DEC2 },
       other: { text: "F1 68.3% (precision 95.3%, recall 53.3%) on ReviewBench; Qodo Extended F1 65.8% on Martian", origin: "b", src: "ReviewBench (GitHub)", url: REVIEWBENCH, date: "28 Sep 2026" },
@@ -93,7 +93,7 @@ export const INDUSTRY: ToolRow[] = [
     cells: {
       f1: { text: "42.2%", ...M },
       caught: { text: "59.5%", ...M },
-      right: { text: "32.6%", ...M },
+      right: { text: "33% (94 of 288)", ...M },
       falseAlarms: { text: "194 extra comments", ...M },
       price: { text: "$24–90 / dev / month", origin: "p", src: "coderabbit.ai", url: "https://www.coderabbit.ai/pricing", date: DEC2 },
       other: { text: "36.4% of its review comments accepted, 56.3% rejected by developers (10,191 PRs)", origin: "i", src: "arXiv 2607.03316", url: "https://arxiv.org/abs/2607.03316", date: "Jul 2026" },
@@ -106,7 +106,7 @@ export const INDUSTRY: ToolRow[] = [
     cells: {
       f1: { text: "48.7%", ...M },
       caught: { text: "66.5%", ...M },
-      right: { text: "38.5%", ...M },
+      right: { text: "39% (105 of 273)", ...M },
       falseAlarms: { text: "168 extra comments", ...M },
       price: { text: "$10–39 / user / month", origin: "p", src: "github.com", url: "https://github.com/features/copilot/plans", date: DEC2 },
       other: { text: "F1 75.7% (Max) / 72.7% (Balanced) on ReviewBench, GitHub's own benchmark", origin: "b", src: "ReviewBench (GitHub)", url: REVIEWBENCH, date: "16 Oct 2026" },
@@ -119,7 +119,7 @@ export const INDUSTRY: ToolRow[] = [
     cells: {
       f1: { text: "51.4%", ...M },
       caught: { text: "46.8%", ...M },
-      right: { text: "56.9%", ...M },
+      right: { text: "57% (74 of 130)", ...M },
       falseAlarms: { text: "56 extra comments", ...M },
       price: { text: "$1–1.50 / review", origin: "p", src: "cursor.com", url: "https://cursor.com/bugbot", date: DEC2 },
       other: { text: "F1 60.9% (precision 96.0%, recall 44.5%) on ReviewBench", origin: "b", src: "ReviewBench (GitHub)", url: REVIEWBENCH, date: "27 Sep 2026" },
@@ -132,7 +132,7 @@ export const INDUSTRY: ToolRow[] = [
     cells: {
       f1: { text: "51.1%", ...M },
       caught: { text: "51.3%", ...M },
-      right: { text: "50.9%", ...M },
+      right: { text: "51% (81 of 159)", ...M },
       falseAlarms: { text: "78 extra comments", ...M },
       price: { text: "$1 / review", origin: "p", src: "greptile.com", url: "https://www.greptile.com/pricing", date: DEC2 },
       other: { text: "82% of 50 bugs caught on its own benchmark (Bugbot 58%, Copilot 52%, CodeRabbit 44%, Graphite 6%)", origin: "b", src: "greptile.com", url: GREPTILE_BENCH, date: "Jul 2025" },
@@ -142,11 +142,11 @@ export const INDUSTRY: ToolRow[] = [
   {
     tool: "Graphite",
     source: { label: "Martian, 50 PRs", url: MARTIAN },
-    note: "rarely comments, misses most bugs",
+    note: "posted only 12 comments; missed 146 of 158 bugs",
     cells: {
       f1: { text: "14.1%", ...M },
       caught: { text: "7.6%", ...M },
-      right: { text: "100.0%", ...M },
+      right: { text: "100% (12 of 12)", ...M },
       falseAlarms: { text: "0 extra comments", ...M },
       price: { text: "$20–40 / user / month", origin: "p", src: "graphite.com", url: "https://graphite.com/pricing", date: DEC2 },
       other: { text: "\"Less than 5%\" negative comment rate", origin: "c", src: "graphite.com", url: "https://graphite.com/features/agent", date: DEC2 },
@@ -159,7 +159,7 @@ export const INDUSTRY: ToolRow[] = [
     cells: {
       f1: { text: "49.7%", ...M },
       caught: { text: "55.1%", ...M },
-      right: { text: "45.3%", ...M },
+      right: { text: "45% (87 of 192)", ...M },
       falseAlarms: { text: "105 extra comments", ...M },
       price: { text: "Free (consumer)", origin: "p", src: "blog.google", url: "https://blog.google/technology/developers/gemini-code-assist-free/", date: "25 Feb 2025" },
       other: { text: "30.93% of its comments resolved (Cursor's comparison: Bugbot 78.13%, Copilot 46.69%)", origin: "b", src: "cursor.com", url: CURSOR_CMP, date: "8 Apr 2026" },
@@ -170,7 +170,7 @@ export const INDUSTRY: ToolRow[] = [
 
 /** The one-line caveat under every table. */
 export const INDUSTRY_FOOTER =
-  "Ido and PR-Agent: Ido's test of 87 real PRs. Other tools: Martian's independent benchmark of 50 PRs. Different test sets, so compare rows as indicative. \"Extra comments\" = comments matching no known issue.";
+  "Ido and PR-Agent: Ido's test of 87 real PRs. Other tools: Martian's independent benchmark of 50 PRs. Different test sets, so compare rows as indicative. \"Comments that were real bugs\" = of everything the tool posted, the share that pointed at a real bug (precision). \"Extra comments\" = comments matching no known bug.";
 
 export const INDUSTRY_NOTES: string[] = [
   "Ido and PR-Agent: 87 real pull requests from 52 open-source projects (60 with a known bug, 27 clean), 13 Nov 2026, both on the same model (Claude Sonnet 5.5). Ido's range covers the single agent (Sonnet and Haiku) and the multi-agent default.",

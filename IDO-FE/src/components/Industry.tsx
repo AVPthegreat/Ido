@@ -18,8 +18,8 @@ function CellView({ c }: { c: Cell | null }) {
 const COLS: { key: keyof (typeof INDUSTRY)[number]["cells"]; label: string; short?: boolean }[] = [
   { key: "f1", label: "Overall score (F1)", short: true },
   { key: "caught", label: "Bugs caught", short: true },
-  { key: "right", label: "Comments right", short: true },
-  { key: "falseAlarms", label: "Noise", short: true },
+  { key: "right", label: "Comments that were real bugs", short: true },
+  { key: "falseAlarms", label: "Noise (wrong comments)", short: true },
   { key: "price", label: "Price", short: true },
   { key: "other", label: "Other public numbers" },
   { key: "hosting", label: "Where your code goes · who decides" },
