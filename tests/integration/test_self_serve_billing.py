@@ -1445,6 +1445,20 @@ class TestFinalRecheck:
         assert c.get("/api/v1/teaching/overview", headers=hb).json()["scope"] == "self"
         assert c.get("/api/v1/teaching/overview", headers=h).status_code == 200  # admin
         assert len(c.get("/api/v1/pull-requests", headers=hc).json()["data"]) == 2
+        # repository totals: a student counts only their own pull requests, never the class
+        from tests.integration.test_api_dashboard import _review
+
+        _review(session, theirs, findings=[("high", "passed"), ("critical", "passed")])
+        _review(session, mine, findings=[("low", "passed")])
+        session.commit()
+        repo = c.get("/api/v1/repositories", headers=hb).json()["data"][0]
+        assert repo["pullRequestCount"] == 1
+        assert repo["reviewCount"] == 1 and repo["findingCount"] == 1
+        assert repo["openBySeverity"] == {"low": 1}
+        same = c.get(f"/api/v1/repositories/{repo['id']}", headers=hb).json()
+        assert same["openBySeverity"] == {"low": 1}
+        member = c.get("/api/v1/repositories", headers=hc).json()["data"][0]
+        assert member["reviewCount"] == 2 and member["findingCount"] == 3
 
     def test_18_stripe_invoice_before_the_link_is_retried_not_lost(self, env) -> None:
         c, session, _, _ = env

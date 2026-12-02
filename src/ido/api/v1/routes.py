@@ -230,6 +230,8 @@ def list_repositories(
     per_page: int = PerPageQ,
 ) -> RepositoryList:
     query = _scoped_repos(principal)
+    own = _own_prs_only(principal)
+    own_where = [own] if own is not None else []
     if q:
         query = query.where(Repository.full_name.ilike(f"%{_like(q)}%", escape="\\"))
     if active is not None:
@@ -238,7 +240,7 @@ def list_repositories(
         query = query.where(
             select(Review.id)
             .join(PullRequest, PullRequest.id == Review.pull_request_id)
-            .where(PullRequest.repository_id == Repository.id)
+            .where(PullRequest.repository_id == Repository.id, *own_where)
             .exists()
         )
     total = views.count_of(session, query)
@@ -249,6 +251,7 @@ def list_repositories(
                 func.max(Review.created_at).label("last_review"),
             )
             .join(Review, Review.pull_request_id == PullRequest.id)
+            .where(*own_where)
             .group_by(PullRequest.repository_id)
             .subquery()
         )
@@ -261,7 +264,7 @@ def list_repositories(
         query = query.order_by(Repository.full_name)
     repos = session.scalars(query.offset((page - 1) * per_page).limit(per_page)).all()
     return RepositoryList(
-        data=views.repositories_out(session, repos),
+        data=views.repositories_out(session, repos, own),
         pagination=views.paginate(total, page, per_page),
     )
 
@@ -275,7 +278,7 @@ def get_repository(
     repo = session.get(Repository, repository_id)
     if repo is None or not principal.can_see(repo.full_name):
         raise _not_found("Repository")
-    return views.repositories_out(session, [repo])[0]
+    return views.repositories_out(session, [repo], _own_prs_only(principal))[0]
 
 
 def _like(text: str) -> str:

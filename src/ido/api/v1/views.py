@@ -115,10 +115,15 @@ def installation_out(inst: Installation) -> InstallationOut:
     )
 
 
-def repositories_out(session: Session, repos: Sequence[Repository]) -> list[RepositoryOut]:
+def repositories_out(
+    session: Session, repos: Sequence[Repository], pr_scope: Any = None
+) -> list[RepositoryOut]:
+    """`pr_scope`: optional SQL condition on PullRequest (a `student` key counts only the pull
+    requests they authored in their own-only repositories, never class-wide totals)."""
     if not repos:
         return []
     ids = [r.id for r in repos]
+    scope = [pr_scope] if pr_scope is not None else []
     installations = {
         i.id: i
         for i in session.scalars(
@@ -128,24 +133,24 @@ def repositories_out(session: Session, repos: Sequence[Repository]) -> list[Repo
     pr_counts = dict(
         session.execute(
             select(PullRequest.repository_id, func.count())
-            .where(PullRequest.repository_id.in_(ids))
+            .where(PullRequest.repository_id.in_(ids), *scope)
             .group_by(PullRequest.repository_id)
         ).all()
     )
     last_activity = dict(
         session.execute(
             select(PullRequest.repository_id, func.max(PullRequest.updated_at))
-            .where(PullRequest.repository_id.in_(ids))
+            .where(PullRequest.repository_id.in_(ids), *scope)
             .group_by(PullRequest.repository_id)
         ).all()
     )
-    open_by_sev = open_findings_by_repo_severity(session, ids)
+    open_by_sev = open_findings_by_repo_severity(session, ids, pr_scope)
     review_stats = {
         int(repo): (int(n), last)
         for repo, n, last in session.execute(
             select(PullRequest.repository_id, func.count(Review.id), func.max(Review.created_at))
             .join(Review, Review.pull_request_id == PullRequest.id)
-            .where(PullRequest.repository_id.in_(ids))
+            .where(PullRequest.repository_id.in_(ids), *scope)
             .group_by(PullRequest.repository_id)
         ).all()
     }
@@ -154,7 +159,7 @@ def repositories_out(session: Session, repos: Sequence[Repository]) -> list[Repo
             select(PullRequest.repository_id, func.count(Finding.id))
             .join(Review, Review.pull_request_id == PullRequest.id)
             .join(Finding, Finding.review_id == Review.id)
-            .where(PullRequest.repository_id.in_(ids), Finding.gate_status != "rejected")
+            .where(PullRequest.repository_id.in_(ids), Finding.gate_status != "rejected", *scope)
             .group_by(PullRequest.repository_id)
         ).all()
     )
@@ -198,7 +203,7 @@ def latest_review_ids(session: Session, pr_ids: Iterable[int]) -> dict[int, int]
 
 
 def open_findings_by_repo_severity(
-    session: Session, repo_ids: list[int]
+    session: Session, repo_ids: list[int], pr_scope: Any = None
 ) -> dict[int, dict[str, int]]:
     """repository id -> severity -> open gate-passed findings in each PR's latest review."""
     out: dict[int, dict[str, int]] = defaultdict(dict)
@@ -206,6 +211,8 @@ def open_findings_by_repo_severity(
         return out
     latest = (
         select(Review.pull_request_id, func.max(Review.id).label("rid"))
+        .join(PullRequest, PullRequest.id == Review.pull_request_id)
+        .where(PullRequest.repository_id.in_(repo_ids))
         .group_by(Review.pull_request_id)
         .subquery()
     )
@@ -218,6 +225,7 @@ def open_findings_by_repo_severity(
             PullRequest.repository_id.in_(repo_ids),
             Finding.gate_status != "rejected",
             (FindingState.status.is_(None)) | (FindingState.status == FindingStatus.open.value),
+            *([pr_scope] if pr_scope is not None else []),
         )
         .group_by(PullRequest.repository_id, Finding.severity)
     ).all():
