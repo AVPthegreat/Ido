@@ -103,7 +103,7 @@ export function FindingCard({
           )}
         </span>
       </header>
-      <h3 id={`f-${f.id}`} className="mt-3 text-lg font-medium leading-snug text-fg">
+      <h3 id={`f-${f.id}`} className="mt-3 text-base font-medium leading-snug text-fg">
         {f.title}
       </h3>
       <p className="mt-1.5 inline-flex max-w-full items-center gap-1.5 text-xs text-fg/80">
