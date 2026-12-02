@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { CheckCircle2, FlaskConical, Gauge, Target, XCircle } from "lucide-react";
 import { api } from "../api";
-import { Empty, ErrorState, Loading, PageHeader, Pager, Term } from "../components/ui";
+import { Empty, ErrorState, Loading, PageHeader, Pager, Stat, Term } from "../components/ui";
+import { DATASETS, NOT_YET_RUN, ROWS, type BenchRow } from "../benchmarkData";
 import { GLOSSARY } from "../glossary";
 import { formatDate, href, pct, useAsync } from "../lib";
 import { useSession } from "../session";
@@ -337,35 +338,39 @@ function BenchLatestSection() {
   );
 }
 
-function Legend() {
-  const items: [string, keyof typeof GLOSSARY][] = [
-    ["Precision", "precision"],
-    ["Recall", "recall"],
-    ["F1", "f1"],
-    ["False-alarm rate", "fpr"],
-    ["Line grounding", "grounding"],
-    ["Cost per PR", "cost"],
-  ];
+/** One plain line per number in the comparison table. */
+const METRICS: [string, string][] = [
+  ["Precision", "Of the comments a tool posted, the share that pointed at the real bug. High means little noise."],
+  ["Recall", "Of the known bugs, the share the tool commented on (within 2 lines). High means little is missed."],
+  ["F1", "One score that balances precision and recall. 100% would be every bug found with no wrong comment."],
+  [
+    "False alarms on clean PRs",
+    "Of the pull requests with no known bug, the share where the tool still commented. Lower is better.",
+  ],
+  ["Cost per review", "Average AI model cost of one review, in US dollars, at the provider's list price."],
+  ["Cases", "How many pull requests the row was measured on. Real PRs are harder than hand-built ones."],
+];
+
+function MetricLegend() {
   return (
     <section aria-labelledby="legend" className="rise mb-10">
       <h2 id="legend" className="eyebrow mb-3">
         How to read the numbers
       </h2>
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {items.map(([label, k]) => (
-          <div key={k} className="card p-4">
+        {METRICS.map(([label, text]) => (
+          <div key={label} className="card p-4">
             <dt className="text-sm font-medium text-fg">{label}</dt>
-            <dd className="mt-1 text-sm leading-relaxed text-fg/80">{GLOSSARY[k]}</dd>
+            <dd className="mt-1 text-sm leading-relaxed text-fg/80">{text}</dd>
           </div>
         ))}
       </dl>
       <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-fg/80">
         <span className="inline-flex items-center gap-1.5">
-          <Target aria-hidden size={15} /> Targets:
+          <Target aria-hidden size={15} /> Project targets:
         </span>
         <span>F1 at least 75%</span>
         <span>False alarms at most 15%</span>
-        <span>Line grounding at least 98%</span>
         <span className="inline-flex items-center gap-1 text-ok">
           <CheckCircle2 aria-hidden size={14} /> meets target
         </span>
@@ -373,6 +378,147 @@ function Legend() {
           <XCircle aria-hidden size={14} /> below target
         </span>
       </p>
+    </section>
+  );
+}
+
+const WHO_TAG: Record<BenchRow["who"], string | null> = {
+  ido: null,
+  external: "Other tool",
+  baseline: "No AI",
+};
+
+function CompareRow({ r }: { r: BenchRow }) {
+  const tag = WHO_TAG[r.who];
+  return (
+    <tr className="align-top">
+      <th scope="row" className="min-w-[16rem] px-4 py-3 font-medium text-fg">
+        {r.name}
+        {tag && <span className="tag ml-2 align-middle text-[11px]">{tag}</span>}
+        {r.help && <span className="block text-xs font-normal text-fg/80">{r.help}</span>}
+        {r.repeat && <span className="mt-0.5 block text-xs font-normal text-fg/80">{r.repeat}</span>}
+        {r.measured && r.note && <span className="mt-0.5 block text-xs font-normal text-fg/80">{r.note}</span>}
+      </th>
+      {r.measured ? (
+        <>
+          <td className="px-4 py-3 tabular-nums">
+            {r.cases}
+            {r.errors ? <span className="block text-xs text-danger">{r.errors} failed</span> : null}
+          </td>
+          <td className="px-4 py-3">
+            <Verdict value={r.precision} />
+          </td>
+          <td className="px-4 py-3">
+            <Verdict value={r.recall} />
+          </td>
+          <td className="px-4 py-3">
+            <Verdict value={r.f1} target={TARGETS.f1} />
+          </td>
+          <td className="px-4 py-3">
+            <Verdict value={r.fpr} target={TARGETS.fpr} lowerIsBetter />
+            {r.fprOf !== undefined && <span className="block text-xs text-fg/80">of only {r.fprOf} clean PRs</span>}
+          </td>
+          <td className="px-4 py-3 tabular-nums">
+            {r.cost !== null ? `$${r.cost.toFixed(4)}` : <span className="text-fg/80">{r.costNote ?? "not measured"}</span>}
+          </td>
+        </>
+      ) : (
+        <td colSpan={6} className="px-4 py-3 text-fg/80">
+          <span className="font-medium text-fg">not measured</span>
+          {r.note && <span className="block text-xs">{r.note}</span>}
+        </td>
+      )}
+      <td className="max-w-[16rem] px-4 py-3 text-xs text-fg/80">
+        <code className="break-all">{r.source}</code>
+      </td>
+    </tr>
+  );
+}
+
+/** The one table: every platform and configuration measured in this repository. */
+export function ComparisonTable() {
+  return (
+    <section aria-labelledby="compare" className="mb-12">
+      <h2 id="compare" className="mb-1 text-xl font-medium text-fg">
+        Every tool and setup we measured
+      </h2>
+      <p className="mb-4 max-w-3xl text-sm leading-relaxed text-fg/80">
+        Grouped by test set. Compare rows only inside one group: each group is a different set of pull requests. A
+        tool we did not measure says <b>not measured</b>; we never estimate a competitor's score.
+      </p>
+      <div className="card overflow-x-auto">
+        <table className="w-full min-w-[1100px] text-left text-sm">
+          <caption className="sr-only">Measured accuracy and cost of Ido and other reviewers, by test set</caption>
+          <thead className="border-b border-fg/10">
+            <tr>
+              <Th>Tool or setup</Th>
+              <Th>Cases</Th>
+              <Th>Precision</Th>
+              <Th>Recall</Th>
+              <Th>F1 (≥ 75%)</Th>
+              <Th>False alarms (≤ 15%)</Th>
+              <Th>Cost / review</Th>
+              <Th>Source file</Th>
+            </tr>
+          </thead>
+          {DATASETS.map((d) => (
+            <tbody key={d.id} aria-label={d.title} className="divide-y divide-fg/10 border-t border-fg/15">
+              <tr className="bg-fg/[0.04]">
+                <th colSpan={8} scope="colgroup" className="px-4 py-3 text-left font-normal">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-fg">{d.title}</span>
+                    <span className="tag text-[11px]">{d.kind === "real" ? "Real PRs" : "Synthetic"}</span>
+                    <span className="text-xs text-fg/80">measured {d.measured}</span>
+                  </span>
+                  <span className="mt-1 block max-w-4xl text-xs leading-relaxed text-fg/80">{d.about}</span>
+                </th>
+              </tr>
+              {ROWS.filter((r) => r.dataset === d.id).map((r) => (
+                <CompareRow key={r.name} r={r} />
+              ))}
+            </tbody>
+          ))}
+        </table>
+      </div>
+      <ul className="mt-4 max-w-3xl list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg/80">
+        <li>
+          A comment counts as a hit when it lands within 2 lines of the known bug. Clean means "no known bug", not
+          bug-free.
+        </li>
+        <li>
+          AI reviewers vary from run to run: repeat runs of the same setup moved F1 by up to 4 points. Where we ran a
+          setup twice, the row says so.
+        </li>
+        <li>
+          The head-to-head ran every tool once, at default settings, on free plans. CodeRabbit's free plan reviewed
+          only 11 of the 87 pull requests (9 bugs, 2 clean), so that comparison is small. Paid plans may behave
+          differently.
+        </li>
+        <li>{NOT_YET_RUN}</li>
+      </ul>
+    </section>
+  );
+}
+
+function InOneMinute() {
+  return (
+    <section aria-labelledby="summary" className="rise mb-10">
+      <h2 id="summary" className="eyebrow mb-3">
+        In one minute
+      </h2>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        <Stat
+          label="Known bugs caught, real PRs"
+          value="91%"
+          hint="Single agent on Sonnet with today's default settings, 240 held-out real PRs (F1 88.1%)."
+        />
+        <Stat
+          label="Clean PRs with a false alarm"
+          value="11.5%"
+          hint="Same run. For comparison, PR-Agent flagged 74.5% of clean PRs across all 407 real_v2 PRs."
+        />
+        <Stat label="AI cost per review" value="$0.015" hint="Same run. On Haiku: $0.0015, with F1 83.3%." />
+      </dl>
     </section>
   );
 }
@@ -436,9 +582,13 @@ export function Benchmark() {
       <PageHeader
         eyebrow="Measured quality"
         title="Benchmark"
-        description="How often Ido is right, how fast it is and what a review costs, measured on pull requests whose bugs are known in advance: 87 real open-source changes, and 45 hand-built cases. Use it to judge how much to trust Ido's comments."
+        description="How often Ido is right, how often it raises a false alarm and what a review costs, measured on pull requests whose bugs are known in advance. Ido is compared with PR-Agent, CodeRabbit and static tools alone, on the same pull requests."
       />
-      <Legend />
+      <InOneMinute />
+      <MetricLegend />
+      <ComparisonTable />
+
+      <h2 className="eyebrow mb-4">More detail, as published by this server</h2>
       <RealWorldSection />
       <BenchLatestSection />
       {me ? (
