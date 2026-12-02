@@ -62,7 +62,7 @@ export function Layout({ children }: { children: ReactNode }) {
     </>
   ) : undefined;
   return (
-    <PublicShell links={links} account={account}>
+    <PublicShell links={links} account={account} dashboard={Boolean(me)}>
       {children}
     </PublicShell>
   );
