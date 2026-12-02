@@ -1859,3 +1859,19 @@ html.lp-root ::selection,
 .lp .lp-cmp-scroll-hint--always {
   display: block;
 }
+.lp .lp-cmp tbody th .lp-cmp-note {
+  display: block;
+  margin-top: 4px;
+  font: italic 500 12px/1.4 var(--sans, inherit);
+  color: var(--mute);
+  max-width: 200px;
+}
+.lp .lp-cmp-footer {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--mute);
+}
+.lp a.lp-src-tag {
+  text-decoration: none;
+  color: inherit;
+}

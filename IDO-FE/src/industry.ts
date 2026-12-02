@@ -1,199 +1,218 @@
-// Industry comparison data (components/Industry.tsx). Every competitor number carries its source:
-//   m = measured by us (Ido's own runs: docs/report/real_world.md, docs/report/head_to_head.md)
-//   p = published by the vendor (a fact on its own page: price, plan, hosting)
-//   v = vendor claim (the vendor's own quality number, not checked by us)
-//   t = third-party (someone else's benchmark or survey)
-// No number is estimated. A missing number is null ("not published") or { na } ("not measured").
-// Vendor pages read 13 Nov 2026 (eval/results/real_v2/matrix.json) and re-checked 2 Dec 2026
-// (research notes with every quote: ted-jobs logs/ido-industry-metrics.md, outside this repo).
+// Industry comparison data (components/Industry.tsx). Every number carries a source chip with its origin:
+//   i = independent   (run by someone who does not sell the tool, e.g. Martian's benchmark, an academic study)
+//   b = vendor benchmark (a benchmark run by a company that sells a reviewer: GitHub's ReviewBench, Greptile's,
+//       Cursor's, and Ido's own report)
+//   c = vendor claim  (a vendor's own number about its own product)
+//   p = vendor page   (a fact on the vendor's own page: price, plan, hosting)
+// No number is estimated: each figure is copied as written from the page in its url (read 2 Dec 2026).
+// A cell with no public figure is null and shows an em dash.
+//
+// Main competitor source: Martian Code Review Bench, offline set (50 PRs, 5 open-source projects), the
+// published dashboard data, default judge (Claude Opus 4.5) and default "core" profile:
+// offline/analysis/benchmark_dashboard.json -> models.anthropic_claude-opus-4-5-20251101.overall_metrics.<tool>.core
+// (file last changed 20 Aug 2026). Martian sells model routing, not a code reviewer.
 
-export type Source = "m" | "p" | "v" | "t";
-export type Cell = { text: string; src?: Source; url?: string; date?: string; na?: boolean };
+export type Origin = "i" | "b" | "c" | "p";
+export type Cell = { text: string; origin?: Origin; src?: string; url?: string; date?: string };
 type Cells = {
+  f1: Cell | null;
   caught: Cell | null;
   right: Cell | null;
   falseAlarms: Cell | null;
-  claim: Cell | null;
-  speed: Cell | null;
   price: Cell | null;
-  adoption: Cell | null;
+  other: Cell | null;
   hosting: Cell | null;
 };
-export type ToolRow = { tool: string; ido?: boolean; cells: Cells };
+export type ToolRow = { tool: string; ido?: boolean; note?: string; cells: Cells };
 
-const REAL = "https://github.com/AVPthegreat/Ido/blob/main/docs/report/real_world.md";
-const H2H = "https://github.com/AVPthegreat/Ido/blob/main/docs/report/head_to_head.md";
+const REPORT = "https://github.com/AVPthegreat/Ido/blob/main/docs/report/FINAL_REPORT.md#85-real-world-evaluation-measured-13-nov-2026";
 const README = "https://github.com/AVPthegreat/Ido/blob/main/README.md";
-const notMeasured: Cell = { text: "not measured", na: true };
-const NOV13 = "read 13 Nov 2026";
+const MARTIAN = "https://github.com/withmartian/code-review-benchmark/blob/main/offline/analysis/benchmark_dashboard.json";
+const REVIEWBENCH = "https://review-bench.ai/";
+const GREPTILE_BENCH = "https://www.greptile.com/benchmarks";
+const GREPTILE_MARTIAN = "https://www.greptile.com/content-library/greptile-martian-code-review-benchmark";
+const CURSOR_CMP = "https://cursor.com/blog/bugbot-learning";
+
+const IDO_SRC = { origin: "b" as const, src: "Ido report, 87 PRs", url: REPORT, date: "13 Nov 2026" };
+const M = { origin: "i" as const, src: "Martian, 50 PRs", url: MARTIAN, date: "Aug 2026" };
 const DEC2 = "read 2 Dec 2026";
+const NOV13 = "read 13 Nov 2026";
 
 export const INDUSTRY: ToolRow[] = [
   {
     tool: "Ido",
     ido: true,
     cells: {
-      caught: { text: "70–73% (87 real PRs)", src: "m", url: REAL },
-      right: { text: "83–90%", src: "m", url: REAL },
-      falseAlarms: { text: "4–15%", src: "m", url: REAL },
-      claim: { text: "100% of comments on the right lines", src: "m", url: REAL },
-      speed: { text: "first comment in 30 s (median, live on GitHub)", src: "m", url: H2H },
-      price: { text: "no list price yet; model cost $0.001–$0.013 per review", src: "m", url: REAL },
-      adoption: { text: "pre-launch", na: true },
-      hosting: { text: "self-hosted, any model provider; a human resolves every finding, Ido never approves", src: "p", url: README },
+      f1: { text: "0.77 (multi-agent) · 0.79 (single, Sonnet)", ...IDO_SRC },
+      caught: { text: "70–73%", ...IDO_SRC },
+      right: { text: "83–90%", ...IDO_SRC },
+      falseAlarms: { text: "4–15% of clean PRs flagged", ...IDO_SRC },
+      price: { text: "$0.001–$0.013 per review (model cost; no list price yet)", ...IDO_SRC },
+      other: {
+        text: "407 real PRs, 7 languages: F1 0.79, 80% caught, 78% right, 10% of clean PRs flagged",
+        origin: "b",
+        src: "Ido report, 407 PRs",
+        url: "https://github.com/AVPthegreat/Ido/blob/main/docs/report/real_world_v2.md",
+        date: "14 Nov 2026",
+      },
+      hosting: { text: "self-hosted, any model provider; a human resolves every finding, Ido never approves", origin: "p", src: "README", url: README },
     },
   },
   {
-    tool: "Qodo PR-Agent",
+    tool: "Qodo PR-Agent (open source)",
+    note: "flags almost everything: 70% of clean PRs get a comment",
     cells: {
-      caught: { text: "93% (same 87 PRs, open-source PR-Agent)", src: "m", url: REAL },
-      right: { text: "51%", src: "m", url: REAL },
-      falseAlarms: { text: "70%", src: "m", url: REAL },
-      claim: { text: "Qodo: F1 60.1% on its own 100-PR benchmark", src: "v", url: "https://www.qodo.ai/blog/how-we-built-a-real-world-benchmark-for-ai-code-review/", date: "4 Feb 2026" },
-      speed: { text: "9.0 s per review (median, our harness)", src: "m", url: REAL },
-      price: { text: "PR-Agent free (MIT) + your model; hosted Qodo about $1.55 per review", src: "p", url: "https://www.qodo.ai/pricing/", date: DEC2 },
-      adoption: { text: "PR-Agent: 16.8k GitHub stars", src: "p", url: "https://github.com/qodo-ai/pr-agent", date: DEC2 },
-      hosting: { text: "PR-Agent self-hosted; optional auto-approve", src: "p", url: "https://github.com/qodo-ai/pr-agent", date: NOV13 },
+      f1: { text: "0.66", ...IDO_SRC },
+      caught: { text: "93%", ...IDO_SRC },
+      right: { text: "51%", ...IDO_SRC },
+      falseAlarms: { text: "70% of clean PRs flagged", ...IDO_SRC },
+      price: { text: "free (MIT) + your model: $0.0122 per review on Sonnet", ...IDO_SRC },
+      other: null,
+      hosting: { text: "self-hosted; optional auto-approve", origin: "p", src: "github.com/qodo-ai", url: "https://github.com/qodo-ai/pr-agent", date: NOV13 },
+    },
+  },
+  {
+    tool: "Qodo Merge (hosted)",
+    cells: {
+      f1: { text: "58.5%", ...M },
+      caught: { text: "62.0%", ...M },
+      right: { text: "55.4%", ...M },
+      falseAlarms: { text: "79 unmatched comments on 50 PRs", ...M },
+      price: { text: "about $1.55 per review; $30 a month for 2,000 credits", origin: "p", src: "qodo.ai", url: "https://www.qodo.ai/pricing/", date: DEC2 },
+      other: { text: "F1 68.3% (precision 95.3%, recall 53.3%) on ReviewBench; Qodo Extended F1 65.8% on Martian", origin: "b", src: "ReviewBench (GitHub)", url: REVIEWBENCH, date: "28 Sep 2026" },
+      hosting: { text: "hosted by Qodo; Enterprise plan on request", origin: "p", src: "qodo.ai", url: "https://www.qodo.ai/pricing/", date: DEC2 },
     },
   },
   {
     tool: "CodeRabbit",
     cells: {
-      caught: { text: "67% (11 PRs, free plan; Ido 89% on the same 11)", src: "m", url: H2H },
-      right: { text: "86% (Ido 100% on the same 11)", src: "m", url: H2H },
-      falseAlarms: { text: "1 of 2 clean PRs (Ido 0 of 2)", src: "m", url: H2H },
-      claim: { text: "36.4% of its review comments accepted by developers (independent study, 10,191 PRs)", src: "t", url: "https://arxiv.org/abs/2607.03316", date: "Jul 2026" },
-      speed: { text: "first comment in 145 s (median, its 11 PRs)", src: "m", url: H2H },
-      price: { text: "$24–$72 per dev-month annual, $30–$90 monthly; free for public repos", src: "p", url: "https://www.coderabbit.ai/pricing", date: DEC2 },
-      adoption: { text: "20,000+ customers; 3M+ PRs a week", src: "p", url: "https://coderabbit.ai/blog/coderabbit-100-million-arr", date: "12 Nov 2026" },
-      hosting: { text: "SaaS, SOC 2; self-host on Enterprise; optional auto-approve", src: "p", url: "https://www.coderabbit.ai/trust-center", date: NOV13 },
+      f1: { text: "42.2%", ...M },
+      caught: { text: "59.5%", ...M },
+      right: { text: "32.6%", ...M },
+      falseAlarms: { text: "194 unmatched comments on 50 PRs", ...M },
+      price: { text: "$24–$72 per dev-month annual, $30–$90 monthly; free for public repos", origin: "p", src: "coderabbit.ai", url: "https://www.coderabbit.ai/pricing", date: DEC2 },
+      other: { text: "36.4% of its review comments accepted, 56.3% rejected by developers (10,191 PRs)", origin: "i", src: "arXiv 2607.03316", url: "https://arxiv.org/abs/2607.03316", date: "Jul 2026" },
+      hosting: { text: "SaaS, SOC 2; self-host on Enterprise; optional auto-approve", origin: "p", src: "coderabbit.ai", url: "https://www.coderabbit.ai/trust-center", date: NOV13 },
     },
   },
   {
     tool: "GitHub Copilot code review",
     cells: {
-      caught: notMeasured,
-      right: notMeasured,
-      falseAlarms: notMeasured,
-      claim: { text: "actionable feedback in 71% of reviews, about 5.1 comments per review", src: "v", url: "https://blog.github.com/ai-and-ml/github-copilot/60-million-copilot-code-reviews-and-counting/", date: "5 Mar 2026" },
-      speed: null,
-      price: { text: "in paid Copilot plans (Pro $10, Pro+ $39 per user-month); reviews use AI credits ($0.01 each)", src: "p", url: "https://github.com/features/copilot/plans", date: DEC2 },
-      adoption: { text: "60M reviews; more than 1 in 5 reviews on GitHub", src: "p", url: "https://blog.github.com/ai-and-ml/github-copilot/60-million-copilot-code-reviews-and-counting/", date: "5 Mar 2026" },
-      hosting: { text: "GitHub-hosted; no self-hosting", src: "p", url: "https://github.com/features/copilot/copilot-business", date: NOV13 },
+      f1: { text: "48.7%", ...M },
+      caught: { text: "66.5%", ...M },
+      right: { text: "38.5%", ...M },
+      falseAlarms: { text: "168 unmatched comments on 50 PRs", ...M },
+      price: { text: "in Copilot Pro $10 and Pro+ $39 per user-month (not on Free); 1 AI credit = $0.01", origin: "p", src: "github.com", url: "https://github.com/features/copilot/plans", date: DEC2 },
+      other: { text: "F1 75.7% (Max) / 72.7% (Balanced) on ReviewBench, GitHub's own benchmark", origin: "b", src: "ReviewBench (GitHub)", url: REVIEWBENCH, date: "16 Oct 2026" },
+      hosting: { text: "GitHub-hosted; no self-hosting", origin: "p", src: "github.com", url: "https://github.com/features/copilot/copilot-business", date: NOV13 },
     },
   },
   {
     tool: "Cursor Bugbot",
     cells: {
-      caught: null,
-      right: null,
-      falseAlarms: null,
-      claim: { text: "\"70%+ of flags get resolved before merge\"", src: "v", url: "https://cursor.com/bugbot", date: DEC2 },
-      speed: null,
-      price: { text: "usage-based, about $1.00–$1.50 per review", src: "p", url: "https://cursor.com/bugbot", date: DEC2 },
-      adoption: { text: "2M+ PRs a month", src: "p", url: "https://cursor.com/blog/building-bugbot", date: "15 Jan 2026" },
-      hosting: { text: "SaaS, zero data retention with model providers; optional blocking check", src: "p", url: "https://cursor.com/security", date: NOV13 },
+      f1: { text: "51.4%", ...M },
+      caught: { text: "46.8%", ...M },
+      right: { text: "56.9%", ...M },
+      falseAlarms: { text: "56 unmatched comments on 50 PRs", ...M },
+      price: { text: "$1.00–$1.50 per review (average, usage-based)", origin: "p", src: "cursor.com", url: "https://cursor.com/bugbot", date: DEC2 },
+      other: { text: "F1 60.9% (precision 96.0%, recall 44.5%) on ReviewBench", origin: "b", src: "ReviewBench (GitHub)", url: REVIEWBENCH, date: "27 Sep 2026" },
+      hosting: { text: "SaaS, zero data retention with model providers; optional blocking check", origin: "p", src: "cursor.com", url: "https://cursor.com/security", date: NOV13 },
     },
   },
   {
     tool: "Greptile",
     cells: {
-      caught: null,
-      right: null,
-      falseAlarms: null,
-      claim: { text: "66% of its comments addressed (up from 52%)", src: "v", url: "https://www.greptile.com/blog/greptile-v5", date: "5 Aug 2026" },
-      speed: { text: "median review time \"2:25\" (units not stated)", src: "v", url: "https://www.greptile.com/blog/greptile-v5", date: "5 Aug 2026" },
-      price: { text: "$1 per review credit, no seat fee; 50 free credits a month", src: "p", url: "https://www.greptile.com/pricing", date: DEC2 },
-      adoption: { text: "22,000+ teams", src: "p", url: "https://www.greptile.com/", date: DEC2 },
-      hosting: { text: "SaaS, SOC 2; self-host on Enterprise", src: "p", url: "https://www.greptile.com/security", date: NOV13 },
+      f1: { text: "51.1% (v4)", ...M },
+      caught: { text: "51.3%", ...M },
+      right: { text: "50.9%", ...M },
+      falseAlarms: { text: "78 unmatched comments on 50 PRs", ...M },
+      price: { text: "$1 per credit (base review 1 credit), no seat fee; 50 free credits a month", origin: "p", src: "greptile.com", url: "https://www.greptile.com/pricing", date: DEC2 },
+      other: { text: "82% of 50 bugs caught on its own benchmark (Bugbot 58%, Copilot 52%, CodeRabbit 44%, Graphite 6%)", origin: "b", src: "greptile.com", url: GREPTILE_BENCH, date: "Jul 2025" },
+      hosting: { text: "SaaS, SOC 2; self-host on Enterprise", origin: "p", src: "greptile.com", url: "https://www.greptile.com/security", date: NOV13 },
     },
   },
   {
     tool: "Graphite",
+    note: "comments rarely: right when it speaks, misses most bugs",
     cells: {
-      caught: null,
-      right: null,
-      falseAlarms: null,
-      claim: { text: "\"less than 5%\" negative comment rate", src: "v", url: "https://graphite.com/features/agent", date: DEC2 },
-      speed: null,
-      price: { text: "$20–$40 per user-month (annual); limited free tier", src: "p", url: "https://graphite.com/pricing", date: DEC2 },
-      adoption: null,
-      hosting: { text: "SaaS, SOC 2; GitHub only", src: "p", url: "https://graphite.com/docs/ai-privacy-and-security", date: NOV13 },
+      f1: { text: "14.1%", ...M },
+      caught: { text: "7.6%", ...M },
+      right: { text: "100.0%", ...M },
+      falseAlarms: { text: "0 unmatched comments on 50 PRs", ...M },
+      price: { text: "$20–$40 per user-month, billed annually; free tier with limited AI reviews", origin: "p", src: "graphite.com", url: "https://graphite.com/pricing", date: DEC2 },
+      other: { text: "\"Less than 5%\" negative comment rate", origin: "c", src: "graphite.com", url: "https://graphite.com/features/agent", date: DEC2 },
+      hosting: { text: "SaaS, SOC 2; GitHub only", origin: "p", src: "graphite.com", url: "https://graphite.com/docs/ai-privacy-and-security", date: NOV13 },
     },
   },
   {
     tool: "Gemini Code Assist",
     cells: {
-      caught: notMeasured,
-      right: notMeasured,
-      falseAlarms: notMeasured,
-      claim: null,
-      speed: null,
-      price: { text: "not published (enterprise reviewer in Preview); at least 100 PR reviews a day per install", src: "p", url: "https://docs.cloud.google.com/gemini/docs/quotas", date: DEC2 },
-      adoption: null,
-      hosting: { text: "Google Cloud; no self-hosting", src: "p", url: "https://docs.cloud.google.com/gemini/docs/code-review/review-repo-code", date: NOV13 },
+      f1: { text: "49.7%", ...M },
+      caught: { text: "55.1%", ...M },
+      right: { text: "45.3%", ...M },
+      falseAlarms: { text: "105 unmatched comments on 50 PRs", ...M },
+      price: { text: "free code reviews for public and private repos (consumer version)", origin: "p", src: "blog.google", url: "https://blog.google/technology/developers/gemini-code-assist-free/", date: "25 Feb 2025" },
+      other: { text: "30.93% of its comments resolved (Cursor's comparison: Bugbot 78.13%, Copilot 46.69%)", origin: "b", src: "cursor.com", url: CURSOR_CMP, date: "8 Apr 2026" },
+      hosting: { text: "Google Cloud; no self-hosting", origin: "p", src: "cloud.google.com", url: "https://docs.cloud.google.com/gemini/docs/code-review/review-repo-code", date: NOV13 },
     },
   },
 ];
 
+/** The one-line caveat under every table. */
+export const INDUSTRY_FOOTER =
+  "Different test sets: Ido and PR-Agent were scored on Ido's 87 real PRs, the other tools on Martian's 50 PRs and the other benchmarks named in each chip, so numbers across rows are indicative.";
+
 export const INDUSTRY_NOTES: string[] = [
-  "Measured by us: 87 real pull requests from 52 open-source projects (60 with a known bug, 27 clean), 13 Nov 2026. Ido and PR-Agent ran on the same model (Claude Sonnet 5.5); Ido's range covers the single agent (Sonnet and Haiku) and the multi-agent default.",
-  "CodeRabbit was measured live on GitHub on 13–14 Nov 2026 on its free plan, which reviewed only 11 of the 87 pull requests (about one review per hour). That is a small sample: read it as \"at least as good\", not as a final score. Copilot (no quota left) and Gemini (no review posted) could not be measured.",
-  "On a larger set of 407 real pull requests in 7 languages (13–14 Nov 2026): Ido single agent on Sonnet caught 80% of bugs, 78% of comments were right, 10% of clean PRs flagged; PR-Agent 98%, 44% and 75%.",
-  "Vendor quality claims use different definitions (resolved, addressed, accepted, negative): they are not comparable with each other or with our scores. No vendor publishes a false-alarm rate on clean pull requests.",
-  "Prices and plans change often; each shows the day we read it.",
+  "Ido and PR-Agent: 87 real pull requests from 52 open-source projects (60 with a known bug, 27 clean), 13 Nov 2026, both on the same model (Claude Sonnet 5.5). Ido's range covers the single agent (Sonnet and Haiku) and the multi-agent default.",
+  "Other tools: Martian Code Review Bench, offline set of 50 PRs from 5 open-source projects with known issues, judged by Claude Opus 4.5, default \"core\" profile. \"Unmatched comments\" are comments that match none of the known issues: Martian has no clean PRs, so it cannot count false alarms on clean PRs the way Ido's report does.",
+  "Martian also publishes scores from two other judges (Sonnet 4.5, GPT-5.2); the table uses its default judge. See the source file.",
+  "Prices and plans change often; each shows the day it was read.",
 ];
 
-export type ThirdParty = { text: string; src: Source; source: string; url: string; date?: string };
+export type Benchmark = { text: string; origin: Origin; source: string; url: string; date?: string };
 
-export const THIRD_PARTY: ThirdParty[] = [
+/** The benchmarks behind the table, so a reader can check the method of each. */
+export const BENCHMARKS: Benchmark[] = [
   {
-    text: "ReviewBench (run by GitHub, itself a vendor; 219 PRs, 19 languages): F1 Copilot Max 75.7%, Qodo 68.3%, Cursor 60.9%, Greptile 33.4%. Precision is 95–97% for all four; recall decides the order. CodeRabbit, Graphite and Gemini are not listed.",
-    src: "t",
-    source: "review-bench.ai",
-    url: "https://review-bench.ai/",
-    date: "read 2 Dec 2026",
+    text: "Martian Code Review Bench (offline): 50 PRs, 5 projects, LLM judge; covers Qodo, CodeRabbit, Copilot, Bugbot, Greptile, Graphite and Gemini. Martian does not sell a code reviewer.",
+    origin: "i",
+    source: "github.com/withmartian",
+    url: "https://github.com/withmartian/code-review-benchmark",
+    date: "Aug 2026",
   },
   {
-    text: "Martian Code Review Bench (50 PRs, LLM judge), as reported by Greptile: Greptile F1 65.1%, CodeRabbit 60.8%.",
-    src: "t",
-    source: "greptile.com (reporting Martian)",
-    url: "https://www.greptile.com/content-library/greptile-martian-code-review-benchmark",
+    text: "ReviewBench (GitHub and Microsoft): 219 PRs, 187 repositories, 19 languages. F1: Copilot Max 75.7%, Qodo 68.3%, Cursor 60.9%, Greptile 33.4%; precision 95–97% for all four, recall decides the order. CodeRabbit, Graphite and Gemini are not listed.",
+    origin: "b",
+    source: "review-bench.ai",
+    url: REVIEWBENCH,
+    date: DEC2,
+  },
+  {
+    text: "Martian online, last month, as reported by Greptile: F1 Greptile 65.1%, CodeRabbit 60.8%.",
+    origin: "b",
+    source: "greptile.com",
+    url: GREPTILE_MARTIAN,
     date: "as of 1 Dec 2026",
   },
   {
-    text: "Greptile's own benchmark (50 real bugs, run by Greptile): bugs caught Greptile 82%, Bugbot 58%, Copilot 52%, CodeRabbit 44%, Graphite 6%. False positives were not counted.",
-    src: "v",
+    text: "Greptile's benchmark (50 real bugs, run by Greptile): caught Greptile 82%, Bugbot 58%, Copilot 52%, CodeRabbit 44%, Graphite 6%. False positives did not affect the score.",
+    origin: "b",
     source: "greptile.com/benchmarks",
-    url: "https://www.greptile.com/benchmarks",
+    url: GREPTILE_BENCH,
     date: "Jul 2025",
   },
   {
-    text: "Cursor's comparison (run by Cursor, LLM-judged, public repos): share of flags resolved, Bugbot 78.1%, Greptile 63.5%, CodeRabbit 49.0%, Copilot 46.7%, Gemini Code Assist 30.9%.",
-    src: "v",
+    text: "Cursor's comparison (run by Cursor, LLM judge, public repos): share of comments resolved by merge, Bugbot 78.13%, Greptile 63.49%, CodeRabbit 48.96%, Copilot 46.69%, Gemini Code Assist 30.93%.",
+    origin: "b",
     source: "cursor.com blog",
-    url: "https://cursor.com/blog/bugbot-learning",
+    url: CURSOR_CMP,
     date: "8 Apr 2026",
   },
   {
-    text: "Independent study of CodeRabbit in the wild (31,073 comments, 239 repositories): 36.4% accepted, 56.3% rejected by developers.",
-    src: "t",
+    text: "Independent study of CodeRabbit in the wild (31,073 comments, 10,191 PRs, 239 repositories): 36.4% accepted, 7.3% discussed, 56.3% rejected.",
+    origin: "i",
     source: "arXiv 2607.03316",
     url: "https://arxiv.org/abs/2607.03316",
-    date: "3 Jul 2026",
-  },
-  {
-    text: "Human reviewers exchange 11.8% more rounds when reviewing AI-generated code (278,790 review conversations, 300 projects).",
-    src: "t",
-    source: "arXiv 2603.15911",
-    url: "https://arxiv.org/abs/2603.15911",
-    date: "Mar 2026",
-  },
-  {
-    text: "Stack Overflow Developer Survey 2025: 84% use or plan to use AI tools; 46% distrust AI accuracy; 32.8% use AI for committing and reviewing code.",
-    src: "t",
-    source: "survey.stackoverflow.co",
-    url: "https://survey.stackoverflow.co/2025/ai",
-    date: "2025",
+    date: "Jul 2026",
   },
 ];

@@ -1,76 +1,76 @@
-import type { ReactNode } from "react";
-import { INDUSTRY, INDUSTRY_NOTES, THIRD_PARTY, type Cell, type Source } from "../industry";
+import { BENCHMARKS, INDUSTRY, INDUSTRY_FOOTER, INDUSTRY_NOTES, type Cell, type Origin } from "../industry";
 import { pageHref } from "../siteNav";
 
 // The industry comparison: the full table on the Benchmark page, a short one on the landing page.
-// Data and sources: src/industry.ts. Never estimate a competitor's number: a missing number is
-// shown as "not published" (or "not measured").
+// Data and sources: src/industry.ts. Every number has a small source chip (origin, source, date) that
+// links to the page it was copied from. Never estimate a number: a cell with no public figure is an em dash.
 
-export const SOURCE_LABEL: Record<Source, string> = {
-  m: "Measured by us",
-  p: "Published by vendor",
-  v: "Vendor claim",
-  t: "Third-party",
+export const ORIGIN_LABEL: Record<Origin, string> = {
+  i: "independent",
+  b: "vendor benchmark",
+  c: "vendor claim",
+  p: "vendor page",
 };
+const ORIGIN_CLASS: Record<Origin, string> = { i: "t", b: "p", c: "v", p: "p" };
 
-function Tag({ s }: { s: Source }) {
-  return (
-    <span className={`lp-src-tag lp-src-tag--${s}`} title={SOURCE_LABEL[s]}>
-      {SOURCE_LABEL[s]}
-    </span>
+function Chip({ c }: { c: Cell }) {
+  if (!c.origin) return null;
+  const label = [ORIGIN_LABEL[c.origin], c.src, c.date].filter(Boolean).join(" · ");
+  const cls = `lp-src-tag lp-src-tag--${ORIGIN_CLASS[c.origin]}`;
+  return c.url ? (
+    <a className={cls} href={c.url} target="_blank" rel="noreferrer" title={`Source: ${label}`}>
+      {label}
+    </a>
+  ) : (
+    <span className={cls}>{label}</span>
   );
 }
 
 function CellView({ c }: { c: Cell | null }) {
-  if (!c) return <span className="lp-na">not published</span>;
-  if (c.na) return <span className="lp-na">{c.text}</span>;
-  const text: ReactNode = c.url ? (
-    <a href={c.url} target="_blank" rel="noreferrer">
-      {c.text}
-    </a>
-  ) : (
-    c.text
-  );
+  if (!c)
+    return (
+      <span className="lp-na" aria-label="no public figure">
+        —
+      </span>
+    );
   return (
     <>
-      {text}
-      {c.src && <Tag s={c.src} />}
-      {c.date && <span className="lp-na"> ({c.date})</span>}
+      {c.text}
+      <Chip c={c} />
     </>
   );
 }
 
 export function Legend() {
   return (
-    <div className="lp-cmp-legend" aria-label="What the labels mean">
+    <div className="lp-cmp-legend" aria-label="What the source chips mean">
       <span>
-        <Tag s="m" />
-        we ran it ourselves
+        <span className={`lp-src-tag lp-src-tag--${ORIGIN_CLASS.i}`}>{ORIGIN_LABEL.i}</span>
+        run by someone who does not sell the tool
       </span>
       <span>
-        <Tag s="p" />
-        a fact on the vendor&apos;s own page (price, plan)
+        <span className={`lp-src-tag lp-src-tag--${ORIGIN_CLASS.b}`}>{ORIGIN_LABEL.b}</span>
+        a benchmark run by a company that sells a reviewer (Ido&apos;s report included)
       </span>
       <span>
-        <Tag s="v" />
-        the vendor&apos;s own quality claim, not checked by us
+        <span className={`lp-src-tag lp-src-tag--${ORIGIN_CLASS.c}`}>{ORIGIN_LABEL.c}</span>
+        a vendor&apos;s own number about its own product
       </span>
       <span>
-        <Tag s="t" />
-        someone else&apos;s benchmark or survey
+        <span className={`lp-src-tag lp-src-tag--${ORIGIN_CLASS.p}`}>{ORIGIN_LABEL.p}</span>
+        price or plan on the vendor&apos;s own page
       </span>
     </div>
   );
 }
 
 const COLS: { key: keyof (typeof INDUSTRY)[number]["cells"]; label: string; short?: boolean }[] = [
-  { key: "caught", label: "Bugs caught", short: true },
-  { key: "right", label: "Comments that are right", short: true },
-  { key: "falseAlarms", label: "False alarms on clean PRs", short: true },
-  { key: "claim", label: "Other published quality number", short: true },
-  { key: "speed", label: "Time to review" },
+  { key: "f1", label: "Overall (F1)", short: true },
+  { key: "caught", label: "Bugs caught (recall)", short: true },
+  { key: "right", label: "Comments that are right (precision)", short: true },
+  { key: "falseAlarms", label: "False alarms / noise", short: true },
   { key: "price", label: "Price", short: true },
-  { key: "adoption", label: "Adoption" },
+  { key: "other", label: "Other public numbers" },
   { key: "hosting", label: "Where your code goes · who decides" },
 ];
 
@@ -93,7 +93,10 @@ function Table({ short = false }: { short?: boolean }) {
           <tbody>
             {INDUSTRY.map((t) => (
               <tr key={t.tool} className={t.ido ? "lp-cmp-ido" : undefined}>
-                <th scope="row">{t.tool}</th>
+                <th scope="row">
+                  {t.tool}
+                  {t.note && <span className="lp-cmp-note">{t.note}</span>}
+                </th>
                 {cols.map((c) => (
                   <td key={c.key}>
                     <CellView c={t.cells[c.key]} />
@@ -104,6 +107,7 @@ function Table({ short = false }: { short?: boolean }) {
           </tbody>
         </table>
       </div>
+      <p className="lp-cmp-footer">{INDUSTRY_FOOTER}</p>
       <p className={`lp-cmp-scroll-hint${short ? "" : " lp-cmp-scroll-hint--always"}`}>Scroll the table sideways to see every column.</p>
     </>
   );
@@ -115,11 +119,11 @@ export function IndustryShort() {
     <section id="compare" className="lp-sec" style={{ borderTop: "3px solid var(--ink)" }} aria-labelledby="compare-title">
       <p className="lp-kick">Compared with others</p>
       <h2 id="compare-title" className="lp-disp lp-h2">
-        What we measured, and what vendors publish.
+        The overall score first, from public benchmarks.
       </h2>
       <p className="lp-lede">
-        We only put a number next to a competitor if we measured it ourselves or the vendor or a third party published it, with the source. Everything else
-        says &quot;not published&quot;. We never estimate.
+        F1 balances bugs caught against comments that are wrong. A reviewer that flags everything catches the most bugs and still scores low. Every number
+        links to the page it came from; we never estimate.
       </p>
       <Table short />
       <Legend />
@@ -140,8 +144,8 @@ export function IndustryFull() {
         Ido and the industry
       </h2>
       <p className="mt-3 max-w-3xl">
-        Ido, PR-Agent and CodeRabbit are measured by us on the real pull requests described above. For the other tools we show what the vendor or a third party
-        has published, with the link and date. A blank is &quot;not published&quot;: we never estimate a competitor&apos;s number.
+        Ido and PR-Agent come from Ido&apos;s report on the real pull requests described above. The other tools come from public benchmarks, mainly Martian&apos;s
+        independent Code Review Bench. Every number has a chip with its origin, source and date; an em dash means no public figure was found. We never estimate.
       </p>
       <Legend />
       <Table />
@@ -150,19 +154,15 @@ export function IndustryFull() {
           <li key={i}>{n}</li>
         ))}
       </ul>
-      {THIRD_PARTY.length > 0 && (
+      {BENCHMARKS.length > 0 && (
         <>
           <h3 className="lp-h3" style={{ fontSize: 22, marginTop: 32 }}>
-            Published numbers from the industry
+            The benchmarks behind the table
           </h3>
           <ul className="lp-cmp-notes">
-            {THIRD_PARTY.map((t) => (
+            {BENCHMARKS.map((t) => (
               <li key={t.text}>
-                {t.text} <Tag s={t.src} />{" "}
-                <a href={t.url} target="_blank" rel="noreferrer">
-                  {t.source}
-                </a>
-                {t.date && <span className="lp-na"> ({t.date})</span>}
+                {t.text} <Chip c={{ text: t.text, origin: t.origin, src: t.source, url: t.url, date: t.date }} />
               </li>
             ))}
           </ul>
