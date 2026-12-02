@@ -19,6 +19,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from ido.api.v1.schemas import (
+    AuditContext,
     AuditEventOut,
     Evidence,
     FindingCounts,
@@ -38,6 +39,7 @@ from ido.api.v1.schemas import (
 from ido.db.models import (
     AuditEvent,
     Finding,
+    FixRequest,
     GateCheck,
     Installation,
     LlmSpend,
@@ -835,3 +837,112 @@ def audit_out(e: AuditEvent) -> AuditEventOut:
         job_id=str(e.job_id) if e.job_id else None,
         payload=e.payload or {},
     )
+
+
+def _int(value: str) -> int | None:
+    return int(value) if value.isdigit() else None
+
+
+def audit_contexts(
+    session: Session, events: Sequence[AuditEvent]
+) -> dict[int, AuditContext | None]:
+    """event id -> its repository and PR, resolved for the whole page at once: through the
+    job, else the entity (pull_request, review_job, review, finding, fix_request)."""
+    job_of: dict[int, uuid.UUID] = {}
+    entity_of: dict[int, tuple[str, int]] = {}
+    for e in events:
+        job_id = e.job_id
+        if job_id is None and e.entity_type == "review_job":
+            try:
+                job_id = uuid.UUID(e.entity_id)
+            except ValueError:
+                job_id = None
+        if job_id is not None:
+            job_of[e.id] = job_id
+        elif e.entity_type in ("pull_request", "review", "finding", "fix_request"):
+            n = _int(e.entity_id or "")
+            if n is not None:
+                entity_of[e.id] = (e.entity_type, n)
+
+    def wanted(kind: str) -> list[int]:
+        return list({n for k, n in entity_of.values() if k == kind})
+
+    pr_by_job: dict[uuid.UUID, int] = {}
+    if job_of:
+        pr_by_job = dict(
+            session.execute(
+                select(ReviewJob.id, ReviewJob.pull_request_id).where(
+                    ReviewJob.id.in_(set(job_of.values()))
+                )
+            ).all()
+        )
+    pr_by: dict[tuple[str, int], int] = {("pull_request", n): n for n in wanted("pull_request")}
+    if ids := wanted("review"):
+        for rid, pr in session.execute(
+            select(Review.id, Review.pull_request_id).where(Review.id.in_(ids))
+        ).all():
+            pr_by[("review", int(rid))] = int(pr)
+    if ids := wanted("finding"):
+        for fid, pr in session.execute(
+            select(Finding.id, Review.pull_request_id)
+            .join(Review, Review.id == Finding.review_id)
+            .where(Finding.id.in_(ids))
+        ).all():
+            pr_by[("finding", int(fid))] = int(pr)
+    if ids := wanted("fix_request"):
+        for xid, pr in session.execute(
+            select(FixRequest.id, Review.pull_request_id)
+            .join(Finding, Finding.id == FixRequest.finding_id)
+            .join(Review, Review.id == Finding.review_id)
+            .where(FixRequest.id.in_(ids))
+        ).all():
+            pr_by[("fix_request", int(xid))] = int(pr)
+
+    pr_of_event: dict[int, int] = {}
+    for eid, job_id in job_of.items():
+        if job_id in pr_by_job:
+            pr_of_event[eid] = int(pr_by_job[job_id])
+    for eid, key in entity_of.items():
+        if key in pr_by:
+            pr_of_event[eid] = pr_by[key]
+    prs = (
+        {
+            p.id: p
+            for p in session.scalars(
+                select(PullRequest).where(PullRequest.id.in_(set(pr_of_event.values())))
+            )
+        }
+        if pr_of_event
+        else {}
+    )
+    repos = (
+        {
+            r.id: r
+            for r in session.scalars(
+                select(Repository).where(Repository.id.in_({p.repository_id for p in prs.values()}))
+            )
+        }
+        if prs
+        else {}
+    )
+    out: dict[int, AuditContext | None] = {}
+    for e in events:
+        pr = prs.get(pr_of_event.get(e.id, -1))
+        repo = repos.get(pr.repository_id) if pr else None
+        out[e.id] = (
+            AuditContext(
+                repository_id=repo.id,
+                repository_full_name=repo.full_name,
+                pull_request_id=pr.id,
+                pull_request_number=pr.number,
+                pull_request_title=pr.title or f"Pull request #{pr.number}",
+            )
+            if pr and repo
+            else None
+        )
+    return out
+
+
+def audit_events_out(session: Session, events: Sequence[AuditEvent]) -> list[AuditEventOut]:
+    contexts = audit_contexts(session, events)
+    return [audit_out(e).model_copy(update={"context": contexts.get(e.id)}) for e in events]

@@ -440,3 +440,119 @@ class TestRepositories:
         assert row["openBySeverity"] == {"high": 2, "critical": 1}
         assert row["openFindingCount"] == 3
         assert row["lastReviewAt"] is not None
+
+
+# --- audit -----------------------------------------------------------------------------------
+
+
+def _event(
+    s, action, *, actor="ido-worker", entity_type="pull_request", entity_id="0", job=None, at=None
+):
+    e = AuditEvent(
+        actor=actor,
+        action=action,
+        entity_type=entity_type,
+        entity_id=str(entity_id),
+        job_id=job.id if job is not None else None,
+        payload={},
+        occurred_at=at or utcnow_naive(),
+    )
+    s.add(e)
+    s.flush()
+    return e
+
+
+class TestAudit:
+    def _seed(self, s):
+        a, b = _repo(s, "o/a", 1), _repo(s, "o/b", 2)
+        pr_a, pr_b = _pr(s, a, 7, "Add login"), _pr(s, b, 9)
+        review = _review(s, pr_a, findings=[("high", "passed")])
+        finding = s.query(Finding).filter_by(review_id=review.id).one()
+        today = day_start(utcnow_naive())
+        ev = {
+            "job": _event(
+                s,
+                "review_posted",
+                entity_type="review_job",
+                job=s.get(ReviewJob, review.review_job_id),
+            ),
+            "pr": _event(s, "pr_opened", entity_id=pr_a.id, at=today - timedelta(days=2)),
+            "finding": _event(
+                s,
+                "finding_resolved",
+                actor="user:alice",
+                entity_type="finding",
+                entity_id=finding.id,
+            ),
+            "review": _event(s, "review_stored", entity_type="review", entity_id=review.id),
+            "other": _event(s, "pr_opened", entity_id=pr_b.id, at=today - timedelta(seconds=1)),
+            "none": _event(s, "installation_created", entity_type="installation", entity_id=1),
+        }
+        s.commit()
+        return a, b, pr_a, ev
+
+    def test_filters_and_context(self, env) -> None:
+        client, s = env
+        a, b, pr_a, ev = self._seed(s)
+        token = _key(s, "boss", "REPO_ADMIN")
+
+        def get(qs: str) -> list[dict]:
+            body = client.get(f"/api/v1/audit-events?{qs}", headers=_h(token)).json()
+            assert body["pagination"]["total"] == len(body["data"])
+            return body["data"]
+
+        def ids(qs: str) -> set[int]:
+            return {e["id"] for e in get(qs)}
+
+        assert ids("action=pr_opened,finding_resolved") == {
+            ev["pr"].id,
+            ev["other"].id,
+            ev["finding"].id,
+        }
+        assert ids("actorKind=person") == {ev["finding"].id}
+        assert ev["finding"].id not in ids("actorKind=ido")
+        assert ids(f"repositoryId={a.id}") == {ev[k].id for k in ("job", "pr", "finding", "review")}
+        today = day_start(utcnow_naive()).date()
+        yesterday = today - timedelta(days=1)
+        assert ids(f"since={today}") == ids("") - {ev["pr"].id, ev["other"].id}
+        assert ids(f"until={yesterday}") == {ev["pr"].id, ev["other"].id}
+        assert ids(f"since={yesterday}&until={yesterday}") == {ev["other"].id}
+
+        ctx = {e["id"]: e["context"] for e in get("")}
+        for k in ("job", "pr", "finding", "review"):
+            assert ctx[ev[k].id] == {
+                "repositoryId": a.id,
+                "repositoryFullName": "o/a",
+                "pullRequestId": pr_a.id,
+                "pullRequestNumber": 7,
+                "pullRequestTitle": "Add login",
+            }
+        assert ctx[ev["other"].id]["repositoryFullName"] == "o/b"
+        assert ctx[ev["none"].id] is None
+
+        facets = client.get("/api/v1/audit-events/facets", headers=_h(token)).json()
+        assert {"action": "pr_opened", "count": 2} in facets["actions"]
+        assert {"actor": "user:alice", "count": 1} in facets["actors"]
+        assert facets["firstAt"] is not None and facets["lastAt"] is not None
+        scoped = client.get(
+            f"/api/v1/audit-events/facets?repositoryId={b.id}", headers=_h(token)
+        ).json()
+        assert scoped["actions"] == [{"action": "pr_opened", "count": 1}]
+
+    def test_tenant_isolation(self, env) -> None:
+        client, s = env
+        a, b, _, ev = self._seed(s)
+        token = _key(s, "alice", "VIEWER", ["o/a"])
+        assert client.get("/api/v1/audit-events", headers=_h(token)).status_code == 403
+        assert client.get("/api/v1/audit-events/facets", headers=_h(token)).status_code == 403
+        assert (
+            client.get(f"/api/v1/audit-events?repositoryId={b.id}", headers=_h(token)).status_code
+            == 404
+        )
+        body = client.get(f"/api/v1/audit-events?repositoryId={a.id}", headers=_h(token)).json()
+        assert {e["id"] for e in body["data"]} == {
+            ev[k].id for k in ("job", "pr", "finding", "review")
+        }
+        assert all(e["context"]["repositoryFullName"] == "o/a" for e in body["data"])
+        facets = client.get(f"/api/v1/audit-events/facets?repositoryId={b.id}", headers=_h(token))
+        assert facets.status_code == 404

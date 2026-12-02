@@ -300,6 +300,14 @@ class ResolutionList(ApiModel):
     data: list[ResolutionOut]
 
 
+class AuditContext(ApiModel):
+    repository_id: int
+    repository_full_name: str
+    pull_request_id: int
+    pull_request_number: int
+    pull_request_title: str
+
+
 class AuditEventOut(ApiModel):
     id: int
     occurred_at: str | None
@@ -309,6 +317,26 @@ class AuditEventOut(ApiModel):
     entity_id: str
     job_id: str | None
     payload: dict[str, Any]
+    context: AuditContext | None = Field(
+        default=None, description="The repository and PR the event belongs to, if any"
+    )
+
+
+class ActionCount(ApiModel):
+    action: str
+    count: int
+
+
+class ActorCount(ApiModel):
+    actor: str
+    count: int
+
+
+class AuditFacetsOut(ApiModel):
+    actions: list[ActionCount]
+    actors: list[ActorCount]
+    first_at: str | None
+    last_at: str | None
 
 
 class AuditList(ApiModel):

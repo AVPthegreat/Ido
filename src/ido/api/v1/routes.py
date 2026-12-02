@@ -21,10 +21,11 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
+from datetime import date, datetime, time, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import case, false, func, or_, select
+from sqlalchemy import String, case, cast, false, func, or_, select
 from sqlalchemy.orm import Session
 
 from ido.api.deps import get_session
@@ -34,8 +35,11 @@ from ido.api.v1.auth import Principal, require
 from ido.api.v1.errors import ApiError, ErrorResponse
 from ido.api.v1.schemas import (
     AcceptanceOut,
+    ActionCount,
+    ActorCount,
     AgentFindingsOut,
     AgentGroup,
+    AuditFacetsOut,
     AuditList,
     BenchmarkOut,
     BenchmarkRunOut,
@@ -580,7 +584,7 @@ def pr_audit(
         query.order_by(AuditEvent.id.desc()).offset((page - 1) * per_page).limit(per_page)
     ).all()
     return AuditList(
-        data=[views.audit_out(e) for e in events],
+        data=views.audit_events_out(session, events),
         pagination=views.paginate(total, page, per_page),
     )
 
@@ -763,6 +767,129 @@ def finding_resolutions(
 # --- audit -------------------------------------------------------------------------------
 
 
+def _repo_audit_condition(repository_id: int) -> Any:
+    """SQL: the audit event belongs to a pull request of this repository (through its job,
+    or an entity: the PR, a review, a finding, a fix), or to the repository itself."""
+    prs = select(PullRequest.id).where(PullRequest.repository_id == repository_id)
+    reviews = select(Review.id).where(Review.pull_request_id.in_(prs))
+    findings = select(Finding.id).where(Finding.review_id.in_(reviews))
+    fixes = select(FixRequest.id).where(FixRequest.finding_id.in_(findings))
+
+    def entity(kind: str, ids: Any) -> Any:
+        col = ids.selected_columns[0]
+        return (AuditEvent.entity_type == kind) & AuditEvent.entity_id.in_(
+            ids.with_only_columns(cast(col, String))
+        )
+
+    return or_(
+        AuditEvent.job_id.in_(select(ReviewJob.id).where(ReviewJob.pull_request_id.in_(prs))),
+        entity("pull_request", prs),
+        entity("review", reviews),
+        entity("finding", findings),
+        entity("fix_request", fixes),
+        (AuditEvent.entity_type == "repository") & (AuditEvent.entity_id == str(repository_id)),
+    )
+
+
+def _audit_conditions(
+    session: Session,
+    principal: Principal,
+    *,
+    pull_request_id: int | None,
+    repository_id: int | None,
+    actor_kind: str | None,
+    since: date | None,
+    until: date | None,
+    entity_type: str | None,
+) -> list[Any]:
+    """Every audit filter except action/actor, with the scope rule: a key limited to some
+    repositories must filter by a pull request or a repository it can see."""
+    conds: list[Any] = []
+    if pull_request_id is not None:
+        pr, _ = _get_pr(session, principal, pull_request_id)
+        conds.append(_pr_audit_condition(session, pr))
+    if repository_id is not None:
+        repo = session.get(Repository, repository_id)
+        if (
+            repo is None
+            or not principal.can_see(repo.full_name)
+            or repo.full_name in principal.own_only_repositories
+        ):
+            raise _not_found("Repository")
+        conds.append(_repo_audit_condition(repo.id))
+    if principal.allowed_repositories is not None and not conds:
+        raise ApiError(
+            403,
+            "SCOPE_REQUIRED",
+            "Keys limited to some repositories must filter by pullRequestId or repositoryId.",
+        )
+    if actor_kind == "person":
+        conds.append(AuditEvent.actor.like("user:%"))
+    elif actor_kind == "ido":
+        conds.append(AuditEvent.actor.not_like("user:%"))
+    if since is not None:
+        conds.append(AuditEvent.occurred_at >= datetime.combine(since, time.min))
+    if until is not None:
+        conds.append(AuditEvent.occurred_at < datetime.combine(until + timedelta(days=1), time.min))
+    if entity_type:
+        conds.append(AuditEvent.entity_type == entity_type)
+    return conds
+
+
+ActorKindQ = Query(default=None, alias="actorKind", description="person | ido")
+SinceQ = Query(default=None, description="YYYY-MM-DD (UTC, inclusive)")
+UntilQ = Query(default=None, description="YYYY-MM-DD (UTC, inclusive)")
+
+
+@router.get(
+    "/audit-events/facets",
+    response_model=AuditFacetsOut,
+    tags=["audit"],
+    summary="What the audit filters can offer: actions and actors with counts",
+)
+def audit_event_facets(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    pull_request_id: int | None = Query(default=None, alias="pullRequestId"),
+    repository_id: int | None = Query(default=None, alias="repositoryId"),
+    actor_kind: Literal["person", "ido"] | None = ActorKindQ,
+    since: date | None = SinceQ,
+    until: date | None = UntilQ,
+    entity_type: str | None = Query(default=None, max_length=40, alias="entityType"),
+) -> AuditFacetsOut:
+    conds = _audit_conditions(
+        session,
+        principal,
+        pull_request_id=pull_request_id,
+        repository_id=repository_id,
+        actor_kind=actor_kind,
+        since=since,
+        until=until,
+        entity_type=entity_type,
+    )
+    actions = session.execute(
+        select(AuditEvent.action, func.count(AuditEvent.id))
+        .where(*conds)
+        .group_by(AuditEvent.action)
+        .order_by(func.count(AuditEvent.id).desc(), AuditEvent.action)
+    ).all()
+    actors = session.execute(
+        select(AuditEvent.actor, func.count(AuditEvent.id))
+        .where(*conds)
+        .group_by(AuditEvent.actor)
+        .order_by(func.count(AuditEvent.id).desc(), AuditEvent.actor)
+    ).all()
+    first, last = session.execute(
+        select(func.min(AuditEvent.occurred_at), func.max(AuditEvent.occurred_at)).where(*conds)
+    ).one()
+    return AuditFacetsOut(
+        actions=[ActionCount(action=a, count=int(n)) for a, n in actions],
+        actors=[ActorCount(actor=a, count=int(n)) for a, n in actors],
+        first_at=views.iso(first),
+        last_at=views.iso(last),
+    )
+
+
 @router.get(
     "/audit-events",
     response_model=AuditList,
@@ -773,34 +900,41 @@ def list_audit_events(
     session: Session = Depends(get_session),
     principal: Principal = Depends(READ),
     pull_request_id: int | None = Query(default=None, alias="pullRequestId"),
-    action: str | None = Query(default=None, max_length=80),
+    repository_id: int | None = Query(default=None, alias="repositoryId"),
+    action: str | None = Query(
+        default=None, max_length=2000, description="One action or a comma-separated list"
+    ),
     actor: str | None = Query(default=None, max_length=200),
+    actor_kind: Literal["person", "ido"] | None = ActorKindQ,
+    since: date | None = SinceQ,
+    until: date | None = UntilQ,
     entity_type: str | None = Query(default=None, max_length=40, alias="entityType"),
     page: int = PageQ,
     per_page: int = Query(default=50, ge=1, le=200, alias="perPage"),
 ) -> AuditList:
-    query = select(AuditEvent)
-    if pull_request_id is not None:
-        pr, _ = _get_pr(session, principal, pull_request_id)
-        query = query.where(_pr_audit_condition(session, pr))
-    elif principal.allowed_repositories is not None:
-        raise ApiError(
-            403,
-            "SCOPE_REQUIRED",
-            "Keys limited to some repositories must filter by pullRequestId.",
-        )
+    conds = _audit_conditions(
+        session,
+        principal,
+        pull_request_id=pull_request_id,
+        repository_id=repository_id,
+        actor_kind=actor_kind,
+        since=since,
+        until=until,
+        entity_type=entity_type,
+    )
+    query = select(AuditEvent).where(*conds)
     if action:
-        query = query.where(AuditEvent.action == action)
+        actions = [a.strip() for a in action.split(",") if a.strip()]
+        if actions:
+            query = query.where(AuditEvent.action.in_(actions))
     if actor:
         query = query.where(AuditEvent.actor == actor)
-    if entity_type:
-        query = query.where(AuditEvent.entity_type == entity_type)
     total = views.count_of(session, query)
     events = session.scalars(
         query.order_by(AuditEvent.id.desc()).offset((page - 1) * per_page).limit(per_page)
     ).all()
     return AuditList(
-        data=[views.audit_out(e) for e in events],
+        data=views.audit_events_out(session, events),
         pagination=views.paginate(total, page, per_page),
     )
 
