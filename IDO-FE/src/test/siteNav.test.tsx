@@ -56,17 +56,18 @@ describe("site navbar", () => {
       expect(within(table).getByRole("rowheader", { name: new RegExp(`^${tool.replace(/[()]/g, "\\$&")}`) })).toBeTruthy();
     // the overall score is the first column after the tool name
     const heads = within(table).getAllByRole("columnheader").map((h) => h.textContent);
-    expect(heads.slice(0, 2)).toEqual(["Tool", "Overall (F1)"]);
+    expect(heads.slice(0, 2)).toEqual(["Tool", "Overall score (F1)"]);
+    expect(heads[heads.length - 1]).toBe("Source");
     // Ido 0.77 vs PR-Agent 0.66; PR-Agent's high catch rate reads as "flags almost everything"
     const ido = within(table).getByRole("rowheader", { name: /^Ido/ }).closest("tr") as HTMLElement;
-    expect(within(ido).getAllByRole("cell")[0].textContent).toMatch(/^0\.77/);
+    expect(within(ido).getAllByRole("cell")[0].textContent).toMatch(/^77/);
     const pra = within(table).getByRole("rowheader", { name: /^Qodo PR-Agent/ }).closest("tr") as HTMLElement;
     expect(pra.textContent).toMatch(/flags almost everything/);
-    expect(within(pra).getAllByRole("cell")[0].textContent).toMatch(/^0\.66/);
-    // every competitor number has a source chip; no "measured by us" badge, no "not published" filler
+    expect(within(pra).getAllByRole("cell")[0].textContent).toMatch(/^66%/);
+    // plain numbers, one source link per row; no "measured by us" badge, no "not published" filler
     expect(table.textContent).not.toMatch(/Measured by us|not published|not measured/);
     const cg = within(table).getByRole("rowheader", { name: /^Gemini/ }).closest("tr") as HTMLElement;
     expect(within(cg).getAllByRole("link")[0].getAttribute("href")).toMatch(/withmartian/);
-    expect(within(cg).getAllByRole("link")[0].textContent).toMatch(/^independent/);
+    expect(within(cg).getAllByRole("link")[0].textContent).toMatch(/^Martian/);
   });
 });
