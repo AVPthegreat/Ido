@@ -13,7 +13,7 @@ type Key = (typeof KEYS)[number];
 type Filters = Record<Key, string>;
 
 const REVIEW_OPTIONS: [string, string][] = [
-  ["", "Any review status"],
+  ["", "All reviews"],
   ["reviewed", "Reviewed"],
   ["in_progress", "Review in progress"],
   ["failed", "Review failed"],

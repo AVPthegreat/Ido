@@ -62,7 +62,7 @@ export function Audit() {
 
       <form
         aria-label="Filter the audit trail"
-        className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_2fr_1fr_1fr_auto]"
+        className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-[2fr_minmax(10rem,1fr)_1.6fr_1fr_1fr_auto]"
         onSubmit={(e) => e.preventDefault()}
       >
         <label>
