@@ -12,33 +12,54 @@ def _mask(value: str) -> str:
     return f"<set, {len(value)} chars>" if value else "<unset>"
 
 
-_SECRET_QUERY_KEYS = ("password", "passwd", "pwd", "secret", "token", "key", "auth")
+_SECRET_QUERY_KEYS = (
+    "password",
+    "passwd",
+    "pwd",
+    "secret",
+    "token",
+    "key",
+    "auth",
+    "sig",
+    "code",
+    "credential",
+    "session",
+)
+
+
+def _mask_params(params: str) -> str:
+    parts = []
+    for item in params.split("&"):
+        k, eq, _v = item.partition("=")
+        secret = eq and any(word in k.lower() for word in _SECRET_QUERY_KEYS)
+        parts.append(f"{k}=****" if secret else item)
+    return "&".join(parts)
 
 
 def mask_url(url: str | None) -> str:
     """A URL with any password (and secret-looking query values) replaced by ****.
 
     `postgresql+psycopg://ido:s3cret@db:5432/ido` -> `postgresql+psycopg://ido:****@db:5432/ido`.
-    The password is found by the LAST '@' after the scheme, so a password containing
+    The password is found by the LAST '@' before the query, so a password containing
     '@', ':' or '/' is still fully hidden (when in doubt, more is masked, never less).
+    A user name with no password (`https://ghp_token@host`) is often a token itself, so it is
+    masked too. Secret-looking query and fragment values (`?token=`, `#sig=`) are masked.
     """
     if not url:
         return "<unset>"
     scheme, sep, rest = url.partition("://")
     if not sep:
         scheme, rest = "", url
+    rest, hash_, fragment = rest.partition("#")
+    rest, qmark, query = rest.partition("?")
     if "@" in rest:
         creds, _, host = rest.rpartition("@")
         user, colon, _password = creds.partition(":")
-        rest = f"{user}:****@{host}" if colon else f"{creds}@{host}"
-    if "?" in rest:
-        base, _, query = rest.partition("?")
-        parts = []
-        for item in query.split("&"):
-            k, eq, _v = item.partition("=")
-            secret = eq and any(word in k.lower() for word in _SECRET_QUERY_KEYS)
-            parts.append(f"{k}=****" if secret else item)
-        rest = f"{base}?{'&'.join(parts)}"
+        rest = f"{user}:****@{host}" if colon else f"****@{host}"
+    if qmark:
+        rest = f"{rest}?{_mask_params(query)}"
+    if hash_:
+        rest = f"{rest}#{_mask_params(fragment) if '=' in fragment else fragment}"
     return f"{scheme}{sep}{rest}"
 
 

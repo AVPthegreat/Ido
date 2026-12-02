@@ -19,7 +19,17 @@ from ido.cli import main, mask_url
         ),
         ("redis://:redispw@cache:6379/0", "redis://:****@cache:6379/0"),
         ("redis://cache:6379/0", "redis://cache:6379/0"),
-        ("postgresql://user@db/ido", "postgresql://user@db/ido"),
+        # a bare user name is often a token (https://ghp_xxx@github.com): masked too
+        ("postgresql://user@db/ido", "postgresql://****@db/ido"),
+        ("https://ghp_SECRET@github.com/o/r.git", "https://****@github.com/o/r.git"),
+        (
+            "https://s3.example/b?X-Amz-Signature=abc&sig=def&code=ghi&x=1",
+            "https://s3.example/b?X-Amz-Signature=****&sig=****&code=****&x=1",
+        ),
+        ("https://h/cb#token=SECRET&state=1", "https://h/cb#token=****&state=1"),
+        ("https://h/page#section", "https://h/page#section"),
+        # an '@' in the query is not mistaken for a password
+        ("https://h/x?email=a@b.c", "https://h/x?email=a@b.c"),
         # a password with '@', ':' and '/' in it is still hidden completely
         ("postgresql://ido:p@ss:w/rd@db:5432/ido", "postgresql://ido:****@db:5432/ido"),
         (
