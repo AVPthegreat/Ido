@@ -57,6 +57,7 @@ describe("repositories", () => {
         return { body: { data: [], pagination: { page: 1, perPage: 20, total: 0, totalPages: 1 } } };
       return undefined;
     });
+    window.location.hash = "#/repositories";
     render(<App />);
     expect(await screen.findByText("No repositories yet")).toBeTruthy();
     const alert = await screen.findByRole("alert");
@@ -237,6 +238,7 @@ describe("explaining the product", () => {
       if (url.pathname === "/api/v1/repositories") return { body: { data: [REPO], pagination: { page: 1, perPage: 20, total: 1, totalPages: 1 } } };
       return undefined;
     });
+    window.location.hash = "#/repositories";
     render(<App />);
     const term = await screen.findByText("Dismissal rate");
     const tip = document.getElementById(term.getAttribute("aria-describedby")!)!;

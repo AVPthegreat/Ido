@@ -10,6 +10,7 @@ export type ShellLink = { path: string; label: string };
 const PUBLIC_LINKS: ShellLink[] = [
   { path: "how-it-works", label: "How it works" },
   { path: "benchmark", label: "Benchmark" },
+  { path: "configuration", label: "Configuration" },
   { path: "concepts", label: "Concepts" },
 ];
 

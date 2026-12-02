@@ -7,6 +7,10 @@ import { Acceptance } from "./pages/Acceptance";
 import { Audit } from "./pages/Audit";
 import { Benchmark } from "./pages/Benchmark";
 import { Concepts } from "./pages/Concepts";
+import { Configuration } from "./pages/Configuration";
+import { Findings } from "./pages/Findings";
+import { Overview } from "./pages/Overview";
+import { RepositoryDetail } from "./pages/RepositoryDetail";
 import { HowItWorks } from "./pages/HowItWorks";
 import { PullRequestDetail } from "./pages/PullRequestDetail";
 import { PullRequests } from "./pages/PullRequests";
@@ -38,6 +42,13 @@ function Routes() {
         <HowItWorks />
       </Public>
     );
+  // Configuration (.ido.yml) is public too: a CTO or a college can read what they can switch.
+  if (section === "configuration")
+    return (
+      <Public>
+        <Configuration />
+      </Public>
+    );
   // The concept glossary is public: students follow its links from teaching-mode PR comments.
   if (section === "concepts")
     return (
@@ -54,11 +65,17 @@ function Routes() {
   if (!me) return <SignIn />;
 
   let page;
-  switch (section ?? "repositories") {
+  switch (section ?? "overview") {
     case "signin": // signed in already (e.g. back from GitHub): show the start page
     case "oauth":
+    case "overview":
+      page = <Overview />;
+      break;
     case "repositories":
-      page = <Repositories />;
+      page = id && /^\d+$/.test(id) ? <RepositoryDetail key={id} id={Number(id)} /> : <Repositories />;
+      break;
+    case "findings":
+      page = <Findings />;
       break;
     case "pulls":
       page = id && /^\d+$/.test(id) ? <PullRequestDetail key={id} id={Number(id)} /> : <PullRequests />;
@@ -85,8 +102,8 @@ function Routes() {
       page = (
         <Empty title="Page not found" icon={Compass}>
           This address does not match a dashboard page.{" "}
-          <a className="link" href="#/repositories">
-            Go to repositories
+          <a className="link" href="#/overview">
+            Go to the overview
           </a>
         </Empty>
       );
