@@ -341,7 +341,7 @@ def overview(session: Session, principal: Principal, *, days: int = 30) -> dict:
             }
             for rid, row in per_repo.items()
         ),
-        key=lambda r: (-r["reviews"], -r["findings"], r["full_name"]),
+        key=lambda r: (-r["findings"], -r["critical"], -r["high"], -r["reviews"], r["full_name"]),
     )[:TOP_REPOSITORIES]
 
     return {

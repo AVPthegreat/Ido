@@ -373,7 +373,7 @@ def _latest_job_condition(review: str) -> Any:
     latest_status = (
         select(ReviewJob.status)
         .where(ReviewJob.pull_request_id == PullRequest.id)
-        .order_by(ReviewJob.enqueued_at.desc())
+        .order_by(ReviewJob.enqueued_at.desc(), ReviewJob.id.desc())
         .limit(1)
         .correlate(PullRequest)
         .scalar_subquery()
@@ -402,7 +402,7 @@ def get_pull_request(
     jobs = session.scalars(
         select(ReviewJob)
         .where(ReviewJob.pull_request_id == pr.id)
-        .order_by(ReviewJob.enqueued_at.desc())
+        .order_by(ReviewJob.enqueued_at.desc(), ReviewJob.id.desc())
         .limit(20)
     ).all()
     latest_id = views.latest_review_ids(session, [pr.id]).get(pr.id)

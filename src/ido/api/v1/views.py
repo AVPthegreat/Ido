@@ -420,7 +420,7 @@ def _latest_jobs(session: Session, pr_ids: list[int]) -> dict[int, ReviewJob]:
     jobs = session.scalars(
         select(ReviewJob)
         .where(ReviewJob.pull_request_id.in_(pr_ids))
-        .order_by(ReviewJob.enqueued_at.desc())
+        .order_by(ReviewJob.enqueued_at.desc(), ReviewJob.id.desc())
     )
     for job in jobs:
         latest.setdefault(job.pull_request_id, job)
