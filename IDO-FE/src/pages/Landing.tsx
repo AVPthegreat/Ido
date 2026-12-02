@@ -8,19 +8,23 @@ import {
   type RefObject,
 } from "react";
 import { FLOW } from "../glossary";
+import { IndustryShort } from "../components/Industry";
+import { NumbersExplained, SingleVsMulti } from "../components/NumbersExplained";
 import { useLandingTheme } from "../lp";
+import { DASHBOARD_HREF, SiteNav, pageHref } from "../siteNav";
 
 // The Ido landing page. Look (Dec 2026): highlighter yellow, ink and cream, sticker cards.
 // All styling lives in src/landing.css, scoped under .lp, so the dashboard is untouched.
 // The wordmark and the tagline "Finds the bug. Proves it." stay the heart of the hero.
 
-/** Real-world benchmark (eval/results/real/summary.json, real_v1, 13 Nov 2026), first run of each
- *  configuration, two decimals cut (not rounded up): multi 0.7706, single Sonnet 0.7857, single Haiku
- *  0.7787, PR-Agent 0.6627, static 0.0. False alarms on the 27 clean PRs: multi 14.8%, single 11.1%,
- *  PR-Agent 70.4%. Single agent on Haiku: $0.00101 per review. */
+/** Real-world benchmark (eval/results/real/results.md, real_v1, 13 Nov 2026), first run of each
+ *  configuration, rounded to two decimals as in docs/report/real_world.md and FINAL_REPORT 8.5:
+ *  single Sonnet 0.786, single Haiku 0.779, multi 0.771, PR-Agent 0.663, static 0.0. False alarms on
+ *  the 27 clean PRs: multi 14.8%, single 11.1%, PR-Agent 70.4%. Single agent on Haiku: $0.00101 per
+ *  review. Line grounding: Ido 100% on every run, PR-Agent 77%. */
 const REAL_F1 = [
-  { name: "Ido single agent, Sonnet", value: 0.78, ido: true },
-  { name: "Ido single agent, Haiku", value: 0.77, ido: true },
+  { name: "Ido single agent, Sonnet", value: 0.79, ido: true },
+  { name: "Ido single agent, Haiku", value: 0.78, ido: true },
   { name: "Ido multi-agent", value: 0.77, ido: true },
   { name: "PR-Agent (Sonnet)", value: 0.66, ido: false },
   { name: "Static analysis only", value: 0.0, ido: false },
@@ -361,16 +365,39 @@ function Hero() {
         prove it.
       </p>
       <div className="lp-cta">
-        <a href="/dashboard" className="lp-btn">
+        <a href={DASHBOARD_HREF} className="lp-btn">
           Open dashboard →
         </a>
-        <a href="#gate" className="lp-btn lp-btn--paper">
-          Watch the gate work
+        <a href={pageHref("benchmark")} className="lp-btn lp-btn--paper">
+          See the benchmark
         </a>
       </div>
+      <JumpTo />
 
       <SpotTheBug />
     </header>
+  );
+}
+
+/** In-page sections, kept out of the main navbar: the navbar goes to pages, this row scrolls. */
+export const JUMPS = [
+  { id: "gate", label: "The gate" },
+  { id: "results", label: "Results" },
+  { id: "numbers", label: "What the numbers mean" },
+  { id: "single-vs-multi", label: "Single vs multi" },
+  { id: "compare", label: "Compared with others" },
+];
+
+function JumpTo() {
+  return (
+    <nav aria-label="On this page" className="lp-jump">
+      <span aria-hidden="true">Jump to</span>
+      {JUMPS.map((j) => (
+        <a key={j.id} href={`#${j.id}`}>
+          {j.label} ↓
+        </a>
+      ))}
+    </nav>
   );
 }
 
@@ -544,7 +571,7 @@ function Results() {
       </Rv>
       <Rv as="p" className="lp-lede">
         Measured on 87 real bug fixes from 52 open-source projects, Nov 2026.{" "}
-        <a className="lp-link" href="/dashboard#/benchmark">
+        <a className="lp-link" href={pageHref("benchmark")}>
           See the method and every number
         </a>
       </Rv>
@@ -569,7 +596,7 @@ function Results() {
             <Count to={0.001} decimals={3} prefix="$" />
           </div>
           <div className="lp-st-k">Per review, single agent on Haiku</div>
-          <p>F1 0.77 and 0.80 over two runs. On Sonnet, about $0.01.</p>
+          <p>F1 0.78 and 0.81 over two runs. On Sonnet, about $0.01.</p>
         </Rv>
         <Rv className="lp-st lp-st--w" style={{ "--t": "2.4deg" } as CSSProperties}>
           <div className="lp-st-v">
@@ -603,8 +630,8 @@ function Results() {
         <Rv className="lp-panel lp-panel-pad">
           <p className="lp-kick">Synthetic benchmark (45 hand-built cases)</p>
           <p style={{ marginTop: 12, fontSize: 16 }}>
-            On Ido&apos;s own set of 37 planted bugs and 9 clean pull requests: F1 0.98 with a single agent and 0.94 with the multi-agent pipeline (every
-            planted bug found), no false alarms, about $0.01 per review. Static analysis alone: F1 0.31. Planted bugs are easier than real ones, which is
+            On Ido&apos;s own set of 37 planted bugs and 9 clean pull requests: F1 0.99 with a single agent and 0.95 with the multi-agent pipeline (every
+            planted bug found), no false alarms, about $0.01 per review. Static analysis alone: F1 0.32. Planted bugs are easier than real ones, which is
             why the real-world test is the one to trust.
           </p>
         </Rv>
@@ -747,10 +774,10 @@ function GetStarted() {
         ))}
       </ol>
       <div className="lp-actions">
-        <a href="/dashboard" className="lp-btn">
+        <a href={DASHBOARD_HREF} className="lp-btn">
           Open dashboard →
         </a>
-        <a href="/dashboard#/how-it-works" className="lp-btn lp-btn--paper">
+        <a href={pageHref("how-it-works")} className="lp-btn lp-btn--paper">
           How Ido works
         </a>
       </div>
@@ -767,13 +794,14 @@ function Footer() {
         Prove the <span className="lp-mark">finding.</span>
       </h2>
       <div className="lp-foot-row">
-        <a href="/dashboard" className="lp-btn">
+        <a href={DASHBOARD_HREF} className="lp-btn">
           Open dashboard →
         </a>
         <nav aria-label="Footer">
-          <a href="/dashboard">Dashboard</a>
-          <a href="/dashboard#/how-it-works">How it works</a>
-          <a href="/dashboard#/benchmark">Benchmark</a>
+          <a href={pageHref("benchmark")}>Benchmark</a>
+          <a href={pageHref("how-it-works")}>How it works</a>
+          <a href={pageHref("concepts")}>Concepts</a>
+          <a href={DASHBOARD_HREF}>Dashboard</a>
         </nav>
         <p className="lp-fine2" style={{ margin: 0 }}>
           Ido · Finds the bug. Proves it. · 2026. Ido comments; people decide.
@@ -792,23 +820,7 @@ export function Landing() {
       <a className="lp-skip" href="#main">
         Skip to content
       </a>
-      <nav aria-label="Top" className="lp-nav">
-        <a className="lp-logo" href="/" aria-label="Ido home">
-          Ido
-        </a>
-        <a className="lp-navlink" href="#gate">
-          The gate
-        </a>
-        <a className="lp-navlink" href="#results">
-          Results
-        </a>
-        <a className="lp-navlink" href="/dashboard#/how-it-works">
-          How it works
-        </a>
-        <a className="lp-btn lp-btn--sm" href="/dashboard">
-          Open dashboard →
-        </a>
-      </nav>
+      <SiteNav />
       <main id="main">
         <Hero />
         <Marquee />
@@ -816,6 +828,9 @@ export function Landing() {
         <SevenSteps />
         <GateStory />
         <Results />
+        <NumbersExplained />
+        <SingleVsMulti />
+        <IndustryShort />
         <MadeOf />
         <GetStarted />
       </main>
