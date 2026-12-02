@@ -10,6 +10,7 @@ import {
 import { FLOW } from "../glossary";
 import { IndustryShort } from "../components/Industry";
 import { TechStack } from "../components/TechStack";
+import { Closing } from "../components/Closing";
 import { NumbersExplained, SingleVsMulti } from "../components/NumbersExplained";
 import { useLandingTheme } from "../lp";
 import { DASHBOARD_HREF, SiteNav, pageHref } from "../siteNav";
@@ -835,6 +836,7 @@ export function Landing() {
         <MadeOf />
         <TechStack />
         <GetStarted />
+        <Closing />
       </main>
       <Footer />
     </div>

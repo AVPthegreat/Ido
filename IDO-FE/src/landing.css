@@ -2008,3 +2008,63 @@ html.lp-root ::selection,
   border-radius: 7px;
   font: 700 10px var(--mono);
 }
+
+/* ---------- closing statement (components/Closing.tsx) ---------- */
+.lp .lp-closing {
+  background: var(--ink);
+  color: var(--paper);
+  padding: clamp(56px, 9vw, 120px) clamp(16px, 6vw, 80px);
+  border-top: 3px solid var(--ink);
+}
+.lp .lp-closing-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 28px 40px;
+  max-width: 1160px;
+  margin: 0 auto;
+}
+.lp .lp-closing-list b {
+  display: block;
+  font-family: var(--disp, inherit);
+  font-weight: 900;
+  font-size: clamp(30px, 3.6vw, 46px);
+  line-height: 1.05;
+  color: var(--y);
+}
+.lp .lp-closing-list span {
+  display: block;
+  margin-top: 8px;
+  font-size: 16.5px;
+  line-height: 1.45;
+  opacity: 0.88;
+}
+.lp .lp-closing-big {
+  text-align: center;
+  margin: clamp(56px, 8vw, 96px) auto 0;
+  font-size: clamp(56px, 10vw, 140px);
+  line-height: 0.95;
+  color: var(--paper);
+}
+.lp .lp-closing-big mark {
+  background: var(--y);
+  color: var(--ink);
+  padding: 0 0.12em;
+  border-radius: 0.08em;
+}
+.lp .lp-closing-sub {
+  text-align: center;
+  margin-top: 18px;
+  font-size: clamp(18px, 2vw, 24px);
+}
+.lp .lp-closing .lp-actions {
+  justify-content: center;
+  margin-top: 28px;
+}
+.lp .lp-closing .lp-btn--paper {
+  border-color: var(--paper);
+}
+.lp .lp-closing .lp-btn:not(.lp-btn--paper) {
+  background: var(--y);
+  color: var(--ink);
+  border-color: var(--y);
+}
