@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { CheckCheck, Lock } from "lucide-react";
+import { CheckCheck, HelpCircle, Lock } from "lucide-react";
 import { api } from "../api";
+import { ChartCard, Columns, longDay, PeriodPicker, type Series } from "../components/charts";
 import { Empty, ErrorState, Loading, Note, PageHeader, Stat } from "../components/ui";
 import { href, useAsync } from "../lib";
 import type { Acceptance as AcceptanceData, AcceptanceCounts, AcceptanceOutcome } from "../types";
-
-const WINDOWS = [7, 30, 90] as const;
 
 /** A 0..1 rate as a whole percentage; "n/a" while nothing is decided. */
 export function pct(v: number | null | undefined): string {
@@ -31,6 +30,19 @@ const SEGMENTS: { key: keyof AcceptanceCounts & (AcceptanceOutcome | "open"); cl
   { key: "ignored", cls: "bg-fg/35" },
   { key: "open", cls: "bg-fg/12" },
 ];
+
+// The same outcome colours as the bars above, for the SVG charts (theme tokens only).
+const OUTCOME_SERIES: Series[] = [
+  { key: "accepted", label: "Accepted", color: "var(--ok)" },
+  { key: "fixed", label: "Fixed", color: "color-mix(in oklab, var(--ok) 60%, transparent)" },
+  { key: "dismissed", label: "Dismissed", color: "var(--warn)" },
+  { key: "rejected", label: "False positive", color: "var(--danger)" },
+  { key: "ignored", label: "Ignored", color: "color-mix(in oklab, var(--fg) 35%, transparent)" },
+  { key: "open", label: "Open", color: "color-mix(in oklab, var(--fg) 12%, transparent)" },
+];
+
+/** Decisions a person made (not "fixed" or "ignored", which Ido observes). */
+const humanDecided = (c: AcceptanceCounts) => c.accepted + c.dismissed + c.rejected;
 
 const AGENT_LABEL: Record<string, string> = {
   security: "Security agent",
@@ -116,6 +128,104 @@ function Breakdown({ id, title, first, rows }: { id: string; title: string; firs
   );
 }
 
+/** Why a rate reads 0% or n/a, and what fills it. Shown whenever nobody has accepted anything yet. */
+function Explain({ a }: { a: AcceptanceData }) {
+  const t = a.totals;
+  const human = humanDecided(t);
+  if (t.accepted + t.fixed > 0 && human > 0) return null;
+  return (
+    <div className="mt-6">
+      <Note icon={HelpCircle} title="Why these rates read the way they do">
+        <ul className="list-disc space-y-1 pl-5">
+          {t.decided > 0 && t.accepted + t.fixed === 0 && (
+            <li>
+              Acceptance is 0% because, of the {t.decided} findings that are no longer open, {t.ignored} were left
+              unanswered when their pull request merged or closed (counted as <b>ignored</b>), and none has been
+              accepted by a reviewer or fixed by a later push yet.
+            </li>
+          )}
+          {t.decided === 0 && <li>Acceptance is n/a because every posted finding is still open.</li>}
+          {human === 0 && (
+            <li>
+              Dismissal rate is n/a because no reviewer has decided any finding yet. It is not 0%: nobody has been
+              asked.
+            </li>
+          )}
+          {t.open > 0 && <li>{t.open} findings are still open and are not counted in either rate until decided.</li>}
+        </ul>
+        <p className="mt-2 font-medium text-fg">What fills these numbers</p>
+        <ul className="mt-1 list-disc space-y-1 pl-5">
+          <li>
+            A reviewer presses <b>Resolve</b>, <b>Dismiss</b> or <b>False positive</b> on a finding in the{" "}
+            <a className="link" href={href("/findings")}>
+              findings
+            </a>{" "}
+            or pull request view.
+          </li>
+          <li>
+            Or replies on the pull request: <code>/ido resolve F-XXXXX reason</code>,{" "}
+            <code>/ido dismiss F-XXXXX reason</code> or <code>/ido false-positive F-XXXXX reason</code>.
+          </li>
+          <li>
+            <b>Fixed</b> is counted automatically when a later push changes the flagged code and the new review no
+            longer reports it.
+          </li>
+        </ul>
+      </Note>
+    </div>
+  );
+}
+
+function PullRequests({ rows }: { rows: NonNullable<AcceptanceData["pullRequests"]> }) {
+  return (
+    <section aria-labelledby="by-pr" className="mt-10">
+      <h2 id="by-pr" className="eyebrow mb-1">
+        The pull requests behind the numbers
+      </h2>
+      <p className="mb-3 text-sm text-fg/80">Most posted findings first. Open one to decide on its findings.</p>
+      <div className="card overflow-x-auto">
+        <table className="w-full min-w-[40rem] text-left text-sm">
+          <thead className="text-xs text-fg/80">
+            <tr>
+              <th className="px-4 py-3 font-normal">Pull request</th>
+              <th className="px-4 py-3 text-right font-normal">Posted</th>
+              <th className="px-4 py-3 text-right font-normal">Accepted + fixed</th>
+              <th className="px-4 py-3 text-right font-normal">Turned down</th>
+              <th className="px-4 py-3 text-right font-normal">Ignored</th>
+              <th className="px-4 py-3 text-right font-normal">Open</th>
+              <th className="w-32 px-4 py-3 font-normal">
+                <span className="sr-only">Outcome mix</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody className="tabular-nums">
+            {rows.map((r) => (
+              <tr key={r.pullRequestId} className="border-t border-fg/10">
+                <td className="max-w-[22rem] px-4 py-3">
+                  <a className="link block truncate" href={href(`/pulls/${r.pullRequestId}`)} title={r.title}>
+                    {r.title}
+                  </a>
+                  <span className="block truncate font-mono text-xs text-fg/80">
+                    {r.repository}#{r.number}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-right">{r.posted}</td>
+                <td className="px-4 py-3 text-right">{r.accepted + r.fixed}</td>
+                <td className="px-4 py-3 text-right">{r.dismissed + r.rejected}</td>
+                <td className="px-4 py-3 text-right">{r.ignored}</td>
+                <td className="px-4 py-3 text-right">{r.open}</td>
+                <td className="px-4 py-3">
+                  <OutcomeBar c={r} label={`${r.repository}#${r.number}`} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function Recent({ rows }: { rows: AcceptanceData["recent"] }) {
   if (rows.length === 0) return null;
   return (
@@ -167,19 +277,7 @@ export function Acceptance() {
         title="Acceptance"
         description="What happened to the comments Ido posted: accepted or fixed by the developer, dismissed or marked a false positive with a reason, or left unanswered when the pull request closed."
       >
-        <div role="group" aria-label="Time window" className="flex gap-1">
-          {WINDOWS.map((w) => (
-            <button
-              key={w}
-              type="button"
-              aria-pressed={days === w}
-              className={days === w ? "btn-secondary" : "btn-ghost"}
-              onClick={() => setDays(w)}
-            >
-              {w} days
-            </button>
-          ))}
-        </div>
+        <PeriodPicker days={days} onChange={setDays} />
       </PageHeader>
 
       {acc.error ? (
@@ -193,6 +291,14 @@ export function Acceptance() {
               Updating to the last {days} days…
             </p>
           )}
+
+          <p className="mb-4 text-sm text-fg/80">
+            Findings posted from <b className="text-fg">{a.windowStartUtc.slice(0, 10)}</b> to today (
+            {a.generatedAtUtc.slice(0, 10)}), UTC.
+            {a.firstPostedAt && a.firstPostedAt.slice(0, 10) > a.windowStartUtc.slice(0, 10)
+              ? ` Ido posted its first finding on ${longDay(a.firstPostedAt)}, so a longer period shows the same numbers.`
+              : ""}
+          </p>
 
           {a.scope === "repositories" && (
             <div className="mb-6">
@@ -212,7 +318,7 @@ export function Acceptance() {
             </Empty>
           ) : (
             <>
-              <dl className="rise grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <dl className="rise grid grid-cols-2 gap-3 lg:grid-cols-5">
                 <Stat
                   label="Acceptance rate"
                   value={pct(a.totals.acceptanceRate)}
@@ -220,6 +326,19 @@ export function Acceptance() {
                     a.totals.decided
                       ? `${a.totals.accepted + a.totals.fixed} of ${a.totals.decided} decided findings`
                       : "Nothing decided yet"
+                  }
+                />
+                <Stat
+                  label="Dismissal rate"
+                  value={
+                    humanDecided(a.totals)
+                      ? pct((a.totals.dismissed + a.totals.rejected) / humanDecided(a.totals))
+                      : "n/a"
+                  }
+                  hint={
+                    humanDecided(a.totals)
+                      ? `${a.totals.dismissed + a.totals.rejected} of ${humanDecided(a.totals)} reviewer decisions`
+                      : "No reviewer has decided a finding yet"
                   }
                 />
                 <Stat
@@ -239,10 +358,32 @@ export function Acceptance() {
                 />
               </dl>
 
+              <Explain a={a} />
+
               <div className="card mt-6 p-4">
                 <OutcomeBar c={a.totals} label="All posted findings" />
                 <Legend />
               </div>
+
+              {a.daily && a.daily.some((d) => d.posted > 0) && (
+                <ChartCard
+                  id="per-day"
+                  className="mt-10"
+                  title="Outcomes by the day the finding was posted"
+                  explain="Each bar is the findings Ido posted that day, coloured by what has happened to them since."
+                >
+                  <Columns
+                    data={a.daily.map((d) => ({
+                      label: d.date,
+                      values: Object.fromEntries(OUTCOME_SERIES.map((o) => [o.key, d[o.key as keyof AcceptanceCounts] as number])),
+                    }))}
+                    series={OUTCOME_SERIES}
+                    summary={`Findings posted per day over ${a.days} days, by outcome: ${a.totals.posted} posted, ${
+                      a.totals.accepted + a.totals.fixed
+                    } accepted or fixed, ${a.totals.ignored} ignored, ${a.totals.open} open.`}
+                  />
+                </ChartCard>
+              )}
 
               <Breakdown
                 id="by-repo"
@@ -250,6 +391,13 @@ export function Acceptance() {
                 first="Repository"
                 rows={a.byRepository.map((r) => ({ ...r, label: r.fullName, mono: true }))}
               />
+              <Breakdown
+                id="by-severity"
+                title="By severity"
+                first="Severity"
+                rows={a.bySeverity.map((r) => ({ ...r, label: r.severity }))}
+              />
+              {a.pullRequests && a.pullRequests.length > 0 && <PullRequests rows={a.pullRequests} />}
               <Breakdown
                 id="by-agent"
                 title="By agent or tool"
@@ -261,12 +409,6 @@ export function Acceptance() {
                 title="By category"
                 first="Category"
                 rows={a.byCategory.map((r) => ({ ...r, label: r.category }))}
-              />
-              <Breakdown
-                id="by-severity"
-                title="By severity"
-                first="Severity"
-                rows={a.bySeverity.map((r) => ({ ...r, label: r.severity }))}
               />
               <Recent rows={a.recent} />
             </>
