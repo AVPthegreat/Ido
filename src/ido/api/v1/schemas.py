@@ -48,6 +48,12 @@ class RepositoryOut(ApiModel):
     pull_request_count: int
     open_finding_count: int
     last_activity_at: str | None
+    review_count: int = 0
+    finding_count: int = Field(default=0, description="Gate-passed findings, all reviews")
+    last_review_at: str | None = None
+    open_by_severity: dict[str, int] = Field(
+        default_factory=dict, description="Open findings in each PR's latest review, by severity"
+    )
 
 
 class RepositoryList(ApiModel):
@@ -85,6 +91,16 @@ class FindingCounts(ApiModel):
     by_source: dict[str, int] = Field(default_factory=dict)
 
 
+ReviewMode = Literal[
+    "ai",
+    "static_only_budget",
+    "static_only_oversized",
+    "static_only_config",
+    "static_only_llm_error",
+    "static_only",
+    "skipped",
+]
+
 ReviewState = Literal[
     "PR_OPENED",
     "QUEUED",
@@ -114,6 +130,13 @@ class PullRequestOut(ApiModel):
     review_state: ReviewState = Field(description="The spec's Product States for this PR.")
     latest_job: JobOut | None
     finding_counts: FindingCounts
+    review_count: int = Field(default=0, description="Reviews Ido ran on this PR")
+    first_seen_at: str | None = Field(
+        default=None,
+        description="When Ido first saw the PR (first job queued, else opened, else first review)",
+    )
+    last_review_at: str | None = None
+    latest_review_mode: ReviewMode | None = None
 
 
 class PullRequestList(ApiModel):
@@ -129,11 +152,28 @@ class ReviewOut(ApiModel):
     summary: str
     comment_id: int | None
     created_at: str | None
+    mode: ReviewMode | None = None
+    mode_reason: str | None = None
+
+
+class ReviewBrief(ApiModel):
+    id: int
+    commit_sha: str
+    status: str
+    pipeline: str
+    mode: ReviewMode
+    mode_reason: str | None
+    finding_count: int = Field(description="Findings that passed the verification gate")
+    by_severity: dict[str, int]
+    comment_posted: bool
+    created_at: str | None
+    cost_usd: float | None
 
 
 class PullRequestDetail(PullRequestOut):
     jobs: list[JobOut]
     latest_review: ReviewOut | None
+    reviews: list[ReviewBrief] = Field(default_factory=list)
 
 
 class Provenance(ApiModel):
@@ -260,6 +300,14 @@ class ResolutionList(ApiModel):
     data: list[ResolutionOut]
 
 
+class AuditContext(ApiModel):
+    repository_id: int
+    repository_full_name: str
+    pull_request_id: int
+    pull_request_number: int
+    pull_request_title: str
+
+
 class AuditEventOut(ApiModel):
     id: int
     occurred_at: str | None
@@ -269,6 +317,26 @@ class AuditEventOut(ApiModel):
     entity_id: str
     job_id: str | None
     payload: dict[str, Any]
+    context: AuditContext | None = Field(
+        default=None, description="The repository and PR the event belongs to, if any"
+    )
+
+
+class ActionCount(ApiModel):
+    action: str
+    count: int
+
+
+class ActorCount(ApiModel):
+    actor: str
+    count: int
+
+
+class AuditFacetsOut(ApiModel):
+    actions: list[ActionCount]
+    actors: list[ActorCount]
+    first_at: str | None
+    last_at: str | None
 
 
 class AuditList(ApiModel):
@@ -321,6 +389,17 @@ class SummaryOut(ApiModel):
     recent_activity: list[AuditEventOut]
 
 
+class ReviewModeCounts(ApiModel):
+    total: int = 0
+    ai: int = 0
+    static_only_budget: int = 0
+    static_only_oversized: int = 0
+    static_only_other: int = Field(
+        default=0, description="Static-only: static-only mode, model unavailable or unknown"
+    )
+    skipped: int = 0
+
+
 class SpendWindow(ApiModel):
     spent: float
     cap: float | None = Field(description="Shared cap; null for a key limited to some repositories")
@@ -365,7 +444,9 @@ class SpendDay(ApiModel):
     date: str
     cost_usd: float
     calls: int
-    reviews: int
+    reviews: int = Field(description="Reviews with at least one model call that day")
+    all_reviews: int = Field(default=0, description="Every review that day, AI or not")
+    static_only_reviews: int = 0
 
 
 class SpendRepository(ApiModel):
@@ -398,6 +479,11 @@ class SpendOut(ApiModel):
     caps: SpendCaps
     reviews: SpendReviews
     daily: list[SpendDay]
+    review_modes: ReviewModeCounts | None = None
+    spend_tracking_since: str | None = Field(
+        default=None, description="Day of the first recorded model call"
+    )
+    first_review_at: str | None = Field(default=None, description="Day of the first review")
     by_repository: list[SpendRepository]
     by_role_model: list[SpendRoleModel]
     unattributed_usd: float | None
@@ -433,6 +519,18 @@ class AcceptanceAgent(AcceptanceCounts):
     agent: str
 
 
+class AcceptanceDay(AcceptanceCounts):
+    date: str
+
+
+class AcceptancePullRequest(AcceptanceCounts):
+    pull_request_id: int
+    number: int
+    title: str
+    repository: str
+    last_posted_at: str | None
+
+
 class AcceptanceDecision(ApiModel):
     finding_key: str
     title: str
@@ -457,6 +555,15 @@ class AcceptanceOut(ApiModel):
     by_severity: list[AcceptanceSeverity]
     by_agent: list[AcceptanceAgent]
     recent: list[AcceptanceDecision]
+    daily: list[AcceptanceDay] = Field(
+        default_factory=list, description="Per UTC day a finding was posted (days with posts)"
+    )
+    pull_requests: list[AcceptancePullRequest] = Field(
+        default_factory=list, description="Most posted findings first, at most 50"
+    )
+    first_posted_at: str | None = Field(
+        default=None, description="Day of the first posted finding ever"
+    )
 
 
 class InstallCallbackRequest(ApiModel):
@@ -472,3 +579,86 @@ class InstallCallbackOut(ApiModel):
 class ReanalyzeOut(ApiModel):
     status: Literal["enqueued"]
     job: JobOut
+
+
+class OverviewTotals(ApiModel):
+    repositories: int
+    active_repositories: int = Field(description="Repositories with at least one reviewed PR")
+    pull_requests: int
+    pull_requests_reviewed: int = Field(description="PRs with a review in the window")
+    reviews: int
+    findings: int
+    open_findings: int
+    cost_usd: float
+    clean_pull_requests: int
+
+
+class OverviewDay(ApiModel):
+    date: str
+    reviews: int
+    ai_reviews: int
+    static_only_reviews: int
+    skipped_reviews: int
+    findings: int
+    critical: int
+    high: int
+    medium: int
+    low: int
+    cost_usd: float
+    median_minutes_to_review: float | None
+
+
+class CategoryCount(ApiModel):
+    category: str
+    count: int
+
+
+class OverviewRepository(ApiModel):
+    repository_id: int
+    full_name: str
+    pull_requests: int
+    reviews: int
+    findings: int
+    critical: int
+    high: int
+    open_findings: int
+    cost_usd: float
+
+
+class NotableFinding(ApiModel):
+    finding_id: int
+    key: str
+    title: str
+    severity: str
+    category: str
+    repository_id: int
+    repository: str
+    pull_request_id: int
+    pull_request_number: int
+    pull_request_title: str
+    file_path: str
+    line_start: int
+    created_at: str | None
+
+
+class TimeToReview(ApiModel):
+    count: int
+    p50_minutes: float | None
+    p90_minutes: float | None
+
+
+class OverviewOut(ApiModel):
+    scope: Literal["all", "repositories"]
+    days: int
+    window_start_utc: str
+    generated_at_utc: str
+    totals: OverviewTotals
+    review_modes: ReviewModeCounts
+    daily: list[OverviewDay]
+    findings_by_severity: dict[str, int]
+    findings_by_category: list[CategoryCount]
+    top_repositories: list[OverviewRepository]
+    notable_findings: list[NotableFinding]
+    time_to_review: TimeToReview
+    spend_tracking_since: str | None
+    first_review_at: str | None

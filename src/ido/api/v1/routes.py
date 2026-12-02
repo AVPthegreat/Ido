@@ -9,7 +9,7 @@ Spec endpoints (Base URL /api/v1):
 Additions (same auth and error rules): GET /me, /repositories/{id},
 /jobs/{id}, /findings, /findings/{id}, /findings/{id}/resolutions,
 /pull-requests/{id}/audit, /audit-events, /stats/summary, /stats/benchmark, /stats/spend,
-/stats/acceptance.
+/stats/acceptance, /stats/overview, /audit-events/facets.
 (/metrics/summary and /metrics/benchmark stay as deprecated aliases: ad blockers block
 URLs containing "metrics", so the dashboard uses the /stats paths.)
 
@@ -21,10 +21,11 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
+from datetime import date, datetime, time, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import false, func, or_, select
+from sqlalchemy import String, case, cast, false, func, or_, select
 from sqlalchemy.orm import Session
 
 from ido.api.deps import get_session
@@ -34,8 +35,11 @@ from ido.api.v1.auth import Principal, require
 from ido.api.v1.errors import ApiError, ErrorResponse
 from ido.api.v1.schemas import (
     AcceptanceOut,
+    ActionCount,
+    ActorCount,
     AgentFindingsOut,
     AgentGroup,
+    AuditFacetsOut,
     AuditList,
     BenchmarkOut,
     BenchmarkRunOut,
@@ -46,6 +50,7 @@ from ido.api.v1.schemas import (
     InstallCallbackRequest,
     JobOut,
     MeOut,
+    OverviewOut,
     PullRequestDetail,
     PullRequestList,
     ReanalyzeOut,
@@ -213,20 +218,53 @@ def list_repositories(
     principal: Principal = Depends(READ),
     q: str | None = Query(default=None, max_length=200, description="Search by name"),
     active: bool | None = Query(default=None),
+    sort: Literal["name", "activity"] = Query(
+        default="name", description="name | activity: most recently reviewed first, then name"
+    ),
+    with_pull_requests: bool = Query(
+        default=False,
+        alias="withPullRequests",
+        description="true: only repositories Ido has reviewed a pull request in",
+    ),
     page: int = PageQ,
     per_page: int = PerPageQ,
 ) -> RepositoryList:
     query = _scoped_repos(principal)
+    own = _own_prs_only(principal)
+    own_where = [own] if own is not None else []
     if q:
         query = query.where(Repository.full_name.ilike(f"%{_like(q)}%", escape="\\"))
     if active is not None:
         query = query.where(Repository.is_active.is_(active))
+    if with_pull_requests:
+        query = query.where(
+            select(Review.id)
+            .join(PullRequest, PullRequest.id == Review.pull_request_id)
+            .where(PullRequest.repository_id == Repository.id, *own_where)
+            .exists()
+        )
     total = views.count_of(session, query)
-    repos = session.scalars(
-        query.order_by(Repository.full_name).offset((page - 1) * per_page).limit(per_page)
-    ).all()
+    if sort == "activity":
+        last = (
+            select(
+                PullRequest.repository_id.label("repo_id"),
+                func.max(Review.created_at).label("last_review"),
+            )
+            .join(Review, Review.pull_request_id == PullRequest.id)
+            .where(*own_where)
+            .group_by(PullRequest.repository_id)
+            .subquery()
+        )
+        query = query.outerjoin(last, last.c.repo_id == Repository.id).order_by(
+            case((last.c.last_review.is_(None), 1), else_=0),
+            last.c.last_review.desc(),
+            Repository.full_name,
+        )
+    else:
+        query = query.order_by(Repository.full_name)
+    repos = session.scalars(query.offset((page - 1) * per_page).limit(per_page)).all()
     return RepositoryList(
-        data=views.repositories_out(session, repos),
+        data=views.repositories_out(session, repos, own),
         pagination=views.paginate(total, page, per_page),
     )
 
@@ -240,7 +278,7 @@ def get_repository(
     repo = session.get(Repository, repository_id)
     if repo is None or not principal.can_see(repo.full_name):
         raise _not_found("Repository")
-    return views.repositories_out(session, [repo])[0]
+    return views.repositories_out(session, [repo], _own_prs_only(principal))[0]
 
 
 def _like(text: str) -> str:
@@ -262,6 +300,17 @@ def list_pull_requests(
     repository_id: int | None = Query(default=None, alias="repositoryId"),
     state: str | None = Query(default=None, max_length=20, description="open | closed"),
     q: str | None = Query(default=None, max_length=200, description="Title or #number"),
+    sort: Literal["newest", "updated"] = Query(
+        default="newest",
+        description="newest: first seen first (stable) | updated: last updated first",
+    ),
+    review: Literal["reviewed", "in_progress", "failed", "not_reviewed"] | None = Query(
+        default=None, description="State of the latest review job"
+    ),
+    severity: Literal["critical", "high", "medium", "low"] | None = Query(
+        default=None, description="The latest review has at least one finding of this severity"
+    ),
+    has_findings: bool | None = Query(default=None, alias="hasFindings"),
     page: int = PageQ,
     per_page: int = PerPageQ,
 ) -> PullRequestList:
@@ -279,11 +328,30 @@ def list_pull_requests(
         if needle.isdigit():
             cond = or_(cond, PullRequest.number == int(needle))
         query = query.where(cond)
+    if review is not None:
+        query = query.where(_latest_job_condition(review))
+    if severity is not None or has_findings is not None:
+        latest_rid = (
+            select(func.max(Review.id))
+            .where(Review.pull_request_id == PullRequest.id)
+            .correlate(PullRequest)
+            .scalar_subquery()
+        )
+        kept = select(Finding.id).where(
+            Finding.review_id == latest_rid, Finding.gate_status != "rejected"
+        )
+        if severity is not None:
+            query = query.where(kept.where(Finding.severity == severity).exists())
+        if has_findings is not None:
+            query = query.where(kept.exists() if has_findings else ~kept.exists())
     total = views.count_of(session, query)
+    order = (
+        (PullRequest.updated_at.desc(), PullRequest.id.desc())
+        if sort == "updated"
+        else (PullRequest.id.desc(),)
+    )
     prs = session.scalars(
-        query.order_by(PullRequest.updated_at.desc(), PullRequest.id.desc())
-        .offset((page - 1) * per_page)
-        .limit(per_page)
+        query.order_by(*order).offset((page - 1) * per_page).limit(per_page)
     ).all()
     repos = {
         r.id: r
@@ -295,6 +363,27 @@ def list_pull_requests(
         data=views.pull_requests_out(session, prs, repos),
         pagination=views.paginate(total, page, per_page),
     )
+
+
+def _latest_job_condition(review: str) -> Any:
+    """SQL condition on a PR's latest review job (same pick as views._latest_jobs)."""
+    jobs = select(ReviewJob.id).where(ReviewJob.pull_request_id == PullRequest.id)
+    if review == "not_reviewed":
+        return ~jobs.exists()
+    latest_status = (
+        select(ReviewJob.status)
+        .where(ReviewJob.pull_request_id == PullRequest.id)
+        .order_by(ReviewJob.enqueued_at.desc(), ReviewJob.id.desc())
+        .limit(1)
+        .correlate(PullRequest)
+        .scalar_subquery()
+    )
+    statuses = {
+        "reviewed": ("succeeded",),
+        "in_progress": ("queued", "running"),
+        "failed": ("failed", "dead"),
+    }[review]
+    return latest_status.in_(statuses)
 
 
 @router.get(
@@ -313,7 +402,7 @@ def get_pull_request(
     jobs = session.scalars(
         select(ReviewJob)
         .where(ReviewJob.pull_request_id == pr.id)
-        .order_by(ReviewJob.enqueued_at.desc())
+        .order_by(ReviewJob.enqueued_at.desc(), ReviewJob.id.desc())
         .limit(20)
     ).all()
     latest_id = views.latest_review_ids(session, [pr.id]).get(pr.id)
@@ -321,7 +410,10 @@ def get_pull_request(
     return PullRequestDetail(
         **base.model_dump(),
         jobs=[views.job_out(j) for j in jobs],
-        latest_review=views.review_out(latest) if latest else None,
+        latest_review=views.review_out(latest, views.review_modes(session, [latest])[latest.id])
+        if latest
+        else None,
+        reviews=views.review_briefs(session, pr.id),
     )
 
 
@@ -495,7 +587,7 @@ def pr_audit(
         query.order_by(AuditEvent.id.desc()).offset((page - 1) * per_page).limit(per_page)
     ).all()
     return AuditList(
-        data=[views.audit_out(e) for e in events],
+        data=views.audit_events_out(session, events),
         pagination=views.paginate(total, page, per_page),
     )
 
@@ -678,6 +770,129 @@ def finding_resolutions(
 # --- audit -------------------------------------------------------------------------------
 
 
+def _repo_audit_condition(repository_id: int) -> Any:
+    """SQL: the audit event belongs to a pull request of this repository (through its job,
+    or an entity: the PR, a review, a finding, a fix), or to the repository itself."""
+    prs = select(PullRequest.id).where(PullRequest.repository_id == repository_id)
+    reviews = select(Review.id).where(Review.pull_request_id.in_(prs))
+    findings = select(Finding.id).where(Finding.review_id.in_(reviews))
+    fixes = select(FixRequest.id).where(FixRequest.finding_id.in_(findings))
+
+    def entity(kind: str, ids: Any) -> Any:
+        col = ids.selected_columns[0]
+        return (AuditEvent.entity_type == kind) & AuditEvent.entity_id.in_(
+            ids.with_only_columns(cast(col, String))
+        )
+
+    return or_(
+        AuditEvent.job_id.in_(select(ReviewJob.id).where(ReviewJob.pull_request_id.in_(prs))),
+        entity("pull_request", prs),
+        entity("review", reviews),
+        entity("finding", findings),
+        entity("fix_request", fixes),
+        (AuditEvent.entity_type == "repository") & (AuditEvent.entity_id == str(repository_id)),
+    )
+
+
+def _audit_conditions(
+    session: Session,
+    principal: Principal,
+    *,
+    pull_request_id: int | None,
+    repository_id: int | None,
+    actor_kind: str | None,
+    since: date | None,
+    until: date | None,
+    entity_type: str | None,
+) -> list[Any]:
+    """Every audit filter except action/actor, with the scope rule: a key limited to some
+    repositories must filter by a pull request or a repository it can see."""
+    conds: list[Any] = []
+    if pull_request_id is not None:
+        pr, _ = _get_pr(session, principal, pull_request_id)
+        conds.append(_pr_audit_condition(session, pr))
+    if repository_id is not None:
+        repo = session.get(Repository, repository_id)
+        if (
+            repo is None
+            or not principal.can_see(repo.full_name)
+            or repo.full_name in principal.own_only_repositories
+        ):
+            raise _not_found("Repository")
+        conds.append(_repo_audit_condition(repo.id))
+    if principal.allowed_repositories is not None and not conds:
+        raise ApiError(
+            403,
+            "SCOPE_REQUIRED",
+            "Keys limited to some repositories must filter by pullRequestId or repositoryId.",
+        )
+    if actor_kind == "person":
+        conds.append(AuditEvent.actor.like("user:%"))
+    elif actor_kind == "ido":
+        conds.append(AuditEvent.actor.not_like("user:%"))
+    if since is not None:
+        conds.append(AuditEvent.occurred_at >= datetime.combine(since, time.min))
+    if until is not None:
+        conds.append(AuditEvent.occurred_at < datetime.combine(until + timedelta(days=1), time.min))
+    if entity_type:
+        conds.append(AuditEvent.entity_type == entity_type)
+    return conds
+
+
+ActorKindQ = Query(default=None, alias="actorKind", description="person | ido")
+SinceQ = Query(default=None, description="YYYY-MM-DD (UTC, inclusive)")
+UntilQ = Query(default=None, description="YYYY-MM-DD (UTC, inclusive)")
+
+
+@router.get(
+    "/audit-events/facets",
+    response_model=AuditFacetsOut,
+    tags=["audit"],
+    summary="What the audit filters can offer: actions and actors with counts",
+)
+def audit_event_facets(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    pull_request_id: int | None = Query(default=None, alias="pullRequestId"),
+    repository_id: int | None = Query(default=None, alias="repositoryId"),
+    actor_kind: Literal["person", "ido"] | None = ActorKindQ,
+    since: date | None = SinceQ,
+    until: date | None = UntilQ,
+    entity_type: str | None = Query(default=None, max_length=40, alias="entityType"),
+) -> AuditFacetsOut:
+    conds = _audit_conditions(
+        session,
+        principal,
+        pull_request_id=pull_request_id,
+        repository_id=repository_id,
+        actor_kind=actor_kind,
+        since=since,
+        until=until,
+        entity_type=entity_type,
+    )
+    actions = session.execute(
+        select(AuditEvent.action, func.count(AuditEvent.id))
+        .where(*conds)
+        .group_by(AuditEvent.action)
+        .order_by(func.count(AuditEvent.id).desc(), AuditEvent.action)
+    ).all()
+    actors = session.execute(
+        select(AuditEvent.actor, func.count(AuditEvent.id))
+        .where(*conds)
+        .group_by(AuditEvent.actor)
+        .order_by(func.count(AuditEvent.id).desc(), AuditEvent.actor)
+    ).all()
+    first, last = session.execute(
+        select(func.min(AuditEvent.occurred_at), func.max(AuditEvent.occurred_at)).where(*conds)
+    ).one()
+    return AuditFacetsOut(
+        actions=[ActionCount(action=a, count=int(n)) for a, n in actions],
+        actors=[ActorCount(actor=a, count=int(n)) for a, n in actors],
+        first_at=views.iso(first),
+        last_at=views.iso(last),
+    )
+
+
 @router.get(
     "/audit-events",
     response_model=AuditList,
@@ -688,34 +903,41 @@ def list_audit_events(
     session: Session = Depends(get_session),
     principal: Principal = Depends(READ),
     pull_request_id: int | None = Query(default=None, alias="pullRequestId"),
-    action: str | None = Query(default=None, max_length=80),
+    repository_id: int | None = Query(default=None, alias="repositoryId"),
+    action: str | None = Query(
+        default=None, max_length=2000, description="One action or a comma-separated list"
+    ),
     actor: str | None = Query(default=None, max_length=200),
+    actor_kind: Literal["person", "ido"] | None = ActorKindQ,
+    since: date | None = SinceQ,
+    until: date | None = UntilQ,
     entity_type: str | None = Query(default=None, max_length=40, alias="entityType"),
     page: int = PageQ,
     per_page: int = Query(default=50, ge=1, le=200, alias="perPage"),
 ) -> AuditList:
-    query = select(AuditEvent)
-    if pull_request_id is not None:
-        pr, _ = _get_pr(session, principal, pull_request_id)
-        query = query.where(_pr_audit_condition(session, pr))
-    elif principal.allowed_repositories is not None:
-        raise ApiError(
-            403,
-            "SCOPE_REQUIRED",
-            "Keys limited to some repositories must filter by pullRequestId.",
-        )
+    conds = _audit_conditions(
+        session,
+        principal,
+        pull_request_id=pull_request_id,
+        repository_id=repository_id,
+        actor_kind=actor_kind,
+        since=since,
+        until=until,
+        entity_type=entity_type,
+    )
+    query = select(AuditEvent).where(*conds)
     if action:
-        query = query.where(AuditEvent.action == action)
+        actions = [a.strip() for a in action.split(",") if a.strip()]
+        if actions:
+            query = query.where(AuditEvent.action.in_(actions))
     if actor:
         query = query.where(AuditEvent.actor == actor)
-    if entity_type:
-        query = query.where(AuditEvent.entity_type == entity_type)
     total = views.count_of(session, query)
     events = session.scalars(
         query.order_by(AuditEvent.id.desc()).offset((page - 1) * per_page).limit(per_page)
     ).all()
     return AuditList(
-        data=[views.audit_out(e) for e in events],
+        data=views.audit_events_out(session, events),
         pagination=views.paginate(total, page, per_page),
     )
 
@@ -853,6 +1075,22 @@ def stats_acceptance(
     from ido.api.v1.acceptance import acceptance_overview
 
     return AcceptanceOut.model_validate(acceptance_overview(session, principal, days=days))
+
+
+@router.get(
+    "/stats/overview",
+    response_model=OverviewOut,
+    tags=["stats"],
+    summary="Overview: reviews by how they ran, new and open findings, cost, time to review",
+)
+def stats_overview(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    days: int = Query(default=30, ge=1, le=365, description="Window in UTC days, today included"),
+) -> OverviewOut:
+    from ido.api.v1.overview import overview
+
+    return OverviewOut.model_validate(overview(session, principal, days=days))
 
 
 @router.get(

@@ -12,6 +12,57 @@ def _mask(value: str) -> str:
     return f"<set, {len(value)} chars>" if value else "<unset>"
 
 
+_SECRET_QUERY_KEYS = (
+    "password",
+    "passwd",
+    "pwd",
+    "secret",
+    "token",
+    "key",
+    "auth",
+    "sig",
+    "code",
+    "credential",
+    "session",
+)
+
+
+def _mask_params(params: str) -> str:
+    parts = []
+    for item in params.split("&"):
+        k, eq, _v = item.partition("=")
+        secret = eq and any(word in k.lower() for word in _SECRET_QUERY_KEYS)
+        parts.append(f"{k}=****" if secret else item)
+    return "&".join(parts)
+
+
+def mask_url(url: str | None) -> str:
+    """A URL with any password (and secret-looking query values) replaced by ****.
+
+    `postgresql+psycopg://ido:s3cret@db:5432/ido` -> `postgresql+psycopg://ido:****@db:5432/ido`.
+    The password is found by the LAST '@' before the query, so a password containing
+    '@', ':' or '/' is still fully hidden (when in doubt, more is masked, never less).
+    A user name with no password (`https://ghp_token@host`) is often a token itself, so it is
+    masked too. Secret-looking query and fragment values (`?token=`, `#sig=`) are masked.
+    """
+    if not url:
+        return "<unset>"
+    scheme, sep, rest = url.partition("://")
+    if not sep:
+        scheme, rest = "", url
+    rest, hash_, fragment = rest.partition("#")
+    rest, qmark, query = rest.partition("?")
+    if "@" in rest:
+        creds, _, host = rest.rpartition("@")
+        user, colon, _password = creds.partition(":")
+        rest = f"{user}:****@{host}" if colon else f"****@{host}"
+    if qmark:
+        rest = f"{rest}?{_mask_params(query)}"
+    if hash_:
+        rest = f"{rest}#{_mask_params(fragment) if '=' in fragment else fragment}"
+    return f"{scheme}{sep}{rest}"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="ido", description="Ido control CLI")
     parser.add_argument("--version", action="version", version=f"ido {__version__}")
@@ -126,14 +177,14 @@ def main() -> None:
         print(f"app_env         = {settings.app_env}")
         print(f"log_level       = {settings.log_level}")
         print(f"log_format      = {settings.log_format}")
-        print(f"database_url    = {settings.database_url}")
-        print(f"redis_url       = {settings.redis_url}")
+        print(f"database_url    = {mask_url(settings.database_url)}")
+        print(f"redis_url       = {mask_url(settings.redis_url)}")
         print(f"api_host:port   = {settings.api_host}:{settings.api_port}")
         print(f"worker_queues   = {settings.worker_queues}")
         print(f"github.webhook_secret = {_mask(settings.github_webhook_secret)}")
         print(f"github.app_id        = {_mask(settings.github_app_id)}")
         print(f"llm.api_key           = {_mask(settings.llm_api_key)}")
-        print(f"llm.base_url          = {settings.llm_base_url or '<unset>'}")
+        print(f"llm.base_url          = {mask_url(settings.llm_base_url)}")
         print(f"llm.model             = {settings.llm_model or '<unset>'}")
         print(f"admin_token           = {_mask(settings.admin_token)}")
         print(f"pipeline              = {settings.pipeline}")

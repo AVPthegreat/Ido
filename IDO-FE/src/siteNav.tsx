@@ -10,6 +10,7 @@ export type SitePage = { path: string; label: string };
 export const PUBLIC_PAGES: SitePage[] = [
   { path: "benchmark", label: "Benchmark" },
   { path: "how-it-works", label: "How it works" },
+  { path: "configuration", label: "Configuration" },
   { path: "concepts", label: "Concepts" },
 ];
 

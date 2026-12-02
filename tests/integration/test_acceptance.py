@@ -699,7 +699,9 @@ class TestAcceptanceQueries:
             body = acceptance_overview(db_session, principal, days=30)
         finally:
             event.remove(engine, "before_cursor_execute", count)
-        assert len([s for s in statements if s.lstrip().upper().startswith("SELECT")]) <= 3
+        # 3 base queries + 4 fixed ones for the dashboard (per day, per PR, PR titles, first
+        # posted day): still a constant number, never one per finding or per PR
+        assert len([s for s in statements if s.lstrip().upper().startswith("SELECT")]) <= 7
         assert any("GROUP BY" in s.upper() for s in statements)
 
         expected = _empty_counts()

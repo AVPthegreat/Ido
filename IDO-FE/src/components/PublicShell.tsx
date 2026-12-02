@@ -14,17 +14,20 @@ export function PublicShell({
   children,
   links,
   account,
+  dashboard = false,
 }: {
   children: ReactNode;
   links?: ShellLink[];
   /** Signed in: the person's login, role and sign-out. Signed out: the nav shows "Open dashboard" instead. */
   account?: ReactNode;
+  /** Signed-in dashboard pages: same look, a calmer type scale (landing.css .lp-dash). */
+  dashboard?: boolean;
 }) {
   useLandingTheme();
   const route = useRoute();
   const current = route.path[0];
   return (
-    <div className="lp lp-pub lp-grid">
+    <div className={`lp lp-pub lp-grid${dashboard ? " lp-dash" : ""}`}>
       <a className="lp-skip" href="#main">
         Skip to content
       </a>

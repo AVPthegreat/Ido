@@ -7,6 +7,8 @@
 import type {
   Acceptance,
   AuditEvent,
+  AuditFacets,
+  Overview,
   Concept,
   AuthMethods,
   GitHubSession,
@@ -45,6 +47,7 @@ export const PATHS = {
   benchmark: "/stats/benchmark",
   spend: "/stats/spend",
   acceptance: "/stats/acceptance",
+  overview: "/stats/overview",
   concepts: "/concepts",
   teaching: "/teaching/overview",
   teachingExport: "/teaching/overview/export",
@@ -239,7 +242,12 @@ export const api = {
     }),
   signOut: (token: string) => request<{ revoked: boolean }>("/auth/sign-out", { method: "POST", token }),
   summary: () => request<Summary>(PATHS.summary),
+  /** Query: q, active, sort ("name" default | "activity": most recently reviewed first, then name),
+   * withPullRequests (true: only repositories Ido has reviewed a PR in), page, perPage. */
   repositories: (query?: Query) => request<Paged<Repository>>("/repositories", { query }),
+  /** Query: repositoryId, state (open|closed), q, sort ("newest" = first seen, the default, stable |
+   * "updated"), review ("reviewed" | "in_progress" | "failed" | "not_reviewed"), severity
+   * (critical|high|medium|low: has at least one), hasFindings (true|false), page, perPage. */
   pullRequests: (query?: Query) => request<Paged<PullRequest>>("/pull-requests", { query }),
   pullRequest: (id: number) => request<PullRequestDetail>(`/pull-requests/${id}`),
   findings: (prId: number, query?: Query) =>
@@ -255,7 +263,14 @@ export const api = {
       method: "POST",
       body: { resolution, reason },
     }),
+  /** Query: page, perPage, action (comma-separated list allowed), actor, actorKind ("person" | "ido"),
+   * repositoryId, pullRequestId, since / until (YYYY-MM-DD, UTC, inclusive). */
   audit: (query?: Query) => request<Paged<AuditEvent>>("/audit-events", { query }),
+  auditFacets: (query?: Query) => request<AuditFacets>("/audit-events/facets", { query }),
+  repository: (id: number) => request<Repository>(`/repositories/${id}`),
+  /** Query: repositoryId, status, severity, category, q, page, perPage. */
+  allFindings: (query?: Query) => request<Paged<Finding>>("/findings", { query }),
+  overview: (days: number) => request<Overview>(PATHS.overview, { query: { days } }),
   benchmark: (query?: Query) => request<Benchmark>(PATHS.benchmark, { query }),
   spend: (days: number) => request<Spend>(PATHS.spend, { query: { days } }),
   acceptance: (days: number) => request<Acceptance>(PATHS.acceptance, { query: { days } }),

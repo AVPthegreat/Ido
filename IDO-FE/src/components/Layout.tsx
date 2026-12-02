@@ -2,8 +2,11 @@ import type { ReactNode } from "react";
 import {
   BookOpen,
   CheckCheck,
+  FileSearch,
   FolderGit2,
   GitPullRequest,
+  LayoutDashboard,
+  Settings2,
   Gauge,
   GraduationCap,
   History,
@@ -16,14 +19,17 @@ import { useSession } from "../session";
 import { PublicShell, type ShellLink } from "./PublicShell";
 
 export const NAV = [
+  { path: "overview", label: "Overview", icon: LayoutDashboard },
   { path: "repositories", label: "Repositories", icon: FolderGit2 },
   { path: "pulls", label: "Pull requests", icon: GitPullRequest },
-  { path: "audit", label: "Audit trail", icon: History },
+  { path: "findings", label: "Findings", icon: FileSearch },
   { path: "usage", label: "Usage", icon: Wallet },
-  { path: "team", label: "Team", icon: Users },
   { path: "acceptance", label: "Acceptance", icon: CheckCheck },
-  { path: "teaching", label: "Teaching", icon: GraduationCap },
+  { path: "audit", label: "Audit trail", icon: History },
   { path: "benchmark", label: "Benchmark", icon: Gauge },
+  { path: "teaching", label: "Teaching", icon: GraduationCap },
+  { path: "configuration", label: "Configuration", icon: Settings2 },
+  { path: "team", label: "Team", icon: Users },
   { path: "how-it-works", label: "How Ido works", icon: Workflow },
 ];
 
@@ -41,7 +47,7 @@ export function Layout({ children }: { children: ReactNode }) {
   // signed out: the public pages only (the concept glossary is linked from teaching-mode comments)
   const nav = me
     ? NAV
-    : [...NAV.filter((n) => n.path === "how-it-works" || n.path === "benchmark"), CONCEPTS_NAV];
+    : [...NAV.filter((n) => n.path === "how-it-works" || n.path === "benchmark" || n.path === "configuration"), CONCEPTS_NAV];
   const links: ShellLink[] = nav.map(({ path, label }) => ({ path, label }));
   const account = me ? (
     <>
@@ -56,7 +62,7 @@ export function Layout({ children }: { children: ReactNode }) {
     </>
   ) : undefined;
   return (
-    <PublicShell links={links} account={account}>
+    <PublicShell links={links} account={account} dashboard={Boolean(me)}>
       {children}
     </PublicShell>
   );

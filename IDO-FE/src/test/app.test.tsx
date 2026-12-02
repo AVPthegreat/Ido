@@ -57,6 +57,7 @@ describe("repositories", () => {
         return { body: { data: [], pagination: { page: 1, perPage: 20, total: 0, totalPages: 1 } } };
       return undefined;
     });
+    window.location.hash = "#/repositories";
     render(<App />);
     expect(await screen.findByText("No repositories yet")).toBeTruthy();
     const alert = await screen.findByRole("alert");
@@ -225,8 +226,16 @@ describe("explaining the product", () => {
     window.location.hash = "#/how-it-works";
     render(<App />);
     expect(await screen.findByRole("heading", { level: 1, name: "How Ido works" })).toBeTruthy();
-    for (const step of ["Pull request opened", "Static analysis", "Triage", "Specialist agents", "Gate and verifier", "Judge and post", "Human decision"])
+    for (const step of [
+      "A pull request is opened",
+      "Static tools scan the change",
+      "AI specialists review it",
+      "Every finding must show its evidence",
+      "One review on the pull request",
+      "People decide",
+    ])
       expect(screen.getByRole("heading", { name: step })).toBeTruthy();
+    expect(screen.getByText(/Never approves or merges/)).toBeTruthy();
     expect(screen.getByText("Why this dashboard")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Open dashboard/ }).getAttribute("href")).toBe("/dashboard");
   });
@@ -237,6 +246,7 @@ describe("explaining the product", () => {
       if (url.pathname === "/api/v1/repositories") return { body: { data: [REPO], pagination: { page: 1, perPage: 20, total: 1, totalPages: 1 } } };
       return undefined;
     });
+    window.location.hash = "#/repositories";
     render(<App />);
     const term = await screen.findByText("Dismissal rate");
     const tip = document.getElementById(term.getAttribute("aria-describedby")!)!;
@@ -304,7 +314,9 @@ describe("real-world benchmark", () => {
     expect(within(multi).getByText(/77\.1%/)).toBeTruthy();
     expect(within(multi).getByText(/14\.8%/)).toBeTruthy();
     expect(within(multi).getAllByText("meets target").length).toBe(3);
-    const pra = screen.getByRole("rowheader", { name: /^PR-Agent/ }).closest("tr") as HTMLElement;
+    // the static comparison table above also has PR-Agent rows: look inside the live real_v1 section
+    const live = screen.getByRole("region", { name: "Real open-source pull requests (real_v1)" });
+    const pra = within(live).getByRole("rowheader", { name: /PR-Agent/ }).closest("tr") as HTMLElement;
     expect(within(pra).getByText("External baseline")).toBeTruthy();
     expect(within(pra).getByText(/70\.4%/)).toBeTruthy();
     expect(within(pra).getByText("3 error(s)")).toBeTruthy();
@@ -547,7 +559,7 @@ describe("acceptance", () => {
     });
     window.location.hash = "#/acceptance";
     render(<App />);
-    expect(await screen.findByText("n/a")).toBeTruthy();
+    expect((await screen.findAllByText("n/a")).length).toBeGreaterThan(0); // acceptance and dismissal rates
     expect(screen.getByText("Nothing decided yet")).toBeTruthy();
   });
 

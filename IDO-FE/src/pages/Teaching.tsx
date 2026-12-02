@@ -172,6 +172,161 @@ function Filters({ t, q }: { t: TeachingOverview; q: Record<string, string> }) {
   );
 }
 
+// The organisation-level file from docs/teaching.md (keys parsed by src/ido/teaching/config.py).
+const TEACHING_YML = `# In the organisation's .github repository: .github/.ido.yml
+# (or in one repository's own .ido.yml, on its default branch)
+mode: teaching                 # review (default) | teaching
+level: beginner                # beginner | intermediate (default) | advanced
+reveal_fix_after: never        # or hours, e.g. 72: then students may ask /ido fix
+instructors: ["id:4825513", prof-rao]   # GitHub account ids (safest) or logins
+batch: cse-2026-a              # optional: this repository's class or section`;
+
+/**
+ * A tutor comment, laid out exactly as src/ido/teaching/comments.py (format_teaching_comment)
+ * builds it. The concept name, summary and question are the real "sql-injection" entry of
+ * src/ido/teaching/concepts.json; the title and "why this matters" text are written by the
+ * AI for each finding, so their wording here is only an example.
+ */
+function ExampleComment() {
+  return (
+    <figure className="card overflow-hidden">
+      <figcaption className="border-b border-fg/10 px-4 py-2.5 text-xs text-fg/80">
+        Example: a comment Ido posts on a student's pull request, on line 14 of <code>app/users.py</code>
+      </figcaption>
+      <div className="space-y-3 px-4 py-4 text-sm leading-relaxed text-fg/90">
+        <p>
+          <b>HIGH · security</b> — The search query is built by joining the user's text into the SQL string
+        </p>
+        <p>
+          <b>Concept: SQL injection.</b> User input pasted into a SQL string can change what the query does.{" "}
+          <a className="link" href={href("/concepts/sql-injection")}>
+            Learn more
+          </a>
+        </p>
+        <div>
+          <p className="font-semibold">Why this matters</p>
+          <p className="text-fg/85">
+            The name typed into the search box goes straight into the query. Someone could type a quote and add
+            their own SQL, and read other people's rows.
+          </p>
+        </div>
+        <blockquote className="border-l-2 border-fg/25 pl-3">
+          <p className="font-semibold">Where</p>
+          <code className="text-[13px]">cur.execute("SELECT * FROM users WHERE name = '" + name + "'")</code>
+        </blockquote>
+        <p>
+          <b>Think about it</b>: Where does each value in this query come from, and could a user put a quote character
+          in it?
+        </p>
+        <p className="italic text-fg/80">
+          Teaching mode: Ido explains and hints; it does not write the fix. Only your instructor can ask Ido for the
+          full fix (<code>/ido fix</code>).
+        </p>
+      </div>
+    </figure>
+  );
+}
+
+function ExplainerBody() {
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <div className="space-y-5 text-sm leading-relaxed text-fg/85">
+        <div>
+          <h3 className="font-medium text-fg">What it is</h3>
+          <p className="mt-1">
+            For colleges and courses. Ido reviews student pull requests like a tutor, not a fixer. It finds the same
+            real problems as in normal review mode, but each comment names the concept behind the problem (for example
+            "SQL injection"), explains why it matters, links a short page in the{" "}
+            <a className="link" href={href("/concepts")}>
+              concept glossary
+            </a>{" "}
+            and ends with a hint or a question. It never writes the corrected code: a checker removes any code block
+            from the comment.
+          </p>
+        </div>
+        <div>
+          <h3 className="font-medium text-fg">Who it is for</h3>
+          <p className="mt-1">
+            Faculty and teaching assistants, who see the whole class here; and students, who learn from the comments on
+            GitHub and can see their own progress.
+          </p>
+        </div>
+        <div>
+          <h3 className="font-medium text-fg">How to switch it on</h3>
+          <ol className="mt-1 list-decimal space-y-1 pl-5">
+            <li>
+              Install the Ido GitHub App on the class organisation, including its <code>.github</code> repository.
+            </li>
+            <li>
+              Add the file below to the organisation's <code>.github</code> repository. Students cannot edit it, so they
+              cannot switch teaching mode off. (A single repository's own <code>.ido.yml</code> works too, but a student
+              with write access could change it.)
+            </li>
+            <li>Open a pull request. The repository appears here after its first review in teaching mode.</li>
+          </ol>
+          <pre className="code mt-2" aria-label="Example teaching configuration">
+            {TEACHING_YML}
+          </pre>
+          <p className="mt-1 text-xs text-fg/80">
+            All keys:{" "}
+            <a className="link" href={href("/configuration")}>
+              Configuration
+            </a>
+            .
+          </p>
+        </div>
+      </div>
+      <div className="space-y-5 text-sm leading-relaxed text-fg/85">
+        <ExampleComment />
+        <div>
+          <h3 className="font-medium text-fg">What this page shows once it is on</h3>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            <li>Every student (pull request author), with their pull requests and the comments Ido posted.</li>
+            <li>
+              <b>Acted on</b>: the share of comments the student fixed or resolved.
+            </li>
+            <li>
+              <b>Repeat mistakes</b>: the same concept flagged in two or more of their pull requests.
+            </li>
+            <li>
+              <b>Trend</b>: improving, steady or slipping, comparing the first and second half of the period.
+            </li>
+            <li>The concepts across the whole class, filters by repository and batch, and a CSV export.</li>
+          </ul>
+        </div>
+        <div>
+          <h3 className="font-medium text-fg">The 30 / 90 / 365 days buttons</h3>
+          <p className="mt-1">
+            They choose the period of student activity shown: only Ido's reviews (and the comments in them) from the
+            last 30, 90 or 365 days count. The trend compares the first half of that period with the second half.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Always visible: open when there is nothing to show yet, folded away once there is data. */
+function TeachingExplainer({ hasData }: { hasData: boolean }) {
+  if (!hasData)
+    return (
+      <section aria-labelledby="teach-what" className="card rise mb-8 p-5 sm:p-6">
+        <h2 id="teach-what" className="eyebrow mb-4">
+          What teaching mode is
+        </h2>
+        <ExplainerBody />
+      </section>
+    );
+  return (
+    <details className="card mb-8 p-5">
+      <summary className="cursor-pointer text-sm font-medium text-fg">What teaching mode is, and how to read this page</summary>
+      <div className="mt-4">
+        <ExplainerBody />
+      </div>
+    </details>
+  );
+}
+
 /** Faculty view: per student, the concepts Ido flagged, repeat mistakes and whether they improve. */
 export function Teaching() {
   const route = useRoute();
@@ -206,16 +361,15 @@ export function Teaching() {
         title="Students"
         description={
           <>
-            For each student: the concepts Ido flagged in their pull requests, the ones that came back in more than one
-            pull request, and whether they act on the comments more over time. Every concept links to its page in the{" "}
-            <a className="link" href={href("/concepts")}>
-              concept glossary
-            </a>
-            .
+            In teaching mode Ido comments on student pull requests like a tutor. This page shows each student's weak
+            concepts, the mistakes they repeat, and whether they act on the comments more over time.
           </>
         }
       >
-        <div role="group" aria-label="Time window" className="flex gap-1">
+        <div role="group" aria-label="Time window" className="flex items-center gap-1">
+          <span className="mr-1 text-xs text-fg/80" title="Only reviews from this many recent days count">
+            Period shown:
+          </span>
           {WINDOWS.map((w) => (
             <button
               key={w}
@@ -239,7 +393,10 @@ export function Teaching() {
       )}
 
       {res.error ? (
-        <ErrorState error={res.error} onRetry={res.reload} />
+        <>
+          <ErrorState error={res.error} onRetry={res.reload} />
+          <TeachingExplainer hasData={false} />
+        </>
       ) : !t ? (
         <Loading label="Loading students" />
       ) : (
@@ -252,14 +409,16 @@ export function Teaching() {
               </Note>
             </div>
           )}
+          <TeachingExplainer hasData={t.options.repositories.length > 0} />
           {t.options.repositories.length === 0 ? (
             <Empty title="No repository is in teaching mode yet" icon={GraduationCap}>
-              Add <code>mode: teaching</code> to the repository's <code>.ido.yml</code> (or to your organisation's{" "}
-              <code>.github</code> repository) and open a pull request. Repositories appear here after their first
-              review in teaching mode.
+              Follow the three steps above. A repository appears here after its first review in teaching mode.
             </Empty>
           ) : (
             <>
+              <p className="mb-3 text-sm text-fg/80">
+                Showing student activity from the last {t.days} days (since {t.windowStartUtc}).
+              </p>
               <Filters t={t} q={q} />
               {t.students.length === 0 ? (
                 <Empty title={`No findings posted in the last ${t.days} days`} icon={GraduationCap}>

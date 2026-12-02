@@ -10,6 +10,7 @@ afterEach(() => vi.unstubAllGlobals());
 const PAGES: [string, string][] = [
   ["Benchmark", "/dashboard#/benchmark"],
   ["How it works", "/dashboard#/how-it-works"],
+  ["Configuration", "/dashboard#/configuration"],
   ["Concepts", "/dashboard#/concepts"],
   ["Open dashboard", "/dashboard"],
 ];
