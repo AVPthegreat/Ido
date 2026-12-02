@@ -2,7 +2,7 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "../App";
 import { setToken } from "../api";
-import { FINDINGS, ME, mockFetch, SUMMARY } from "./fixtures";
+import { ME, mockFetch, SUMMARY } from "./fixtures";
 import type { Overview, OverviewDay } from "../types";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -221,5 +221,56 @@ describe("usage: the honest notes", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "7 days" }));
     await waitFor(() => expect(screen.queryByText("30 and 90 days show the same numbers")).toBeNull());
+  });
+});
+
+describe("acceptance: honest rates", () => {
+  const counts = (o: Partial<Record<string, number>> = {}) => {
+    const c = { open: 0, fixed: 0, accepted: 0, dismissed: 0, rejected: 0, ignored: 0, ...o };
+    const decided = c.fixed + c.accepted + c.dismissed + c.rejected + c.ignored;
+    return {
+      ...c,
+      posted: decided + c.open,
+      decided,
+      acceptanceRate: decided ? (c.accepted + c.fixed) / decided : null,
+      dismissalRate: decided ? (c.dismissed + c.rejected) / decided : null,
+    };
+  };
+  const ACC = {
+    scope: "all",
+    days: 30,
+    windowStartUtc: "2026-11-03",
+    generatedAtUtc: "2026-12-02T10:00:00Z",
+    totals: counts({ ignored: 102, open: 17 }),
+    byRepository: [],
+    byCategory: [],
+    bySeverity: [{ severity: "high", ...counts({ ignored: 40, open: 5 }) }],
+    byAgent: [],
+    daily: [
+      { date: "2026-11-13", ...counts({ ignored: 60 }) },
+      { date: "2026-11-14", ...counts({ ignored: 42, open: 17 }) },
+    ],
+    pullRequests: [
+      { pullRequestId: 55, number: 12, title: "Refunds", repository: "acme/payments", lastPostedAt: "2026-11-14T10:00:00Z", ...counts({ ignored: 3 }) },
+    ],
+    firstPostedAt: "2026-11-13",
+    recent: [],
+  };
+
+  it("explains 0% acceptance and n/a dismissal, says what fills them, and shows the PRs", async () => {
+    signedIn((url) => (url.pathname === "/api/v1/stats/acceptance" ? { body: ACC } : undefined));
+    window.location.hash = "#/acceptance";
+    render(<App />);
+    expect(await screen.findByText("Why these rates read the way they do")).toBeTruthy();
+    expect(screen.getAllByText("0%").length).toBeGreaterThan(0);
+    expect(screen.getByText("n/a")).toBeTruthy();
+    expect(screen.getByText("No reviewer has decided a finding yet")).toBeTruthy();
+    expect(screen.getByText(/Dismissal rate is n\/a because no reviewer has decided any finding yet/)).toBeTruthy();
+    expect(screen.getByText(/102 were left\s+unanswered when their pull request merged or closed/)).toBeTruthy();
+    expect(screen.getByText("/ido dismiss F-XXXXX reason")).toBeTruthy();
+    expect(screen.getAllByText(/Findings posted from/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/first finding on 13 Nov 2026/)).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Findings posted per day over 30 days, by outcome: 119 posted/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Refunds" }).getAttribute("href")).toBe("#/pulls/55");
   });
 });

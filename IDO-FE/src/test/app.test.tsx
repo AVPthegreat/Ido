@@ -549,7 +549,7 @@ describe("acceptance", () => {
     });
     window.location.hash = "#/acceptance";
     render(<App />);
-    expect(await screen.findByText("n/a")).toBeTruthy();
+    expect((await screen.findAllByText("n/a")).length).toBeGreaterThan(0); // acceptance and dismissal rates
     expect(screen.getByText("Nothing decided yet")).toBeTruthy();
   });
 
