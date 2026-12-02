@@ -34,6 +34,7 @@ from ido.api.v1.schemas import (
     RepositoryOut,
     ResolutionOut,
     ReviewBrief,
+    ReviewMode,
     ReviewOut,
 )
 from ido.db.models import (
@@ -256,7 +257,7 @@ def job_out(job: ReviewJob) -> JobOut:
     )
 
 
-def review_out(review: Review, mode: tuple[str, str | None] | None = None) -> ReviewOut:
+def review_out(review: Review, mode: tuple[ReviewMode, str | None] | None = None) -> ReviewOut:
     return ReviewOut(
         id=review.id,
         commit_sha=review.commit_sha,
@@ -346,12 +347,14 @@ def _budget_reason(exceeded: dict[str, Any], caps: dict[str, Any]) -> str:
 
 def review_mode(
     review: Review, job_audit_actions: dict[str, dict[str, Any]] | None = None
-) -> tuple[str, str | None]:
+) -> tuple[ReviewMode, str | None]:
     """(mode, reason) for one review. `job_audit_actions`: the review's job's degrade audit
     events (action -> payload), from `mode_events`. The reason is None for "ai"."""
     events = job_audit_actions or {}
     models: dict[str, Any] = review.models if isinstance(review.models, dict) else {}
-    inc = models.get("incremental") if isinstance(models.get("incremental"), dict) else {}
+    inc: dict[str, Any] = (
+        models["incremental"] if isinstance(models.get("incremental"), dict) else {}
+    )
     if review.status == "skipped" or inc.get("mode") == "skip":
         return "skipped", _SKIP_REASON.get(
             str(inc.get("skip") or ""), "Nothing new to review on this push."
@@ -362,7 +365,7 @@ def review_mode(
     )
     if not static_only:
         return "ai", None
-    budget = models.get("budget") if isinstance(models.get("budget"), dict) else {}
+    budget: dict[str, Any] = models["budget"] if isinstance(models.get("budget"), dict) else {}
     exceeded = budget.get("exceeded") if isinstance(budget.get("exceeded"), dict) else None
     if "static_only_mode" in events:
         return "static_only_config", "This server runs in static-analysis-only mode."
@@ -376,7 +379,7 @@ def review_mode(
     if exceeded is None and "budget_exceeded" in events:
         exceeded = events["budget_exceeded"]
     if exceeded:
-        caps = budget.get("caps") if isinstance(budget.get("caps"), dict) else {}
+        caps: dict[str, Any] = budget["caps"] if isinstance(budget.get("caps"), dict) else {}
         return "static_only_budget", _budget_reason(exceeded, caps)
     if "llm_unavailable" in events:
         return (
@@ -386,7 +389,9 @@ def review_mode(
     return "static_only", "Only the static analysis tools ran on this review."
 
 
-def review_modes(session: Session, reviews: Sequence[Review]) -> dict[int, tuple[str, str | None]]:
+def review_modes(
+    session: Session, reviews: Sequence[Review]
+) -> dict[int, tuple[ReviewMode, str | None]]:
     """review id -> (mode, reason), with one audit query per 500 reviews."""
     events = mode_events(session, [r.review_job_id for r in reviews])
     return {r.id: review_mode(r, events.get(r.review_job_id)) for r in reviews}
@@ -517,7 +522,7 @@ def pull_requests_out(
     states = {fid: st.status for fid, st in _states_for(session, all_ids).items()}
     review_stats: dict[int, tuple[int, Any, Any]] = {}
     first_job: dict[int, Any] = {}
-    modes: dict[int, tuple[str, str | None]] = {}
+    modes: dict[int, tuple[ReviewMode, str | None]] = {}
     if pr_ids:
         review_stats = {
             int(pr): (int(n), first, last)
@@ -935,17 +940,17 @@ def audit_contexts(
     )
     out: dict[int, AuditContext | None] = {}
     for e in events:
-        pr = prs.get(pr_of_event.get(e.id, -1))
-        repo = repos.get(pr.repository_id) if pr else None
+        event_pr = prs.get(pr_of_event.get(e.id, -1))
+        repo = repos.get(event_pr.repository_id) if event_pr else None
         out[e.id] = (
             AuditContext(
                 repository_id=repo.id,
                 repository_full_name=repo.full_name,
-                pull_request_id=pr.id,
-                pull_request_number=pr.number,
-                pull_request_title=pr.title or f"Pull request #{pr.number}",
+                pull_request_id=event_pr.id,
+                pull_request_number=event_pr.number,
+                pull_request_title=event_pr.title or f"Pull request #{event_pr.number}",
             )
-            if pr and repo
+            if event_pr and repo
             else None
         )
     return out
