@@ -228,7 +228,7 @@ describe("explaining the product", () => {
     for (const step of ["Pull request opened", "Static analysis", "Triage", "Specialist agents", "Gate and verifier", "Judge and post", "Human decision"])
       expect(screen.getByRole("heading", { name: step })).toBeTruthy();
     expect(screen.getByText("Why this dashboard")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Sign in/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Open dashboard/ }).getAttribute("href")).toBe("/dashboard");
   });
 
   it("explains terms through accessible tooltips", async () => {
@@ -304,7 +304,7 @@ describe("real-world benchmark", () => {
     expect(within(multi).getByText(/77\.1%/)).toBeTruthy();
     expect(within(multi).getByText(/14\.8%/)).toBeTruthy();
     expect(within(multi).getAllByText("meets target").length).toBe(3);
-    const pra = screen.getByRole("rowheader", { name: /PR-Agent/ }).closest("tr") as HTMLElement;
+    const pra = screen.getByRole("rowheader", { name: /^PR-Agent/ }).closest("tr") as HTMLElement;
     expect(within(pra).getByText("External baseline")).toBeTruthy();
     expect(within(pra).getByText(/70\.4%/)).toBeTruthy();
     expect(within(pra).getByText("3 error(s)")).toBeTruthy();

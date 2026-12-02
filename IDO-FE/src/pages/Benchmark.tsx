@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { CheckCircle2, FlaskConical, Gauge, Target, XCircle } from "lucide-react";
 import { api } from "../api";
+import { IndustryFull } from "../components/Industry";
 import { Empty, ErrorState, Loading, PageHeader, Pager, Term } from "../components/ui";
 import { GLOSSARY } from "../glossary";
 import { formatDate, href, pct, useAsync } from "../lib";
@@ -440,6 +441,7 @@ export function Benchmark() {
       />
       <Legend />
       <RealWorldSection />
+      <IndustryFull />
       <BenchLatestSection />
       {me ? (
         <SmokeRuns />
