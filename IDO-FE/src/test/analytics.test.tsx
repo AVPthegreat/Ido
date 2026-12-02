@@ -274,3 +274,18 @@ describe("acceptance: honest rates", () => {
     expect(screen.getByRole("link", { name: "Refunds" }).getAttribute("href")).toBe("#/pulls/55");
   });
 });
+
+describe("acceptance per-day chart", () => {
+  it("fills days without posted findings so the time axis is true", async () => {
+    const { everyDay } = await import("../pages/Acceptance");
+    const c = { posted: 2, open: 2, fixed: 0, accepted: 0, dismissed: 0, rejected: 0, ignored: 0, decided: 0, acceptanceRate: null, dismissalRate: null };
+    const out = everyDay("2026-11-28T00:00:00Z", 5, [{ ...c, date: "2026-11-28" }, { ...c, date: "2026-12-02" }]);
+    expect(out.map((d) => [d.date, d.posted])).toEqual([
+      ["2026-11-28", 2],
+      ["2026-11-29", 0],
+      ["2026-11-30", 0],
+      ["2026-12-01", 0],
+      ["2026-12-02", 2],
+    ]);
+  });
+});

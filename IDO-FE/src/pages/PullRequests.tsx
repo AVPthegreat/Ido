@@ -7,7 +7,7 @@ export function PullRequests() {
       <PageHeader
         eyebrow="Reviews"
         title="Pull requests"
-        description="Every pull request Ido has seen, newest first, grouped by repository. Each row says how Ido reviewed it and what it found. Open one to read the findings."
+        description="Every pull request Ido has seen, newest first, under a heading for each repository (pick one above to see only its pull requests). Each row says how Ido reviewed it and what it found. Open one to read the findings."
       />
       <PullRequestList basePath="/pulls" />
     </>

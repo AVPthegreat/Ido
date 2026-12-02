@@ -373,7 +373,7 @@ export function Acceptance() {
                   explain="Each bar is the findings Ido posted that day, coloured by what has happened to them since."
                 >
                   <Columns
-                    data={a.daily.map((d) => ({
+                    data={everyDay(a.windowStartUtc, a.days, a.daily).map((d) => ({
                       label: d.date,
                       values: Object.fromEntries(OUTCOME_SERIES.map((o) => [o.key, d[o.key as keyof AcceptanceCounts] as number])),
                     }))}
@@ -438,4 +438,29 @@ export function Acceptance() {
       )}
     </>
   );
+}
+
+/** The API lists only the days with posted findings; fill the rest of the period with empty
+ * days so the time axis is true (gaps show as gaps). */
+export function everyDay(
+  windowStartUtc: string,
+  days: number,
+  daily: (AcceptanceCounts & { date: string })[],
+): (AcceptanceCounts & { date: string })[] {
+  const byDate = new Map(daily.map((d) => [d.date.slice(0, 10), d]));
+  const start = Date.UTC(
+    Number(windowStartUtc.slice(0, 4)),
+    Number(windowStartUtc.slice(5, 7)) - 1,
+    Number(windowStartUtc.slice(8, 10)),
+  );
+  const empty: AcceptanceCounts = {
+    posted: 0, open: 0, fixed: 0, accepted: 0, dismissed: 0, rejected: 0, ignored: 0,
+    decided: 0, acceptanceRate: null, dismissalRate: null,
+  };
+  const out: (AcceptanceCounts & { date: string })[] = [];
+  for (let i = 0; i < days; i++) {
+    const date = new Date(start + i * 86_400_000).toISOString().slice(0, 10);
+    out.push(byDate.get(date) ?? { ...empty, date });
+  }
+  return out;
 }

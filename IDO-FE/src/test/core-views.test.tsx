@@ -30,7 +30,7 @@ function pr(id: number, repo: { id: number; fullName: string }, extra: Partial<P
 }
 
 describe("pull request list", () => {
-  it("sends the filters from the address and groups rows by repository", async () => {
+  it("sends the filters from the address and groups rows by repository without breaking the order", async () => {
     const a = { id: 1, fullName: "acme/api" };
     const b = { id: 2, fullName: "acme/web" };
     const m = signedIn((url) => {
@@ -61,8 +61,15 @@ describe("pull request list", () => {
     expect(repos.get("sort")).toBe("activity");
     expect(repos.get("withPullRequests")).toBe("true");
 
-    const api = screen.getByRole("region", { name: "acme/api pull requests" });
-    expect(within(api).getAllByRole("listitem")).toHaveLength(2);
+    // newest first is kept: acme/api (11), acme/web (12), acme/api again (13)
+    const sections = screen.getAllByRole("region", { name: /pull requests$/ });
+    expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual([
+      "acme/api pull requests",
+      "acme/web pull requests",
+      "acme/api pull requests",
+    ]);
+    const api = sections[0];
+    expect(within(api).getAllByRole("listitem")).toHaveLength(1);
     expect(within(api).getByText("Static tools only: cost cap")).toBeTruthy();
     expect(within(api).getByText(/first seen/)).toBeTruthy();
     const web = screen.getByRole("region", { name: "acme/web pull requests" });

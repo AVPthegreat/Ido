@@ -83,7 +83,7 @@ function PRRow({ pr }: { pr: PullRequest }) {
 }
 
 /** Pull requests with filters kept in the address. On the Pull requests page every filter is
- * available and rows are grouped by repository; on a repository page the repository is fixed. */
+ * available and consecutive rows are grouped under their repository; on a repository page the repository is fixed. */
 export function PullRequestList({ basePath, fixedRepoId }: { basePath: string; fixedRepoId?: number }) {
   const route = useRoute();
   const f = Object.fromEntries(KEYS.map((k) => [k, route.query.get(k) ?? ""])) as Filters;
@@ -120,13 +120,15 @@ export function PullRequestList({ basePath, fixedRepoId }: { basePath: string; f
   const groups = useMemo(() => {
     const rows = prs.data?.data ?? [];
     if (repoId) return [{ id: Number(repoId), name: "", rows }];
-    const m = new Map<number, { id: number; name: string; rows: PullRequest[] }>();
+    // Consecutive runs, so the list stays strictly in the chosen order (newest first by
+    // default): a new repository heading starts whenever the repository changes.
+    const out: { id: number; name: string; rows: PullRequest[] }[] = [];
     for (const pr of rows) {
-      const g = m.get(pr.repository.id) ?? { id: pr.repository.id, name: pr.repository.fullName, rows: [] };
-      g.rows.push(pr);
-      m.set(pr.repository.id, g);
+      const last = out[out.length - 1];
+      if (last && last.id === pr.repository.id) last.rows.push(pr);
+      else out.push({ id: pr.repository.id, name: pr.repository.fullName, rows: [pr] });
     }
-    return [...m.values()];
+    return out;
   }, [prs.data, repoId]);
 
   const total = prs.data?.pagination.total;
@@ -247,8 +249,8 @@ export function PullRequestList({ basePath, fixedRepoId }: { basePath: string; f
         prs.data && (
           <>
             <div className="space-y-5">
-              {groups.map((g) => (
-                <section key={g.id} aria-label={g.name ? `${g.name} pull requests` : "Pull requests"}>
+              {groups.map((g, i) => (
+                <section key={`${g.id}-${i}`} aria-label={g.name ? `${g.name} pull requests` : "Pull requests"}>
                   {g.name && (
                     <h2 className="mb-2 flex items-center gap-2 text-sm font-medium text-fg">
                       <FolderGit2 aria-hidden size={15} className="text-fg/70" />
