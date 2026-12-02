@@ -9,6 +9,7 @@ import {
 } from "react";
 import { FLOW } from "../glossary";
 import { IndustryShort } from "../components/Industry";
+import { TechStack } from "../components/TechStack";
 import { NumbersExplained, SingleVsMulti } from "../components/NumbersExplained";
 import { useLandingTheme } from "../lp";
 import { DASHBOARD_HREF, SiteNav, pageHref } from "../siteNav";
@@ -832,6 +833,7 @@ export function Landing() {
         <SingleVsMulti />
         <IndustryShort />
         <MadeOf />
+        <TechStack />
         <GetStarted />
       </main>
       <Footer />
