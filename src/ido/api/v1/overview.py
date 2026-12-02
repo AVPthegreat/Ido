@@ -38,6 +38,7 @@ from ido.api.v1.views import (
     latest_review_ids,
     mode_counts,
     mode_events,
+    open_findings_by_repo_severity,
     review_mode,
 )
 from ido.db.models import (
@@ -48,7 +49,6 @@ from ido.db.models import (
     ReviewJob,
     utcnow_naive,
 )
-from ido.db.models_human import FindingState, FindingStatus
 from ido.llm.budget import day_start
 
 MAX_DAYS = 365
@@ -65,38 +65,6 @@ def _pct(values: list[float], q: float) -> float | None:
     lo = int(k)
     hi = min(lo + 1, len(ordered) - 1)
     return round(ordered[lo] + (ordered[hi] - ordered[lo]) * (k - lo), 2)
-
-
-def _latest_review_subquery() -> Any:
-    return (
-        select(Review.pull_request_id, func.max(Review.id).label("rid"))
-        .group_by(Review.pull_request_id)
-        .subquery()
-    )
-
-
-def open_findings_by_repo_severity(
-    session: Session, repo_ids: list[int]
-) -> dict[int, dict[str, int]]:
-    """repository id -> severity -> open gate-passed findings in each PR's latest review."""
-    out: dict[int, dict[str, int]] = defaultdict(dict)
-    if not repo_ids:
-        return out
-    latest = _latest_review_subquery()
-    for repo_id, sev, n in session.execute(
-        select(PullRequest.repository_id, Finding.severity, func.count(Finding.id))
-        .join(latest, latest.c.rid == Finding.review_id)
-        .join(PullRequest, PullRequest.id == latest.c.pull_request_id)
-        .outerjoin(FindingState, FindingState.finding_id == Finding.id)
-        .where(
-            PullRequest.repository_id.in_(repo_ids),
-            Finding.gate_status != "rejected",
-            (FindingState.status.is_(None)) | (FindingState.status == FindingStatus.open.value),
-        )
-        .group_by(PullRequest.repository_id, Finding.severity)
-    ).all():
-        out[int(repo_id)][str(sev)] = int(n)
-    return out
 
 
 def first_spend_day(session: Session, repo_ids: list[int], scoped: bool) -> str | None:

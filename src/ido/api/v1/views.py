@@ -137,9 +137,25 @@ def repositories_out(session: Session, repos: Sequence[Repository]) -> list[Repo
             .group_by(PullRequest.repository_id)
         ).all()
     )
-    open_counts: dict[int, int] = defaultdict(int)
-    for repo_id, open_n in _open_findings_by_repo(session, ids):
-        open_counts[repo_id] = open_n
+    open_by_sev = open_findings_by_repo_severity(session, ids)
+    review_stats = {
+        int(repo): (int(n), last)
+        for repo, n, last in session.execute(
+            select(PullRequest.repository_id, func.count(Review.id), func.max(Review.created_at))
+            .join(Review, Review.pull_request_id == PullRequest.id)
+            .where(PullRequest.repository_id.in_(ids))
+            .group_by(PullRequest.repository_id)
+        ).all()
+    }
+    finding_totals = dict(
+        session.execute(
+            select(PullRequest.repository_id, func.count(Finding.id))
+            .join(Review, Review.pull_request_id == PullRequest.id)
+            .join(Finding, Finding.review_id == Review.id)
+            .where(PullRequest.repository_id.in_(ids), Finding.gate_status != "rejected")
+            .group_by(PullRequest.repository_id)
+        ).all()
+    )
     out = []
     for r in repos:
         inst = installations.get(r.installation_id)
@@ -155,8 +171,12 @@ def repositories_out(session: Session, repos: Sequence[Repository]) -> list[Repo
                 demo=bool((r.config or {}).get("demo")),
                 installation=installation_out(inst),
                 pull_request_count=int(pr_counts.get(r.id, 0)),
-                open_finding_count=open_counts.get(r.id, 0),
+                open_finding_count=sum(open_by_sev.get(r.id, {}).values()),
                 last_activity_at=iso(last_activity.get(r.id)),
+                review_count=review_stats.get(r.id, (0, None))[0],
+                finding_count=int(finding_totals.get(r.id, 0)),
+                last_review_at=iso(review_stats.get(r.id, (0, None))[1]),
+                open_by_severity=dict(open_by_sev.get(r.id, {})),
             )
         )
     return out
@@ -175,31 +195,32 @@ def latest_review_ids(session: Session, pr_ids: Iterable[int]) -> dict[int, int]
     return {int(pr): int(rid) for pr, rid in rows}
 
 
-def _open_findings_by_repo(session: Session, repo_ids: list[int]) -> list[tuple[int, int]]:
-    pr_rows = session.execute(
-        select(PullRequest.id, PullRequest.repository_id).where(
-            PullRequest.repository_id.in_(repo_ids)
-        )
-    ).all()
-    pr_repo = {pr: repo for pr, repo in pr_rows}
-    latest = latest_review_ids(session, pr_repo)
-    if not latest:
-        return []
-    review_repo = {rid: pr_repo[pr] for pr, rid in latest.items()}
-    rows = session.execute(
-        select(Finding.review_id, func.count())
+def open_findings_by_repo_severity(
+    session: Session, repo_ids: list[int]
+) -> dict[int, dict[str, int]]:
+    """repository id -> severity -> open gate-passed findings in each PR's latest review."""
+    out: dict[int, dict[str, int]] = defaultdict(dict)
+    if not repo_ids:
+        return out
+    latest = (
+        select(Review.pull_request_id, func.max(Review.id).label("rid"))
+        .group_by(Review.pull_request_id)
+        .subquery()
+    )
+    for repo_id, sev, n in session.execute(
+        select(PullRequest.repository_id, Finding.severity, func.count(Finding.id))
+        .join(latest, latest.c.rid == Finding.review_id)
+        .join(PullRequest, PullRequest.id == latest.c.pull_request_id)
         .outerjoin(FindingState, FindingState.finding_id == Finding.id)
         .where(
-            Finding.review_id.in_(review_repo),
+            PullRequest.repository_id.in_(repo_ids),
             Finding.gate_status != "rejected",
             (FindingState.status.is_(None)) | (FindingState.status == FindingStatus.open.value),
         )
-        .group_by(Finding.review_id)
-    ).all()
-    totals: dict[int, int] = defaultdict(int)
-    for rid, n in rows:
-        totals[review_repo[int(rid)]] += int(n)
-    return list(totals.items())
+        .group_by(PullRequest.repository_id, Finding.severity)
+    ).all():
+        out[int(repo_id)][str(sev)] = int(n)
+    return out
 
 
 # --- jobs / reviews / pull requests ---------------------------------------------

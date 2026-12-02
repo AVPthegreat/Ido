@@ -48,6 +48,12 @@ class RepositoryOut(ApiModel):
     pull_request_count: int
     open_finding_count: int
     last_activity_at: str | None
+    review_count: int = 0
+    finding_count: int = Field(default=0, description="Gate-passed findings, all reviews")
+    last_review_at: str | None = None
+    open_by_severity: dict[str, int] = Field(
+        default_factory=dict, description="Open findings in each PR's latest review, by severity"
+    )
 
 
 class RepositoryList(ApiModel):

@@ -24,7 +24,7 @@ from collections import defaultdict
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import false, func, or_, select
+from sqlalchemy import case, false, func, or_, select
 from sqlalchemy.orm import Session
 
 from ido.api.deps import get_session
@@ -214,6 +214,14 @@ def list_repositories(
     principal: Principal = Depends(READ),
     q: str | None = Query(default=None, max_length=200, description="Search by name"),
     active: bool | None = Query(default=None),
+    sort: Literal["name", "activity"] = Query(
+        default="name", description="name | activity: most recently reviewed first, then name"
+    ),
+    with_pull_requests: bool = Query(
+        default=False,
+        alias="withPullRequests",
+        description="true: only repositories Ido has reviewed a pull request in",
+    ),
     page: int = PageQ,
     per_page: int = PerPageQ,
 ) -> RepositoryList:
@@ -222,10 +230,32 @@ def list_repositories(
         query = query.where(Repository.full_name.ilike(f"%{_like(q)}%", escape="\\"))
     if active is not None:
         query = query.where(Repository.is_active.is_(active))
+    if with_pull_requests:
+        query = query.where(
+            select(Review.id)
+            .join(PullRequest, PullRequest.id == Review.pull_request_id)
+            .where(PullRequest.repository_id == Repository.id)
+            .exists()
+        )
     total = views.count_of(session, query)
-    repos = session.scalars(
-        query.order_by(Repository.full_name).offset((page - 1) * per_page).limit(per_page)
-    ).all()
+    if sort == "activity":
+        last = (
+            select(
+                PullRequest.repository_id.label("repo_id"),
+                func.max(Review.created_at).label("last_review"),
+            )
+            .join(Review, Review.pull_request_id == PullRequest.id)
+            .group_by(PullRequest.repository_id)
+            .subquery()
+        )
+        query = query.outerjoin(last, last.c.repo_id == Repository.id).order_by(
+            case((last.c.last_review.is_(None), 1), else_=0),
+            last.c.last_review.desc(),
+            Repository.full_name,
+        )
+    else:
+        query = query.order_by(Repository.full_name)
+    repos = session.scalars(query.offset((page - 1) * per_page).limit(per_page)).all()
     return RepositoryList(
         data=views.repositories_out(session, repos),
         pagination=views.paginate(total, page, per_page),

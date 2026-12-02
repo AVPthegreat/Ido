@@ -405,3 +405,38 @@ class TestOverview:
         assert body["findingsBySeverity"] == {"high": 1}
         assert {r["fullName"] for r in body["topRepositories"]} == {"o/a"}
         assert all(n["repository"] == "o/a" for n in body["notableFindings"])
+
+
+# --- repositories ----------------------------------------------------------------------------
+
+
+class TestRepositories:
+    def test_sort_and_filter(self, env) -> None:
+        client, s = env
+        idle = _repo(s, "o/aaa-idle", 1)  # noqa: F841 - no PRs at all
+        old = _repo(s, "o/bbb-old", 2)
+        new = _repo(s, "o/ccc-new", 3)
+        _review(s, _pr(s, old, 1), at=utcnow_naive() - timedelta(days=3))
+        _review(
+            s,
+            _pr(s, new, 1),
+            findings=[("high", "passed"), ("high", "passed"), ("low", "rejected")],
+        )
+        _review(s, _pr(s, new, 2), findings=[("critical", "passed")])
+        s.commit()
+        token = _key(s, "boss", "REPO_ADMIN")
+
+        def names(qs: str) -> list[str]:
+            body = client.get(f"/api/v1/repositories?{qs}", headers=_h(token)).json()
+            assert body["pagination"]["total"] == len(body["data"])
+            return [r["fullName"] for r in body["data"]]
+
+        assert names("") == ["o/aaa-idle", "o/bbb-old", "o/ccc-new"]
+        assert names("sort=activity") == ["o/ccc-new", "o/bbb-old", "o/aaa-idle"]
+        assert names("withPullRequests=true") == ["o/bbb-old", "o/ccc-new"]
+        row = client.get(f"/api/v1/repositories/{new.id}", headers=_h(token)).json()
+        assert row["reviewCount"] == 2
+        assert row["findingCount"] == 3
+        assert row["openBySeverity"] == {"high": 2, "critical": 1}
+        assert row["openFindingCount"] == 3
+        assert row["lastReviewAt"] is not None
