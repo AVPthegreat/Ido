@@ -1,6 +1,7 @@
 import { Compass } from "lucide-react";
 import { Backdrop } from "./components/Backdrop";
 import { Layout } from "./components/Layout";
+import { PublicShell } from "./components/PublicShell";
 import { Empty, Loading } from "./components/ui";
 import { useRoute } from "./lib";
 import { Acceptance } from "./pages/Acceptance";
@@ -31,24 +32,26 @@ function Routes() {
   // "How Ido works" and the Benchmark are public: they explain the product and its measured
   // accuracy before anyone has a key. The benchmark results endpoints are public, read-only
   // aggregates; the part of the Benchmark page that needs a key is hidden when signed out.
+  // Signed out, these pages wear the landing-page look (PublicShell); signed in, the dashboard frame.
+  const Public = me ? Layout : PublicShell;
   if (section === "how-it-works")
     return (
-      <Layout>
+      <Public>
         <HowItWorks />
-      </Layout>
+      </Public>
     );
   // The concept glossary is public: students follow its links from teaching-mode PR comments.
   if (section === "concepts")
     return (
-      <Layout>
+      <Public>
         <Concepts key={id ?? ""} id={id} />
-      </Layout>
+      </Public>
     );
   if (section === "benchmark" && !me)
     return (
-      <Layout>
+      <PublicShell>
         <Benchmark />
-      </Layout>
+      </PublicShell>
     );
   if (!me) return <SignIn />;
 

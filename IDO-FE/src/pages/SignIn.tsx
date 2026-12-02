@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Backdrop } from "../components/Backdrop";
-import { PaletteSwitcher } from "../components/PaletteSwitcher";
+import { useLandingTheme } from "../lp";
 import { ArrowLeft, Github, KeyRound, Loader2, ShieldCheck, Workflow } from "lucide-react";
 import { ApiError, authMethods, githubSignInUrl, githubStartHref } from "../api";
 import { href, useRoute } from "../lib";
@@ -22,6 +21,7 @@ export const OAUTH_ERRORS: Record<string, string> = {
 };
 
 export function SignIn() {
+  useLandingTheme();
   const { signIn } = useSession();
   const route = useRoute();
   const [token, setTokenValue] = useState("");
@@ -76,39 +76,33 @@ export function SignIn() {
   }
 
   return (
-    <main className="relative grid min-h-full place-items-center px-4 py-12">
-      <Backdrop calm />
-      <PaletteSwitcher className="!absolute right-4 top-4" />
-      <div className="rise w-full max-w-md">
-        <div className="card rounded-3xl p-7 sm:p-10">
-          <p className="wordmark gradient-text text-center text-6xl font-semibold tracking-tight">Ido</p>
-          <p className="eyebrow mt-3 text-center">Beyond linting. Into reasoning.</p>
-          <h1 className="mt-8 text-xl font-medium text-fg">Sign in to the review dashboard</h1>
-          <p className="mt-2 text-sm leading-relaxed text-fg/80">
+    <main className="lp lp-sign">
+      <div className="lp-sign-wrap">
+        <div className="lp-sign-card">
+          <p className="lp-sign-logo">Ido</p>
+          <p className="lp-kick" style={{ textAlign: "center", marginTop: 12 }}>
+            Finds the bug. Proves it.
+          </p>
+          <h1>Sign in to the review dashboard</h1>
+          <p style={{ marginTop: 8, lineHeight: 1.55, color: "#3d3720" }}>
             The dashboard is for team leads and repository owners: every repository and pull request Ido has
             reviewed, the decisions people made on its findings, and how accurate it has measured.
           </p>
           {oauthError && (
-            <p id="oauth-error" role="alert" className="mt-6 text-sm text-danger">
+            <p id="oauth-error" role="alert" className="lp-err">
               {oauthError}
             </p>
           )}
           {githubHref && (
-            <div className="mt-6">
-              <button
-                type="button"
-                className="btn-ghost w-full justify-center border border-fg/15 py-2.5"
-                onClick={startGithub}
-              >
+            <div style={{ marginTop: 20 }}>
+              <button type="button" className="lp-btn lp-btn--paper lp-btn--block" onClick={startGithub}>
                 <Github aria-hidden size={16} /> Sign in with GitHub
               </button>
-              <p className="mt-4 text-center text-xs text-fg/70">or use an API key</p>
+              <p className="lp-or">or use an API key</p>
             </div>
           )}
-          <form onSubmit={submit} className={githubHref ? "mt-3 space-y-3" : "mt-6 space-y-3"} noValidate>
-            <label htmlFor="api-key" className="block text-sm font-medium text-fg">
-              API key
-            </label>
+          <form onSubmit={submit} style={{ marginTop: githubHref ? 4 : 20 }} noValidate>
+            <label htmlFor="api-key">API key</label>
             <input
               id="api-key"
               type="password"
@@ -119,51 +113,51 @@ export function SignIn() {
               placeholder="ido_xxxxxxxxxx_…"
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? "signin-error signin-help" : "signin-help"}
-              className="input w-full font-mono"
+              className="lp-input"
             />
             {error && (
-              <p id="signin-error" role="alert" className="text-sm text-danger">
+              <p id="signin-error" role="alert" className="lp-err">
                 {error}
               </p>
             )}
-            <button type="submit" className="btn-primary w-full justify-center py-2.5" disabled={busy}>
+            <button type="submit" className="lp-btn lp-btn--block" disabled={busy}>
               {busy ? <Loader2 aria-hidden size={16} className="animate-spin" /> : <KeyRound aria-hidden size={16} />}
               {busy ? "Checking…" : "Sign in"}
             </button>
           </form>
-          <div id="signin-help" className="mt-6 space-y-3 border-t border-fg/10 pt-5 text-xs leading-relaxed text-fg/80">
-            <p className="flex gap-2">
-              <KeyRound aria-hidden size={14} className="mt-0.5 shrink-0" />
+          <div id="signin-help" className="lp-help">
+            <p>
+              <KeyRound aria-hidden size={14} />
               <span>
-                <span className="text-fg/85">Where the key comes from:</span> your Ido administrator creates one
-                for your GitHub login with <code className="text-fg/85">ido keys create &lt;login&gt;</code>. Your
-                role (viewer, reviewer or admin) decides what you can do.
+                <b>Where the key comes from:</b> your Ido administrator creates one for your GitHub login with{" "}
+                <code>ido keys create &lt;login&gt;</code>. Your role (viewer, reviewer or admin) decides what you can
+                do.
               </span>
             </p>
             {githubHref && (
-              <p className="flex gap-2">
-                <Github aria-hidden size={14} className="mt-0.5 shrink-0" />
+              <p>
+                <Github aria-hidden size={14} />
                 <span>
-                  <span className="text-fg/85">With GitHub:</span> Ido reads only your GitHub login, then discards
-                  GitHub&apos;s token. Your login must already be added by your Ido administrator; your role is the
-                  one Ido has for you. The session ends after a few hours or when you sign out.
+                  <b>With GitHub:</b> Ido reads only your GitHub login, then discards GitHub&apos;s token. Your login
+                  must already be added by your Ido administrator; your role is the one Ido has for you. The session
+                  ends after a few hours or when you sign out.
                 </span>
               </p>
             )}
-            <p className="flex gap-2">
-              <ShieldCheck aria-hidden size={14} className="mt-0.5 shrink-0" />
+            <p>
+              <ShieldCheck aria-hidden size={14} />
               <span>
-                <span className="text-fg/85">Where it stays:</span> only in this browser tab, and it is forgotten
-                when the tab closes. It is sent to the Ido API and nowhere else.
+                <b>Where it stays:</b> only in this browser tab, and it is forgotten when the tab closes. It is sent to
+                the Ido API and nowhere else.
               </span>
             </p>
           </div>
         </div>
-        <nav aria-label="More" className="mt-5 flex flex-wrap justify-center gap-2 text-sm">
-          <a className="btn-ghost" href="/">
+        <nav aria-label="More" className="lp-sign-nav">
+          <a className="lp-pill" href="/">
             <ArrowLeft aria-hidden size={15} /> Ido home
           </a>
-          <a className="btn-ghost" href={href("/how-it-works")}>
+          <a className="lp-pill" href={href("/how-it-works")}>
             <Workflow aria-hidden size={15} /> How Ido works
           </a>
         </nav>
