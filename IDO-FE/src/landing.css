@@ -1519,3 +1519,50 @@ html.lp-root ::selection,
     font-size: 12.5px;
   }
 }
+
+/* ---------- the signed-in account row and nav (components/Layout.tsx) ---------- */
+.lp.lp-pub .lp-account {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 28px;
+}
+.lp.lp-pub .lp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  font-weight: 600;
+  font-size: 14px;
+}
+.lp.lp-pub .lp-chip b {
+  font-weight: 800;
+}
+.lp.lp-pub .lp-chip span {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--y);
+}
+.lp.lp-pub .lp-nav {
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.lp.lp-pub .lp-nav::-webkit-scrollbar {
+  display: none;
+}
+@media (max-width: 1360px) {
+  .lp.lp-pub .lp-navlink {
+    padding: 8px 9px;
+    font-size: 14px;
+  }
+}
