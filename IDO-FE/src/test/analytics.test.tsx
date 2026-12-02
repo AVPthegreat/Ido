@@ -1,0 +1,179 @@
+import { describe, expect, it, vi, afterEach } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import App from "../App";
+import { setToken } from "../api";
+import { FINDINGS, ME, mockFetch, SUMMARY } from "./fixtures";
+import type { Overview, OverviewDay } from "../types";
+
+afterEach(() => vi.unstubAllGlobals());
+
+function signedIn(handler: Parameters<typeof mockFetch>[0]) {
+  setToken("ido_abcdefghij_secretsecretsecret");
+  const m = mockFetch((url, init) => {
+    if (url.pathname === "/api/v1/me") return { body: ME };
+    return handler(url, init);
+  });
+  vi.stubGlobal("fetch", m.fn);
+  return m;
+}
+
+const oday = (date: string, o: Partial<OverviewDay> = {}): OverviewDay => ({
+  date,
+  reviews: 0,
+  aiReviews: 0,
+  staticOnlyReviews: 0,
+  skippedReviews: 0,
+  findings: 0,
+  critical: 0,
+  high: 0,
+  medium: 0,
+  low: 0,
+  costUsd: 0,
+  medianMinutesToReview: null,
+  ...o,
+});
+
+const OVERVIEW: Overview = {
+  scope: "all",
+  days: 30,
+  windowStartUtc: "2026-11-03",
+  generatedAtUtc: "2026-12-02T10:00:00Z",
+  totals: {
+    repositories: 103,
+    activeRepositories: 7,
+    pullRequests: 493,
+    pullRequestsReviewed: 493,
+    reviews: 724,
+    findings: 310,
+    openFindings: 17,
+    costUsd: 10.43,
+    cleanPullRequests: 120,
+  },
+  reviewModes: { total: 724, ai: 231, staticOnlyBudget: 257, staticOnlyOversized: 236, staticOnlyOther: 0, skipped: 0 },
+  daily: [
+    oday("2026-11-12"),
+    oday("2026-11-13", { reviews: 300, aiReviews: 100, staticOnlyReviews: 200, findings: 120, critical: 4, high: 20, medium: 60, low: 36, costUsd: 4, medianMinutesToReview: 3.5 }),
+    oday("2026-11-14", { reviews: 424, aiReviews: 131, staticOnlyReviews: 293, findings: 190, critical: 6, high: 30, medium: 90, low: 64, costUsd: 6.43, medianMinutesToReview: 4 }),
+  ],
+  findingsBySeverity: { critical: 10, high: 50, medium: 150, low: 100 },
+  findingsByCategory: [{ category: "security", count: 120 }],
+  topRepositories: [
+    { repositoryId: 7, fullName: "acme/payments", pullRequests: 80, reviews: 120, findings: 90, critical: 5, high: 20, openFindings: 4, costUsd: 3.2 },
+  ],
+  notableFindings: [
+    {
+      findingId: 99,
+      key: "F-CRIT1",
+      title: "Refund amount trusted from the client",
+      severity: "critical",
+      category: "security",
+      repositoryId: 7,
+      repository: "acme/payments",
+      pullRequestId: 55,
+      pullRequestNumber: 12,
+      pullRequestTitle: "Refunds",
+      filePath: "app/refunds.py",
+      lineStart: 40,
+      createdAt: "2026-11-14T10:00:00Z",
+    },
+  ],
+  timeToReview: { count: 700, p50Minutes: 3.8, p90Minutes: 12 },
+  spendTrackingSince: "2026-11-13",
+  firstReviewAt: "2026-11-13",
+};
+
+describe("overview", () => {
+  it("renders the KPIs, the review-mode story, the charts and links", async () => {
+    signedIn((url) => {
+      if (url.pathname === "/api/v1/stats/overview") return { body: OVERVIEW };
+      return undefined;
+    });
+    window.location.hash = "#/";
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeTruthy();
+    expect(await screen.findByText("Ido started reviewing on 13 Nov 2026")).toBeTruthy();
+    expect(screen.getByText("PRs reviewed")).toBeTruthy();
+    expect(screen.getByText("$10.43")).toBeTruthy();
+    // the takeaway sentence, computed from reviewModes
+    expect(
+      screen.getByText(
+        /Of 724 reviews, 231 \(32%\) ran the full AI review\. 257 stopped at the daily cost cap and 236 had diffs too large for an AI review; those ran the free static tools only\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("img", { name: /How the 724 reviews in this period ran: AI review 231/ })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Reviews per day over 30 days.*Busiest day 14 Nov with 424 reviews/ })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /New findings per day over 30 days: 310 in total/ })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Median time to review per day/ })).toBeTruthy();
+    expect(screen.getByText("3.8 min")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "acme/payments" }).getAttribute("href")).toBe("#/repositories/7");
+    expect(screen.getByRole("link", { name: "Refund amount trusted from the client" }).getAttribute("href")).toBe("#/pulls/55");
+    expect(screen.getByRole("link", { name: "Critical" }).getAttribute("href")).toBe("#/findings?severity=critical");
+  });
+
+  it("shows a tooltip on keyboard focus and a table on request", async () => {
+    signedIn((url) => (url.pathname === "/api/v1/stats/overview" ? { body: OVERVIEW } : undefined));
+    window.location.hash = "#/overview";
+    render(<App />);
+    const group = await screen.findByRole("group", { name: /Reviews per day over 30 days/ });
+    fireEvent.keyDown(group, { key: "End" });
+    expect(within(group).getByText("14 Nov 2026")).toBeTruthy();
+    expect(within(group).getByText("424")).toBeTruthy(); // the total
+    const section = screen.getByRole("region", { name: "How reviews ran, per day" });
+    const summary = within(section).getByText("Show as a table");
+    const details = summary.closest("details")!;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    expect(await within(section).findByRole("table")).toBeTruthy();
+    expect(within(section).getByRole("cell", { name: "2026-11-14" })).toBeTruthy();
+  });
+
+  it("falls back to the summary and spend on an older API (404)", async () => {
+    const m = signedIn((url) => {
+      if (url.pathname === "/api/v1/stats/summary") return { body: SUMMARY };
+      if (url.pathname === "/api/v1/stats/spend")
+        return {
+          body: {
+            currency: "USD",
+            scope: "all",
+            days: 30,
+            windowStartUtc: "2026-11-03",
+            generatedAtUtc: "2026-12-02T10:00:00Z",
+            today: { spent: 0, cap: 2, remaining: 2 },
+            month: { spent: 1, cap: 15, remaining: 14 },
+            caps: { perReviewUsd: 0.5, perReviewTokens: 250000, perInstallationDayUsd: 1 },
+            reviews: { count: 2, totalUsd: 0.5, avgUsd: 0.25, medianUsd: 0.25, maxUsd: 0.3 },
+            daily: [
+              { date: "2026-12-01", costUsd: 0.2, calls: 2, reviews: 1 },
+              { date: "2026-12-02", costUsd: 0.3, calls: 2, reviews: 1 },
+            ],
+            byRepository: [],
+            byRoleModel: [],
+            unattributedUsd: null,
+          },
+        };
+      return undefined; // /stats/overview: 404
+    });
+    window.location.hash = "#/overview";
+    render(<App />);
+    expect(await screen.findByText("Charts need the latest Ido API; ask the operator to redeploy")).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Daily spend over 30 days: \$0\.50 in total/ })).toBeTruthy();
+    expect(m.calls.some((c) => c.url.pathname === "/api/v1/stats/overview")).toBe(true);
+  });
+
+  it("asks for the period it shows", async () => {
+    const m = signedIn((url) =>
+      url.pathname === "/api/v1/stats/overview"
+        ? { body: { ...OVERVIEW, days: Number(url.searchParams.get("days")) } }
+        : undefined,
+    );
+    window.location.hash = "#/overview";
+    render(<App />);
+    await screen.findByText("PRs reviewed");
+    fireEvent.click(screen.getByRole("button", { name: "7 days" }));
+    await waitFor(() =>
+      expect(m.calls.some((c) => c.url.pathname === "/api/v1/stats/overview" && c.url.searchParams.get("days") === "7")).toBe(true),
+    );
+  });
+});
+
+export { FINDINGS };
