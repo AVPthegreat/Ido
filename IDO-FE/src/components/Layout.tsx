@@ -114,7 +114,7 @@ export function Layout({ children }: { children: ReactNode }) {
       </main>
       <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-fg/10 px-4 py-6 text-xs text-fg/80 sm:px-6">
         <p>
-          <span className="uppercase tracking-[0.2em]">Beyond linting. Into reasoning.</span>
+          <span className="uppercase tracking-[0.2em]">Finds the bug. Proves it.</span>
         </p>
         <p>Ido helps the reviewer; a human always makes the merge decision.</p>
       </footer>
