@@ -1,41 +1,11 @@
-import { useState } from "react";
-import { ArrowUpRight, CheckCircle2, CircleAlert, FolderGit2, LayoutDashboard, PauseCircle, Search } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowUpRight, FolderGit2, Search } from "lucide-react";
 import { api } from "../api";
-import { Empty, ErrorState, Loading, Note, PageHeader, Pager, Stat, Term } from "../components/ui";
-import { actionLabel, href, pct, timeAgo, useAsync } from "../lib";
-import type { Installation, Summary } from "../types";
-
-function InstallStatus({ inst }: { inst: Installation }) {
-  if (inst.status === "suspended")
-    return (
-      <span className="inline-flex items-center gap-1.5 text-warn">
-        <PauseCircle aria-hidden size={14} /> App suspended on GitHub
-      </span>
-    );
-  if (inst.status === "removed")
-    return (
-      <span className="inline-flex items-center gap-1.5 text-danger">
-        <CircleAlert aria-hidden size={14} /> App removed from GitHub
-      </span>
-    );
-  if (!inst.webhookActive)
-    return (
-      <span className="inline-flex items-center gap-1.5 text-warn">
-        <CircleAlert aria-hidden size={14} /> Installed, no webhook event yet
-      </span>
-    );
-  return (
-    <span className="inline-flex items-center gap-1.5 text-ok">
-      <CheckCircle2 aria-hidden size={14} />
-      <span>
-        <Term k="webhook" align="left">
-          Webhook active
-        </Term>{" "}
-        · last event {timeAgo(inst.lastEventAt)}
-      </span>
-    </span>
-  );
-}
+import { auditActionLabel } from "../components/auditLabels";
+import { InstallStatus, SeverityBar } from "../components/RepoBits";
+import { Empty, ErrorState, Loading, PageHeader, Pager, Stat, Term } from "../components/ui";
+import { href, navigate, pct, timeAgo, useAsync, useRoute } from "../lib";
+import type { Repository, Summary } from "../types";
 
 function DismissalByCategory({ rows }: { rows: Summary["humanDismissalRateByCategory"] }) {
   const decided = rows.filter((r) => r.dismissalRate !== null);
@@ -70,46 +40,112 @@ function DismissalByCategory({ rows }: { rows: Summary["humanDismissalRateByCate
   );
 }
 
+function RepoCard({ r }: { r: Repository }) {
+  const lastReview = r.lastReviewAt ?? r.lastActivityAt;
+  return (
+    <li className="card card-hover flex flex-col p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <a className="group inline-flex items-center gap-1 text-base font-medium text-fg" href={href(`/repositories/${r.id}`)}>
+          <span className="break-all underline decoration-transparent underline-offset-4 transition group-hover:decoration-fg/60">
+            {r.fullName}
+          </span>
+          <ArrowUpRight aria-hidden size={15} className="text-fg/70 transition group-hover:text-fg" />
+        </a>
+        {r.demo && <span className="tag">Demo data</span>}
+        {!r.active && <span className="tag">Inactive</span>}
+      </div>
+      <p className="mt-1.5 text-sm">
+        <InstallStatus inst={r.installation} />
+      </p>
+      {r.pullRequestCount > 0 ? (
+        <>
+          <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-fg/10 pt-4 text-sm">
+            <div>
+              <dt className="eyebrow !tracking-[0.14em]">Pull requests</dt>
+              <dd className="mt-1 text-xl font-medium tabular-nums">{r.pullRequestCount}</dd>
+            </div>
+            <div>
+              <dt className="eyebrow !tracking-[0.14em]">{r.reviewCount !== undefined ? "Reviews" : "Open findings"}</dt>
+              <dd className="mt-1 text-xl font-medium tabular-nums">{r.reviewCount ?? r.openFindingCount}</dd>
+            </div>
+            <div>
+              <dt className="eyebrow !tracking-[0.14em]">{r.lastReviewAt !== undefined ? "Last review" : "Last activity"}</dt>
+              <dd className="mt-1 text-sm font-medium leading-7">{timeAgo(lastReview)}</dd>
+            </div>
+          </dl>
+          <div className="mt-3 text-xs text-fg/80">
+            {r.openBySeverity && Object.values(r.openBySeverity).some((n) => n > 0) ? (
+              <>
+                <p className="mb-1.5">Open findings in the latest reviews</p>
+                <SeverityBar counts={r.openBySeverity} />
+              </>
+            ) : r.openBySeverity || r.openFindingCount === 0 ? (
+              <p>No open findings.</p>
+            ) : (
+              <p>{r.openFindingCount} open findings.</p>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="mt-4 border-t border-fg/10 pt-4 text-sm text-fg/75">
+          No pull requests reviewed yet. Ido reviews the next one opened here.
+        </p>
+      )}
+    </li>
+  );
+}
+
 export function Repositories() {
-  const [q, setQ] = useState("");
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
+  const route = useRoute();
+  const query = route.query.get("q") ?? "";
+  const all = route.query.get("all") === "1";
+  const page = Number(route.query.get("page") ?? "1") || 1;
+  const [q, setQ] = useState(query);
+  useEffect(() => setQ(query), [query]);
+  const go = (next: { q?: string; all?: boolean; page?: number }) =>
+    navigate("/repositories", {
+      q: next.q ?? query,
+      all: (next.all ?? all) ? "1" : "",
+      page: next.page && next.page > 1 ? next.page : "",
+    });
+
   const summary = useAsync(() => api.summary(), []);
-  const repos = useAsync(() => api.repositories({ q: query, page, perPage: 20 }), [query, page]);
+  const repos = useAsync(
+    () => api.repositories({ q: query, sort: "activity", withPullRequests: all ? undefined : true, page, perPage: 20 }),
+    [query, page, all],
+  );
 
   const s = summary.data;
   const decided = s ? s.findings.resolved + s.findings.dismissed + s.findings.falsePositive : 0;
+  // An older API ignores withPullRequests and lists every repository: then there is nothing to hide.
+  const filterWorks = !all && !!repos.data && repos.data.data.every((r) => r.pullRequestCount > 0);
+  const reviewedTotal = filterWorks ? repos.data!.pagination.total : null;
+  const hidden = s && reviewedTotal !== null && !query ? s.repositories - reviewedTotal : null;
 
   return (
     <>
       <PageHeader
-        eyebrow="Overview"
+        eyebrow="Repositories"
         title="Repositories"
-        description="Every repository where the Ido GitHub App is installed, with its webhook health and open findings. Pick a repository to see its pull requests."
+        description="The repositories where the Ido GitHub App is installed, most recently reviewed first. Open one to see its health, its pull requests and its findings."
       />
-
-      <div className="rise mb-6">
-        <Note icon={LayoutDashboard} title="Why this dashboard">
-          Developers get everything on the pull request itself. This dashboard is for leads and owners: an overview of
-          all repositories, the decisions people made and their audit trail, and Ido's measured accuracy and cost.{" "}
-          <a className="link" href={href("/how-it-works")}>
-            How Ido works
-          </a>
-        </Note>
-      </div>
 
       {summary.error ? (
         <ErrorState error={summary.error} onRetry={summary.reload} />
       ) : (
         s && (
           <dl className="rise mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Stat label="Repositories" value={s.repositories} />
+            <Stat
+              label="Repositories"
+              value={s.repositories}
+              hint={reviewedTotal !== null && !query ? `${reviewedTotal} with reviewed pull requests` : undefined}
+            />
             <Stat label="Pull requests" value={s.pullRequests} />
             <Stat label="Open findings" value={s.findings.open} hint={`${s.findings.total} posted in the latest reviews`} />
             <Stat
               label={<Term k="dismissalRate" align="right">Dismissal rate</Term>}
               value={decided ? pct((s.findings.dismissed + s.findings.falsePositive) / decided) : "n/a"}
-              hint={`${decided} findings decided by reviewers`}
+              hint={decided ? `${decided} findings decided by reviewers` : "No reviewer has decided a finding yet"}
             />
           </dl>
         )
@@ -117,18 +153,17 @@ export function Repositories() {
 
       <form
         role="search"
-        className="mb-4 flex gap-2"
+        className="mb-3 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          setPage(1);
-          setQuery(q.trim());
+          go({ q: q.trim(), page: 1 });
         }}
       >
         <label htmlFor="repo-search" className="sr-only">
           Search repositories
         </label>
         <div className="relative flex-1">
-          <Search aria-hidden size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-fg/80" />
+          <Search aria-hidden size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-fg/70" />
           <input
             id="repo-search"
             className="input w-full pl-10"
@@ -142,6 +177,28 @@ export function Repositories() {
         </button>
       </form>
 
+      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg/80">
+        <span>
+          {all
+            ? "Showing every installed repository, most recently reviewed first."
+            : filterWorks
+              ? "Showing repositories where Ido has reviewed at least one pull request."
+              : "Most recently reviewed first."}
+        </span>
+        {all ? (
+          <button type="button" className="link" onClick={() => go({ all: false, page: 1 })}>
+            Show only repositories with reviews
+          </button>
+        ) : (
+          filterWorks &&
+          (hidden === null || hidden > 0) && (
+            <button type="button" className="link" onClick={() => go({ all: true, page: 1 })}>
+              {hidden ? `Show ${hidden} repositories with no reviews yet` : "Also show repositories with no reviews yet"}
+            </button>
+          )
+        )}
+      </div>
+
       {repos.loading && !repos.data ? (
         <Loading label="Loading repositories" />
       ) : repos.error ? (
@@ -150,11 +207,17 @@ export function Repositories() {
         query ? (
           <Empty title="No repository matches that search" icon={Search}>
             Search matches the owner or the name, for example <code>acme/api</code>.
+            {!all && " Repositories with no reviews yet are hidden: show them with the link above."}
           </Empty>
-        ) : (
+        ) : !s || s.repositories === 0 || all ? (
           <Empty title="No repositories yet" icon={FolderGit2}>
             Install the Ido GitHub App on a repository. It appears here as soon as GitHub confirms the installation, and
             its pull requests appear after their first review.
+          </Empty>
+        ) : (
+          <Empty title="No reviewed pull requests yet" icon={FolderGit2}>
+            The app is installed on {s.repositories} repositories, but Ido has not reviewed a pull request in any of them.
+            Open a pull request in one and it appears here within a minute.
           </Empty>
         )
       ) : (
@@ -162,41 +225,10 @@ export function Repositories() {
           <>
             <ul className="grid gap-3 md:grid-cols-2">
               {repos.data.data.map((r) => (
-                <li key={r.id} className="card card-hover p-5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a className="group inline-flex items-center gap-1 text-lg font-medium text-fg" href={href("/pulls", { repo: r.id })}>
-                      <span className="break-all underline decoration-transparent underline-offset-4 transition group-hover:decoration-fg/60">
-                        {r.fullName}
-                      </span>
-                      <ArrowUpRight aria-hidden size={16} className="text-fg/80 transition group-hover:text-fg" />
-                    </a>
-                    {r.demo && <span className="tag">Demo data</span>}
-                    {!r.active && <span className="tag">Inactive</span>}
-                  </div>
-                  <p className="mt-1.5 text-sm">
-                    <InstallStatus inst={r.installation} />
-                  </p>
-                  <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-fg/10 pt-4 text-sm">
-                    <div>
-                      <dt className="eyebrow !tracking-[0.14em]">Pull requests</dt>
-                      <dd className="mt-1 text-xl font-medium tabular-nums">{r.pullRequestCount}</dd>
-                    </div>
-                    <div>
-                      <dt className="eyebrow !tracking-[0.14em]">Open findings</dt>
-                      <dd className="mt-1 text-xl font-medium tabular-nums">{r.openFindingCount}</dd>
-                    </div>
-                    <div>
-                      <dt className="eyebrow !tracking-[0.14em]">Last activity</dt>
-                      <dd className="mt-1 text-sm font-medium leading-7">{timeAgo(r.lastActivityAt)}</dd>
-                    </div>
-                  </dl>
-                  <p className="mt-3 text-xs text-fg/80">
-                    Installed on {r.installation.account} · default branch <code>{r.defaultBranch}</code>
-                  </p>
-                </li>
+                <RepoCard key={r.id} r={r} />
               ))}
             </ul>
-            <Pager p={repos.data.pagination} onPage={setPage} />
+            <Pager p={repos.data.pagination} onPage={(p) => go({ page: p })} />
           </>
         )
       )}
@@ -219,7 +251,7 @@ export function Repositories() {
             {s.recentActivity.map((e) => (
               <li key={e.id} className="flex flex-wrap items-baseline gap-x-2 px-4 py-2.5 text-sm">
                 <span className="font-medium text-fg">{e.actor.replace(/^user:/, "")}</span>
-                <span className="text-fg/80">{actionLabel(e.action)}</span>
+                <span className="text-fg/80">{auditActionLabel(e.action).toLowerCase()}</span>
                 {typeof e.payload.finding === "string" && <code className="text-xs text-fg/80">{e.payload.finding}</code>}
                 <span className="ml-auto text-xs text-fg/80">{timeAgo(e.occurredAt)}</span>
               </li>

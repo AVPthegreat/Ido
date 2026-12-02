@@ -2,7 +2,7 @@ import { CheckCircle2, CircleAlert, PauseCircle } from "lucide-react";
 import { api } from "../api";
 import { timeAgo, useAsync } from "../lib";
 import type { Installation, Repository } from "../types";
-import { Term } from "./ui";
+import { SeverityCounts, severityDot, Term } from "./ui";
 
 /** Webhook / installation health in one line. */
 export function InstallStatus({ inst }: { inst: Installation }) {
@@ -73,5 +73,24 @@ export function RepoSelect({
         </option>
       ))}
     </select>
+  );
+}
+
+/** A thin stacked bar of open findings per severity, with the numbers beside it in words. */
+export function SeverityBar({ counts }: { counts: Record<string, number> | undefined }) {
+  const order = ["critical", "high", "medium", "low"];
+  const total = order.reduce((n, s) => n + (counts?.[s] ?? 0), 0);
+  if (!counts || total === 0) return null;
+  return (
+    <div className="flex items-center gap-2">
+      <span aria-hidden className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-fg/10">
+        {order
+          .filter((s) => (counts[s] ?? 0) > 0)
+          .map((s) => (
+            <span key={s} className={`block h-full ${severityDot(s)}`} style={{ width: `${(counts[s] / total) * 100}%` }} />
+          ))}
+      </span>
+      <SeverityCounts counts={counts} />
+    </div>
   );
 }
