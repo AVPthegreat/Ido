@@ -1,0 +1,58 @@
+import { describe, expect, it, vi, afterEach } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import App from "../App";
+import { Landing } from "../pages/Landing";
+import { mockFetch } from "./fixtures";
+
+afterEach(() => vi.unstubAllGlobals());
+
+// The founder's rule: the navbar goes to pages; in-page sections are only in the "Jump to" row.
+const PAGES: [string, string][] = [
+  ["Benchmark", "/dashboard#/benchmark"],
+  ["How it works", "/dashboard#/how-it-works"],
+  ["Configuration", "/dashboard#/configuration"],
+  ["Concepts", "/dashboard#/concepts"],
+  ["Open dashboard", "/dashboard"],
+];
+
+function expectPageNav(nav: HTMLElement) {
+  const links = within(nav).getAllByRole("link");
+  // the logo, then the three pages, then Open dashboard; no in-page anchors
+  expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", ...PAGES.map(([, h]) => h)]);
+  for (const [name, h] of PAGES) expect(within(nav).getByRole("link", { name: new RegExp(name) }).getAttribute("href")).toBe(h);
+  for (const a of links) expect(a.getAttribute("href")?.startsWith("#")).toBe(false);
+}
+
+describe("site navbar", () => {
+  it("links the landing page to the public pages, never to in-page anchors", () => {
+    render(<Landing />);
+    expectPageNav(screen.getByRole("navigation", { name: "Main" }));
+    // in-page sections are in their own small row, and every target exists on the page
+    const jump = screen.getByRole("navigation", { name: "On this page" });
+    for (const a of within(jump).getAllByRole("link")) {
+      const href = a.getAttribute("href")!;
+      expect(href.startsWith("#")).toBe(true);
+      expect(document.getElementById(href.slice(1))).not.toBeNull();
+    }
+  });
+
+  it("shows the same navbar on a public page, with the current page marked", async () => {
+    vi.stubGlobal("fetch", mockFetch(() => undefined).fn);
+    window.location.hash = "#/concepts";
+    render(<App />);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expectPageNav(nav);
+    expect(within(nav).getByRole("link", { name: "Concepts" }).getAttribute("aria-current")).toBe("page");
+    expect(within(nav).getByRole("link", { name: "Benchmark" }).getAttribute("aria-current")).toBeNull();
+  });
+
+  it("explains the numbers and compares tools on the landing page", () => {
+    render(<Landing />);
+    expect(screen.getByRole("heading", { name: "In plain words." })).toBeTruthy();
+    for (const term of ["Recall", "Precision", "F1", "False alarms on clean PRs", "Grounding", "P50 latency", "Cost per PR", "Single agent", "Multi-agent", "PR-Agent", "Static analysis"])
+      expect(screen.getByText(term, { selector: "dt b" })).toBeTruthy();
+    const table = screen.getByRole("table");
+    for (const tool of ["Ido", "CodeRabbit", "GitHub Copilot code review", "Cursor Bugbot", "Greptile", "Graphite", "Gemini Code Assist"])
+      expect(within(table).getByRole("rowheader", { name: tool })).toBeTruthy();
+  });
+});

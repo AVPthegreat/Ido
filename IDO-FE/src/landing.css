@@ -1584,3 +1584,278 @@ html.lp-root ::selection,
 .lp.lp-pub.lp-dash .lp-pub-main {
   padding-top: 110px;
 }
+/* ---------- the site navbar (src/siteNav.tsx): pages only, same on the landing and public pages ---------- */
+.lp .lp-sitenav-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.lp .lp-sitenav .lp-btn--sm {
+  margin-left: 6px;
+  flex-shrink: 0;
+}
+/* the landing page hides nav links below 960px for its old in-page anchors; page links stay */
+@media (max-width: 960px) {
+  .lp .lp-sitenav .lp-navlink {
+    display: inline-block;
+  }
+}
+/* phone: logo and button on the first row, the three page links on the second; nothing scrolls away */
+@media (max-width: 600px) {
+  .lp .lp-sitenav--public,
+  .lp.lp-pub .lp-sitenav--public {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 4px;
+    width: calc(100vw - 24px);
+    border-radius: 22px;
+    padding: 6px 6px 6px 14px;
+    overflow: visible;
+    top: 10px;
+  }
+  .lp .lp-sitenav--public .lp-sitenav-links {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+    border-top: 2px solid rgba(23, 20, 15, 0.14);
+    padding-top: 4px;
+  }
+  .lp .lp-sitenav--public .lp-navlink,
+  .lp.lp-pub .lp-sitenav--public .lp-navlink {
+    padding: 7px 10px;
+    font-size: 14px;
+  }
+  .lp.lp-pub .lp-pub-main {
+    padding-top: 150px;
+  }
+  .lp .lp-hero {
+    padding-top: 150px;
+  }
+}
+
+/* ---------- "jump to" row under the hero buttons (in-page sections) ---------- */
+.lp .lp-jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 22px;
+  font: 500 13px var(--mono);
+}
+.lp .lp-jump span {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--mute);
+  margin-right: 4px;
+}
+.lp .lp-jump a {
+  padding: 4px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 99px;
+  background: var(--paper);
+}
+.lp .lp-jump a:hover,
+.lp .lp-jump a:focus-visible {
+  background: var(--y2);
+}
+
+/* ---------- what these numbers mean ---------- */
+.lp .lp-hl {
+  background: linear-gradient(transparent 55%, var(--y) 55%);
+  color: inherit;
+  font-weight: 700;
+  padding: 0 2px;
+}
+.lp .lp-testset {
+  margin-top: 32px;
+  max-width: 900px;
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 18px;
+  box-shadow: var(--sh);
+  padding: 22px 26px;
+  font-size: 19px;
+}
+.lp .lp-h3 {
+  font: 800 28px/1.2 var(--disp);
+  letter-spacing: -0.01em;
+  margin-top: 48px;
+}
+.lp .lp-terms {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 18px;
+  margin-top: 18px;
+}
+.lp .lp-term {
+  background: var(--paper);
+  border: 2.5px solid var(--ink);
+  border-radius: 16px;
+  padding: 16px 18px;
+}
+.lp .lp-term dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.lp .lp-term dt b {
+  font-size: 19px;
+  font-weight: 800;
+}
+.lp .lp-term dt span {
+  font: 500 12px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--mute);
+}
+.lp .lp-term dd {
+  margin: 8px 0 0;
+  font-size: 16px;
+}
+
+/* ---------- single vs multi ---------- */
+.lp .lp-svm {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 22px;
+  margin-top: 40px;
+}
+.lp .lp-svm p:not(.lp-kick) {
+  margin-top: 10px;
+  font-size: 16.5px;
+}
+.lp .lp-svm-live {
+  background: var(--gl);
+}
+@media (max-width: 960px) {
+  .lp .lp-svm {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- industry comparison (components/Industry.tsx) ---------- */
+.lp .lp-cmp-wrap {
+  margin-top: 28px;
+  overflow-x: auto;
+  border: 3px solid var(--ink);
+  border-radius: 18px;
+  box-shadow: var(--sh);
+  background: var(--paper);
+  -webkit-overflow-scrolling: touch;
+}
+.lp .lp-cmp {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+  min-width: 920px;
+}
+.lp .lp-cmp th,
+.lp .lp-cmp td {
+  text-align: left;
+  vertical-align: top;
+  padding: 11px 12px;
+  border-bottom: 2px solid rgba(23, 20, 15, 0.12);
+}
+.lp .lp-cmp thead th {
+  font: 500 12px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: var(--y2);
+  border-bottom: 2.5px solid var(--ink);
+}
+.lp .lp-cmp tbody th {
+  font-weight: 800;
+  white-space: nowrap;
+  position: sticky;
+  left: 0;
+  background: var(--paper);
+  z-index: 1;
+}
+.lp .lp-cmp tr.lp-cmp-ido th,
+.lp .lp-cmp tr.lp-cmp-ido td {
+  background: #fff3b0;
+}
+.lp .lp-cmp .lp-na {
+  color: var(--mute);
+  font-style: italic;
+}
+.lp .lp-cmp a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.lp .lp-src-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 99px;
+  border: 1.5px solid var(--ink);
+  font: 500 10.5px/1.6 var(--mono);
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+.lp .lp-src-tag--m {
+  background: var(--y);
+}
+.lp .lp-src-tag--p {
+  background: var(--paper);
+}
+.lp .lp-src-tag--v {
+  background: var(--rl);
+}
+.lp .lp-src-tag--t {
+  background: var(--gl);
+}
+.lp .lp-cmp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 16px;
+  font-size: 14px;
+}
+.lp .lp-cmp-legend .lp-src-tag {
+  margin: 0 6px 0 0;
+}
+.lp .lp-cmp-notes {
+  margin-top: 18px;
+  font-size: 14.5px;
+  max-width: 980px;
+  display: grid;
+  gap: 8px;
+}
+.lp .lp-cmp-notes li {
+  list-style: disc;
+  margin-left: 20px;
+}
+.lp .lp-cmp-scroll-hint {
+  display: none;
+  font: 500 12px var(--mono);
+  color: var(--mute);
+  margin-top: 8px;
+}
+@media (max-width: 900px) {
+  .lp .lp-cmp-scroll-hint {
+    display: block;
+  }
+}
+.lp .lp-cmp--full {
+  min-width: 1320px;
+}
+@media (max-width: 600px) {
+  .lp .lp-cmp tbody th {
+    white-space: normal;
+    min-width: 96px;
+    max-width: 110px;
+  }
+  .lp .lp-cmp th,
+  .lp .lp-cmp td {
+    padding: 9px 8px;
+  }
+  .lp .lp-cmp {
+    font-size: 13.5px;
+  }
+}
+.lp .lp-cmp-scroll-hint--always {
+  display: block;
+}

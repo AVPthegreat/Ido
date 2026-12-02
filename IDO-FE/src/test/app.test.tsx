@@ -237,7 +237,7 @@ describe("explaining the product", () => {
       expect(screen.getByRole("heading", { name: step })).toBeTruthy();
     expect(screen.getByText(/Never approves or merges/)).toBeTruthy();
     expect(screen.getByText("Why this dashboard")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Sign in/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Open dashboard/ }).getAttribute("href")).toBe("/dashboard");
   });
 
   it("explains terms through accessible tooltips", async () => {

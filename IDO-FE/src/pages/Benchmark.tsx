@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { CheckCircle2, FlaskConical, Gauge, Target, XCircle } from "lucide-react";
 import { api } from "../api";
+import { IndustryFull } from "../components/Industry";
 import { Empty, ErrorState, Loading, PageHeader, Pager, Stat, Term } from "../components/ui";
 import { DATASETS, NOT_YET_RUN, ROWS, type BenchRow } from "../benchmarkData";
 import { GLOSSARY } from "../glossary";
@@ -590,6 +591,7 @@ export function Benchmark() {
 
       <h2 className="eyebrow mb-4">More detail, as published by this server</h2>
       <RealWorldSection />
+      <IndustryFull />
       <BenchLatestSection />
       {me ? (
         <SmokeRuns />
