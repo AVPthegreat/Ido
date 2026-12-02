@@ -556,3 +556,95 @@ class TestAudit:
         assert all(e["context"]["repositoryFullName"] == "o/a" for e in body["data"])
         facets = client.get(f"/api/v1/audit-events/facets?repositoryId={b.id}", headers=_h(token))
         assert facets.status_code == 404
+
+
+# --- spend and acceptance additions -------------------------------------------------------------
+
+
+class TestSpendAndAcceptance:
+    def _seed(self, s):
+        repo = _repo(s, "o/a", 1)
+        today = day_start(utcnow_naive())
+        start7 = today - timedelta(days=6)
+        pr1, pr2 = _pr(s, repo, 1, "first"), _pr(s, repo, 2, "second")
+        _review(s, pr1, at=start7, cost=0.5, findings=[("high", "passed"), ("low", "passed")])
+        _review(s, pr1, at=start7 + timedelta(hours=1), models=BUDGET_MODELS)
+        _review(
+            s,
+            pr2,
+            at=start7 - timedelta(seconds=1),
+            models=OVERSIZED_MODELS,
+            events=[OVERSIZED_EVENT],
+            findings=[("medium", "passed")],
+        )
+        _review(s, pr2, at=today - timedelta(days=20), cost=0.1, findings=[("low", "passed")])
+        s.commit()
+        return today, start7, pr1, pr2
+
+    def test_spend_period_math_and_modes(self, env) -> None:
+        client, s = env
+        today, start7, *_ = self._seed(s)
+        token = _key(s, "boss", "REPO_ADMIN")
+        week = client.get("/api/v1/stats/spend?days=7", headers=_h(token)).json()
+        assert week["daily"][0]["date"] == start7.date().isoformat()
+        assert week["daily"][0]["allReviews"] == 2
+        assert week["daily"][0]["staticOnlyReviews"] == 1
+        assert week["daily"][0]["reviews"] == 1
+        assert week["reviewModes"] == {
+            "total": 2,
+            "ai": 1,
+            "staticOnlyBudget": 1,
+            "staticOnlyOversized": 0,
+            "staticOnlyOther": 0,
+            "skipped": 0,
+        }
+        assert week["spendTrackingSince"] == (today - timedelta(days=20)).date().isoformat()
+        assert week["firstReviewAt"] == (today - timedelta(days=20)).date().isoformat()
+        month = client.get("/api/v1/stats/spend?days=30", headers=_h(token)).json()
+        assert month["reviewModes"]["total"] == 4
+        assert month["reviewModes"]["staticOnlyOversized"] == 1
+        assert sum(d["allReviews"] for d in month["daily"]) == 4
+        assert sum(d["staticOnlyReviews"] for d in month["daily"]) == 2
+
+    def test_acceptance_daily_and_pull_requests(self, env) -> None:
+        client, s = env
+        today, start7, pr1, pr2 = self._seed(s)
+        token = _key(s, "boss", "REPO_ADMIN")
+        week = client.get("/api/v1/stats/acceptance?days=7", headers=_h(token)).json()
+        assert [(d["date"], d["posted"]) for d in week["daily"]] == [(start7.date().isoformat(), 2)]
+        assert [(p["pullRequestId"], p["posted"]) for p in week["pullRequests"]] == [(pr1.id, 2)]
+        assert week["pullRequests"][0]["title"] == "first"
+        assert week["pullRequests"][0]["repository"] == "o/a"
+        assert week["pullRequests"][0]["number"] == 1
+        assert week["pullRequests"][0]["open"] == 2
+        assert week["pullRequests"][0]["lastPostedAt"] is not None
+        assert week["firstPostedAt"] == (today - timedelta(days=20)).date().isoformat()
+        month = client.get("/api/v1/stats/acceptance?days=30", headers=_h(token)).json()
+        assert sum(d["posted"] for d in month["daily"]) == 4
+        assert [(p["pullRequestId"], p["posted"]) for p in month["pullRequests"]] == [
+            (pr1.id, 2),
+            (pr2.id, 2),
+        ]
+
+    def test_tenant_isolation(self, env) -> None:
+        client, s = env
+        self._seed(s)
+        b = _repo(s, "o/b", 2)
+        _review(
+            s,
+            _pr(s, b, 1),
+            cost=5.0,
+            findings=[("high", "passed")],
+            at=utcnow_naive() - timedelta(days=40),
+        )
+        s.commit()
+        token = _key(s, "alice", "VIEWER", ["o/b"])
+        spend = client.get("/api/v1/stats/spend?days=7", headers=_h(token)).json()
+        assert spend["reviewModes"]["total"] == 0
+        assert (
+            spend["firstReviewAt"]
+            == (day_start(utcnow_naive()) - timedelta(days=40)).date().isoformat()
+        )
+        acc = client.get("/api/v1/stats/acceptance?days=30", headers=_h(token)).json()
+        assert acc["pullRequests"] == [] and acc["daily"] == []
+        assert acc["firstPostedAt"] == spend["firstReviewAt"]

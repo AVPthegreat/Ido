@@ -389,6 +389,17 @@ class SummaryOut(ApiModel):
     recent_activity: list[AuditEventOut]
 
 
+class ReviewModeCounts(ApiModel):
+    total: int = 0
+    ai: int = 0
+    static_only_budget: int = 0
+    static_only_oversized: int = 0
+    static_only_other: int = Field(
+        default=0, description="Static-only: static-only mode, model unavailable or unknown"
+    )
+    skipped: int = 0
+
+
 class SpendWindow(ApiModel):
     spent: float
     cap: float | None = Field(description="Shared cap; null for a key limited to some repositories")
@@ -433,7 +444,9 @@ class SpendDay(ApiModel):
     date: str
     cost_usd: float
     calls: int
-    reviews: int
+    reviews: int = Field(description="Reviews with at least one model call that day")
+    all_reviews: int = Field(default=0, description="Every review that day, AI or not")
+    static_only_reviews: int = 0
 
 
 class SpendRepository(ApiModel):
@@ -466,6 +479,11 @@ class SpendOut(ApiModel):
     caps: SpendCaps
     reviews: SpendReviews
     daily: list[SpendDay]
+    review_modes: ReviewModeCounts | None = None
+    spend_tracking_since: str | None = Field(
+        default=None, description="Day of the first recorded model call"
+    )
+    first_review_at: str | None = Field(default=None, description="Day of the first review")
     by_repository: list[SpendRepository]
     by_role_model: list[SpendRoleModel]
     unattributed_usd: float | None
@@ -501,6 +519,18 @@ class AcceptanceAgent(AcceptanceCounts):
     agent: str
 
 
+class AcceptanceDay(AcceptanceCounts):
+    date: str
+
+
+class AcceptancePullRequest(AcceptanceCounts):
+    pull_request_id: int
+    number: int
+    title: str
+    repository: str
+    last_posted_at: str | None
+
+
 class AcceptanceDecision(ApiModel):
     finding_key: str
     title: str
@@ -525,6 +555,15 @@ class AcceptanceOut(ApiModel):
     by_severity: list[AcceptanceSeverity]
     by_agent: list[AcceptanceAgent]
     recent: list[AcceptanceDecision]
+    daily: list[AcceptanceDay] = Field(
+        default_factory=list, description="Per UTC day a finding was posted (days with posts)"
+    )
+    pull_requests: list[AcceptancePullRequest] = Field(
+        default_factory=list, description="Most posted findings first, at most 50"
+    )
+    first_posted_at: str | None = Field(
+        default=None, description="Day of the first posted finding ever"
+    )
 
 
 class InstallCallbackRequest(ApiModel):
@@ -540,17 +579,6 @@ class InstallCallbackOut(ApiModel):
 class ReanalyzeOut(ApiModel):
     status: Literal["enqueued"]
     job: JobOut
-
-
-class ReviewModeCounts(ApiModel):
-    total: int = 0
-    ai: int = 0
-    static_only_budget: int = 0
-    static_only_oversized: int = 0
-    static_only_other: int = Field(
-        default=0, description="Static-only: static-only mode, model unavailable or unknown"
-    )
-    skipped: int = 0
 
 
 class OverviewTotals(ApiModel):
