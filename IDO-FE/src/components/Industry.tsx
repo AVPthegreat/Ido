@@ -18,12 +18,17 @@ function CellView({ c }: { c: Cell | null }) {
 const COLS: { key: keyof (typeof INDUSTRY)[number]["cells"]; label: string; short?: boolean }[] = [
   { key: "f1", label: "Overall score (F1)", short: true },
   { key: "caught", label: "Bugs caught", short: true },
-  { key: "right", label: "Comments that were real bugs", short: true },
-  { key: "falseAlarms", label: "Noise (wrong comments)", short: true },
+  { key: "right", label: "Comments that were real bugs" },
+  { key: "falseAlarms", label: "Wrong comments", short: true },
   { key: "price", label: "Price", short: true },
   { key: "other", label: "Other public numbers" },
   { key: "hosting", label: "Where your code goes · who decides" },
 ];
+
+/** Sort key: the first number in the overall-score cell (77–79% -> 77). */
+function score(t: (typeof INDUSTRY)[number]): number {
+  return parseFloat(t.cells.f1?.text ?? "0") || 0;
+}
 
 function Table({ short = false }: { short?: boolean }) {
   const cols = short ? COLS.filter((c) => c.short) : COLS;
@@ -43,7 +48,7 @@ function Table({ short = false }: { short?: boolean }) {
             </tr>
           </thead>
           <tbody>
-            {INDUSTRY.map((t) => (
+            {[...INDUSTRY].sort((a, b) => score(b) - score(a)).map((t) => (
               <tr key={t.tool} className={t.ido ? "lp-cmp-ido" : undefined}>
                 <th scope="row">
                   {t.tool}
