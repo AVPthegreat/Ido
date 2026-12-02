@@ -51,7 +51,10 @@ describe("site navbar", () => {
     expect(screen.getByRole("heading", { name: "In plain words." })).toBeTruthy();
     for (const term of ["Recall", "Precision", "F1", "False alarms on clean PRs", "Grounding", "P50 latency", "Cost per PR", "Single agent", "Multi-agent", "PR-Agent", "Static analysis"])
       expect(screen.getByText(term, { selector: "dt b" })).toBeTruthy();
-    const table = screen.getByRole("table");
+    const table = screen.getAllByRole("table")[0];
+    // the features table follows the comparison table
+    expect(screen.getByRole("region", { name: "Features table" })).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Cost per 1,000 reviews" })).toBeTruthy();
     for (const tool of ["Ido", "Qodo PR-Agent (open source)", "Qodo Merge (hosted)", "CodeRabbit", "GitHub Copilot code review", "Cursor Bugbot", "Greptile", "Graphite", "Gemini Code Assist"])
       expect(within(table).getByRole("rowheader", { name: new RegExp(`^${tool.replace(/[()]/g, "\\$&")}`) })).toBeTruthy();
     // the overall score is the first column after the tool name
