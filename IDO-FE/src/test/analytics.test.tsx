@@ -176,4 +176,50 @@ describe("overview", () => {
   });
 });
 
-export { FINDINGS };
+describe("usage: the honest notes", () => {
+  const SPEND = {
+    currency: "USD",
+    scope: "all",
+    days: 30,
+    windowStartUtc: "2026-11-03",
+    generatedAtUtc: "2026-12-02T10:00:00Z",
+    today: { spent: 0.4, cap: 1, remaining: 0.6 },
+    month: { spent: 0.9, cap: 15, remaining: 14.1 },
+    caps: { perReviewUsd: 0.5, perReviewTokens: 250000, perInstallationDayUsd: 1 },
+    reviews: { count: 232, totalUsd: 10.43, avgUsd: 0.045, medianUsd: 0.03, maxUsd: 0.31 },
+    daily: [
+      { date: "2026-11-12", costUsd: 0, calls: 0, reviews: 0, allReviews: 0 },
+      { date: "2026-11-13", costUsd: 5.1, calls: 280, reviews: 110, allReviews: 300 },
+      { date: "2026-11-14", costUsd: 5.33, calls: 291, reviews: 122, allReviews: 424 },
+    ],
+    reviewModes: { total: 724, ai: 232, staticOnlyBudget: 257, staticOnlyOversized: 236, staticOnlyOther: 0, skipped: 0 },
+    spendTrackingSince: "2026-11-13",
+    firstReviewAt: "2026-11-13",
+    byRepository: [
+      { repositoryId: 3, fullName: "acme/web", reviews: 232, fixes: 0, calls: 571, tokens: 900000, costUsd: 10.43, avgReviewUsd: 0.045 },
+    ],
+    byRoleModel: [{ role: "reviewer", model: "anthropic/claude-sonnet", calls: 300, tokens: 700000, costUsd: 7.46 }],
+    unattributedUsd: null,
+  };
+
+  it("explains the cap and oversized reviews, the tracking date, and why 30 and 90 days match", async () => {
+    signedIn((url) => (url.pathname === "/api/v1/stats/spend" ? { body: { ...SPEND, days: Number(url.searchParams.get("days")) } } : undefined));
+    window.location.hash = "#/usage";
+    render(<App />);
+    expect(await screen.findByText("Of 724 reviews in this period only 232 used the AI")).toBeTruthy();
+    expect(
+      screen.getByText(/257 stopped at the daily cost cap \(\$1\.00 per installation per day\), 236 were too large for an AI review\./),
+    ).toBeTruthy();
+    expect(screen.getByText(/which is why the bill is small/)).toBeTruthy();
+    expect(screen.getByText("Spend tracking started on 13 Nov 2026")).toBeTruthy();
+    expect(screen.getByText("30 and 90 days show the same numbers")).toBeTruthy();
+    expect(screen.getAllByText("Not affected by the period")).toHaveLength(2);
+    // days before tracking began read "not tracked", never $0
+    expect(screen.getByRole("img", { name: /Daily spend over 3 days: \$10\.43 in total, highest day 14 Nov/ })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Reviews per day over 30 days: 724 in total, 232 of them with the AI/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "acme/web" }).getAttribute("href")).toBe("#/repositories/3");
+
+    fireEvent.click(screen.getByRole("button", { name: "7 days" }));
+    await waitFor(() => expect(screen.queryByText("30 and 90 days show the same numbers")).toBeNull());
+  });
+});
