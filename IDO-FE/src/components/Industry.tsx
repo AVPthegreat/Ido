@@ -1,5 +1,6 @@
 import { BENCHMARKS, INDUSTRY, INDUSTRY_FOOTER, INDUSTRY_NOTES, type Cell } from "../industry";
 import { pageHref } from "../siteNav";
+import { IndustryMore } from "./IndustryMore";
 
 // The industry comparison: the full table on the Benchmark page, a short one on the landing page.
 // Data and sources: src/industry.ts. Cells hold plain numbers; each row links once to its source, and the
@@ -88,6 +89,7 @@ export function IndustryShort() {
         low. Each row links to its source.
       </p>
       <Table short />
+      <IndustryMore />
       <p className="lp-lede" style={{ fontSize: 16 }}>
         <a className="lp-link" href={pageHref("benchmark")}>
           The full table, published benchmarks and every source are on the Benchmark page

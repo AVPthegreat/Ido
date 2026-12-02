@@ -1886,3 +1886,73 @@ html.lp-root ::selection,
   text-decoration: none;
   color: inherit;
 }
+
+/* ---------- more comparisons (components/IndustryMore.tsx) ---------- */
+.lp .lp-more-h {
+  font-size: 22px;
+  margin-top: 36px;
+}
+.lp .lp-cost {
+  margin-top: 14px;
+  display: grid;
+  gap: 8px;
+  max-width: 980px;
+}
+.lp .lp-cost li {
+  display: grid;
+  grid-template-columns: 150px 1fr 130px 170px;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+}
+.lp .lp-cost-bar {
+  height: 14px;
+  border: 2px solid var(--ink);
+  border-radius: 99px;
+  background: var(--paper);
+  overflow: hidden;
+}
+.lp .lp-cost-bar i {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+.lp .lp-cost-ido .lp-cost-bar i {
+  background: #1a7f4b;
+}
+.lp .lp-cost-ido .lp-cost-tool,
+.lp .lp-cost-ido .lp-cost-val {
+  color: #1a7f4b;
+  font-weight: 800;
+}
+.lp .lp-cost-src {
+  font: 500 12px var(--mono);
+  text-decoration: underline;
+}
+.lp .lp-speed {
+  margin-top: 10px;
+  font-size: 16px;
+  max-width: 980px;
+}
+.lp .lp-feat {
+  min-width: 760px;
+}
+.lp .lp-fmark--yes {
+  font-weight: 800;
+  color: #1a7f4b;
+}
+.lp .lp-fmark--no {
+  color: var(--mute);
+}
+.lp .lp-feat td.lp-feat-plat {
+  white-space: normal;
+  font-size: 13.5px;
+}
+@media (max-width: 700px) {
+  .lp .lp-cost li {
+    grid-template-columns: 110px 1fr 90px;
+  }
+  .lp .lp-cost-src {
+    display: none;
+  }
+}
