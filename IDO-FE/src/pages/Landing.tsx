@@ -11,7 +11,7 @@ import { FLOW } from "../glossary";
 import { IndustryShort } from "../components/Industry";
 import { TechStack } from "../components/TechStack";
 import { Closing } from "../components/Closing";
-import { NumbersExplained, SingleVsMulti } from "../components/NumbersExplained";
+import { NumbersExplained } from "../components/NumbersExplained";
 import { useLandingTheme } from "../lp";
 import { DASHBOARD_HREF, SiteNav, pageHref } from "../siteNav";
 
@@ -386,7 +386,6 @@ export const JUMPS = [
   { id: "gate", label: "The gate" },
   { id: "results", label: "Results" },
   { id: "numbers", label: "What the numbers mean" },
-  { id: "single-vs-multi", label: "Single vs multi" },
   { id: "compare", label: "Compared with others" },
 ];
 
@@ -831,7 +830,6 @@ export function Landing() {
         <GateStory />
         <Results />
         <NumbersExplained />
-        <SingleVsMulti />
         <IndustryShort />
         <MadeOf />
         <TechStack />
