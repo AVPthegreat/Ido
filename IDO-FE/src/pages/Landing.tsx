@@ -776,7 +776,7 @@ function Footer() {
           <a href="/dashboard#/benchmark">Benchmark</a>
         </nav>
         <p className="lp-fine2" style={{ margin: 0 }}>
-          Ido · Finds the bug. Proves it. · Team G66 · 2026. Ido comments; people decide.
+          Ido · Finds the bug. Proves it. · 2026. Ido comments; people decide.
         </p>
       </div>
     </footer>

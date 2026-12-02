@@ -1,5 +1,4 @@
 import { Compass } from "lucide-react";
-import { Backdrop } from "./components/Backdrop";
 import { Layout } from "./components/Layout";
 import { PublicShell } from "./components/PublicShell";
 import { Empty, Loading } from "./components/ui";
@@ -24,8 +23,7 @@ function Routes() {
   const [section, id] = route.path;
   if (checking)
     return (
-      <div className="grid min-h-full place-items-center">
-        <Backdrop calm />
+      <div className="lp lp-pub lp-grid grid min-h-screen place-items-center">
         <Loading label="Checking your session" />
       </div>
     );
