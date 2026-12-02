@@ -1956,3 +1956,55 @@ html.lp-root ::selection,
     display: none;
   }
 }
+
+/* ---------- tech stack (components/TechStack.tsx) ---------- */
+.lp .lp-stack {
+  margin-top: 28px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 18px;
+}
+.lp .lp-stack-group {
+  border: 3px solid var(--ink);
+  border-radius: 18px;
+  background: var(--paper);
+  box-shadow: var(--sh);
+  padding: 18px;
+}
+.lp .lp-stack-h {
+  font: 500 12px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 12px;
+}
+.lp .lp-stack-group ul {
+  display: grid;
+  gap: 12px;
+}
+.lp .lp-stack-group li {
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+.lp .lp-stack-group li b {
+  display: block;
+  font-size: 15px;
+}
+.lp .lp-stack-group li span {
+  display: block;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--mute);
+}
+.lp .lp-stack-logo {
+  width: 26px;
+  height: 26px;
+}
+.lp .lp-stack-logo--mono {
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--ink);
+  border-radius: 7px;
+  font: 700 10px var(--mono);
+}
