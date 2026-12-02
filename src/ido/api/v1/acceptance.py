@@ -36,7 +36,7 @@ from sqlalchemy import case, func, literal, select
 from sqlalchemy.orm import Session
 
 from ido.api.v1.auth import Principal
-from ido.api.v1.spend import _visible_repos
+from ido.api.v1.spend import _day, _visible_repos
 from ido.api.v1.views import AGENT_TYPE_BY_CATEGORY, _tool_name
 from ido.db.models import Finding, PullRequest, Review, ReviewStatus, utcnow_naive
 from ido.db.models_human import FindingState, Resolution
@@ -45,6 +45,7 @@ from ido.outcomes import HUMAN_OUTCOME, OUTCOMES
 
 MAX_DAYS = 365
 RECENT = 20
+MAX_PULL_REQUESTS = 50
 _DECIDED = ("accepted", "fixed", "dismissed", "rejected", "ignored")
 _HUMAN = tuple(HUMAN_OUTCOME)
 
@@ -110,6 +111,10 @@ def _iso(at: Any, default: Any) -> str:
     return str(at.replace(microsecond=0).isoformat()) + "Z"
 
 
+def _ts(at: Any) -> float:
+    return at.timestamp() if at is not None else 0.0
+
+
 def acceptance_overview(session: Session, principal: Principal, *, days: int = 30) -> dict:
     days = max(1, min(MAX_DAYS, days))
     now = utcnow_naive()
@@ -124,6 +129,11 @@ def acceptance_overview(session: Session, principal: Principal, *, days: int = 3
     per_sev: dict[str, dict[str, int]] = defaultdict(_empty)
     per_agent: dict[str, dict[str, int]] = defaultdict(_empty)
     recent: list[dict[str, Any]] = []
+    per_day: dict[str, dict[str, int]] = defaultdict(_empty)
+    per_pr: dict[int, dict[str, int]] = defaultdict(_empty)
+    pr_last: dict[int, Any] = {}
+    pr_rows: list[dict[str, Any]] = []
+    first_posted: Any = None
 
     if repo_ids:
 
@@ -173,6 +183,56 @@ def acceptance_overview(session: Session, principal: Principal, *, days: int = 3
             ):
                 bucket["posted"] += int(n)
                 bucket[str(out)] += int(n)
+
+        # per UTC posted day, and per pull request
+        day_col = func.date(Review.created_at)
+        for day, out, n in session.execute(
+            posted_in_window(day_col, outcome, func.count(Finding.id)).group_by(day_col, outcome)
+        ).all():
+            bucket = per_day[_day(day)]
+            bucket["posted"] += int(n)
+            bucket[str(out)] += int(n)
+        for pr_id, out, n, last in session.execute(
+            posted_in_window(
+                PullRequest.id, outcome, func.count(Finding.id), func.max(Review.created_at)
+            ).group_by(PullRequest.id, outcome)
+        ).all():
+            bucket = per_pr[int(pr_id)]
+            bucket["posted"] += int(n)
+            bucket[str(out)] += int(n)
+            if last is not None and (pr_last.get(int(pr_id)) is None or last > pr_last[int(pr_id)]):
+                pr_last[int(pr_id)] = last
+        top = sorted(
+            per_pr,
+            key=lambda p: (-per_pr[p]["posted"], -_ts(pr_last.get(p)), -p),
+        )[:MAX_PULL_REQUESTS]
+        if top:
+            prs = {
+                p.id: p for p in session.scalars(select(PullRequest).where(PullRequest.id.in_(top)))
+            }
+            for pid in top:
+                pr = prs[pid]
+                pr_rows.append(
+                    {
+                        "pull_request_id": pr.id,
+                        "number": pr.number,
+                        "title": pr.title or f"Pull request #{pr.number}",
+                        "repository": repos.get(pr.repository_id, f"#{pr.repository_id}"),
+                        "last_posted_at": _iso(pr_last.get(pid), now) if pid in pr_last else None,
+                        **_with_rates(per_pr[pid]),
+                    }
+                )
+        # the first posted finding ever (all time), in the visible repositories
+        first_posted = session.scalar(
+            select(func.min(Review.created_at))
+            .join(Finding, Finding.review_id == Review.id)
+            .join(PullRequest, PullRequest.id == Review.pull_request_id)
+            .where(
+                PullRequest.repository_id.in_(repo_ids),
+                Review.status == ReviewStatus.posted.value,
+                Finding.comment_id.is_not(None),
+            )
+        )
 
         decided_at = DECIDED_AT_SQL.label("decided_at")
         for (
@@ -240,4 +300,7 @@ def acceptance_overview(session: Session, principal: Principal, *, days: int = 3
         "by_severity": _breakdown(per_sev, "severity"),
         "by_agent": _breakdown(per_agent, "agent"),
         "recent": recent,
+        "daily": [{"date": d, **_with_rates(per_day[d])} for d in sorted(per_day)],
+        "pull_requests": pr_rows,
+        "first_posted_at": _day(first_posted) if first_posted is not None else None,
     }

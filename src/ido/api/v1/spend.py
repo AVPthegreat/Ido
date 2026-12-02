@@ -112,7 +112,15 @@ def spend_overview(session: Session, principal: Principal, *, days: int = 30) ->
 
     day_keys = [(window_start + timedelta(days=i)).date().isoformat() for i in range(days)]
     daily: dict[str, dict] = {
-        d: {"date": d, "cost_usd": 0.0, "calls": 0, "reviews": 0} for d in day_keys
+        d: {
+            "date": d,
+            "cost_usd": 0.0,
+            "calls": 0,
+            "reviews": 0,
+            "all_reviews": 0,
+            "static_only_reviews": 0,
+        }
+        for d in day_keys
     }
     per_repo: dict[int, dict] = defaultdict(
         lambda: {
@@ -256,6 +264,18 @@ def spend_overview(session: Session, principal: Principal, *, days: int = 30) ->
             elif meta.get("mode") == "skip":
                 skipped_pushes += 1
 
+    # every review in the window (AI or not) by how it ran (views.review_mode)
+    from ido.api.v1.overview import first_review_day, first_spend_day, reviews_with_modes
+    from ido.api.v1.views import is_static_only, mode_counts
+
+    all_reviews = reviews_with_modes(session, repo_ids, window_start)
+    for review, _repo_id, mode in all_reviews:
+        bucket = daily.get(review.created_at.date().isoformat())
+        if bucket is not None:
+            bucket["all_reviews"] += 1
+            if is_static_only(mode):
+                bucket["static_only_reviews"] += 1
+
     n = len(review_costs)
     reviews = {
         "saved_usd": _r(saved_usd),
@@ -309,6 +329,9 @@ def spend_overview(session: Session, principal: Principal, *, days: int = 30) ->
         },
         "reviews": reviews,
         "daily": [{**daily[d], "cost_usd": _r(daily[d]["cost_usd"])} for d in day_keys],
+        "review_modes": mode_counts(mode for _, _, mode in all_reviews),
+        "spend_tracking_since": first_spend_day(session, repo_ids, scoped),
+        "first_review_at": first_review_day(session, repo_ids),
         "by_repository": by_repository,
         "by_role_model": by_role_model,
         "unattributed_usd": unattributed,
