@@ -85,6 +85,16 @@ class FindingCounts(ApiModel):
     by_source: dict[str, int] = Field(default_factory=dict)
 
 
+ReviewMode = Literal[
+    "ai",
+    "static_only_budget",
+    "static_only_oversized",
+    "static_only_config",
+    "static_only_llm_error",
+    "static_only",
+    "skipped",
+]
+
 ReviewState = Literal[
     "PR_OPENED",
     "QUEUED",
@@ -114,6 +124,13 @@ class PullRequestOut(ApiModel):
     review_state: ReviewState = Field(description="The spec's Product States for this PR.")
     latest_job: JobOut | None
     finding_counts: FindingCounts
+    review_count: int = Field(default=0, description="Reviews Ido ran on this PR")
+    first_seen_at: str | None = Field(
+        default=None,
+        description="When Ido first saw the PR (first job queued, else opened, else first review)",
+    )
+    last_review_at: str | None = None
+    latest_review_mode: ReviewMode | None = None
 
 
 class PullRequestList(ApiModel):
@@ -129,11 +146,28 @@ class ReviewOut(ApiModel):
     summary: str
     comment_id: int | None
     created_at: str | None
+    mode: ReviewMode | None = None
+    mode_reason: str | None = None
+
+
+class ReviewBrief(ApiModel):
+    id: int
+    commit_sha: str
+    status: str
+    pipeline: str
+    mode: ReviewMode
+    mode_reason: str | None
+    finding_count: int = Field(description="Findings that passed the verification gate")
+    by_severity: dict[str, int]
+    comment_posted: bool
+    created_at: str | None
+    cost_usd: float | None
 
 
 class PullRequestDetail(PullRequestOut):
     jobs: list[JobOut]
     latest_review: ReviewOut | None
+    reviews: list[ReviewBrief] = Field(default_factory=list)
 
 
 class Provenance(ApiModel):

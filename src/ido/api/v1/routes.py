@@ -262,6 +262,17 @@ def list_pull_requests(
     repository_id: int | None = Query(default=None, alias="repositoryId"),
     state: str | None = Query(default=None, max_length=20, description="open | closed"),
     q: str | None = Query(default=None, max_length=200, description="Title or #number"),
+    sort: Literal["newest", "updated"] = Query(
+        default="newest",
+        description="newest: first seen first (stable) | updated: last updated first",
+    ),
+    review: Literal["reviewed", "in_progress", "failed", "not_reviewed"] | None = Query(
+        default=None, description="State of the latest review job"
+    ),
+    severity: Literal["critical", "high", "medium", "low"] | None = Query(
+        default=None, description="The latest review has at least one finding of this severity"
+    ),
+    has_findings: bool | None = Query(default=None, alias="hasFindings"),
     page: int = PageQ,
     per_page: int = PerPageQ,
 ) -> PullRequestList:
@@ -279,11 +290,30 @@ def list_pull_requests(
         if needle.isdigit():
             cond = or_(cond, PullRequest.number == int(needle))
         query = query.where(cond)
+    if review is not None:
+        query = query.where(_latest_job_condition(review))
+    if severity is not None or has_findings is not None:
+        latest_rid = (
+            select(func.max(Review.id))
+            .where(Review.pull_request_id == PullRequest.id)
+            .correlate(PullRequest)
+            .scalar_subquery()
+        )
+        kept = select(Finding.id).where(
+            Finding.review_id == latest_rid, Finding.gate_status != "rejected"
+        )
+        if severity is not None:
+            query = query.where(kept.where(Finding.severity == severity).exists())
+        if has_findings is not None:
+            query = query.where(kept.exists() if has_findings else ~kept.exists())
     total = views.count_of(session, query)
+    order = (
+        (PullRequest.updated_at.desc(), PullRequest.id.desc())
+        if sort == "updated"
+        else (PullRequest.id.desc(),)
+    )
     prs = session.scalars(
-        query.order_by(PullRequest.updated_at.desc(), PullRequest.id.desc())
-        .offset((page - 1) * per_page)
-        .limit(per_page)
+        query.order_by(*order).offset((page - 1) * per_page).limit(per_page)
     ).all()
     repos = {
         r.id: r
@@ -295,6 +325,27 @@ def list_pull_requests(
         data=views.pull_requests_out(session, prs, repos),
         pagination=views.paginate(total, page, per_page),
     )
+
+
+def _latest_job_condition(review: str) -> Any:
+    """SQL condition on a PR's latest review job (same pick as views._latest_jobs)."""
+    jobs = select(ReviewJob.id).where(ReviewJob.pull_request_id == PullRequest.id)
+    if review == "not_reviewed":
+        return ~jobs.exists()
+    latest_status = (
+        select(ReviewJob.status)
+        .where(ReviewJob.pull_request_id == PullRequest.id)
+        .order_by(ReviewJob.enqueued_at.desc())
+        .limit(1)
+        .correlate(PullRequest)
+        .scalar_subquery()
+    )
+    statuses = {
+        "reviewed": ("succeeded",),
+        "in_progress": ("queued", "running"),
+        "failed": ("failed", "dead"),
+    }[review]
+    return latest_status.in_(statuses)
 
 
 @router.get(
@@ -321,7 +372,10 @@ def get_pull_request(
     return PullRequestDetail(
         **base.model_dump(),
         jobs=[views.job_out(j) for j in jobs],
-        latest_review=views.review_out(latest) if latest else None,
+        latest_review=views.review_out(latest, views.review_modes(session, [latest])[latest.id])
+        if latest
+        else None,
+        reviews=views.review_briefs(session, pr.id),
     )
 
 

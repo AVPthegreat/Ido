@@ -8,6 +8,8 @@ per row, so a page of 100 PRs costs a constant number of round trips.
 from __future__ import annotations
 
 import math
+import re
+import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from datetime import datetime
@@ -30,6 +32,7 @@ from ido.api.v1.schemas import (
     RepoRef,
     RepositoryOut,
     ResolutionOut,
+    ReviewBrief,
     ReviewOut,
 )
 from ido.db.models import (
@@ -37,6 +40,7 @@ from ido.db.models import (
     Finding,
     GateCheck,
     Installation,
+    LlmSpend,
     PullRequest,
     Repository,
     Review,
@@ -221,7 +225,7 @@ def job_out(job: ReviewJob) -> JobOut:
     )
 
 
-def review_out(review: Review) -> ReviewOut:
+def review_out(review: Review, mode: tuple[str, str | None] | None = None) -> ReviewOut:
     return ReviewOut(
         id=review.id,
         commit_sha=review.commit_sha,
@@ -230,7 +234,152 @@ def review_out(review: Review) -> ReviewOut:
         summary=review.summary,
         comment_id=review.comment_id,
         created_at=iso(review.created_at),
+        mode=mode[0] if mode else None,
+        mode_reason=mode[1] if mode else None,
     )
+
+
+# --- review mode: how a review actually ran -------------------------------------------
+
+# Audit actions written by ido.review.degrade when the AI agents did not run.
+MODE_ACTIONS = ("budget_exceeded", "diff_oversized", "static_only_mode", "llm_unavailable")
+_CHUNK = 500  # IN (...) lists stay well under sqlite's bound-parameter limit
+
+_CAP_REASON = {
+    "per_installation_day_usd": "Today's AI cost cap for this installation",
+    "per_day_usd": "Today's AI cost cap",
+    "per_month_usd": "This month's AI cost cap",
+    "per_review_usd": "The AI cost cap for one review",
+    "per_review_tokens": "The token cap for one review",
+}
+_SKIP_REASON = {
+    "unchanged": "This commit was already reviewed, so there was nothing new to review.",
+    "nothing_new": "Nothing new to review on this push.",
+    "forced_recent": "This commit had a forced review moments earlier, so it was not repeated.",
+    "limit_hourly": "Re-reviews of this pull request were paused: too many pushes in the "
+    "last hour.",
+    "limit_budget": "Re-reviews of this pull request were paused: its AI cost limit was reached.",
+}
+
+
+def chunks(items: Sequence[Any], size: int = _CHUNK) -> Iterable[Sequence[Any]]:
+    for i in range(0, len(items), size):
+        yield items[i : i + size]
+
+
+def mode_events(
+    session: Session, job_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, dict[str, dict[str, Any]]]:
+    """job id -> {degrade audit action -> its payload}, for a whole page of jobs at once."""
+    ids = list({j for j in job_ids if j is not None})
+    out: dict[uuid.UUID, dict[str, dict[str, Any]]] = defaultdict(dict)
+    for part in chunks(ids):
+        for job_id, action, payload in session.execute(
+            select(AuditEvent.job_id, AuditEvent.action, AuditEvent.payload)
+            .where(AuditEvent.job_id.in_(part), AuditEvent.action.in_(MODE_ACTIONS))
+            .order_by(AuditEvent.id)
+        ).all():
+            out[job_id].setdefault(action, payload if isinstance(payload, dict) else {})
+    return out
+
+
+def _n(value: Any) -> str:
+    try:
+        return f"{int(value):,}"
+    except (TypeError, ValueError):
+        return "?"
+
+
+def _money(value: Any) -> str | None:
+    try:
+        return f"${float(value):,.2f}"
+    except (TypeError, ValueError):
+        return None
+
+
+def _budget_reason(exceeded: dict[str, Any], caps: dict[str, Any]) -> str:
+    cap = str(exceeded.get("cap") or "")
+    what = _CAP_REASON.get(cap, "An AI cost cap")
+    limit: str | None = None
+    if cap == "per_review_tokens":
+        limit = f"{_n(caps.get(cap))} tokens" if caps.get(cap) is not None else None
+    elif caps.get(cap) is not None:
+        limit = _money(caps.get(cap))
+    if limit is None:
+        found = re.search(r"cap \$?([0-9][0-9,.]*)", str(exceeded.get("detail") or ""))
+        if found:
+            limit = ("$" if cap != "per_review_tokens" else "") + found.group(1)
+    suffix = f" ({limit})" if limit else ""
+    return f"{what}{suffix} was reached, so only the free static tools ran."
+
+
+def review_mode(
+    review: Review, job_audit_actions: dict[str, dict[str, Any]] | None = None
+) -> tuple[str, str | None]:
+    """(mode, reason) for one review. `job_audit_actions`: the review's job's degrade audit
+    events (action -> payload), from `mode_events`. The reason is None for "ai"."""
+    events = job_audit_actions or {}
+    models: dict[str, Any] = review.models if isinstance(review.models, dict) else {}
+    inc = models.get("incremental") if isinstance(models.get("incremental"), dict) else {}
+    if review.status == "skipped" or inc.get("mode") == "skip":
+        return "skipped", _SKIP_REASON.get(
+            str(inc.get("skip") or ""), "Nothing new to review on this push."
+        )
+    degraded = models.get("degraded")
+    static_only = degraded == "static_only" or (
+        "degraded" not in models and ("static_only_mode" in events or "diff_oversized" in events)
+    )
+    if not static_only:
+        return "ai", None
+    budget = models.get("budget") if isinstance(models.get("budget"), dict) else {}
+    exceeded = budget.get("exceeded") if isinstance(budget.get("exceeded"), dict) else None
+    if "static_only_mode" in events:
+        return "static_only_config", "This server runs in static-analysis-only mode."
+    if "diff_oversized" in events:
+        p = events["diff_oversized"]
+        return "static_only_oversized", (
+            f"The change was too large for an AI review ({_n(p.get('changed_lines'))} changed "
+            f"lines in {_n(p.get('files'))} files; the limit is {_n(p.get('max_lines'))} lines "
+            f"or {_n(p.get('max_files'))} files), so only the static tools ran."
+        )
+    if exceeded is None and "budget_exceeded" in events:
+        exceeded = events["budget_exceeded"]
+    if exceeded:
+        caps = budget.get("caps") if isinstance(budget.get("caps"), dict) else {}
+        return "static_only_budget", _budget_reason(exceeded, caps)
+    if "llm_unavailable" in events:
+        return (
+            "static_only_llm_error",
+            "The AI model could not be reached, so only the static tools ran.",
+        )
+    return "static_only", "Only the static analysis tools ran on this review."
+
+
+def review_modes(session: Session, reviews: Sequence[Review]) -> dict[int, tuple[str, str | None]]:
+    """review id -> (mode, reason), with one audit query per 500 reviews."""
+    events = mode_events(session, [r.review_job_id for r in reviews])
+    return {r.id: review_mode(r, events.get(r.review_job_id)) for r in reviews}
+
+
+def mode_counts(modes: Iterable[str]) -> dict[str, int]:
+    """ReviewModeCounts from a list of modes."""
+    out = {
+        "total": 0,
+        "ai": 0,
+        "static_only_budget": 0,
+        "static_only_oversized": 0,
+        "static_only_other": 0,
+        "skipped": 0,
+    }
+    for m in modes:
+        out["total"] += 1
+        key = m if m in out and m != "total" else "static_only_other"
+        out[key] += 1
+    return out
+
+
+def is_static_only(mode: str) -> bool:
+    return mode.startswith("static_only")
 
 
 def _latest_jobs(session: Session, pr_ids: list[int]) -> dict[int, ReviewJob]:
@@ -335,6 +484,34 @@ def pull_requests_out(
             findings_by_review[f.review_id].append(f)
     all_ids = [f.id for fs in findings_by_review.values() for f in fs]
     states = {fid: st.status for fid, st in _states_for(session, all_ids).items()}
+    review_stats: dict[int, tuple[int, Any, Any]] = {}
+    first_job: dict[int, Any] = {}
+    modes: dict[int, tuple[str, str | None]] = {}
+    if pr_ids:
+        review_stats = {
+            int(pr): (int(n), first, last)
+            for pr, n, first, last in session.execute(
+                select(
+                    Review.pull_request_id,
+                    func.count(Review.id),
+                    func.min(Review.created_at),
+                    func.max(Review.created_at),
+                )
+                .where(Review.pull_request_id.in_(pr_ids))
+                .group_by(Review.pull_request_id)
+            ).all()
+        }
+        first_job = dict(
+            session.execute(
+                select(ReviewJob.pull_request_id, func.min(ReviewJob.enqueued_at))
+                .where(ReviewJob.pull_request_id.in_(pr_ids))
+                .group_by(ReviewJob.pull_request_id)
+            ).all()
+        )
+    if latest:
+        modes = review_modes(
+            session, list(session.scalars(select(Review).where(Review.id.in_(latest.values()))))
+        )
     out = []
     for pr in prs:
         repo = repos[pr.repository_id]
@@ -358,6 +535,64 @@ def pull_requests_out(
                 review_state=review_state(session, job, counts),  # type: ignore[arg-type]
                 latest_job=job_out(job) if job else None,
                 finding_counts=counts,
+                review_count=review_stats.get(pr.id, (0, None, None))[0],
+                first_seen_at=iso(
+                    first_job.get(pr.id)
+                    or pr.opened_at
+                    or review_stats.get(pr.id, (0, None, None))[1]
+                ),
+                last_review_at=iso(review_stats.get(pr.id, (0, None, None))[2]),
+                latest_review_mode=modes[latest[pr.id]][0] if pr.id in latest else None,
+            )
+        )
+    return out
+
+
+def review_briefs(session: Session, pr_id: int, limit: int = 50) -> list[ReviewBrief]:
+    """A PR's reviews, newest first: mode, gate-passed finding counts, cost."""
+    reviews = list(
+        session.scalars(
+            select(Review)
+            .where(Review.pull_request_id == pr_id)
+            .order_by(Review.id.desc())
+            .limit(limit)
+        )
+    )
+    if not reviews:
+        return []
+    ids = [r.id for r in reviews]
+    by_sev: dict[int, dict[str, int]] = defaultdict(dict)
+    for rid, sev, n in session.execute(
+        select(Finding.review_id, Finding.severity, func.count(Finding.id))
+        .where(Finding.review_id.in_(ids), Finding.gate_status != "rejected")
+        .group_by(Finding.review_id, Finding.severity)
+    ).all():
+        by_sev[int(rid)][str(sev)] = int(n)
+    costs = dict(
+        session.execute(
+            select(LlmSpend.review_job_id, func.sum(LlmSpend.cost_usd))
+            .where(LlmSpend.review_job_id.in_({r.review_job_id for r in reviews}))
+            .group_by(LlmSpend.review_job_id)
+        ).all()
+    )
+    modes = review_modes(session, reviews)
+    out = []
+    for r in reviews:
+        mode, reason = modes[r.id]
+        cost = costs.get(r.review_job_id)
+        out.append(
+            ReviewBrief(
+                id=r.id,
+                commit_sha=r.commit_sha,
+                status=r.status,
+                pipeline=str((r.models or {}).get("pipeline", "single")),
+                mode=mode,
+                mode_reason=reason,
+                finding_count=sum(by_sev[r.id].values()),
+                by_severity=by_sev[r.id],
+                comment_posted=r.comment_id is not None,
+                created_at=iso(r.created_at),
+                cost_usd=round(float(cost), 6) if cost is not None else None,
             )
         )
     return out
