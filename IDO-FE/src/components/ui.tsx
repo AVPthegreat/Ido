@@ -1,8 +1,9 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import {
   AlertOctagon,
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleDot,
@@ -215,7 +216,7 @@ export function PageHeader({
     <div className="rise mb-7 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0 max-w-2xl">
         {eyebrow && <p className="eyebrow mb-2">{eyebrow}</p>}
-        <h1 className="text-3xl font-medium tracking-tight text-fg sm:text-4xl">{title}</h1>
+        <h1 className="text-2xl font-medium tracking-tight text-fg sm:text-[1.75rem]">{title}</h1>
         {description && <p className="mt-2 text-[15px] leading-relaxed text-fg/80">{description}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
@@ -243,5 +244,78 @@ export function Note({ icon: Icon = Info, title, children }: { icon?: LucideIcon
         <div className="mt-1">{children}</div>
       </div>
     </aside>
+  );
+}
+
+/** Severity chips with counts ("critical ×2"), only for severities that occur. */
+export function SeverityCounts({ counts }: { counts: Record<string, number> | undefined | null }) {
+  const present = ["critical", "high", "medium", "low"].filter((s) => (counts?.[s] ?? 0) > 0);
+  if (present.length === 0) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {present.map((s) => (
+        <span key={s} className="inline-flex items-center gap-0.5">
+          <SeverityBadge severity={s} />
+          <span className="text-xs font-medium tabular-nums text-fg/80" aria-label={`${counts![s]} ${s}`}>
+            ×{counts![s]}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** "1 high, 1 medium": the severities that occur, worst first. Empty string when none. */
+export function severityPhrase(counts: Record<string, number> | undefined | null): string {
+  return ["critical", "high", "medium", "low"]
+    .filter((s) => (counts?.[s] ?? 0) > 0)
+    .map((s) => `${counts![s]} ${s}`)
+    .join(", ");
+}
+
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** A collapsible page section: a title with a count, one line saying what it is, and the content.
+ * The content mounts only when open, so a closed section costs no API call. */
+export function Section({
+  id,
+  title,
+  explain,
+  count,
+  defaultOpen = false,
+  children,
+}: {
+  id: string;
+  title: string;
+  explain: ReactNode;
+  count?: ReactNode;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section aria-labelledby={`${id}-h`} className="mt-6">
+      <h2 id={`${id}-h`} className="text-base font-medium text-fg">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={`${id}-body`}
+          onClick={() => setOpen((o) => !o)}
+          className="group flex w-full items-center gap-2 text-left"
+        >
+          <ChevronDown aria-hidden size={16} className={`shrink-0 text-fg/70 transition ${open ? "" : "-rotate-90"}`} />
+          <span>{title}</span>
+          {count !== undefined && <span className="font-normal tabular-nums text-fg/70">({count})</span>}
+        </button>
+      </h2>
+      <p className="ml-6 mt-0.5 text-sm text-fg/75">{explain}</p>
+      {open && (
+        <div id={`${id}-body`} className="mt-3">
+          {children}
+        </div>
+      )}
+    </section>
   );
 }
