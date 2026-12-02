@@ -4,7 +4,7 @@ import { api } from "../api";
 import { href, navigate, timeAgo, useAsync, useRoute } from "../lib";
 import type { PullRequest } from "../types";
 import { RepoSelect, useRepoOptions } from "./RepoBits";
-import { isStaticOnly, ReviewModeBadge } from "./ReviewMode";
+import { ReviewModeBadge } from "./ReviewMode";
 import { Empty, ErrorState, Loading, Pager, plural, ReviewStateBadge, SeverityCounts } from "./ui";
 
 /** The filter keys kept in the page address (shareable, and the back button works). */
@@ -67,7 +67,7 @@ function PRRow({ pr }: { pr: PullRequest }) {
         {pr.findingCounts.total > 0 ? (
           <SeverityCounts counts={pr.findingCounts.bySeverity} />
         ) : clean ? (
-          isStaticOnly(pr.latestReviewMode) ? (
+          pr.latestReviewMode !== "ai" ? (
             <span className="text-xs text-fg/75">No findings</span>
           ) : (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-ok">
