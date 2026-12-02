@@ -52,7 +52,21 @@ describe("site navbar", () => {
     for (const term of ["Recall", "Precision", "F1", "False alarms on clean PRs", "Grounding", "P50 latency", "Cost per PR", "Single agent", "Multi-agent", "PR-Agent", "Static analysis"])
       expect(screen.getByText(term, { selector: "dt b" })).toBeTruthy();
     const table = screen.getByRole("table");
-    for (const tool of ["Ido", "CodeRabbit", "GitHub Copilot code review", "Cursor Bugbot", "Greptile", "Graphite", "Gemini Code Assist"])
-      expect(within(table).getByRole("rowheader", { name: tool })).toBeTruthy();
+    for (const tool of ["Ido", "Qodo PR-Agent (open source)", "Qodo Merge (hosted)", "CodeRabbit", "GitHub Copilot code review", "Cursor Bugbot", "Greptile", "Graphite", "Gemini Code Assist"])
+      expect(within(table).getByRole("rowheader", { name: new RegExp(`^${tool.replace(/[()]/g, "\\$&")}`) })).toBeTruthy();
+    // the overall score is the first column after the tool name
+    const heads = within(table).getAllByRole("columnheader").map((h) => h.textContent);
+    expect(heads.slice(0, 2)).toEqual(["Tool", "Overall (F1)"]);
+    // Ido 0.77 vs PR-Agent 0.66; PR-Agent's high catch rate reads as "flags almost everything"
+    const ido = within(table).getByRole("rowheader", { name: /^Ido/ }).closest("tr") as HTMLElement;
+    expect(within(ido).getAllByRole("cell")[0].textContent).toMatch(/^0\.77/);
+    const pra = within(table).getByRole("rowheader", { name: /^Qodo PR-Agent/ }).closest("tr") as HTMLElement;
+    expect(pra.textContent).toMatch(/flags almost everything/);
+    expect(within(pra).getAllByRole("cell")[0].textContent).toMatch(/^0\.66/);
+    // every competitor number has a source chip; no "measured by us" badge, no "not published" filler
+    expect(table.textContent).not.toMatch(/Measured by us|not published|not measured/);
+    const cg = within(table).getByRole("rowheader", { name: /^Gemini/ }).closest("tr") as HTMLElement;
+    expect(within(cg).getAllByRole("link")[0].getAttribute("href")).toMatch(/withmartian/);
+    expect(within(cg).getAllByRole("link")[0].textContent).toMatch(/^independent/);
   });
 });
