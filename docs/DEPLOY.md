@@ -211,3 +211,9 @@ settings file, no GitHub App key, `IDO_HOSTNAME=:80` (plain HTTP) and `IDO_STATI
   with the image's Semgrep 1.180.0 finding three of the four planted bugs.
 
 Not tested: a real GitHub App, real TLS issuance, a real LLM call.
+
+## Dashboard on Vercel: who can trigger a deploy
+The dashboard (`IDO-FE`) deploys to Vercel from `main`. On the current Vercel plan a deployment is **blocked** when the
+commit's author is not a member of the Vercel project ("Git author ... must have access to the project on Vercel").
+So a PR merged by a collaborator who is not on the Vercel team builds green on GitHub but never goes live.
+Until every collaborator is on the Vercel team, the repository owner merges PRs (or redeploys from the Vercel dashboard).
