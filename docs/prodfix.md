@@ -216,6 +216,23 @@ prodfix:
 PR: no frame mapped, no safe fix, validation failed). `rate_limited`: over the
 daily cap.
 
+## Security notes
+
+- The webhook is authenticated (HMAC), size-capped, rate-limited and
+  deduplicated before any work starts; the secret never appears in logs,
+  responses or the audit log.
+- Model inputs (error message, frames, file contents) are wrapped as
+  untrusted data, and the message is cut to 500 characters, because an error
+  message often contains end-user input (a prompt-injection channel).
+- The generated test runs (a) in Ido's sandbox and (b) in the repository's
+  own CI on the `ido/fix/prod-*` branch, before any human has looked at it.
+  For (b), keep deploy and other sensitive CI secrets in GitHub environments
+  restricted to protected branches, so a fix branch's CI run never receives
+  them. This is the same exposure as any bot-opened branch; the verifier and
+  the size caps reduce it, they do not remove it.
+- Ido only ever creates new refs under the fix prefix, and merges only with
+  the head sha pinned to the commit it proved.
+
 ## Limits (not done yet)
 
 - Python and JavaScript regression tests only; the test runs with the

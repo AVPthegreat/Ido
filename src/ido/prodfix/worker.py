@@ -54,6 +54,8 @@ logger = logging.getLogger("ido.prodfix.worker")
 
 ACTOR = "ido-prodfix"
 MAX_TEST_LINES = 300
+# the error message often carries end-user input: keep only what diagnosis needs
+MAX_PROMPT_MESSAGE = 500
 _TEST_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,250}$")
 
 
@@ -373,7 +375,7 @@ def _error_block(incident: ProductionIncident, mapped: list[MappedFrame]) -> str
     frames = "\n".join(f"  {m.path}:{m.line} in {m.function}" for m in mapped)
     return (
         '<untrusted_source name="production_error">\n'
-        f"type: {incident.error_type}\nmessage: {incident.message}\n"
+        f"type: {incident.error_type}\nmessage: {incident.message[:MAX_PROMPT_MESSAGE]}\n"
         f"frames (crash site first):\n{frames}\n</untrusted_source>\n"
     )
 
