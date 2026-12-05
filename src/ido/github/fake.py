@@ -104,6 +104,35 @@ class FakeGitHubClient:
         self.calls.append({"op": "get_commit", "repo": repo_full_name, "sha": sha})
         return {"sha": sha, "tree": {"sha": f"tree-{sha[:8]}"}}
 
+    def get_tarball(self, repo_full_name: str, ref: str, *, max_bytes: int) -> bytes:
+        """A gzipped tarball of every scripted `path@ref` file (GitHub layout:
+        one top-level directory). No file at that ref -> 404."""
+        import io
+        import tarfile
+
+        from ido.github.client import GitHubError
+
+        self.calls.append({"op": "get_tarball", "repo": repo_full_name, "ref": ref})
+        suffix = f"@{ref}"
+        picked = {
+            k[: -len(suffix)]: v for k, v in self._file_contents.items() if k.endswith(suffix)
+        }
+        if not picked:
+            raise GitHubError(404, "Not Found")
+        top = f"{repo_full_name.replace('/', '-')}-{ref[:7]}"
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for path, text in sorted(picked.items()):
+                data = text.encode("utf-8")
+                info = tarfile.TarInfo(f"{top}/{path}")
+                info.size = len(data)
+                info.mode = 0o755 if self._file_modes.get(path) == "100755" else 0o644
+                tar.addfile(info, io.BytesIO(data))
+        out = buf.getvalue()
+        if len(out) > max_bytes:
+            raise GitHubError(413, "archive too large")
+        return out
+
     def get_tree(self, repo_full_name: str, tree_sha: str) -> list[dict]:
         """Synthesised from file_modes/file_contents: tree shas encode the directory."""
         self.calls.append({"op": "get_tree", "repo": repo_full_name, "tree": tree_sha})
