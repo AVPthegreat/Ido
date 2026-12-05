@@ -224,6 +224,9 @@ def run_sandboxed(
             os.killpg(proc.pid, signal.SIGKILL)
         out, _ = proc.communicate()
         timed_out = True
+    # the CPU rlimit (= the timeout) may fire just before the wall clock does
+    if proc.returncode in (-signal.SIGKILL, -signal.SIGXCPU):
+        timed_out = True
     text = (out or b"").decode("utf-8", errors="replace")
     if len(text) > OUTPUT_CAP:
         text = text[:2000] + "\n...[truncated]...\n" + text[-(OUTPUT_CAP - 2100) :]
