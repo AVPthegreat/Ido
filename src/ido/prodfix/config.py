@@ -1,0 +1,138 @@
+"""Per-repository settings for production fixes: the `prodfix:` block of `.ido.yml`.
+
+    prodfix:
+      auto_merge: true                     # opt in (default false)
+      test_command: "python -m pytest -q"  # the repo's existing tests (optional)
+      required_checks: ["ci / test"]       # CI checks that must be green
+      risky_paths: ["src/ledger/*"]        # extra never-auto-merge globs (adds only)
+
+Read from the default branch head, never from a fix branch, so a fix can
+not opt itself in. Invalid values fall back to the safe default (off) and are
+recorded in `issues`.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import shlex
+from dataclasses import dataclass, field
+
+import yaml
+
+# Paths a fix may touch only with a human merge. Lower-cased globs matched
+# against the lower-cased path (a substring glob like *auth* also matches
+# "oauth" and "author": deliberately over-broad, false blocks only cost a
+# human click).
+RISKY_GLOBS: tuple[str, ...] = (
+    # schema and data migrations
+    "*migrations/*",
+    "*migrate*",
+    "alembic/*",
+    "*.sql",
+    # authentication and authorization
+    "*auth*",
+    "*login*",
+    "*session*",
+    "*permission*",
+    "*password*",
+    "*security*",
+    "*token*",
+    "*crypto*",
+    # payments and money
+    "*payment*",
+    "*billing*",
+    "*checkout*",
+    "*invoice*",
+    "*stripe*",
+    "*razorpay*",
+    "*refund*",
+    "*wallet*",
+    # configuration, deploy and dependencies
+    "*.yml",
+    "*.yaml",
+    "*.toml",
+    "*.ini",
+    "*.cfg",
+    "*.env*",
+    "*.json",
+    "*dockerfile*",
+    "*settings*.py",
+    "*config*",
+    ".github/*",
+    "*requirements*.txt",
+    "*.lock",
+    "conftest.py",
+    "*/conftest.py",
+    "setup.py",
+    "makefile",
+)
+
+
+@dataclass
+class ProdfixRepoConfig:
+    auto_merge: bool = False
+    test_command: list[str] = field(default_factory=list)  # argv, never a shell string
+    required_checks: list[str] = field(default_factory=list)
+    risky_paths: list[str] = field(default_factory=list)
+    issues: list[str] = field(default_factory=list)
+
+    def risky(self, path: str) -> str | None:
+        """The glob that marks `path` risky, or None."""
+        low = path.lower()
+        for glob in (*RISKY_GLOBS, *[p.lower() for p in self.risky_paths]):
+            if fnmatch.fnmatch(low, glob):
+                return glob
+        return None
+
+
+def parse_prodfix_config(raw: str | None) -> ProdfixRepoConfig:
+    cfg = ProdfixRepoConfig()
+    if not raw or not raw.strip():
+        return cfg
+    try:
+        data = yaml.safe_load(raw) or {}
+    except yaml.YAMLError:
+        cfg.issues.append(".ido.yml does not parse")
+        return cfg
+    block = data.get("prodfix") if isinstance(data, dict) else None
+    if block is None:
+        return cfg
+    if not isinstance(block, dict):
+        cfg.issues.append("prodfix must be a mapping")
+        return cfg
+    auto = block.get("auto_merge")
+    if isinstance(auto, bool):
+        cfg.auto_merge = auto
+    elif auto is not None:
+        cfg.issues.append("prodfix.auto_merge must be a boolean")
+    cmd = block.get("test_command")
+    if isinstance(cmd, str) and cmd.strip():
+        try:
+            cfg.test_command = shlex.split(cmd)[:50]
+        except ValueError:
+            cfg.issues.append("prodfix.test_command does not parse")
+    elif isinstance(cmd, list) and cmd and all(isinstance(c, str) for c in cmd):
+        cfg.test_command = list(cmd)[:50]
+    elif cmd is not None:
+        cfg.issues.append("prodfix.test_command must be a string or a list of strings")
+    for key in ("required_checks", "risky_paths"):
+        value = block.get(key)
+        if value is None:
+            continue
+        if isinstance(value, list) and all(isinstance(v, str) for v in value):
+            setattr(cfg, key, [v for v in value if v][:50])
+        else:
+            cfg.issues.append(f"prodfix.{key} must be a list of strings")
+    return cfg
+
+
+def load_prodfix_config(github: object, repo_full_name: str, ref: str) -> ProdfixRepoConfig:
+    """`.ido.yml` at `ref`; missing file or any error = defaults (auto-merge off)."""
+    try:
+        raw = github.get_file_contents(repo_full_name, ".ido.yml", ref=ref)  # type: ignore[attr-defined]
+    except Exception as exc:  # noqa: BLE001 - fail closed: defaults keep auto-merge off
+        cfg = ProdfixRepoConfig()
+        if getattr(exc, "status", None) != 404:
+            cfg.issues.append(".ido.yml could not be read; auto-merge stays off")
+        return cfg
+    return parse_prodfix_config(raw)

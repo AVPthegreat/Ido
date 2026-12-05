@@ -1,0 +1,246 @@
+"""Parse production-error webhooks into one normalized `ProductionError`.
+
+Two input shapes are accepted (docs/prodfix.md "Intake"):
+
+1. Sentry: an issue-alert / event webhook. The event sits at `data.event`
+   (integration platform), `data.error`, or top-level `event` (legacy
+   plugin webhook). The exception is `event.exception.values[-1]` (Sentry
+   puts the primary exception last) and its frames are oldest-first, so the
+   crash site is the LAST frame. Sentry does not know the GitHub repository:
+   it comes from `?repo=owner/name` on the webhook URL.
+
+2. Generic: a minimal JSON body:
+       {"repository": "owner/name", "error_type": "ZeroDivisionError",
+        "message": "division by zero", "release": "<commit sha>",
+        "environment": "production",
+        "frames": [{"file": "app/pricing.py", "line": 12, "function": "total"}]}
+   or, instead of `frames`, a raw `stacktrace` string (a Python traceback or
+   a JavaScript `at fn (file:line:col)` stack). Generic frames are listed
+   crash-site FIRST (the order a person reads a traceback summary in), and a
+   raw Python traceback is reversed into that order.
+
+Normalized frames are always crash-site first. Nothing here touches the
+network or the database; every field is length-capped because the body is
+untrusted.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+MAX_FRAMES = 40
+MAX_MESSAGE = 2000
+MAX_FIELD = 300
+
+_SHA_RE = re.compile(r"\b([0-9a-f]{40}|[0-9a-f]{7,39})\b")
+_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+_PY_FRAME = re.compile(r'File "([^"]+)", line (\d+)(?:, in (\S+))?')
+_JS_FRAME = re.compile(r"at (?:(\S+) \()?([^\s()]+?):(\d+)(?::\d+)?\)?$")
+# paths that are never the application's own code
+_LIBRARY_MARKERS = (
+    "site-packages/",
+    "dist-packages/",
+    "node_modules/",
+    "/lib/python",
+    "<frozen",
+    "<string>",
+    "internal/",
+)
+
+
+class EventError(ValueError):
+    """The body is not a usable production error (answered with HTTP 400)."""
+
+
+@dataclass(frozen=True)
+class Frame:
+    file: str
+    line: int
+    function: str = ""
+    in_app: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class ProductionError:
+    repository: str
+    error_type: str
+    message: str
+    frames: list[Frame] = field(default_factory=list)  # crash site first
+    release_sha: str = ""
+    environment: str = ""
+    source: str = "generic"
+
+    @property
+    def app_frames(self) -> list[Frame]:
+        return [f for f in self.frames if f.in_app]
+
+    def fingerprint(self) -> str:
+        """Stable id of "the same bug": repo, error type and the top three app
+        frames as path + function. Line numbers and the message are left out
+        on purpose: lines shift between releases and messages carry values
+        (ids, amounts) that differ on every occurrence."""
+        top = [f"{_norm_path(f.file)}:{f.function}" for f in self.app_frames[:3]]
+        raw = "|".join([self.repository.lower(), self.error_type, *top])
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _norm_path(path: str) -> str:
+    return path.replace("\\", "/").lstrip("./")
+
+
+def _s(value: Any, cap: int = MAX_FIELD) -> str:
+    return str(value if value is not None else "")[:cap]
+
+
+def _is_library(path: str) -> bool:
+    p = path.replace("\\", "/")
+    return any(m in p for m in _LIBRARY_MARKERS)
+
+
+def _frame(file: Any, line: Any, function: Any, in_app: Any = None) -> Frame | None:
+    path = _s(file, 500).strip()
+    try:
+        lineno = int(line)
+    except (TypeError, ValueError):
+        return None
+    if not path or lineno <= 0:
+        return None
+    app = (not _is_library(path)) if in_app is None else bool(in_app) and not _is_library(path)
+    return Frame(file=path, line=lineno, function=_s(function, 200), in_app=app)
+
+
+def extract_sha(release: str) -> str:
+    """A commit sha inside a release string ("web@3f2a1bc", "3f2a1bc..."), else ""."""
+    m = _SHA_RE.search(release.lower()) if release else None
+    return m.group(1) if m else ""
+
+
+def parse_traceback(text: str) -> list[Frame]:
+    """Frames from a raw Python or JavaScript stack, crash site first."""
+    frames: list[Frame] = []
+    py = _PY_FRAME.findall(text)
+    if py:
+        for file, line, func in reversed(py):  # Python prints the crash site last
+            f = _frame(file, line, func)
+            if f:
+                frames.append(f)
+        return frames[:MAX_FRAMES]
+    for raw_line in text.splitlines():
+        m = _JS_FRAME.search(raw_line.strip())
+        if m:  # JavaScript prints the crash site first
+            f = _frame(m.group(2), m.group(3), m.group(1) or "")
+            if f:
+                frames.append(f)
+    return frames[:MAX_FRAMES]
+
+
+def _sentry_event(body: dict) -> dict | None:
+    data = body.get("data")
+    if isinstance(data, dict):
+        for key in ("event", "error"):
+            if isinstance(data.get(key), dict):
+                return data[key]
+    if isinstance(body.get("event"), dict):
+        return body["event"]
+    return None
+
+
+def _sentry_release(event: dict) -> str:
+    release = event.get("release")
+    if isinstance(release, dict):
+        release = release.get("version")
+    if release:
+        return _s(release)
+    for tag in event.get("tags") or []:
+        if (
+            isinstance(tag, list | tuple)
+            and len(tag) == 2
+            and tag[0] in ("release", "sentry:release")
+        ):
+            return _s(tag[1])
+        if isinstance(tag, dict) and tag.get("key") in ("release", "sentry:release"):
+            return _s(tag.get("value"))
+    return ""
+
+
+def _parse_sentry(event: dict, repository: str) -> ProductionError:
+    exc_block = event.get("exception") or {}
+    values = exc_block.get("values") if isinstance(exc_block, dict) else None
+    if not isinstance(values, list) or not values or not isinstance(values[-1], dict):
+        raise EventError("sentry event has no exception.values")
+    primary = values[-1]
+    raw_frames = (primary.get("stacktrace") or {}).get("frames") or []
+    frames: list[Frame] = []
+    for raw in reversed(raw_frames[-MAX_FRAMES:]):  # Sentry: oldest first
+        if not isinstance(raw, dict):
+            continue
+        f = _frame(
+            raw.get("filename") or raw.get("abs_path"),
+            raw.get("lineno"),
+            raw.get("function"),
+            raw.get("in_app"),
+        )
+        if f:
+            frames.append(f)
+    release = _sentry_release(event)
+    return ProductionError(
+        repository=repository,
+        error_type=_s(primary.get("type")) or "Error",
+        message=_s(primary.get("value"), MAX_MESSAGE),
+        frames=frames,
+        release_sha=extract_sha(release),
+        environment=_s(event.get("environment")),
+        source="sentry",
+    )
+
+
+def _parse_generic(body: dict, repository: str) -> ProductionError:
+    frames: list[Frame] = []
+    raw_frames = body.get("frames")
+    if isinstance(raw_frames, list):
+        for raw in raw_frames[:MAX_FRAMES]:
+            if isinstance(raw, dict):
+                f = _frame(
+                    raw.get("file") or raw.get("filename"),
+                    raw.get("line") or raw.get("lineno"),
+                    raw.get("function"),
+                    raw.get("in_app"),
+                )
+                if f:
+                    frames.append(f)
+    elif isinstance(body.get("stacktrace"), str):
+        frames = parse_traceback(body["stacktrace"][:200_000])
+    release = _s(body.get("release") or body.get("commit") or body.get("sha"))
+    return ProductionError(
+        repository=repository,
+        error_type=_s(body.get("error_type") or body.get("type")) or "Error",
+        message=_s(body.get("message"), MAX_MESSAGE),
+        frames=frames,
+        release_sha=extract_sha(release),
+        environment=_s(body.get("environment")),
+        source="generic",
+    )
+
+
+def parse_event(body: Any, *, repo_hint: str = "") -> ProductionError:
+    """One normalized error from a decoded webhook body. Raises EventError."""
+    if not isinstance(body, dict):
+        raise EventError("body must be a JSON object")
+    repository = _s(body.get("repository") or repo_hint).strip()
+    if isinstance(body.get("repository"), dict):  # {"full_name": ...}
+        repository = _s(body["repository"].get("full_name") or repo_hint).strip()
+    if not _REPO_RE.match(repository):
+        raise EventError("repository must be 'owner/name' (body field or ?repo=)")
+    event = _sentry_event(body)
+    err = (
+        _parse_sentry(event, repository) if event is not None else _parse_generic(body, repository)
+    )
+    if not err.app_frames:
+        raise EventError("no application stack frame with file and line")
+    return err

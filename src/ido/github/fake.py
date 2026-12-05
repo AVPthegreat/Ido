@@ -35,6 +35,16 @@ class FakeGitHubClient:
         self._post_review_errors = list(post_review_errors or [])
         self._permissions: dict[str, str] = {}
         self.calls: list[dict] = []
+        # ido.prodfix scripting (set the attributes directly in tests)
+        self.branch_heads: dict[str, str] = {}  # branch -> sha
+        self.blame: dict[str, str] = {}  # "path:line" -> commit sha
+        self.commits_by_path: dict[str, list[dict]] = {}  # path -> commits, newest first
+        self.pulls_by_commit: dict[str, list[dict]] = {}  # sha -> PRs containing it
+        self.check_runs_by_sha: dict[str, list[dict]] = {}
+        self.statuses_by_sha: dict[str, list[dict]] = {}
+        self.required: list[str] | None = None  # branch protection required checks
+        self.merge_error: Exception | None = None
+        self.created_pulls: list[dict] = []
 
     def get_pull(self, repo_full_name: str, number: int) -> dict:
         self.calls.append({"op": "get_pull", "repo": repo_full_name, "number": number})
@@ -240,3 +250,78 @@ class FakeGitHubClient:
             raise self._search_error
         paths = list(self._search_results.get(term, []))[:per_page]
         return {"paths": paths, "remaining": 9, "reset": None}
+
+    # --- production-error fixes (ido.prodfix) ------------------------------
+
+    def get_branch_head(self, repo_full_name: str, branch: str) -> str:
+        self.calls.append({"op": "get_branch_head", "repo": repo_full_name, "branch": branch})
+        if branch not in self.branch_heads:
+            from ido.github.client import GitHubError
+
+            raise GitHubError(404, "Branch not found")
+        return self.branch_heads[branch]
+
+    def blame_line(self, repo_full_name: str, sha: str, path: str, line: int) -> str:
+        self.calls.append({"op": "blame_line", "path": path, "line": line, "sha": sha})
+        return self.blame.get(f"{path}:{line}", "")
+
+    def list_commits(
+        self, repo_full_name: str, *, sha: str, path: str = "", per_page: int = 5
+    ) -> list[dict]:
+        self.calls.append({"op": "list_commits", "path": path, "sha": sha})
+        return list(self.commits_by_path.get(path, []))[:per_page]
+
+    def commit_pulls(self, repo_full_name: str, sha: str) -> list[dict]:
+        self.calls.append({"op": "commit_pulls", "sha": sha})
+        return list(self.pulls_by_commit.get(sha, []))
+
+    def check_runs(self, repo_full_name: str, sha: str) -> list[dict]:
+        self.calls.append({"op": "check_runs", "sha": sha})
+        return list(self.check_runs_by_sha.get(sha, []))
+
+    def commit_statuses(self, repo_full_name: str, sha: str) -> list[dict]:
+        self.calls.append({"op": "commit_statuses", "sha": sha})
+        return list(self.statuses_by_sha.get(sha, []))
+
+    def required_checks(self, repo_full_name: str, branch: str) -> list[str] | None:
+        self.calls.append({"op": "required_checks", "branch": branch})
+        return None if self.required is None else list(self.required)
+
+    def merge_pull(
+        self, repo_full_name: str, number: int, *, sha: str, method: str, title: str
+    ) -> dict:
+        self.calls.append(
+            {"op": "merge_pull", "number": number, "sha": sha, "method": method, "title": title}
+        )
+        if self.merge_error is not None:
+            raise self.merge_error
+        return {"merged": True, "sha": f"merge-of-{sha[:12]}"}
+
+    def download_tarball(self, repo_full_name: str, sha: str, *, max_bytes: int) -> bytes:
+        """A GitHub-shaped tarball (one top-level dir) of the scripted files at `sha`."""
+        import io
+        import tarfile
+
+        self.calls.append({"op": "download_tarball", "sha": sha})
+        files: dict[str, str] = {}
+        for key, text in self._file_contents.items():
+            path, _, ref = key.partition("@")
+            if not ref:
+                files.setdefault(path, text)
+        for key, text in self._file_contents.items():
+            path, _, ref = key.partition("@")
+            if ref == sha:
+                files[path] = text
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for path, text in sorted(files.items()):
+                data = text.encode("utf-8")
+                info = tarfile.TarInfo(f"owner-repo-{sha[:7]}/{path}")
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        out = buf.getvalue()
+        if len(out) > max_bytes:
+            from ido.github.client import GitHubError
+
+            raise GitHubError(413, "tarball too big")
+        return out

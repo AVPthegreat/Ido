@@ -52,3 +52,37 @@ def enqueue_fix_request(fix_id: str) -> str:
         job_timeout=300,
     )
     return rq_job.id
+
+
+def _prodfix_queue() -> Queue:
+    from ido.core.config import get_settings
+
+    settings = get_settings()
+    connection = redis_lib.Redis.from_url(settings.redis_url)
+    queues = [q.strip() for q in settings.worker_queues.split(",") if q.strip()]
+    return Queue("fix" if "fix" in queues else queues[0], connection=connection)
+
+
+def enqueue_prodfix(incident_id: str) -> str:
+    """Diagnose + fix + prove one production incident (src/ido/prodfix/worker.py)."""
+    rq_job = _prodfix_queue().enqueue(
+        "ido.prodfix.worker.run_prodfix",
+        incident_id,
+        retry=Retry(max=1, interval=[60]),
+        job_timeout=900,
+        job_id=f"prodfix-{incident_id}",
+    )
+    return rq_job.id
+
+
+def enqueue_prodfix_merge_check(incident_id: str, delay_seconds: int) -> str:
+    """Re-check CI on a fix PR later (needs the worker's scheduler, which it runs)."""
+    from datetime import timedelta
+
+    rq_job = _prodfix_queue().enqueue_in(
+        timedelta(seconds=max(1, delay_seconds)),
+        "ido.prodfix.worker.run_prodfix_merge_check",
+        incident_id,
+        job_timeout=120,
+    )
+    return rq_job.id

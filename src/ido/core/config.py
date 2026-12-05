@@ -163,6 +163,33 @@ class Settings(BaseSettings):
     fix_preview_days: int = 7  # preview approval window
     fix_branch_prefix: str = "ido/fix/"  # the ONLY refs Ido ever creates
 
+    # Production error -> fix PR -> guarded auto-merge (src/ido/prodfix,
+    # docs/prodfix.md). Everything is OFF by default. The intake endpoint
+    # answers 404 until IDO_PRODFIX_ENABLED=true AND a webhook secret is set.
+    prodfix_enabled: bool = False  # env: IDO_PRODFIX_ENABLED
+    # HMAC-SHA256 shared secret for POST /api/webhooks/errors (never logged)
+    prodfix_webhook_secret: str = ""  # env: IDO_PRODFIX_WEBHOOK_SECRET
+    prodfix_max_body_bytes: int = 256 * 1024  # env: IDO_PRODFIX_MAX_BODY_BYTES
+    prodfix_rate_limit_per_minute: int = 60  # env: IDO_PRODFIX_RATE_LIMIT_PER_MINUTE (per IP)
+    # distinct new errors per repository per UTC day that may start a fix job
+    prodfix_max_fixes_per_repo_day: int = 5  # env: IDO_PRODFIX_MAX_FIXES_PER_REPO_DAY
+    # Global kill switch: true = Ido never auto-merges, whatever any repo says.
+    # Read live at merge time, so flipping it stops merges already waiting on CI.
+    prodfix_kill_switch: bool = False  # env: IDO_PRODFIX_KILL_SWITCH
+    prodfix_auto_merge_threshold: float = 0.90  # env: IDO_PRODFIX_AUTO_MERGE_THRESHOLD
+    # changed (+/-) lines of the fix itself (the added regression test is not counted)
+    prodfix_auto_merge_max_diff_lines: int = 30  # env: IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES
+    # how long the merge check waits for required CI checks before handing to a human
+    prodfix_ci_wait_minutes: int = 30  # env: IDO_PRODFIX_CI_WAIT_MINUTES
+    prodfix_ci_poll_seconds: int = 60  # env: IDO_PRODFIX_CI_POLL_SECONDS
+    # Sandbox for the regression test (src/ido/prodfix/sandbox.py)
+    prodfix_sandbox_timeout_seconds: int = 120  # env: IDO_PRODFIX_SANDBOX_TIMEOUT_SECONDS
+    prodfix_sandbox_memory_mb: int = 1024  # env: IDO_PRODFIX_SANDBOX_MEMORY_MB
+    prodfix_tarball_max_bytes: int = 50 * 1024 * 1024  # env: IDO_PRODFIX_TARBALL_MAX_BYTES
+    # true: refuse to run tests unless a kernel network namespace is available
+    # (`unshare -rn`); false: fall back to the in-process socket guard
+    prodfix_sandbox_require_netns: bool = False  # env: IDO_PRODFIX_SANDBOX_REQUIRE_NETNS
+
     # Budget & resource caps (BR-009 cost constraint; enforced in
     # ido.llm.budget). When a cap is hit the review degrades to static-only
     # and says so on the PR; spend is recorded per call in llm_spend.
