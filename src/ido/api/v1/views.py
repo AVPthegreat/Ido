@@ -28,6 +28,8 @@ from ido.api.v1.schemas import (
     InstallationOut,
     JobOut,
     Pagination,
+    ProofOut,
+    ProofRunnerOut,
     Provenance,
     PullRequestOut,
     RepoRef,
@@ -687,6 +689,40 @@ def _contributors(ev: dict[str, Any]) -> list[str]:
     return out
 
 
+def proof_out(f: Finding) -> ProofOut | None:
+    """The finding's proof (ido.proof), or None when no proof was attempted."""
+    status = f.proof_status
+    if status not in ("proven", "not_proven", "error", "skipped"):
+        return None
+    p = f.proof if isinstance(f.proof, dict) else {}
+    runner = p.get("runner") if isinstance(p.get("runner"), dict) else None
+
+    def opt(key: str) -> str | None:
+        value = p.get(key)
+        return str(value) if value not in (None, "") else None
+
+    return ProofOut(
+        status=status,  # type: ignore[arg-type]  # checked against the literal above
+        reason=str(p.get("reason", "")),
+        language=opt("language"),
+        test_file=opt("test_file"),
+        test_code=opt("test_code"),
+        command=opt("command"),
+        expected_exception=opt("expected_exception"),
+        head_sha=opt("head_sha"),
+        runner=ProofRunnerOut(
+            backend=runner.get("backend"),
+            isolation=[str(x) for x in runner.get("isolation") or []],
+            returncode=runner.get("returncode"),
+            timed_out=bool(runner.get("timed_out")),
+            duration_s=runner.get("duration_s"),
+            output=str(runner.get("output", "")),
+        )
+        if runner
+        else None,
+    )
+
+
 def provenance(f: Finding, review: Review | None) -> Provenance:
     models: dict[str, Any] = (review.models if review else None) or {}
     pipeline = str(models.get("pipeline") or ("single" if "reviewer" in models else "")) or None
@@ -830,6 +866,7 @@ def findings_out(session: Session, findings: Sequence[Finding]) -> list[FindingO
                     GateCheckOut(name=c.check_name, result=c.result, detail=c.detail or {})
                     for c in checks.get(f.id, [])
                 ],
+                proof=proof_out(f),
                 comment_posted=f.comment_id is not None,
                 status=state.status if state else FindingStatus.open.value,  # type: ignore[arg-type]
                 last_resolution=resolution_out(last) if last else None,

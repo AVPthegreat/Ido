@@ -82,6 +82,9 @@ class GatedFinding:
     # plain LLM finding; {"sources": [...], "static": {...}} when a static tool
     # is the authority. Set only by code, never parsed from model output.
     provenance: dict = field(default_factory=dict)
+    # proof-carrying findings (ido.proof): {"status": "proven", "test_code",
+    # "command", ...} once the proof stage ran on this finding; set only by code
+    proof: dict = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:

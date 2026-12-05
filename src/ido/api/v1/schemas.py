@@ -228,6 +228,31 @@ class ResolutionOut(ApiModel):
     created_at: str | None
 
 
+class ProofRunnerOut(ApiModel):
+    backend: str | None = Field(default=None, description="jail | docker")
+    isolation: list[str] = Field(default_factory=list, description="Sandbox layers applied")
+    returncode: int | None = None
+    timed_out: bool = False
+    duration_s: float | None = None
+    output: str = Field(default="", description="Test runner output (capped)")
+
+
+class ProofOut(ApiModel):
+    """Proof-carrying finding: a model-written test run in a sandbox on the PR head."""
+
+    status: Literal["proven", "not_proven", "error", "skipped"]
+    reason: str = ""
+    language: str | None = None
+    test_file: str | None = None
+    test_code: str | None = None
+    command: str | None = Field(
+        default=None, description="One-line command that reproduces the bug (repo root)"
+    )
+    expected_exception: str | None = None
+    head_sha: str | None = None
+    runner: ProofRunnerOut | None = None
+
+
 class FindingOut(ApiModel):
     id: int
     key: str = Field(description="Human key used in PR comments, e.g. F-3K7QD")
@@ -249,6 +274,9 @@ class FindingOut(ApiModel):
     gate_status: str
     gate_reason: str | None
     gate_checks: list[GateCheckOut]
+    proof: ProofOut | None = Field(
+        default=None, description="Proof-carrying finding result; null when not attempted"
+    )
     comment_posted: bool
     status: Literal["OPEN", "RESOLVED", "DISMISSED", "FALSE_POSITIVE"]
     last_resolution: ResolutionOut | None

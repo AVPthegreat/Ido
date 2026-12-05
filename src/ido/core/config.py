@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     llm_model_verifier: str = "anthropic/claude-sonnet-5-5"
     llm_model_judge: str = "anthropic/claude-haiku-5-5"
     llm_model_fix: str = "anthropic/claude-sonnet-5-5"
+    llm_model_proof: str = "anthropic/claude-sonnet-5-5"  # writes proof tests (ido.proof)
     # Optional JSON price overrides in USD per 1M tokens, e.g.
     # {"anthropic/claude-haiku-5-5": {"input": 0.10, "output": 0.50}}.
     # Without an override, LiteLLM's price map is used; unknown models are
@@ -226,6 +227,27 @@ class Settings(BaseSettings):
     codeql_threads: int = 2
     codeql_ram_mb: int = 4096
     static_max_file_bytes: int = 512_000
+
+    # Proof-carrying findings (ido.proof, docs/proof.md). OFF by default; a
+    # repository must ALSO opt in with `proof: true` in .ido.yml (read from the
+    # default branch, so a PR cannot switch it on). For each high/critical
+    # posted finding Ido asks the model for one failing test and runs it in a
+    # locked sandbox against the PR head; a test that fails with the bug's
+    # exception marks the finding PROVEN.
+    proof_enabled: bool = False  # env: IDO_PROOF_ENABLED
+    proof_sandbox: str = "jail"  # env: IDO_PROOF_SANDBOX, jail | docker
+    proof_require_landlock: bool = True  # jail: refuse to run without file-system isolation
+    proof_timeout_seconds: float = 60.0  # env: IDO_PROOF_TIMEOUT_SECONDS, per test run
+    proof_memory_mb: int = 1024  # env: IDO_PROOF_MEMORY_MB
+    proof_output_bytes: int = 8000  # runner output kept on the finding
+    proof_max_attempts: int = 3  # env: IDO_PROOF_MAX_ATTEMPTS, findings proved per review
+    proof_max_usd_per_review: float = 0.10  # env: IDO_PROOF_MAX_USD_PER_REVIEW, model spend
+    proof_snapshot_max_mb: int = 50  # repository archive size cap
+    proof_python: str = ""  # interpreter with pytest; empty = the worker's own
+    proof_node: str = "node"
+    proof_docker_bin: str = "docker"
+    proof_docker_image_python: str = ""  # docker backend: an image with python + pytest
+    proof_docker_image_node: str = ""  # docker backend: e.g. node:22-alpine
 
     # Ops
     admin_token: str = ""

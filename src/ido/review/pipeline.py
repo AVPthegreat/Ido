@@ -602,6 +602,27 @@ def _run_single(
     result.stored_findings = len(gate.gated)
     result.rejected_findings = len(gate.rejected) + len(severity_filtered) - len(repeats)
 
+    # -- proof: a failing test for each serious finding to post (ido.proof) --
+    from ido.proof.stage import run_proof_stage
+
+    proof_meta = run_proof_stage(
+        session,
+        job_id=job.id,
+        repo_full_name=repo_full_name,
+        github=github,
+        head_sha=head_sha,
+        findings=postable[:max_inline],
+        rows=rows,
+        client=router.for_role("proof"),
+        cfg=cfg,
+        settings=settings,
+    )
+    if proof_meta.get("enabled"):
+        review.models = {**review.models, "proof": proof_meta}
+    if budget is not None:
+        budget.flush(session)
+    session.commit()
+
     def build_inline(items: list[GatedFinding]) -> list[InlineComment]:
         return [
             (

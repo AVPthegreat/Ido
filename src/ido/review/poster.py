@@ -20,6 +20,8 @@ _SEVERITY_ICON = {"critical": "🚨", "high": "⚠️", "medium": "◈", "low": 
 
 
 def _verdict_label(g: GatedFinding) -> str:
+    if g.proof.get("status") == "proven":
+        return "PROVEN by a failing test"
     if g.provenance.get("authoritative"):
         return "static analysis (deterministic) + G0"
     verdict = g.verifier.get("verdict")
@@ -39,12 +41,16 @@ def format_inline_comment(g: GatedFinding, teaching: TeachingConfig | None = Non
     icon = _SEVERITY_ICON.get(d.severity.value if hasattr(d.severity, "value") else d.severity, "•")
     sev = d.severity.value if hasattr(d.severity, "value") else str(d.severity)
     cat = d.category.value if hasattr(d.category, "value") else str(d.category)
-    title_prefix = "Possible issue — " if g.soften else ""
+    proven = g.proof.get("status") == "proven"
+    title_prefix = "Possible issue — " if g.soften and not proven else ""
+    badge = " · ✅ PROVEN" if proven else ""
     lines = [
-        f"**{icon} {sev.upper()} · {cat}** — {title_prefix}{d.title}",
+        f"**{icon} {sev.upper()} · {cat}{badge}** — {title_prefix}{d.title}",
         "",
-        sanitize_comment(d.description, max_chars=1500),
+        sanitize_comment(d.description, max_chars=1200 if proven else 1500),
     ]
+    if proven:
+        lines += ["", proof_block(g.proof)]
     if d.evidence:
         # evidence quotes PR code (and static-tool dataflow text): sanitize too
         quoted = "\n".join(f"> {sanitize_comment(e, max_chars=300)}" for e in d.evidence[:4])
@@ -64,6 +70,36 @@ def format_inline_comment(g: GatedFinding, teaching: TeachingConfig | None = Non
         lines += ["", f"**Suggested fix**: {sanitize_comment(d.suggested_fix, max_chars=800)}"]
     lines += ["", f"*{g.external_key} · confidence {d.confidence:.2f} · {_verdict_label(g)}*"]
     return "\n".join(lines)[:MAX_COMMENT_CHARS]
+
+
+_PROOF_FENCE_LANG = {"python": "python", "javascript": "js", "typescript": "ts"}
+MAX_PROOF_TEST_CHARS = 1600
+
+
+def proof_block(proof: dict) -> str:
+    """The test that proves a finding, and the one line that reproduces it.
+
+    The test is model-written: it is shown in a code fence only (never as
+    markdown) and a test that would break out of the fence is not shown.
+    """
+    code = str(proof.get("test_code", "")).rstrip()
+    filename = sanitize_comment(str(proof.get("test_file", "")), max_chars=80)
+    command = sanitize_comment(str(proof.get("command", "")), max_chars=160)
+    head = sanitize_comment(str(proof.get("head_sha", ""))[:7], max_chars=10)
+    lines = [
+        f"**Proof**: this test fails on the PR head (`{head}`), "
+        f"with {sanitize_comment(str(proof.get('expected_exception', '')), max_chars=60)}."
+    ]
+    if code and "```" not in code and len(code) <= MAX_PROOF_TEST_CHARS:
+        fence = _PROOF_FENCE_LANG.get(str(proof.get("language")), "")
+        lines += [f"```{fence}", code, "```"]
+    else:
+        lines.append("*(test too long to show here: see the finding on the Ido dashboard)*")
+    lines.append(
+        f"Reproduce: save it as `{filename}` at the repository root, then run `{command}`. "
+        "It passes once the bug is fixed."
+    )
+    return "\n".join(lines)
 
 
 def format_summary(
@@ -90,6 +126,7 @@ def format_summary(
         )
         counts[sev] = counts.get(sev, 0) + 1
 
+    proven = sum(1 for g in postable if g.proof.get("status") == "proven")
     lines = ["## Ido review", ""]
     if degraded_note:
         lines += [f"> ⚠️ {degraded_note}", ""]
@@ -103,7 +140,8 @@ def format_summary(
         lines.append(
             "**"
             + ", ".join(f"{n} {sev}" for sev, n in sorted(counts.items()))
-            + f"** — {len(postable)} verified finding(s) below."
+            + f"** — {len(postable)} verified finding(s) below"
+            + (f", {proven} PROVEN by a failing test." if proven else ".")
         )
     elif still_open:
         lines.append("No new findings on this commit.")
