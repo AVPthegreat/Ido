@@ -1,0 +1,393 @@
+# Ido money and data-loss guard: line rules (APPROVAL.md P0-3).
+#
+# Written for Ido, not copied from any rule registry. These rules are run by
+# ido.moneyguard (a pure-Python engine, no Semgrep needed) and only when
+# IDO_MONEYGUARD_ENABLED=true. They live in a sub-folder so the Semgrep runner
+# (rules/*.yml, not recursive) never loads them.
+#
+# Rule fields (all regexes are Python `re`, case-insensitive unless
+# `case_sensitive: true`):
+#   match          searched in the statement that STARTS on a changed line
+#                  (the line plus its continuation lines until brackets close);
+#                  the match must begin on that first line
+#   not_match      statement is skipped when this matches it
+#   paths          the file path must match (default: source code files)
+#   exclude_paths  the file path must not match (tests are always excluded)
+#   file_requires  list; every regex must appear somewhere in the file
+#   file_unless    list; the rule is off for the file when any regex appears
+#   near_requires  {pattern, before, after}: must appear in that line window
+#   near_unless    {pattern, before, after}: skipped when it appears there
+#   skip_scopes    skipped when the enclosing function name matches
+#                  (e.g. Alembic `downgrade`, knex `down`)
+#   once_per_file  report only the first hit of this rule in a file
+#   family         rules of one family on one line collapse to the most severe
+#
+# Only patterns that are reliable live here. Everything that needs judgement
+# (a missing transaction around two writes, a refund amount above the paid
+# amount, ...) is left to the focused model pass (specialist role "money").
+version: rules-v1
+
+defaults:
+  code_paths: '\.(py|js|jsx|ts|tsx|mjs|cjs|rb|php|go)$'
+  migration_paths: '(^|/)(alembic/versions|migrations?|migrate|db/migrate|prisma/migrations)/|\.sql$'
+  test_paths: '(^|/)(tests?|__tests__|spec|specs|fixtures)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$|(^|/)conftest\.py$'
+
+rules:
+  # ---------------------------------------------------------------- webhooks
+  - id: ido.money.webhook-no-signature
+    family: webhook-signature
+    title: Payment webhook accepts events without verifying the signature
+    severity: high
+    category: security
+    confidence: MEDIUM
+    cwe: ["CWE-345"]
+    once_per_file: true
+    match: '(@\w+(\.\w+)*\.(post|route|api_route)\s*\(|\b(app|router|server|api)\.(post|all)\s*\(|\b(async\s+)?def\s+|\bfunction\s+|\bconst\s+|\bexport\s+)[^\n]*webhook'
+    file_requires:
+      - 'razorpay|stripe|paypal'
+    file_unless:
+      - 'construct_?event|verify_webhook_signature|verifyWebhookSignature|validate_?webhook_?signature|verify-webhook-signature|compare_digest|timingSafeEqual|hmac\.Equal|secure_compare|verify_?signature|verifyPaymentSignature|Webhook\.verify|webhooks\.verify'
+    message: >-
+      This payment webhook handler never checks the provider signature
+      (Stripe-Signature, X-Razorpay-Signature or PayPal's verify call). Anyone
+      who finds the URL can post a fake "payment succeeded" event and get paid
+      orders, credits or seats for free.
+    fix: >-
+      Verify the raw body before trusting it: stripe.Webhook.construct_event /
+      stripe.webhooks.constructEvent, razorpay utility.verify_webhook_signature /
+      validateWebhookSignature, or PayPal verify-webhook-signature. Compare with
+      hmac.compare_digest, never ==.
+
+  - id: ido.money.webhook-no-idempotency
+    family: webhook-idempotency
+    title: Payment webhook has no idempotency (event id is never stored or checked)
+    severity: high
+    category: correctness
+    confidence: MEDIUM
+    cwe: ["CWE-837"]
+    once_per_file: true
+    match: '(@\w+(\.\w+)*\.(post|route|api_route)\s*\(|\b(app|router|server|api)\.(post|all)\s*\(|\b(async\s+)?def\s+|\bfunction\s+|\bconst\s+|\bexport\s+)[^\n]*webhook'
+    file_requires:
+      - 'razorpay|stripe|paypal'
+      - 'payment[._]captured|payment_intent\.succeeded|checkout\.session\.completed|invoice\.(paid|payment_succeeded)|charge\.succeeded|order\.paid|subscription\.charged|PAYMENT\.CAPTURE\.COMPLETED|PAYMENT\.SALE\.COMPLETED|CHECKOUT\.ORDER\.(APPROVED|COMPLETED)'
+    file_unless:
+      - 'idempot|event_?id\b|eventId|event\[\s*["'']id["'']\s*\]|event\.id\b|event\.get\(\s*["'']id["'']|webhook_?id|x-razorpay-event-id|processed_?events?|ON\s+CONFLICT|get_or_create|already[_ ]processed|dedup'
+      - '(status|state)\s*(==|===|!=|!==)\s*["''](paid|captured|completed|succeeded)["'']'
+    message: >-
+      Providers deliver webhooks at least once and retry on timeouts, so the
+      same "payment succeeded" event can arrive two or more times. This handler
+      grants the order, credits or seats every time it runs and never records
+      or checks the event id, so a retry double-credits the customer.
+    fix: >-
+      Store the provider event id (or payment id) in a table with a UNIQUE
+      constraint and skip the event when the insert conflicts, or check that
+      the order is not already paid inside the same transaction.
+
+  # ----------------------------------------------------------- double charge
+  - id: ido.money.charge-retry-no-idempotency-key
+    family: double-charge
+    title: Payment call is retried without an idempotency key (double charge)
+    severity: high
+    category: correctness
+    confidence: HIGH
+    cwe: ["CWE-837"]
+    match: '(stripe\.(PaymentIntent|Charge|Payout|Transfer|Refund)\.create|\.(paymentIntents|charges|payouts|transfers|refunds)\.create|\.(orders?|payments?|payouts?|transfers?)\.(create|capture)|(requests|httpx|axios|session|client)\.post\s*\([^\n]*(payment|charge|orders|capture|payout))\s*\('
+    file_requires:
+      - 'stripe|razorpay|paypal|payment|charge|payout'
+    near_requires:
+      pattern: '\bretr(y|ies|ying)\b|@retry|tenacity|backoff|for\s+\w+\s+in\s+range\s*\(|while\s+\w*attempt|attempts?\s*(<|\+=|\+\+)|max_?retries|maxRetries|p-retry|async-retry'
+      before: 12
+      after: 3
+    near_unless:
+      pattern: 'idempotency[_-]?key|idempotencyKey|Idempotency-Key|X-Idempotency|PayPal-Request-Id'
+      before: 10
+      after: 8
+    message: >-
+      A charge, payment, payout or transfer is created inside a retry loop
+      without an idempotency key. When the first attempt reaches the provider
+      but the response is lost (timeout, 502), the retry creates a second
+      charge: the customer pays twice.
+    fix: >-
+      Send the same idempotency key on every attempt (Stripe idempotency_key /
+      idempotencyKey, PayPal-Request-Id, or an order receipt id the provider
+      deduplicates), derived from your order id, not generated per attempt.
+
+  - id: ido.money.non-atomic-balance-update
+    family: double-charge
+    title: Balance or stock updated with read-modify-write, no row lock
+    severity: high
+    category: concurrency
+    confidence: MEDIUM
+    cwe: ["CWE-362"]
+    match: '\b(\w+)\.(balance|\w+_balance|credits?|points|stock|inventory|quantity_available|seats(_\w+)?|capacity|remaining\w*|slots(_\w+)?|booked\w*|available\w*)\s*(-=|\+=|=\s*\1\.\2\s*[-+])'
+    file_requires:
+      - '\.save\(|session\.|commit\(|objects\.|prisma\.|\.update\(|\bdb\.|repository|sqlalchemy|knex|sequelize|mongoose|ActiveRecord|cursor\.'
+    near_unless:
+      pattern: 'select_for_update|with_for_update|FOR\s+UPDATE|\bF\(|\$inc\b|\.increment\(|\.decrement\(|forUpdate|lockForUpdate|\.lock\(|LOCK\s+TABLE|with_lockmode|isolation_level\s*=\s*["'']SERIALIZABLE'
+      before: 25
+      after: 5
+    message: >-
+      The value is read, changed in application code and written back. Two
+      requests at the same time both read the old value and one update is
+      lost: a wallet is debited once for two purchases, or a course or slot is
+      sold past its capacity. A transaction alone does not stop this under the
+      default READ COMMITTED isolation.
+    fix: >-
+      Lock the row first (select_for_update() / with_for_update() / SELECT ...
+      FOR UPDATE) inside a transaction, or do the change in one SQL statement
+      (F("balance") - amount, UPDATE ... SET balance = balance - %s WHERE
+      balance >= %s, $inc) and check the affected row count.
+
+  # ----------------------------------------------------------- float money
+  - id: ido.money.float-for-money
+    family: float-money
+    title: Money stored or parsed as a binary float
+    severity: medium
+    category: correctness
+    confidence: HIGH
+    cwe: ["CWE-681"]
+    match: '\bfloat\s*\(\s*[^()\n]*\w*(amount|price|total|cost|fees?\b|balance|tax(es)?\b|discount|refund|payout|salary|fare\b|paise|cents)\w*|\bparseFloat\s*\(\s*[^()\n]*\w*(amount|price|total|cost|fees?\b|balance|tax(es)?\b|discount|refund|payout|salary|fare\b|paise|cents)|\b\w*(amount|price|total|cost|fees?\b|balance|tax(es)?\b|discount|refund|payout|salary|fare\b)\w*\s*(:\s*Mapped\[\s*float\s*\]|=\s*(models\.FloatField|(sa\.|db\.)?Column\(\s*(sa\.|db\.)?Float\b|mapped_column\(\s*(sa\.)?Float\b|FloatField\b))|^\s*\w*(amount|price|total|cost|fees?\b|balance|tax(es)?\b|discount|refund|payout|salary|fare)\w*\s+Float\b|\b\w*(amount|price|total|cost|fees?\b|balance|tax(es)?\b|discount|refund|payout|salary|fare)\w*\s+(FLOAT|REAL|DOUBLE(\s+PRECISION)?)\b|^\s*\w*(amount|price|total|cost|fees?\b|balance|tax(es)?\b|discount|refund|payout|salary|fare)\w*\s*:\s*float\s*(=|$)'
+    not_match: 'Decimal\(|percent|ratio|_pct\b|weight|score'
+    paths: '\.(py|js|jsx|ts|tsx|mjs|cjs|rb|php|go|prisma|sql)$'
+    message: >-
+      Binary floats cannot hold most decimal amounts exactly (0.1 + 0.2 is
+      0.30000000000000004). Sums, taxes and refunds drift by a paisa or a cent
+      and totals stop matching the payment provider.
+    fix: >-
+      Use Decimal / Numeric(12, 2) / DecimalField, or store integer minor units
+      (paise, cents) as an integer column.
+
+  - id: ido.money.float-cents-truncation
+    family: float-money
+    title: Converting a float amount to minor units by truncation loses money
+    severity: medium
+    category: correctness
+    confidence: HIGH
+    cwe: ["CWE-681"]
+    match: '\b(int|Math\.floor|Math\.trunc|parseInt)\s*\(\s*[^()\n]*\w*(amount|price|total|cost|fee|balance|tax|discount|refund)\w*\s*\*\s*100\s*\)'
+    message: >-
+      int(19.99 * 100) is 1998, not 1999: the float product is 1998.9999... and
+      int() / Math.floor() cut it down. Customers are charged or refunded one
+      paisa or cent less on many prices.
+    fix: >-
+      Use round(amount * 100) / Math.round(amount * 100), or better parse the
+      amount as Decimal and quantize before converting.
+
+  - id: ido.money.float-rounding
+    family: float-money
+    title: Money rounded on a float (round / toFixed) instead of Decimal
+    severity: medium
+    category: correctness
+    confidence: MEDIUM
+    cwe: ["CWE-681"]
+    match: '\bround\s*\(\s*[^\n]*\w*(amount|price|total|subtotal|cost|fee|balance|tax|discount|gst|vat)\w*[^\n]*,\s*2\s*\)|\b(parseFloat|Number)\s*\(\s*[^\n]*\w*(amount|price|total|subtotal|cost|fee|balance|tax|discount|gst|vat)\w*[^\n]*\.toFixed\s*\(\s*2\s*\)'
+    file_unless:
+      - 'Decimal|decimal\.js|big\.js|bignumber|dinero|currency\.js'
+    message: >-
+      Rounding a float to 2 places gives surprising results: round(2.675, 2)
+      is 2.67 and (1.005).toFixed(2) is "1.00", because the stored value is
+      just below the half. Tax and totals end up a paisa or cent off.
+    fix: >-
+      Compute with Decimal and quantize(Decimal("0.01"), ROUND_HALF_UP), or
+      keep integer minor units and round once with an explicit rule.
+
+  # ----------------------------------------------------------------- refunds
+  - id: ido.money.refund-no-ownership-check
+    family: refund-authz
+    title: Refund issued without checking the caller owns the payment
+    severity: high
+    category: security
+    confidence: MEDIUM
+    cwe: ["CWE-639"]
+    match: '(stripe\.Refund\.create|\.refunds\.create|\.payments?\.refund|\.refund|\bcreate_refund|\bcreateRefund|\bissue_refund|\bissueRefund)\s*\('
+    not_match: '^\s*(export\s+)?(async\s+)?(def|function)\s'
+    file_requires:
+      - '@\w+(\.\w+)*\.(post|put|delete|patch|route|api_route)\s*\(|\b(app|router)\.(post|put|delete|patch)\s*\(|req\.(body|params|query)|\brequest\.(json|form|data|POST|get_json)|APIView|@api_view|def\s+\w+\s*\(\s*request\b'
+    near_unless:
+      pattern: '(user_?id|owner(_?id)?|customer_?id|\.user|userId|ownerId)\s*(!=|==|!==|===)|(!=|==|!==|===)\s*(request\.user|current_user|req\.user|user\.id|userId)|\b(user|owner|user_?id|userId|owner_?id|customer_?id)\s*[:=]\s*(request\.user|current_user|req\.user|user\.id|session)|filter_by\([^)]*user_id\s*=|is_staff|is_superuser|is_admin|isAdmin|\brole\s*(==|===|in\b)|has_perm|require_?admin|requireAdmin|admin_required|permission_required|IsAdminUser|authorize\(|ensure_?owner|assert_?owner|check_?owner|can_refund|canRefund'
+      before: 30
+      after: 3
+    message: >-
+      The refund is created from a payment or order id that comes from the
+      request, but nothing checks that the payment belongs to the caller (or
+      that the caller is staff). Any logged-in user can refund someone else's
+      payment or refund their own after the goods are delivered.
+    fix: >-
+      Load the order filtered by the current user (or require an admin role)
+      before refunding, and cap the refund at the captured amount minus earlier
+      refunds.
+
+  # ----------------------------------------------- money endpoints, no auth
+  - id: ido.money.endpoint-no-auth
+    family: endpoint-auth
+    title: Money or admin endpoint has no authentication
+    severity: high
+    category: security
+    confidence: MEDIUM
+    cwe: ["CWE-306"]
+    match: '(@\w+(\.\w+)*\.(post|put|delete|patch|get|route|api_route)|\b(app|router|api|server)\.(post|put|delete|patch|get|all))\s*\(\s*["''`][^"''`]*(refund|payout|withdraw|transfer|admin|wallet|credit|charge|balance|payment|billing|subscription|invoice|coupon|discount)'
+    not_match: 'webhook|callback|/public|/pricing|/health'
+    file_unless:
+      - '\b(router|app)\.use\(\s*["''`/\w]*,?\s*(requireAuth|requireAdmin|authenticate|auth\w*|protect|verifyToken|ensureAuth\w*|isAuthenticated|passport)'
+      - 'APIRouter\([^)]*dependencies|@\w+\.before_request'
+    near_unless:
+      pattern: 'login_required|Depends\([^)]*(user|auth|admin|token|session|verify|require|current)|requireAuth|requireAdmin|isAuthenticated|ensureAuth|authenticate|authMiddleware|\bauth\b|\bprotect\b|verifyToken|verify_token|jwt_required|permission_classes|permission_required|@requires|current_user|staff_member_required|admin_required|IsAuthenticated|passport\.authenticate|withAuth|getServerSession|req\.user|request\.user|UseGuards|Security\(|\bguard\b'
+      before: 4
+      after: 6
+    message: >-
+      This route moves money or changes admin state, and no authentication
+      check (decorator, dependency, middleware or session lookup) is visible
+      on it or on its router. Anyone on the internet can call it.
+    fix: >-
+      Add the project's auth guard (login_required / Depends(get_current_user)
+      / requireAuth middleware) and an admin or ownership check for the
+      resource.
+
+  # -------------------------------------------------------------- migrations
+  - id: ido.money.migration-drop-column
+    family: migration-drop
+    title: Migration drops a column (data is lost)
+    severity: high
+    category: correctness
+    confidence: HIGH
+    cwe: ["CWE-404"]
+    paths: migration
+    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    match: '\b(op|batch_op)\.drop_column\s*\(|migrations\.RemoveField\s*\(|\bDROP\s+COLUMN\b|\.dropColumns?\s*\(|\bremove_column[\s(]|\.removeColumn\s*\('
+    message: >-
+      Dropping a column deletes its data for every row, and the code still
+      running during the deploy may read or write it. There is no undo once
+      the migration has run in production.
+    fix: >-
+      Ship it in two steps: stop using the column and deploy, back the data up
+      (or copy it to its new home), then drop it in a later migration. Make
+      sure downgrade() can restore it.
+
+  - id: ido.money.migration-drop-table
+    family: migration-drop
+    title: Migration drops or empties a table (data is lost)
+    severity: high
+    category: correctness
+    confidence: HIGH
+    cwe: ["CWE-404"]
+    paths: migration
+    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    match: '\bop\.drop_table\s*\(|migrations\.DeleteModel\s*\(|\bDROP\s+TABLE\b|\.dropTable(IfExists)?\s*\(|\bdrop_table[\s(]|\bTRUNCATE\s+(TABLE\s+)?["`\w]|\bDELETE\s+FROM\s+["`\w.]+\s*(;|["'']|\)|$)'
+    message: >-
+      This migration drops or empties a table. Every row is gone the moment it
+      runs, and code still deployed may query the table.
+    fix: >-
+      Rename the table to an archive name or back it up first, remove the code
+      that reads it, and drop it in a later release.
+
+  - id: ido.money.migration-rename
+    family: migration-rename
+    title: Migration renames a column or table (breaks the running code)
+    severity: medium
+    category: correctness
+    confidence: HIGH
+    cwe: ["CWE-404"]
+    paths: migration
+    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    match: '\bop\.alter_column\s*\([\s\S]*?new_column_name\s*=|\bop\.rename_table\s*\(|migrations\.Rename(Field|Model)\s*\(|\bRENAME\s+(COLUMN|TO)\b|\.renameColumn\s*\(|\brename_column[\s(]|\brename_table[\s(]|\.renameTable\s*\('
+    message: >-
+      A rename is a drop plus an add for the code that is still running: the
+      old release keeps querying the old name and fails (or writes are lost)
+      between the migration and the new deploy.
+    fix: >-
+      Expand and contract: add the new column, write to both, backfill, switch
+      reads, then remove the old column in a later release.
+
+  - id: ido.money.migration-type-narrowing
+    family: migration-type
+    title: Migration narrows a column type (values can be truncated or rejected)
+    severity: high
+    category: correctness
+    confidence: MEDIUM
+    cwe: ["CWE-197"]
+    paths: migration
+    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    match: '\bop\.alter_column\s*\([\s\S]*?\btype_\s*=\s*(sa\.)?(String\s*\(\s*\d+|VARCHAR\s*\(\s*\d+|Integer\b|SmallInteger\b|Boolean\b|Float\b|Date\b)|\bALTER\s+COLUMN\s+["`\w]+\s+(SET\s+DATA\s+)?TYPE\s+(VARCHAR\s*\(\s*\d+|CHAR\s*\(|INT(EGER)?\b|SMALLINT\b|BOOLEAN\b|REAL\b|FLOAT\b|DATE\b)|\bMODIFY\s+(COLUMN\s+)?["`\w]+\s+(VARCHAR\s*\(\s*\d+|INT\b|SMALLINT\b|TINYINT\b|FLOAT\b)'
+    message: >-
+      The column is changed to a smaller or less precise type. Existing values
+      that do not fit are cut (long strings, money with decimals cast to
+      integer or float, timestamps cast to dates) or make the migration fail
+      half-way on a big table.
+    fix: >-
+      Check the data first (SELECT max(length(col)) / values with decimals),
+      convert with an explicit USING clause, or add a new column and backfill.
+
+  - id: ido.money.migration-type-change
+    family: migration-type
+    title: Migration changes a column type (check for data loss)
+    severity: medium
+    category: correctness
+    confidence: MEDIUM
+    cwe: ["CWE-197"]
+    paths: migration
+    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    match: '\bop\.alter_column\s*\([\s\S]*?\btype_\s*=|\bALTER\s+COLUMN\s+["`\w]+\s+(SET\s+DATA\s+)?TYPE\b|\bMODIFY\s+(COLUMN\s+)?["`\w]+\s+\w+|\bchange_column[\s(]'
+    message: >-
+      A column type change rewrites every row and can fail or lose precision
+      on existing values; on a big table it also locks writes while it runs.
+    fix: >-
+      Confirm every existing value converts cleanly (explicit USING clause),
+      and for big tables add a new column, backfill in batches and switch.
+
+  - id: ido.money.migration-not-null-no-default
+    family: migration-not-null
+    title: NOT NULL column added to an existing table without a default
+    severity: high
+    category: correctness
+    confidence: HIGH
+    cwe: ["CWE-1287"]
+    paths: migration
+    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    match: '\b(op|batch_op)\.add_column\s*\([\s\S]*nullable\s*=\s*False|\bADD\s+(COLUMN\s+)?(IF\s+NOT\s+EXISTS\s+)?["`]?\w+["`]?\s+[\w()]+[^;\n]*\bNOT\s+NULL\b|\badd_column\s+:\w+,\s*:\w+,\s*:\w+[^\n]*null:\s*false'
+    not_match: 'server_default|\bDEFAULT\b|default:'
+    message: >-
+      Adding a NOT NULL column with no server default fails on any table that
+      already has rows, and on a big table the rewrite locks it for the whole
+      migration. A Python-side default= does not fill existing rows.
+    fix: >-
+      Add the column as nullable (or with server_default), backfill in
+      batches, then set NOT NULL in a later migration.
+
+  - id: ido.money.migration-set-not-null
+    family: migration-not-null
+    title: Existing column made NOT NULL without a backfill
+    severity: medium
+    category: correctness
+    confidence: MEDIUM
+    cwe: ["CWE-1287"]
+    paths: migration
+    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    match: '\bop\.alter_column\s*\([\s\S]*nullable\s*=\s*False|\bALTER\s+COLUMN\s+["`\w]+\s+SET\s+NOT\s+NULL\b'
+    not_match: 'server_default'
+    near_unless:
+      pattern: '\bUPDATE\s+\w+|op\.execute\s*\(|bulk_update|\.update\('
+      before: 15
+      after: 0
+    message: >-
+      Setting NOT NULL on an existing column fails the migration if any row
+      still holds NULL, and nothing in this migration fills those rows first.
+    fix: >-
+      Backfill the NULL rows (UPDATE ... SET col = ... WHERE col IS NULL) in
+      the migration before the NOT NULL change, or add a server_default.
+
+  - id: ido.money.prisma-accept-data-loss
+    family: migration-drop
+    title: prisma db push --accept-data-loss can drop columns and tables
+    severity: high
+    category: correctness
+    confidence: HIGH
+    cwe: ["CWE-404"]
+    paths: any
+    match: '--accept-data-loss'
+    message: >-
+      prisma db push --accept-data-loss applies destructive schema changes
+      (dropped columns and tables) without asking. In a deploy or start script
+      it can wipe production data on the next schema edit.
+    fix: >-
+      Use prisma migrate deploy with reviewed migration files in deploy
+      scripts; keep db push for local development only.

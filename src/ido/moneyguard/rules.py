@@ -1,0 +1,350 @@
+"""Line-rule engine for the money and data-loss guard (APPROVAL.md P0-3).
+
+Rules are data (`static_analysis/rules/money/moneyguard.yml`); this module
+loads and validates them once and runs them over one file at a time. It is
+pure Python on purpose: no Semgrep binary, no network, deterministic, and fast
+enough to run on every PR (one regex pass per changed line).
+
+Only lines the PR added or changed are matched (the guard reports what this
+PR introduces), but the window and file-level conditions read the whole head
+file, so a signature check elsewhere in the handler file still counts.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from ido.db.models import FindingCategory, FindingSeverity
+
+RULES_FILE = (
+    Path(__file__).resolve().parent.parent
+    / "static_analysis"
+    / "rules"
+    / "money"
+    / "moneyguard.yml"
+)
+
+_SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+# a statement may continue over this many extra lines (open brackets)
+MAX_STATEMENT_LINES = 12
+_COMMENT_PREFIXES = ("#", "//", "--", "/*", "* ", "*/")
+_SCOPE_RE = re.compile(
+    r"^\s*(?:"
+    r"(?:async\s+)?def\s+(?P<py>\w+)"
+    r"|(?:export\s+)?(?:async\s+)?function\s*\*?\s*(?P<fn>\w+)"
+    r"|exports\.(?P<exp>\w+)\s*="
+    r"|(?:const|let|var)\s+(?P<arrow>\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>"
+    r"|(?P<prop>\w+)\s*:\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>)"
+    r"|(?:public\s+|private\s+|protected\s+)?(?:static\s+)?(?:async\s+)?"
+    r"(?P<method>\w+)\s*\([^)]*\)\s*(?::\s*[\w<>\[\], ]+)?\s*\{"
+    r")"
+)
+_JS_KEYWORDS = {"if", "for", "while", "switch", "catch", "return", "with", "function"}
+
+
+class RuleError(ValueError):
+    """The rule file is malformed (caught by the unit tests, never at runtime)."""
+
+
+@dataclass(frozen=True)
+class Window:
+    pattern: re.Pattern[str]
+    before: int
+    after: int
+
+
+@dataclass(frozen=True)
+class MoneyRule:
+    id: str
+    family: str
+    title: str
+    message: str
+    fix: str
+    severity: FindingSeverity
+    category: FindingCategory
+    confidence: str
+    cwe: tuple[str, ...]
+    match: re.Pattern[str]
+    paths: re.Pattern[str] | None
+    exclude_paths: re.Pattern[str] | None
+    not_match: re.Pattern[str] | None = None
+    file_requires: tuple[re.Pattern[str], ...] = ()
+    file_unless: tuple[re.Pattern[str], ...] = ()
+    near_requires: Window | None = None
+    near_unless: Window | None = None
+    skip_scopes: re.Pattern[str] | None = None
+    once_per_file: bool = False
+
+    def applies_to(self, path: str) -> bool:
+        if self.exclude_paths is not None and self.exclude_paths.search(path):
+            return False
+        return self.paths is None or bool(self.paths.search(path))
+
+
+@dataclass(frozen=True)
+class RuleSet:
+    version: str
+    rules: tuple[MoneyRule, ...]
+    migration_paths: re.Pattern[str]
+
+    def by_id(self, rule_id: str) -> MoneyRule:
+        for r in self.rules:
+            if r.id == rule_id:
+                return r
+        raise KeyError(rule_id)
+
+
+@dataclass
+class Hit:
+    rule: MoneyRule
+    line: int  # 1-based, new side
+    end_line: int
+    snippet: str  # the stripped first line (never secrets: money rules only)
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+def _compile(raw: str, *, flags: int, where: str) -> re.Pattern[str]:
+    try:
+        return re.compile(raw, flags)
+    except re.error as exc:
+        raise RuleError(f"{where}: bad regex: {exc}") from exc
+
+
+def _window(raw: Any, *, flags: int, where: str) -> Window | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or "pattern" not in raw:
+        raise RuleError(f"{where}: needs a mapping with 'pattern'")
+    return Window(
+        pattern=_compile(str(raw["pattern"]), flags=flags, where=where),
+        before=int(raw.get("before", 0)),
+        after=int(raw.get("after", 0)),
+    )
+
+
+def _patterns(raw: Any, *, flags: int, where: str) -> tuple[re.Pattern[str], ...]:
+    if raw is None:
+        return ()
+    items = raw if isinstance(raw, list) else [raw]
+    return tuple(_compile(str(p), flags=flags, where=where) for p in items)
+
+
+def parse_rules(data: dict[str, Any]) -> RuleSet:
+    """Validate and compile a rule document (the YAML, already parsed)."""
+    if not isinstance(data, dict) or not isinstance(data.get("rules"), list):
+        raise RuleError("rule file needs a top-level 'rules' list")
+    defaults = data.get("defaults") or {}
+    code = _compile(str(defaults.get("code_paths", r".")), flags=re.I, where="defaults")
+    migration = _compile(
+        str(defaults.get("migration_paths", r"migrations?/")), flags=re.I, where="defaults"
+    )
+    tests = _compile(str(defaults.get("test_paths", r"(^|/)tests?/")), flags=re.I, where="defaults")
+    seen: set[str] = set()
+    rules: list[MoneyRule] = []
+    for item in data["rules"]:
+        rid = str(item.get("id", ""))
+        if not rid.startswith("ido.money.") or rid in seen:
+            raise RuleError(f"rule id {rid!r} must be unique and start with 'ido.money.'")
+        seen.add(rid)
+        for key in ("title", "message", "fix", "match", "severity", "category"):
+            if not item.get(key):
+                raise RuleError(f"{rid}: missing {key}")
+        flags = re.M if item.get("case_sensitive") else re.I | re.M
+        sev = str(item["severity"])
+        if sev not in _SEV_RANK:
+            raise RuleError(f"{rid}: unknown severity {sev}")
+        paths_raw = item.get("paths")
+        paths: re.Pattern[str] | None
+        if paths_raw in (None, "code"):
+            paths = code
+        elif paths_raw == "migration":
+            paths = migration
+        elif paths_raw == "any":
+            paths = None
+        else:
+            paths = _compile(str(paths_raw), flags=re.I, where=rid)
+        exclude = tests
+        if item.get("exclude_paths"):
+            exclude = _compile(
+                f"(?:{tests.pattern})|(?:{item['exclude_paths']})", flags=re.I, where=rid
+            )
+        rules.append(
+            MoneyRule(
+                id=rid,
+                family=str(item.get("family") or rid),
+                title=str(item["title"]).strip(),
+                message=" ".join(str(item["message"]).split()),
+                fix=" ".join(str(item["fix"]).split()),
+                severity=FindingSeverity(sev),
+                category=FindingCategory(str(item["category"])),
+                confidence=str(item.get("confidence", "MEDIUM")).upper(),
+                cwe=tuple(str(c) for c in item.get("cwe", [])),
+                match=_compile(str(item["match"]), flags=flags, where=rid),
+                paths=paths,
+                exclude_paths=exclude,
+                not_match=(
+                    _compile(str(item["not_match"]), flags=flags, where=rid)
+                    if item.get("not_match")
+                    else None
+                ),
+                file_requires=_patterns(item.get("file_requires"), flags=flags, where=rid),
+                file_unless=_patterns(item.get("file_unless"), flags=flags, where=rid),
+                near_requires=_window(item.get("near_requires"), flags=flags, where=rid),
+                near_unless=_window(item.get("near_unless"), flags=flags, where=rid),
+                skip_scopes=(
+                    _compile(str(item["skip_scopes"]), flags=re.I, where=rid)
+                    if item.get("skip_scopes")
+                    else None
+                ),
+                once_per_file=bool(item.get("once_per_file", False)),
+            )
+        )
+    return RuleSet(
+        version=str(data.get("version", "moneyguard-rules")),
+        rules=tuple(rules),
+        migration_paths=migration,
+    )
+
+
+@lru_cache(maxsize=4)
+def load_rules(path: str | None = None) -> RuleSet:
+    source = Path(path) if path else RULES_FILE
+    return parse_rules(yaml.safe_load(source.read_text(encoding="utf-8")))
+
+
+# -- per-file helpers ---------------------------------------------------------
+
+
+def is_comment(line: str) -> bool:
+    return line.lstrip().startswith(_COMMENT_PREFIXES)
+
+
+def _depth_change(line: str) -> int:
+    """Bracket balance of one line, ignoring brackets inside simple strings."""
+    depth = 0
+    quote = ""
+    prev = ""
+    for ch in line:
+        if quote:
+            if ch == quote and prev != "\\":
+                quote = ""
+        elif ch in "\"'`":
+            quote = ch
+        elif ch == "#" and not line.lstrip().startswith(("#!", "#[")):
+            # a Python/Ruby trailing comment; harmless for JS (# is rare there)
+            break
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        prev = ch
+    return depth
+
+
+def statement(lines: list[str], idx: int) -> tuple[str, int]:
+    """The statement starting at lines[idx] and its last index (0-based)."""
+    depth = _depth_change(lines[idx])
+    end = idx
+    while depth > 0 and end + 1 < len(lines) and end - idx < MAX_STATEMENT_LINES:
+        end += 1
+        depth += _depth_change(lines[end])
+    return "\n".join(lines[idx : end + 1]), end
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def enclosing_scope(lines: list[str], idx: int) -> str:
+    """Name of the function the line sits in ('' at module level)."""
+    cur = _indent(lines[idx])
+    for j in range(idx - 1, -1, -1):
+        text = lines[j]
+        if not text.strip() or _indent(text) >= cur:
+            continue
+        m = _SCOPE_RE.match(text)
+        if m:
+            name = next((v for v in m.groupdict().values() if v), "")
+            if name and name not in _JS_KEYWORDS:
+                return name
+        if _indent(text) == 0:
+            return ""
+    return ""
+
+
+def _window_text(lines: list[str], idx: int, end: int, w: Window) -> str:
+    lo = max(0, idx - w.before)
+    hi = min(len(lines), end + w.after + 1)
+    return "\n".join(ln for ln in lines[lo:hi] if not is_comment(ln))
+
+
+def scan_text(
+    path: str,
+    text: str,
+    changed: set[int] | None,
+    ruleset: RuleSet,
+) -> list[Hit]:
+    """All rule hits on the changed lines of one file (`changed=None`: every line)."""
+    rules = [r for r in ruleset.rules if r.applies_to(path)]
+    if not rules:
+        return []
+    lines = text.splitlines()
+    code_only = "\n".join(ln for ln in lines if not is_comment(ln))
+    active = [
+        r
+        for r in rules
+        if all(p.search(code_only) for p in r.file_requires)
+        and not any(p.search(code_only) for p in r.file_unless)
+    ]
+    hits: list[Hit] = []
+    reported: set[str] = set()
+    for idx, line in enumerate(lines):
+        n = idx + 1
+        if changed is not None and n not in changed:
+            continue
+        if not line.strip() or is_comment(line):
+            continue
+        stmt: tuple[str, int] | None = None
+        for rule in active:
+            if rule.once_per_file and rule.id in reported:
+                continue
+            if stmt is None:
+                stmt = statement(lines, idx)
+            body, end = stmt
+            m = rule.match.search(body)
+            if m is None or m.start() >= len(line):
+                continue
+            if rule.not_match is not None and rule.not_match.search(body):
+                continue
+            if rule.near_requires is not None and not rule.near_requires.pattern.search(
+                _window_text(lines, idx, end, rule.near_requires)
+            ):
+                continue
+            if rule.near_unless is not None and rule.near_unless.pattern.search(
+                _window_text(lines, idx, end, rule.near_unless)
+            ):
+                continue
+            if rule.skip_scopes is not None and rule.skip_scopes.search(
+                enclosing_scope(lines, idx)
+            ):
+                continue
+            hits.append(Hit(rule=rule, line=n, end_line=n, snippet=line.strip()[:200]))
+            reported.add(rule.id)
+    return _collapse_families(hits)
+
+
+def _collapse_families(hits: list[Hit]) -> list[Hit]:
+    """One hit per (family, line): the most severe rule wins."""
+    best: dict[tuple[str, int], Hit] = {}
+    for h in hits:
+        key = (h.rule.family, h.line)
+        cur = best.get(key)
+        if cur is None or _SEV_RANK[h.rule.severity.value] < _SEV_RANK[cur.rule.severity.value]:
+            best[key] = h
+    return sorted(best.values(), key=lambda h: (h.line, h.rule.id))
