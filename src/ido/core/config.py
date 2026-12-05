@@ -226,6 +226,14 @@ class Settings(BaseSettings):
     codeql_threads: int = 2
     codeql_ram_mb: int = 4096
     static_max_file_bytes: int = 512_000
+    # Money and data-loss guard (APPROVAL.md P0-3, ido.moneyguard): line rules
+    # for payment webhooks, double charges, float money, refunds, money
+    # endpoints without auth and destructive migrations, a per-PR "money/data
+    # risk" line on the summary, and a focused model pass (the "money"
+    # specialist in multi, a reviewer checklist in single) on PRs that touch
+    # money or schema code. Off by default.
+    moneyguard_enabled: bool = False  # env: IDO_MONEYGUARD_ENABLED
+    moneyguard_model_pass: bool = True  # env: IDO_MONEYGUARD_MODEL_PASS (needs the guard on)
 
     # Ops
     admin_token: str = ""

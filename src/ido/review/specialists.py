@@ -16,6 +16,7 @@ from ido.llm.budget import BudgetExceeded
 from ido.llm.client import LLMClient, LLMError
 from ido.llm.prompts import load_prompt
 from ido.llm.schema import ReviewerOutput
+from ido.moneyguard.model import MONEY_FOCUS
 from ido.review.agents import AgentResult
 from ido.review.context import ReviewContext
 
@@ -52,10 +53,22 @@ ROLES: dict[str, str] = {
         "security-relevant code, dead code that looks live. Pure formatting "
         "belongs to linters — never report it."
     ),
+    # money and data-loss guard (ido.moneyguard): only added to a review when
+    # IDO_MONEYGUARD_ENABLED is on and the PR touches money or schema code;
+    # never chosen by triage (not in SPECIALIST_ROLES)
+    "money": MONEY_FOCUS,
 }
 
 # canonical order for G0 dedupe determinism (higher priority first)
-ROLE_PRIORITY = ["security", "correctness", "concurrency", "performance", "tests", "style"]
+ROLE_PRIORITY = [
+    "security",
+    "money",
+    "correctness",
+    "concurrency",
+    "performance",
+    "tests",
+    "style",
+]
 
 
 def _render_system(role: str) -> tuple[str, str]:

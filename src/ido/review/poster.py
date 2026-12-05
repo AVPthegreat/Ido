@@ -82,6 +82,7 @@ def format_summary(
     still_open: list[tuple[str, str, int, str]] | None = None,
     scope_note: str = "",
     coverage_note: str = "",
+    money_line: str = "",
 ) -> str:
     counts: dict[str, int] = {}
     for g in postable:
@@ -109,6 +110,9 @@ def format_summary(
         lines.append("No new findings on this commit.")
     else:
         lines.append("No verified findings. 🎉")
+    if money_line:
+        # trusted text from ido.moneyguard (rule titles, PR paths in backticks)
+        lines += ["", money_line]
     if still_open:
         lines.append(
             f"\n**Still open from earlier commits ({len(still_open)})**, not repeated here; "

@@ -634,6 +634,7 @@ def _run_single(
             model_id=agent.usage.model,
             degraded_note=degraded_note,
             static_line=static_report.summary_line(),
+            money_line=static_report.money_line(),
             still_open=merge_still_open(still_open_lines(repeats), plan.carried),
             scope_note=plan.note,
         )

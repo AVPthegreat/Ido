@@ -390,6 +390,12 @@ def run_multi_pipeline(
             roles = selected_specialists(triage, ctx)
             # a category turned off in .ido.yml: its specialist is not run (no cost)
             roles = [r for r in roles if cfg.category_allowed(r)]
+            # money and data-loss guard: the focused "money" specialist runs on
+            # PRs that touch money or schema code (ido.moneyguard.model)
+            if ctx.money_focus and roles:
+                from ido.moneyguard.model import ROLE as MONEY_ROLE
+
+                roles.append(MONEY_ROLE)
         except (BudgetExceeded, LLMError) as exc:
             triage = TriageResult(
                 output=TriageOutput(pr_type="code"),
@@ -535,6 +541,7 @@ def run_multi_pipeline(
     # -- STATIC/LLM FUSION: static findings are authoritative (they skip G2 and
     # the judge); LLM findings on the same line + class fold into them
     role_of = {id(d): role for role, a in specialist_results.items() for d in a.output.findings}
+    money_keys = {g.external_key for g in gate.gated if role_of.get(id(g.draft)) == "money"}
     fusion = fuse(
         gate,
         static_report,
@@ -974,6 +981,7 @@ def run_multi_pipeline(
             model_id=(judge_result.usage.model if judge_result else "multi"),
             degraded_note=degraded_note,
             static_line=static_report.summary_line(),
+            money_line=static_report.money_line(*_money_counts(now_posted, money_keys)),
             still_open=merge_still_open(still_open_lines(repeats), plan.carried),
             scope_note=plan.note,
         )
@@ -1129,6 +1137,17 @@ def run_multi_pipeline(
     result.posted_inline = len(posted_inline)
     result.summary = summary
     return result
+
+
+def _money_counts(posted: list[GatedFinding], money_keys: set[str]) -> tuple[int, int]:
+    """(high, other) posted findings that came from the money specialist."""
+    mine = [g for g in posted if g.external_key in money_keys]
+    high = sum(
+        1
+        for g in mine
+        if str(getattr(g.draft.severity, "value", g.draft.severity)) in ("critical", "high")
+    )
+    return high, len(mine) - high
 
 
 def _models_meta(triage, specialist_results, verifier_result, judge_result) -> dict:

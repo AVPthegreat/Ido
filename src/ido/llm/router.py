@@ -32,6 +32,7 @@ ROLES = ("reviewer", "triage", "security", "logic", "quality", "verifier", "judg
 
 SPECIALIST_AGENT = {
     "security": "security",
+    "money": "security",  # ido.moneyguard focused pass: the deeper security model
     "correctness": "logic",
     "concurrency": "logic",
     "performance": "quality",

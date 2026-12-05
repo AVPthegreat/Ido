@@ -12,8 +12,12 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from ido.db.models import FindingCategory, FindingSeverity
+
+if TYPE_CHECKING:
+    from ido.moneyguard.guard import MoneyRisk
 
 _SEVERITY_RANK = {
     FindingSeverity.critical: 0,
@@ -24,7 +28,7 @@ _SEVERITY_RANK = {
 
 _CWE_RE = re.compile(r"cwe[-_ ]?0*(\d+)", re.IGNORECASE)
 
-TOOL_LABELS = {"semgrep": "Semgrep", "codeql": "CodeQL"}
+TOOL_LABELS = {"semgrep": "Semgrep", "codeql": "CodeQL", "moneyguard": "Ido money guard"}
 
 
 def normalise_cwe(raw: str) -> str | None:
@@ -39,7 +43,7 @@ def severity_rank(sev: FindingSeverity) -> int:
 
 @dataclass
 class StaticFinding:
-    tool: str  # semgrep | codeql
+    tool: str  # semgrep | codeql | moneyguard
     tool_version: str
     rule_id: str
     title: str
@@ -128,6 +132,21 @@ class StaticReport:
     # findings inside files the PR touched (both reportable and not)
     findings: list[StaticFinding] = field(default_factory=list)
     files_scanned: int = 0
+    # money and data-loss guard (ido.moneyguard): None when the guard is off
+    money_risk: MoneyRisk | None = None
+
+    def money_line(self, model_high: int = 0, model_other: int = 0) -> str:
+        """The bold "Money/data risk" summary line ('' when the guard is off).
+
+        `model_high` / `model_other`: posted findings of the money specialist,
+        which can raise the level the line rules gave.
+        """
+        if self.money_risk is None:
+            return ""
+        risk = self.money_risk
+        if model_high or model_other:
+            risk = risk.escalate_with_model(model_high, model_other)
+        return risk.line()
 
     @property
     def reportable(self) -> list[StaticFinding]:
@@ -178,4 +197,5 @@ class StaticReport:
             "reportable": len(self.reportable),
             "touched_only": len(self.touched_only),
             "rules": sorted({f.rule_id for f in self.reportable}),
+            **({"money_risk": self.money_risk.to_dict()} if self.money_risk else {}),
         }
