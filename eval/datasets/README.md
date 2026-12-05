@@ -4,6 +4,13 @@
 45 hand-built PR cases with 37 planted, labelled bugs (security / logic / quality) and 9 clean PRs,
 split into `tuning` and `heldout`. Used by `ido eval run`. See `bench_v1/README.md`.
 
+## moneyguard/ and moneyguard_holdout/ (money and data-loss guard)
+50 + 10 small labelled one-file cases (payment webhooks, double charges, float money, refunds,
+money endpoints without auth, destructive migrations), written for Ido, no copied code.
+`uv run python -m ido.moneyguard.eval [--dataset ...]` reports recall and false-alarm rate.
+The main set was labelled with the rules in view (regression set); the holdout was written after
+the rules were frozen. See `docs/moneyguard.md`.
+
 ## tiny/ (smoke set)
 The original 14 toy cases (Phase 3). Kept only as a fast smoke test for the old harness
 (`ido eval tiny`); not a benchmark.

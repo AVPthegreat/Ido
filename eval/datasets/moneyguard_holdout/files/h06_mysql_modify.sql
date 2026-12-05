@@ -1,0 +1,1 @@
+ALTER TABLE invoices MODIFY COLUMN total DECIMAL(8, 0);

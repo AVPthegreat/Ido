@@ -1,0 +1,32 @@
+# Held-out money/data guard cases, written AFTER the rules were frozen and
+# never used to tune them. Original code (no copied repos). Same format as
+# eval/datasets/moneyguard/cases.yml. Lines are the defect lines as a human
+# reviewer would point at them.
+version: 1
+cases:
+  - {id: h01, label: positive, path: orders/views.py, file: files/h01_django_stripe_webhook.py, risk: high,
+     expect: [{rule: ido.money.webhook-no-signature, line: 10}, {rule: ido.money.webhook-no-idempotency, line: 10}],
+     note: "Django function view webhook, no decorator route"}
+  - {id: h02, label: positive, path: src/orders/refund.controller.ts, file: files/h02_nest_refund.ts, risk: high,
+     expect: [{rule: ido.money.refund-no-ownership-check, line: 14}],
+     note: "NestJS refund, JWT guard but no ownership check"}
+  - {id: h03, label: positive, path: wallet/debit.go, file: files/h03_go_balance.go, risk: high,
+     expect: [{rule: ido.money.non-atomic-balance-update, line: 11}],
+     note: "Go read-modify-write of balance"}
+  - {id: h04, label: positive, path: src/migrations/1733000000000-DropCouponTable.ts, file: files/h04_typeorm_drop.ts, risk: high,
+     expect: [{rule: ido.money.migration-drop-table, line: 5}],
+     note: "TypeORM raw DROP TABLE in up(); down() must be ignored"}
+  - {id: h05, label: positive, path: app/schemas/checkout.py, file: files/h05_pydantic_float.py, risk: low,
+     expect: [{rule: ido.money.float-for-money, line: 7}],
+     note: "Pydantic unit_price: float"}
+  - {id: h06, label: positive, path: db/migrations/0050_invoice_total.sql, file: files/h06_mysql_modify.sql, risk: high,
+     expect: [{rule: ido.money.migration-type-narrowing, line: 1}],
+     note: "MySQL MODIFY to DECIMAL(8,0) drops the paise"}
+  - {id: h07, label: negative, path: shop/paypal.py, file: files/h07_good_paypal.py, risk: low,
+     note: "PayPal verify-webhook-signature call + event dedupe"}
+  - {id: h08, label: negative, path: shop/inventory.py, file: files/h08_good_inventory.py, risk: none,
+     note: "with_for_update before stock decrement"}
+  - {id: h09, label: negative, path: src/routes/admin.js, file: files/h09_good_express_admin.js, risk: none,
+     note: "admin route with authenticate + requireRole"}
+  - {id: h10, label: negative, path: alembic/versions/5d6e_index.py, file: files/h10_good_alembic_index.py, risk: low,
+     note: "index only; drop_index in downgrade"}

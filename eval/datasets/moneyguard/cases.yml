@@ -1,0 +1,411 @@
+# Ido money/data guard eval set (APPROVAL.md P0-3).
+# Every file under files/ was written for Ido from the patterns in the brief;
+# no code is copied from a real repository. Each case is shown to the guard as
+# a one-file PR (whole file added, or only the `changed` line ranges).
+#   label: positive -> every `expect` (rule id + new-side line) must be found
+#   label: negative -> clean code, any finding is a false alarm
+#   risk:  the expected per-PR money/data risk level (none | low | high)
+# Run: uv run python -m ido.moneyguard.eval
+version: 1
+cases:
+- id: p01_rzp_webhook_no_sig
+  label: positive
+  path: app/payments/razorpay_webhook.py
+  file: files/p01_rzp_webhook_no_sig.py
+  risk: high
+  expect:
+  - rule: ido.money.webhook-no-signature
+    line: 11
+  note: 'FastAPI Razorpay webhook: dedupes the event id but never verifies X-Razorpay-Signature'
+- id: p02_rzp_webhook_no_idem
+  label: positive
+  path: shop/webhooks.py
+  file: files/p02_rzp_webhook_no_idem.py
+  risk: high
+  expect:
+  - rule: ido.money.webhook-no-idempotency
+    line: 12
+  note: 'Flask Razorpay webhook: signature verified, but a redelivered payment.captured enrols twice'
+- id: p03_stripe_webhook_express_no_sig
+  label: positive
+  path: src/routes/stripe.js
+  file: files/p03_stripe_webhook_express_no_sig.js
+  risk: high
+  expect:
+  - rule: ido.money.webhook-no-signature
+    line: 6
+  note: Express Stripe webhook parses JSON and trusts it (no constructEvent)
+- id: p04_stripe_webhook_flask_both
+  label: positive
+  path: billing/stripe_hooks.py
+  file: files/p04_stripe_webhook_flask_both.py
+  risk: high
+  expect:
+  - rule: ido.money.webhook-no-idempotency
+    line: 8
+  - rule: ido.money.webhook-no-signature
+    line: 8
+  note: 'Flask Stripe webhook: no signature and no event-id dedupe'
+- id: p05_paypal_webhook_no_sig
+  label: positive
+  path: src/routes/paypal.ts
+  file: files/p05_paypal_webhook_no_sig.ts
+  risk: high
+  expect:
+  - rule: ido.money.webhook-no-signature
+    line: 8
+  note: Express/TS PayPal webhook, deduped, never calls verify-webhook-signature
+- id: p06_stripe_retry_no_key
+  label: positive
+  path: app/billing/charge.py
+  file: files/p06_stripe_retry_no_key.py
+  risk: high
+  expect:
+  - rule: ido.money.charge-retry-no-idempotency-key
+    line: 12
+  note: Stripe PaymentIntent created in a retry loop without idempotency_key
+- id: p07_razorpay_order_retry
+  label: positive
+  path: src/payments/orders.js
+  file: files/p07_razorpay_order_retry.js
+  risk: high
+  expect:
+  - rule: ido.money.charge-retry-no-idempotency-key
+    line: 9
+  note: Razorpay orders.create retried in a while loop, no receipt/idempotency
+- id: p08_wallet_debit_django
+  label: positive
+  path: wallets/services.py
+  file: files/p08_wallet_debit_django.py
+  risk: high
+  expect:
+  - rule: ido.money.non-atomic-balance-update
+    line: 17
+  note: Django wallet debit inside atomic() but without select_for_update
+- id: p09_seats_booking
+  label: positive
+  path: mentor/booking.py
+  file: files/p09_seats_booking.py
+  risk: high
+  expect:
+  - rule: ido.money.non-atomic-balance-update
+    line: 14
+  note: Mentor slot seats_left decremented by read-modify-write (over-capacity booking)
+- id: p10_credits_prisma
+  label: positive
+  path: src/credits.ts
+  file: files/p10_credits_prisma.ts
+  risk: high
+  expect:
+  - rule: ido.money.non-atomic-balance-update
+    line: 8
+  note: Prisma credits read, subtracted in JS, written back
+- id: p11_float_model_sqlalchemy
+  label: positive
+  path: app/models/invoice.py
+  file: files/p11_float_model_sqlalchemy.py
+  risk: low
+  expect:
+  - rule: ido.money.float-for-money
+    line: 12
+  note: SQLAlchemy invoice amount stored as Float
+- id: p12_float_parse_js
+  label: positive
+  path: src/routes/cart.js
+  file: files/p12_float_parse_js.js
+  risk: low
+  expect:
+  - rule: ido.money.float-for-money
+    line: 8
+  note: Express cart parses unitPrice with parseFloat
+- id: p13_prisma_schema_float
+  label: positive
+  path: prisma/schema.prisma
+  file: files/p13_prisma_schema_float.prisma
+  risk: low
+  expect:
+  - rule: ido.money.float-for-money
+    line: 13
+  note: Prisma schema price Float
+- id: p14_cents_truncation
+  label: positive
+  path: shop/razorpay_orders.py
+  file: files/p14_cents_truncation.py
+  risk: low
+  expect:
+  - rule: ido.money.float-cents-truncation
+    line: 7
+  note: int(order.total * 100) truncates paise
+- id: p15_tax_round
+  label: positive
+  path: shop/invoices.py
+  file: files/p15_tax_round.py
+  risk: low
+  expect:
+  - rule: ido.money.float-rounding
+    line: 6
+  note: GST rounded with round(float, 2)
+- id: p16_refund_no_owner
+  label: positive
+  path: shop/refunds.py
+  file: files/p16_refund_no_owner.py
+  risk: high
+  expect:
+  - rule: ido.money.refund-no-ownership-check
+    line: 14
+  note: Flask refund by order id, login only, no ownership check
+- id: p17_refund_express
+  label: positive
+  path: src/routes/refunds.js
+  file: files/p17_refund_express.js
+  risk: high
+  expect:
+  - rule: ido.money.refund-no-ownership-check
+    line: 11
+  note: Express Razorpay refund by payment id, auth but no ownership check
+- id: p18_admin_no_auth
+  label: positive
+  path: app/api/admin.py
+  file: files/p18_admin_no_auth.py
+  risk: high
+  expect:
+  - rule: ido.money.endpoint-no-auth
+    line: 15
+  note: FastAPI admin credit grant without any auth dependency
+- id: p19_payout_express_no_auth
+  label: positive
+  path: src/app.js
+  file: files/p19_payout_express_no_auth.js
+  risk: high
+  expect:
+  - rule: ido.money.endpoint-no-auth
+    line: 7
+  note: Express payout endpoint with no auth middleware
+- id: p20_alembic_drop_column
+  label: positive
+  path: alembic/versions/7c1d2e3f4a5b_drop_legacy_balance.py
+  file: files/p20_alembic_drop_column.py
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-column
+    line: 15
+  note: Alembic upgrade drops a money column
+- id: p21_django_remove_field
+  label: positive
+  path: billing/migrations/0015_remove_invoice_gst_number.py
+  file: files/p21_django_remove_field.py
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-column
+    line: 10
+  - rule: ido.money.migration-drop-table
+    line: 14
+  note: Django RemoveField + DeleteModel
+- id: p22_prisma_migration_drop
+  label: positive
+  path: prisma/migrations/20261201_cleanup/migration.sql
+  file: files/p22_prisma_migration_drop.sql
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-column
+    line: 2
+  - rule: ido.money.migration-drop-table
+    line: 5
+  note: Prisma migration.sql drops a column and a table
+- id: p23_alembic_rename
+  label: positive
+  path: alembic/versions/9a8b7c6d5e4f_rename_name.py
+  file: files/p23_alembic_rename.py
+  risk: low
+  expect:
+  - rule: ido.money.migration-rename
+    line: 14
+  note: Alembic renames a column in upgrade (downgrade rename ignored)
+- id: p24_alembic_type_narrow
+  label: positive
+  path: alembic/versions/1f2e3d4c5b6a_amount_integer.py
+  file: files/p24_alembic_type_narrow.py
+  risk: high
+  expect:
+  - rule: ido.money.migration-type-narrowing
+    line: 15
+  note: Alembic narrows Numeric(12,2) amount to Integer
+- id: p25_raw_sql_not_null
+  label: positive
+  path: db/migrations/0042_orders_currency.sql
+  file: files/p25_raw_sql_not_null.sql
+  risk: high
+  expect:
+  - rule: ido.money.migration-not-null-no-default
+    line: 2
+  note: Raw SQL adds NOT NULL column without DEFAULT to orders
+- id: p26_alembic_not_null
+  label: positive
+  path: alembic/versions/2a3b4c5d6e7f_payments_tenant.py
+  file: files/p26_alembic_not_null.py
+  risk: high
+  expect:
+  - rule: ido.money.migration-not-null-no-default
+    line: 15
+  note: Alembic add_column nullable=False without server_default (multi-line)
+- id: p27_knex_rename
+  label: positive
+  path: migrations/20261130_rename_amount.js
+  file: files/p27_knex_rename.js
+  risk: low
+  expect:
+  - rule: ido.money.migration-rename
+    line: 3
+  note: knex renameColumn in up (down ignored)
+- id: p28_package_accept_data_loss
+  label: positive
+  path: package.json
+  file: files/p28_package_accept_data_loss.json
+  risk: high
+  expect:
+  - rule: ido.money.prisma-accept-data-loss
+    line: 6
+  note: package.json start script runs prisma db push --accept-data-loss
+- id: p29_sql_delete_all
+  label: positive
+  path: db/migrations/0043_audit_format.sql
+  file: files/p29_sql_delete_all.sql
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 2
+  note: Migration deletes every audit row
+- id: p30_rails_remove_column
+  label: positive
+  path: db/migrate/20261201000000_remove_legacy_balance_from_users.rb
+  file: files/p30_rails_remove_column.rb
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-column
+    line: 3
+  note: Rails remove_column in change
+- id: p31_modified_points
+  label: positive
+  path: loyalty/redeem.py
+  file: files/p31_modified_points.py
+  changed:
+  - 11-19
+  risk: high
+  expect:
+  - rule: ido.money.non-atomic-balance-update
+    line: 15
+  note: 'Modified file: the PR adds a points read-modify-write; old lines untouched'
+- id: n01_rzp_webhook_good
+  label: negative
+  path: app/payments/razorpay_webhook.py
+  file: files/n01_rzp_webhook_good.py
+  risk: low
+  note: Razorpay webhook with hmac.compare_digest and event-id dedupe
+- id: n02_stripe_webhook_good
+  label: negative
+  path: src/routes/stripe.js
+  file: files/n02_stripe_webhook_good.js
+  risk: low
+  note: Stripe webhook with constructEvent and ON CONFLICT dedupe
+- id: n03_stripe_charge_idem
+  label: negative
+  path: app/billing/charge.py
+  file: files/n03_stripe_charge_idem.py
+  risk: low
+  note: Stripe retry with a stable idempotency_key
+- id: n04_wallet_select_for_update
+  label: negative
+  path: wallets/services.py
+  file: files/n04_wallet_select_for_update.py
+  risk: low
+  note: Django wallet debit with select_for_update
+- id: n06_decimal_money
+  label: negative
+  path: app/models/invoice.py
+  file: files/n06_decimal_money.py
+  risk: low
+  note: Decimal money, Numeric column, quantize
+- id: n08_refund_owner_check
+  label: negative
+  path: shop/refunds.py
+  file: files/n08_refund_owner_check.py
+  risk: low
+  note: Refund with order filtered by current_user
+- id: n09_admin_with_auth
+  label: negative
+  path: app/api/admin.py
+  file: files/n09_admin_with_auth.py
+  risk: low
+  note: FastAPI admin route with Depends(require_admin)
+- id: n10_express_router_use_auth
+  label: negative
+  path: src/routes/wallet.js
+  file: files/n10_express_router_use_auth.js
+  risk: low
+  note: Express router.use(requireAuth) covers the wallet route
+- id: n11_alembic_downgrade_drop
+  label: negative
+  path: alembic/versions/3b4c5d6e7f80_referral_code.py
+  file: files/n11_alembic_downgrade_drop.py
+  risk: low
+  note: drop_table/drop_column only inside downgrade()
+- id: n12_alembic_add_with_default
+  label: negative
+  path: alembic/versions/4c5d6e7f8091_orders_currency.py
+  file: files/n12_alembic_add_with_default.py
+  risk: low
+  note: NOT NULL column with server_default, plus a nullable column
+- id: n14_non_money_counter
+  label: negative
+  path: app/cache/counter.py
+  file: files/n14_non_money_counter.py
+  risk: none
+  note: In-memory counters, not money
+- id: n15_float_non_money
+  label: negative
+  path: app/models/store.py
+  file: files/n15_float_non_money.py
+  risk: none
+  note: Float for coordinates and ratings, not money
+- id: n16_test_migration_helper
+  label: negative
+  path: tests/test_migrations.py
+  file: files/n16_test_migration_helper.py
+  risk: low
+  note: drop_column inside a test file (tests are excluded)
+- id: n17_sql_create_table
+  label: negative
+  path: db/migrations/0001_payments.sql
+  file: files/n17_sql_create_table.sql
+  risk: low
+  note: CREATE TABLE with NOT NULL columns (new table, safe)
+- id: n18_github_webhook
+  label: negative
+  path: app/github_hooks.py
+  file: files/n18_github_webhook.py
+  risk: none
+  note: GitHub (not payment) webhook with HMAC check
+- id: n19_price_display
+  label: negative
+  path: src/cart/render.ts
+  file: files/n19_price_display.ts
+  risk: low
+  note: toFixed(2) only for display of integer paise
+- id: n20_knex_create_table
+  label: negative
+  path: migrations/20261129_refunds.js
+  file: files/n20_knex_create_table.js
+  risk: low
+  note: knex createTable with notNullable, dropTable only in down
+- id: n21_atomic_update_sql
+  label: negative
+  path: mentor/reserve.py
+  file: files/n21_atomic_update_sql.py
+  risk: none
+  note: Seat reservation done with one atomic UPDATE ... WHERE seats_left > 0
+- id: n22_refund_admin_express
+  label: negative
+  path: src/routes/admin_refunds.js
+  file: files/n22_refund_admin_express.js
+  risk: low
+  note: Refund route behind requireAdmin
