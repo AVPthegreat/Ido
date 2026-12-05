@@ -76,7 +76,7 @@ def changed_lines(patch: str) -> int:
     )
 
 
-def test_path_problem(path: str, cfg: ProdfixRepoConfig) -> str | None:
+def check_test_path(path: str, cfg: ProdfixRepoConfig) -> str | None:
     """Why the generated test path is unacceptable, or None."""
     if not _TEST_PATH.match(path) or ".." in path.split("/") or path.startswith("/"):
         return "the test path is not a plain relative path"
@@ -177,7 +177,7 @@ def process_incident(
     fixed_content = apply_preview(base_content, patch)
 
     test_path = out.test_path.strip()
-    problem = test_path_problem(test_path, cfg)
+    problem = check_test_path(test_path, cfg)
     if problem is None and out.test_code.count("\n") > MAX_TEST_LINES:
         problem = f"the test is over {MAX_TEST_LINES} lines"
     if problem is None:

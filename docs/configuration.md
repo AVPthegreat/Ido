@@ -323,3 +323,18 @@ Full guide: [billing.md](billing.md). Billing is TEST MODE ONLY unless `IDO_BILL
 A provider is on only when all of its settings and `IDO_BILLING_RETURN_URL` are set. With none set,
 the dashboard says "Billing is not configured" and everything else works (Free plan limits still
 apply to self-serve teams). Plan limits live in the `plans` table, not in env.
+
+## `prodfix`: production errors (fix PRs and guarded auto-merge)
+
+Off unless the server sets `IDO_PRODFIX_ENABLED=true`. Per repository:
+
+```yaml
+prodfix:
+  auto_merge: true                                  # default false
+  test_command: "python -m pytest -q -p no:cacheprovider tests"
+  required_checks: ["test"]
+  risky_paths: ["src/ledger/*"]                     # adds to the built-in list
+```
+
+Read from the default branch only. Everything else (the gates, the
+confidence formula, server settings, the kill switch): docs/prodfix.md.
