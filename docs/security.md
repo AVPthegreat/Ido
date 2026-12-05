@@ -231,3 +231,24 @@ Guide: [billing.md](billing.md).
 Known gaps: a review that failed after a model call still counts; a repository transferred to
 another organisation's installation takes its review history with it (as on GitHub); members of an
 uninstalled team keep read access to its past reviews.
+
+## 8. Proof-carrying findings: running PR code (off by default)
+
+With `IDO_PROOF_ENABLED=true` **and** `proof: true` in a repository's `.ido.yml`
+(default branch only), Ido executes code from the pull request: a model-written
+test against the PR head. That code is hostile by assumption. It runs only in
+the proof sandbox ([proof.md](proof.md#the-sandbox)), which fails closed:
+
+- clean environment (no `IDO_*`, keys or tokens);
+- Landlock: read-only repo copy + interpreter + system libraries, one writable
+  scratch dir; `/proc/<worker>/environ`, `.env`, keys and the docker socket
+  cannot be opened; TCP bind/connect denied; signals cannot leave the jail;
+- seccomp: no `socket(2)` at all, no ptrace / process_vm / io_uring / bpf /
+  keyrings / setsid / setpgid;
+- CPU, wall-clock, memory, file-size, open-file and process limits; the whole
+  process group is killed at the deadline; output is size-capped;
+- if any layer cannot be applied, nothing runs (the finding is `skipped`).
+
+The test code and runner output are model/PR-controlled text: the comment
+shows the test only inside a code fence (a test containing a fence is not
+shown) and every other field goes through `sanitize_comment`.

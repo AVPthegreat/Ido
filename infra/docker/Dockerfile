@@ -30,6 +30,13 @@ ARG SEMGREP_VERSION=1.180.0
 RUN python -m venv /opt/semgrep \
     && /opt/semgrep/bin/pip install --no-cache-dir "semgrep==${SEMGREP_VERSION}" \
     && /opt/semgrep/bin/semgrep --version
+# Proof-carrying findings (docs/proof.md, off by default): proof tests run
+# with this interpreter inside Ido's jail, in its own venv so a PR's test sees
+# pytest and the standard library, not Ido's packages.
+ARG PROOF_PYTEST_VERSION=9.1.1
+RUN python -m venv /opt/proof \
+    && /opt/proof/bin/pip install --no-cache-dir "pytest==${PROOF_PYTEST_VERSION}" \
+    && /opt/proof/bin/python -m pytest --version
 WORKDIR /app
 COPY --from=builder --chown=ido:ido /app /app
 COPY --chown=ido:ido alembic ./alembic
@@ -39,7 +46,8 @@ COPY --chown=ido:ido alembic.ini ./alembic.ini
 ENV PATH="/app/.venv/bin:/opt/semgrep/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     IDO_APP_ENV=prod \
-    IDO_SEMGREP_BIN=/opt/semgrep/bin/semgrep
+    IDO_SEMGREP_BIN=/opt/semgrep/bin/semgrep \
+    IDO_PROOF_PYTHON=/opt/proof/bin/python
 USER ido
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=5 \
