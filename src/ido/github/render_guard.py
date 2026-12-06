@@ -122,17 +122,19 @@ def _text_violations(text: str) -> list[Violation]:
     return out
 
 
-def _html_violations(content: str) -> list[Violation]:
+def _html_violations(content: str, allowed: frozenset[str] = LAYOUT_TAGS) -> list[Violation]:
     """Raw HTML: every tag must be a bare layout tag, and the text between tags
     (GitHub renders it, entities decoded) must pass the text rules."""
-    out = [Violation("html", tag[:80]) for tag in _TAG.findall(content) if tag not in LAYOUT_TAGS]
+    out = [Violation("html", tag[:80]) for tag in _TAG.findall(content) if tag not in allowed]
     rest = _TAG.sub(" ", content)
     if "<" in rest:  # an unterminated tag or comment: not something the layout writes
         out.append(Violation("html", rest[rest.index("<") :][:80]))
     return out + _text_violations(html.unescape(rest))
 
 
-def _inline_violations(children: Sequence[Token], trusted: frozenset[str]) -> list[Violation]:
+def _inline_violations(
+    children: Sequence[Token], trusted: frozenset[str], allowed: frozenset[str] = LAYOUT_TAGS
+) -> list[Violation]:
     out: list[Violation] = []
     run: list[str] = []  # adjacent text tokens render as one text node
     raw: list[str] = []  # the same, an escaped character standing for itself only
@@ -154,7 +156,7 @@ def _inline_violations(children: Sequence[Token], trusted: frozenset[str]) -> li
             continue
         flush()
         if tok.type == "html_inline":
-            if tok.content not in LAYOUT_TAGS:
+            if tok.content not in allowed:
                 out.append(Violation("html", tok.content[:80]))
         elif tok.type == "link_open":
             href = str(tok.attrs.get("href", ""))
@@ -165,14 +167,21 @@ def _inline_violations(children: Sequence[Token], trusted: frozenset[str]) -> li
             if src not in trusted:
                 out.append(Violation("image", src[:120]))
             if tok.children:  # the alt text renders too
-                out.extend(_inline_violations(tok.children, trusted))
+                out.extend(_inline_violations(tok.children, trusted, allowed))
         # code_inline is code; softbreak / hardbreak / emphasis tokens end a text node
     flush()
     return out
 
 
-def check(body: str, trusted_links: Iterable[str] = ()) -> list[Violation]:
-    """What would render live in ``body`` outside code and is not the layout's own."""
+def check(
+    body: str, trusted_links: Iterable[str] = (), *, allowed_tags: Iterable[str] = LAYOUT_TAGS
+) -> list[Violation]:
+    """What would render live in ``body`` outside code and is not the layout's own.
+
+    ``allowed_tags``: the raw HTML the body may carry (the layout's own tags by
+    default). The sanitizer checks model text with none: a ``<details>`` that
+    a mis-paired code span let out is model HTML, not layout."""
+    allowed = frozenset(allowed_tags)
     if len(body) > MAX_BODY_CHARS:
         return [Violation("size", str(len(body)))]
     md = _parser()
@@ -180,9 +189,9 @@ def check(body: str, trusted_links: Iterable[str] = ()) -> list[Violation]:
     out: list[Violation] = []
     for tok in md.parse(body):
         if tok.type == "html_block":
-            out.extend(_html_violations(tok.content))
+            out.extend(_html_violations(tok.content, allowed))
         elif tok.type == "inline" and tok.children:
-            out.extend(_inline_violations(tok.children, trusted))
+            out.extend(_inline_violations(tok.children, trusted, allowed))
         # fence and code_block tokens are code: nothing in them renders live
     return out
 

@@ -111,9 +111,13 @@ relies on regexes agreeing with the renderer:
    escaped, so nothing deleted, cut or joined later can re-pair backticks.
    Then the per-line allowlist (headings, lists, quotes, rules, text) and no
    text line may open a fence.
-4. *Verify.* The output is parsed with the guard's check. If anything would
+4. *Verify.* The output is parsed with the guard's check, with no HTML
+   allowed at all (not even the layout's `<details>`: a 3000-seed fuzz of the
+   merged layout found a mis-paired code span that let a model-written
+   `<details>` through when the layout tags were allowed). If anything would
    render live, the text is sanitized again with code spans, then fences,
-   treated as plain text.
+   treated as plain text. Fence tracking splits lines on `\n` only, as
+   CommonMark does (`str.splitlines` also splits on U+2028).
 
 Every pattern is linear and input is capped at 16× the output limit before
 any of them runs (100 KB of `<!--`, `![` or `[` used to take over 8 s; now
@@ -148,11 +152,27 @@ code block under a fixed note. Each fallback logs a warning and increments
 `/metrics` for the API process, and in the worker logs).
 
 The guard runs in the formatters (`format_inline_comment`, teaching
-comments, `format_summary`, each with its structured fallback) *and* inside
-both GitHub clients' write methods (`post_review` summary and every inline
-body, `post_issue_comment`, `create_pull` body; PR titles get
-`guard_title`; git commit messages get `guard_commit_message`), so a new
-posting path cannot skip it.
+comments, `format_summary`, the proof edits `with_proof_result` and
+`with_proofs_final`, each with its structured fallback) *and* inside both
+GitHub clients' write methods, so a new posting path cannot skip it:
+
+| Client method | Who writes | Guard |
+|---|---|---|
+| `post_review` (summary and every inline body) | review pipelines (#40 layout, #41 money line) | `guard` |
+| `post_issue_comment` | fixes, resolution commands, review jobs, prodfix (#39) | `guard` |
+| `update_review` | proof job: the summary's final count (#38) | `guard` |
+| `update_review_comment`, `reply_to_review_comment` | proof job: PROVEN / not proven (#38) | `guard` |
+| `create_check_run` (title, summary, text, annotations) | check run (#40) | `guard_check_output` |
+| `create_pull` (title, body) | fix PRs, prodfix PRs (#39) | `guard_title`, `guard` |
+| `create_commit` | fix and prodfix commits | `guard_commit_message` |
+| `merge_pull` (squash commit title) | prodfix auto-merge (#39) | `guard_commit_message` |
+
+A body that leaves a formatter carries its trusted links (`Guarded`); code
+that edits it later must keep them: teaching mode's summary note re-guards
+with the summary's links, the proof job's summary edit keeps the summary's
+own blob links (`own_blob_links`), prodfix's auto-merge comment trusts its
+revert link. The only HTML the layout writes is `<details>`, `<summary>` and
+the proof marker `<!-- ido-proof -->`.
 
 **Commit messages and PR bodies cannot close issues.** GitHub closes an issue
 when a merged commit message or PR body says `fixes #12`, `Closes

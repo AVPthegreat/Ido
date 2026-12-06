@@ -202,3 +202,22 @@ class TestProdfixBodies:
 
         src = inspect.getsource(worker._pr_body)
         assert "PR #{" not in src and "PR {suspect.pr_number}" in src
+
+
+# --- the sanitizer's verify step allows no HTML at all ------------------------------
+
+
+def test_sanitizer_verifies_with_no_layout_tags() -> None:
+    """3000-seed fence fuzz, seeds 1104 1597 1684 1988 2250 2579: a code span the
+    sanitizer kept paired differently once laid out, and a model-written
+    <details> went live. The verify step used the guard's check, which allows
+    the layout's own <details>; model text now gets no allowed tags."""
+    import random
+
+    from tests.unit.test_fence_fuzz import _check_review, _finding, _proof
+
+    assert check("<details>", allowed_tags=()) != [] and check("<details>") == []
+    for seed in (1104, 1597, 1684, 1988, 2250, 2579):
+        r = random.Random(seed)
+        g = _finding(r)
+        _check_review(g, _proof(r))

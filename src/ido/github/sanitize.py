@@ -515,7 +515,8 @@ def sanitize_comment(text: str, *, max_chars: int = MAX_COMMENT_CHARS) -> str:
             out = _sanitize(_cut(out, max_chars), mode)
         if len(out) > max_chars:
             out = _cut(out, max_chars)
-        if not check(out):
+        # model text never carries HTML: not even the layout's own tags
+        if not check(out, allowed_tags=()):
             return out
     return out
 
