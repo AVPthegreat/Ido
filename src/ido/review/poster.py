@@ -27,6 +27,7 @@ from ido.github.sanitize import (
     escape_table_pipes,
     fence,
     first_code_block,
+    labelled,
     one_line,
     open_fence,
     sanitize_comment,
@@ -245,11 +246,7 @@ def format_inline_comment(
         visible, proof_inner = _proof_lines(proof, d.file_path)
         lines += visible
 
-    why = _sanitized_block(d.description, _WHY_CHARS)
-    if "\n" in why:  # a list or code block must start its own paragraph
-        lines += ["", "**Why it matters**", "", why]
-    else:
-        lines += ["", f"**Why it matters:** {why}"]
+    lines += labelled("Why it matters", _sanitized_block(d.description, _WHY_CHARS))
     lines += _fix_lines(g)
 
     inner: list[str] = []
@@ -257,10 +254,7 @@ def format_inline_comment(
         quoted = "\n".join(_CONTROL_RE.sub("", e)[:300] for e in d.evidence[:4])
         inner += ["", "**Evidence**", "", *fence(quoted, _lang(d.file_path))]
     if g.verifier.get("justification"):
-        inner += [
-            "",
-            f"**Verifier:** {_sanitized_block(str(g.verifier['justification']), 400)}",
-        ]
+        inner += labelled("Verifier", _sanitized_block(str(g.verifier["justification"]), 400))
     if g.verifier.get("corroboration"):
         signals = ", ".join(g.verifier["corroboration"])
         inner += ["", f"*Corroborated by static scan: {one_line(signals, 100)}*"]

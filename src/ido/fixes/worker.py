@@ -37,7 +37,7 @@ from ido.db.models import Finding, FixRequest, FixStatus, PullRequest, Repositor
 from ido.db.session import get_session_factory
 from ido.github.client import GitHubClient
 from ido.github.fake import FakeGitHubClient
-from ido.github.sanitize import sanitize_comment
+from ido.github.sanitize import one_line
 from ido.llm.budget import BudgetedClient, BudgetExceeded, BudgetGuard
 from ido.llm.client import LLMClient
 from ido.llm.prompts import load_prompt
@@ -208,7 +208,7 @@ def _generate_preview(
     fence = preview_fence(patch)
     body = (
         f"**Ido fix preview {fix.external_key}** for `{finding.external_key}` "
-        f"({sanitize_comment(finding.title, max_chars=120)})\n\n"
+        f"({one_line(finding.title, 120)})\n\n"  # one line: a fence mid-line opens nothing
         f"{fence}diff\n{patch}\n{fence}\n\n"
         f"{_checks_line(validation)}\n\n"
         "This is a suggested fix: read it before approving. It was checked "

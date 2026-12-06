@@ -277,6 +277,15 @@ def checked(
     return teaching_text(text, max_chars=limit, strict=strict, idents=idents)
 
 
+def _labelled(label: str, text: str) -> list[str]:
+    """``**label**: text`` when ``text`` is one line; otherwise ``text`` gets its
+    own paragraph (same rule as ``ido.github.sanitize.labelled``: a block
+    placed mid-line would not start where markdown expects it)."""
+    if "\n" in text:
+        return ["", f"**{label}**", "", text]
+    return ["", f"**{label}**: {text}"]
+
+
 def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
     """The inline comment for one finding in teaching mode.
 
@@ -294,13 +303,14 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
     idents = flagged_identifiers(d.evidence)
     description, _ = checked(d.description, 1500, idents=idents)
     title, _ = checked(d.title, 200, strict=True, idents=idents)
+    title = " ".join(title.split())  # the heading line: a newline must not split it
     lines = [f"**{icon} {sev.upper()} · {cat}** — {title_prefix}{title}"]
     link = concept_link(concept.id, t)
     concept_line = f"**Concept: {concept.title}.** {concept.summary}"
     if link:
         # trusted text built by Ido from a validated https base and a glossary id
         concept_line += f" [Learn more]({link})"
-    lines += ["", concept_line, "", "**Why this matters**", description]
+    lines += ["", concept_line, "", "**Why this matters**", "", description]
     if d.evidence:
         # every line quoted: the sanitizer may return several lines (a re-fenced
         # code block), and an unquoted fence line would escape the blockquote
@@ -312,10 +322,10 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
         lines += ["", f"> **Where**\n{quoted}"]
     if g.verifier.get("justification"):
         just, _ = checked(str(g.verifier["justification"]), 400, idents=idents)
-        lines += ["", f"**Verifier**: {just}"]
+        lines += _labelled("Verifier", just)
     hint, _ = checked(d.suggested_fix, 600, strict=True, idents=idents)
     if hint.replace(WITHHELD_NOTE, "").replace(INLINE_NOTE, "").strip(" .\n*"):
-        lines += ["", f"**Hint**: {hint}"]
+        lines += _labelled("Hint", hint)
     else:  # no hint, or the "hint" was the fix and was withheld: ask the concept's question
         lines += ["", f"**Think about it**: {concept.question}"]
     from ido.review.poster import _verdict_label
