@@ -244,6 +244,7 @@ class TestHappyPath:
         pull = _ops(gh, "create_pull")[0]
         assert pull["base"] == "main" and pull["head"].startswith("ido/fix/prod-")
         assert "Confidence 1.00" in pull["body"] and "regression_proven" in pull["body"]
+        assert "landlock" in pull["body"] and "seccomp" in pull["body"]  # isolation not cut
 
         # CI green -> merge, pinned to Ido's own commit (after the merge the
         # test file exists on main, so the revert branch can delete it)

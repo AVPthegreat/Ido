@@ -528,7 +528,7 @@ def _pr_body(
         "### Root cause (model)",
         _inline(evidence.get("root_cause", ""), 1500),
         "",
-        "### Proof (sandbox, isolation: " + _inline(proof.get("isolation") or "none", 20) + ")",
+        "### Proof (sandbox, isolation: " + _inline(proof.get("isolation") or "none", 160) + ")",
         f"- regression test fails before the fix: {proof.get('failed_before', False)}"
         f" (production error type in output: {proof.get('reproduces_error', False)})",
         f"- regression test passes after the fix: {proof.get('passed_after', False)}",
@@ -778,7 +778,7 @@ def _merged_comment(
         "",
         "Evidence:",
         f"- regression test failed before the fix and passed after it "
-        f"(sandbox isolation: {_inline(proof.get('isolation') or 'none', 20)})",
+        f"(sandbox isolation: {_inline(proof.get('isolation') or 'none', 160)})",
         f"- repository tests: {proof.get('existing_tests')}",
         f"- independent verifier agreed: {(evidence.get('verifier') or {}).get('agrees')}",
         f"- merged as `{incident.merge_sha[:12]}`, pinned to Ido's proven commit "
