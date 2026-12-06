@@ -64,3 +64,7 @@ eval/reports/*.png
 
 # real_v3 labelling page: generated on demand (scripts/real_v3_label_kit.py make)
 eval/datasets/real_v3/label_kit/index.html
+
+# Martian Code Review Bench data (ido martian fetch); never commit
+.martian-bench/
+eval/results/martian/*-dry/

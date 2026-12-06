@@ -309,6 +309,7 @@ Full guide: [billing.md](billing.md). Billing is TEST MODE ONLY unless `IDO_BILL
 | Variable | Default | Meaning |
 |---|---|---|
 | `IDO_SELF_SERVE_ENABLED` | `false` | every new GitHub App installation becomes a team whose installer is its admin; plan limits apply to those teams. Off: operator-run as before |
+| `IDO_MARTIAN_BENCH_ENABLED` | `false` | allows `ido martian run` without `--dry-run` (paid model calls for Ido's reviewers and Martian's judge, under `--max-usd`). See [benchmark-martian.md](benchmark-martian.md) |
 | `IDO_INVITE_DAYS` | `14` | how long a teammate invite stays open (1-90) |
 | `IDO_BILLING_LIVE` | `false` | allow live payment keys. Off: `rzp_live_*` / `sk_live_*` / `rk_live_*` keys are refused and that provider stays off. Turning it on is the founder's decision |
 | `IDO_RAZORPAY_KEY_ID` | empty | Razorpay key id (`rzp_test_...`) |
