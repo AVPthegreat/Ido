@@ -2,7 +2,9 @@
 
 Every other AI reviewer posts opinions. With proof switched on, Ido posts a **failing test** with
 each serious bug it can prove: it fails on the PR head and passes on the base commit. Run one
-command (in a throwaway offline container), watch it fail; fix the bug, watch it pass.
+command (in a throwaway offline container), watch it fail; fix the bug, watch it pass. (Python
+only: for JavaScript / TypeScript the comment says `PROVEN` and shows the failure output; the
+test itself is in the dashboard, see the threat model.)
 
 ```
 ⚠️ HIGH · correctness · ✅ PROVEN — Refund can exceed what is left of the charge
@@ -16,7 +18,7 @@ Proof: this test fails on the PR head (c0ffee0) with AssertionError and passes o
         assert refundable(1000, 400, 900) == 600
 Review the test before running it. Save it as `test_ido_proof_f_3k7qd.py` at the repository
 root, then run it in a throwaway container (no network, the repository mounted read-only):
-    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges -v "$PWD":/src:ro -w /src -e PYTHONPATH=/src/src ido-proof-python:3.12 python -B -m pytest -q -p no:cacheprovider --noconftest test_ido_proof_f_3k7qd.py
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges -v "$PWD":/src:ro -w /src -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 ido-proof-python:3.12 python -I -B -c 'import sys, pytest; sys.path += ["/src", "/src/src"]; sys.exit(pytest.main(["-q", "-p", "no:cacheprovider", "--noconftest", "-c", "/dev/null", "-o", "addopts=", "--import-mode=append", "--rootdir=/src", "--confcutdir=/src", "test_ido_proof_f_3k7qd.py"]))'
 It passes once the bug is fixed.
 ```
 
@@ -51,7 +53,7 @@ the verifier and the judge), up to the per-review caps:
 
 | Status | When | Effect |
 |---|---|---|
-| `proven` | on the head a test failed **in its body** with the exception the model named (normally `AssertionError`; any other exception must come from the finding's file), the runner exited 1, no failure is an import / syntax / name error, a missing file, a blocked socket or a fixture/setup error, **and** the same test passes on the base commit (or the code is new, see step 5) | the comment gets `✅ PROVEN`; the summary counts it. A test inside the postable grammar is shown with the containerised command and "Review the test before running it."; any other test is **never posted**: the comment shows the failure output only and says the test is stored and available on request in the dashboard (API: `proof.shareable`, `proof.vet_reason`) |
+| `proven` | on the head a test failed **in its body** with the exception the model named (normally `AssertionError`; any other exception must come from the finding's file), the runner exited 1, no failure is an import / syntax / name error, a missing file, a blocked socket or a fixture/setup error, **and** the same test passes on the base commit (or the code is new, see step 5) | the comment gets `✅ PROVEN`; the summary counts it. A Python test inside the postable grammar is shown with the containerised command (unless the head tree ships its own pytest / conftest / site hooks) and "Review the test before running it."; any other test is **never posted**: the comment shows the failure output only and says the test is stored and available on request in the dashboard (API: `proof.shareable`, `proof.vet_reason`, `proof.grammar_ok`, `proof.command_withheld`). JavaScript / TypeScript test code is never posted |
 | `not_proven` | every test passed on the head (the bug was not reproduced), or the test fails on the base commit too (the bug is not new in this PR) | the finding is posted exactly as before |
 | `error` | timeout, scratch quota, collection or import error, the wrong exception, records that disagree with the exit code, no test, the model declined or failed, a snapshot failed, no base commit, an inconclusive control run | the finding is posted exactly as before |
 | `skipped` | not attempted: caps reached, language without a runner, sandbox unavailable | the finding is posted exactly as before |
@@ -197,6 +199,9 @@ uv run pytest -q tests/unit/test_proof_fix2.py
 # third round: the small postable grammar (every confirmed bypass refused) and the
 # containerised posted command
 uv run pytest -q tests/unit/test_proof_fix3.py
+# fourth round: JS code never posted (tokenizer `.of` bug fixed), re-exports resolved against the
+# head tree, isolated posted pytest command, no command when the PR ships pytest / conftest
+uv run pytest -q tests/unit/test_proof_fix4.py
 # by hand: the fixture test fails on the buggy code and passes on the fixed code
 cd tests/fixtures/proof/py_shop/head && cp ../proof_case.py test_ido_proof_demo.py \
   && PYTHONPATH=src python -m pytest -q test_ido_proof_demo.py; rm test_ido_proof_demo.py
@@ -216,8 +221,17 @@ Who can attack a proof run, and what stops them:
 | Attacker | Controls | Wants | Stopped by |
 |---|---|---|---|
 | PR author | the head code, its `conftest.py`, `sitecustomize.py`, `pytest.py`, `*.pth`, pytest ini / pyproject settings, PR text the model reads | reach the worker (secrets, other repos, network), or make Ido post a false `PROVEN` | the jail (all layers above); PR config files switched off (`-I`, repo appended after the stdlib, `--noconftest -c /dev/null -p no:cacheprovider`, plugin autoload off); the control run on the base, which the PR does not control |
-| Prompt injection via the PR | what the ProofAgent writes | a test that runs a payload on a **maintainer's machine** once posted (`curl ... \| sh`, env exfiltration) while still failing on an assert | only tests in the small postable grammar are posted, and only with a command that runs them in an offline, read-only throwaway container (below), with **"Review the test before running it."**; any other test runs in the jail but its code is never posted |
+| Prompt injection via the PR | what the ProofAgent writes | a test that runs a payload on a **maintainer's machine** once posted (`curl ... \| sh`, env exfiltration) while still failing on an assert | only **Python** tests in the small postable grammar, whose every imported name is a `def` / `class` defined in the PR head tree, are posted, and only with a command that runs them in an offline, read-only throwaway container in isolated mode (below), with **"Review the test before running it."**; JavaScript / TypeScript test code is never posted; any other test runs in the jail but its code is never posted |
 | Test code inside the jail | everything a process can do | chmod/chown/touch files it cannot open, signal the worker or other groups, new user namespaces, fill the disk or memory, fork bombs, forge the result | seccomp metadata / signal / userns rules, Landlock ABI 6 scoping, the scratch quota, rlimits or cgroup, the Ido-owned result channel + exit-code cross-check |
+
+**JavaScript / TypeScript test code is never posted** (decision of 6 Dec 2026, fourth round: the
+tokenizer read a word after `.` as an operator, so `Array.of["con" + "structor"](...)` and
+`Array.of / 2 ; ...code... ; 1 / 2` passed it). A JS / TS proof still runs in the jail and can be
+`PROVEN`; the comment shows `PROVEN`, the failure output and "Test available in the Ido
+dashboard." The token grammar below is kept only as an extra check for the dashboard view (API
+`proof.grammar_ok` / `proof.grammar_reason`), and the `.` / `?.` bug is fixed (a word after `.` /
+`?.` is a property name: it ends an operand, so `x.of[k]` is a computed member and `x.of / 2` a
+division).
 
 **What may be posted** is decided by **two layers, both required** (decision of 6 Dec 2026,
 after a third review round found that pytest evaluates string `skipif` / `xfail` conditions,
@@ -232,6 +246,24 @@ anything else is not postable (it still runs in the jail and can still be `PROVE
     (top-level names in the snapshot root and `src/`, minus anything that shadows the standard
     library or the runner's packages; no stdlib imports at all), and **zero-argument
     `def test_*():` functions**;
+  - **every imported name is resolved against the PR head tree with the AST** (nothing is
+    imported to check it; `RepoIndex` in `vet.py`). A name is usable only if it is a function or
+    class **defined** (`def` / `class`, at the top level, unconditionally) in that very file and
+    nothing else in that file binds the name. Re-exports are refused: `from mypkg.util import run`
+    where `util.py` has `from subprocess import run`, `loads` from pickle, `Path` re-exported from
+    `__init__.py`, `spawn = subprocess.Popen`, a `def` rebound later or with its attributes
+    assigned. A module (`import mypkg.util`, `from mypkg import util`) is usable only as
+    `mypkg.util.<def or class>`, and a package hands out a submodule only when its `__init__.py`
+    does not bind that name to something else. Also refused: a decorator other than
+    `dataclasses.dataclass`, `functools.total_ordering` / `cache` / `lru_cache`, `typing.final` /
+    `runtime_checkable`, `enum.unique`; a base class other than `object`, a builtin exception,
+    `enum.*Enum` / `Flag`, `typing.NamedTuple` / `Protocol` / `Generic` / `TypedDict`, `abc.ABC` or
+    another class that passes the same check (`class run(subprocess.Popen)` is refused); a
+    metaclass; a module that uses `globals()`, `vars()`, `setattr`, `exec`, `eval`, `__dict__`,
+    `sys.modules` or a star import; a module the import system could load from something other
+    than its `.py` (a `__pycache__`, `.pyc` or extension next to it, a package dir and a `.py` of
+    the same name, the same top-level name at the root and in `src/`, a symlink). Without the head
+    tree nothing resolves (fail closed);
   - **no decorators at all**, no classes, no fixtures (no arguments), no helper or nested
     functions, no `async`, `global` / `nonlocal`, lambdas, f-strings, `:=`, `*args` / `**kwargs`;
   - statements in a test: assignment to plain names (or a subscript), augmented assignment,
@@ -245,10 +277,12 @@ anything else is not postable (it still runs in the jail and can still be `PROVE
     never on a literal, a builtin or `pytest`; never dunders or `_private`; never `open`, `write`,
     `format`, `format_map`, `touch`, `rename`, `replace`, `unlink`, `system`, `exec`, nor
     evaluation / lookup / frame names (`eval`, `traceback`, `tb_*`, `f_*`, `gi_*`, ...) or the
-    names of risky modules (`os`, `subprocess`, `pathlib`, ..., so `mypkg.os.system` is refused);
+    names of risky modules (`os`, `subprocess`, `pathlib`, ..., so `mypkg.os.system` is refused)
+    or file-system methods (`symlink_to`, `hardlink_to`, `chmod`, `mkdir`, `rmdir`, `write_text`,
+    `write_bytes`, `read_text`, `read_bytes`, `iterdir`, ...);
   - also refused: coding cookies, a BOM, non-ASCII identifiers, strings naming a dunder.
-- **JavaScript / TypeScript**, with a strict tokenizer (no JS parser is a dependency) and a token
-  grammar:
+- **JavaScript / TypeScript** (dashboard check only, never posted), with a strict tokenizer (no JS
+  parser is a dependency) and a token grammar:
   - top level: only `import { a, b } from './relative'` (no `..`, no aliases, no default or
     namespace imports), `import test from 'node:test'` / `import { test, it } from 'node:test'`,
     `import assert from 'node:assert'` / `'node:assert/strict'`, and `test('name', () => ...)` /
@@ -274,12 +308,32 @@ anything else is not postable (it still runs in the jail and can still be `PROVE
 Review the test before running it. Save it as `test_ido_proof_f_3k7qd.py` at the repository
 root, then run it in a throwaway container (no network, the repository mounted read-only):
 docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
-  -v "$PWD":/src:ro -w /src -e PYTHONPATH=/src/src ido-proof-python:3.12 \
-  python -B -m pytest -q -p no:cacheprovider --noconftest test_ido_proof_f_3k7qd.py
+  -v "$PWD":/src:ro -w /src -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 ido-proof-python:3.12 \
+  python -I -B -c 'import sys, pytest; sys.path += ["/src", "/src/src"]; sys.exit(pytest.main([
+  "-q", "-p", "no:cacheprovider", "--noconftest", "-c", "/dev/null", "-o", "addopts=",
+  "--import-mode=append", "--rootdir=/src", "--confcutdir=/src", "test_ido_proof_f_3k7qd.py"]))'
 ```
 
-(one line in the comment). For JavaScript / TypeScript the image is `node:22-alpine` and the
-runner `node --test` / `node --experimental-strip-types --test`. The images come from config:
+(one line in the comment). It does what Ido's own wrapper does, not `python -m pytest` (fourth
+round: `-m` puts `/src` first on `sys.path`, so a PR's `pytest.py` or `pytest/` replaced pytest,
+and the PR's `pytest.ini` / `pyproject.toml` `addopts = -p plugin` still applied):
+
+- `-I` isolated mode: no `PYTHON*` variables, no user site, the current directory is not on
+  `sys.path`;
+- pytest is imported **before** the repository is on the path, and `/src` and `/src/src` are
+  **appended** after the standard library and site-packages (`--import-mode=append` too);
+- `-c /dev/null -o addopts= --noconftest -p no:cacheprovider`: no repository pytest settings,
+  plugins or `conftest.py`; plugin autoload is off.
+
+**No command is posted at all** (`posted_command_blockers` in `runners.py`) when the head tree has,
+at its root or in `src/`, a `pytest`, `_pytest`, `pluggy` (or pytest's other dependencies
+`iniconfig`, `packaging`, `py`, `exceptiongroup`, `tomli`), `conftest.py`, `sitecustomize` or
+`usercustomize` module, package, bytecode or extension. Then the comment shows the failure output
+only and "test available in the Ido dashboard" (API `proof.command_withheld`). `pytest.ini`,
+`setup.cfg` and `tests/conftest.py` do not withhold it (the command ignores them).
+
+JavaScript / TypeScript proofs get no posted command (their code is not posted). The images come
+from config:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -287,11 +341,15 @@ runner `node --test` / `node --experimental-strip-types --test`. The images come
 | `IDO_PROOF_POSTED_IMAGE_NODE` | `node:22-alpine` | image in the posted JavaScript / TypeScript command |
 
 An image name that is not a plain image reference falls back to the default. The poster shows a
-test only next to a command that `is_contained_command` recognises (exactly this shape), so a
+test only next to a command that `is_contained_command` recognises (byte for byte what
+`posted_command` makes for that image and file name), so a
 stored bare command or an edited one is never posted; then neither test nor command is shown.
 Checked by hand on 6 Dec 2026 with both fixtures: the posted command fails on the buggy head,
 passes on the fix, and inside the container a write to the repository gets `EROFS` and a
-connection gets `ENETUNREACH`.
+connection gets `ENETUNREACH`. The fourth-round command's Python part is checked by a unit test
+(`test_the_posted_python_run_ignores_a_planted_pytest_and_its_settings`): with a planted
+`pytest.py`, `json.py`, `conftest.py` and `pytest.ini` addopts, none is used, the test fails on
+the bug and passes on the fix.
 
 A test that is not postable still runs in the jail and can still be `PROVEN`; its code stays
 in the database (dashboard, API `proof.test_code` with `shareable: false` and `vet_reason`) and
@@ -299,8 +357,10 @@ the comment shows only the failure output (first line of each failing test's mes
 fence) plus "available on request in the Ido dashboard".
 
 **Residual risk**: the repository's own modules are importable, and a module the PR adds can do
-anything when it is imported or called (`from mypkg import run_shell`). The grammar cannot see
-through that. That is what the container is for, and why a posted test still says "Review the
+anything when it is imported or called: a `def run_shell()` that calls `subprocess.run` is a real
+definition and passes the name check, a package's `__init__.py` runs on import, a class body can
+assign `__call__ = subprocess.run`, and a module can be patched by another module at run time.
+The name check stops thin re-exports, not repository code that does harm itself. That is what the container is for, and why a posted test still says "Review the
 test before running it." The container shares the host kernel and the maintainer's docker
 daemon; it is a throwaway, offline, read-only box, not a VM.
 
@@ -334,8 +394,12 @@ counts.
   precision on the benchmark measures how often `PROVEN` is right.
 - The control run needs a second archive download and a second test run per proven finding.
 - One model call per attempt, no retries: a broken test is `error`, not a second try.
-- The PR's `conftest.py` is **not** applied inside the sandbox nor by the posted command
-  (`--noconftest`); pytest ini settings are off in the sandbox but read by the posted command.
+- The PR's `conftest.py` and pytest ini settings are **not** applied, neither inside the sandbox
+  nor by the posted command (`--noconftest -c /dev/null`); a repository with a top-level
+  `conftest.py` gets no posted command at all (see the threat model).
+- A test that imports a re-exported name (`from mypkg import Thing` where `__init__.py` re-exports
+  it) is not postable even when harmless; the model is not told this yet, so such proofs show the
+  failure output only.
   A test that needs a fixture from `conftest.py` errors instead of proving (and fixtures are
   outside the postable grammar anyway).
 - The posted command needs Docker on the maintainer's machine, and the default Python image has
