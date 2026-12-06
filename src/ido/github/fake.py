@@ -5,7 +5,7 @@ Scripted data + recorded calls, same interface as GitHubClient.
 
 from __future__ import annotations
 
-from ido.github.render_guard import guard, guard_title
+from ido.github.render_guard import guard, guard_commit_message, guard_title
 
 
 class FakeGitHubClient:
@@ -157,7 +157,7 @@ class FakeGitHubClient:
             {
                 "op": "create_commit",
                 "repo": repo_full_name,
-                "message": message,
+                "message": guard_commit_message(message),
                 "tree": tree,
                 "parents": parents,
             }

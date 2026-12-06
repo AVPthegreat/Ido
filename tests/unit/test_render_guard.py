@@ -25,12 +25,14 @@ from ido.github import render_guard
 from ido.github.client import GitHubClient
 from ido.github.fake import FakeGitHubClient
 from ido.github.render_guard import (
+    CLOSING_REF,
     PLAIN_NOTE,
     Guarded,
     check,
     fallback_counts,
     fence_untrusted,
     guard,
+    guard_commit_message,
     guard_title,
     plain_fallback,
 )
@@ -93,6 +95,16 @@ class TestCheck:
             ("<https://evil.example>", "link"),
             ("| a | b |\n|---|---|\n| @victim | x |", "mention"),
             ("~~@victim~~", "mention"),
+            # review #43 round 4 (probes p6, p8)
+            ("see foo_www.evil.com now", "url"),
+            ("see *www.evil.com* now", "url"),
+            ("see ~www.evil.com~ now", "url"),
+            ("see (www.evil.com) now", "url"),
+            ("mail a@-evil.com now", "mention"),
+            ("mail a@_evil.com now", "mention"),
+            ("mail a@.evil.com now", "mention"),
+            ("see [^1]\n\n[^1]: a b c\n\n    @victim and https://evil.com", "footnote"),
+            ("note[^x] here", "footnote"),
         ],
     )
     def test_rejects(self, body: str, kind: str) -> None:
@@ -109,6 +121,8 @@ class TestCheck:
             "path //not.a.link here",
             "#\u200d12 and @\u200dvictim and GH\u200d-1",
             "## Ido review\n\n**1 high** — 1 verified finding(s) below.",
+            "see \\[^1] escaped, and `[^1]` in code",
+            "a @ b and a@ b and @@ -1,3 +1,4 @@",
         ],
     )
     def test_accepts(self, body: str) -> None:
@@ -437,6 +451,52 @@ def test_normal_comments_render_unchanged(text: str) -> None:
     assert _fallbacks() == before
 
 
+class TestRound4:
+    """Review #43 round 4: sanitizer e-mail rule, commit messages, closing keywords."""
+
+    @pytest.mark.parametrize("text", ["mail a@-evil.com", "a@_evil.com", "a@.evil.com"])
+    def test_sanitizer_breaks_email_autolinks(self, text: str) -> None:
+        out = sanitize_comment(text)
+        assert check(out) == [], out
+
+    def test_sanitizer_escapes_footnotes(self) -> None:
+        out = sanitize_comment("see [^1]\n\n[^1]: a\n\n    @victim https://evil.com")
+        assert check(out) == [], out
+
+    def test_worker_reason_through_one_line(self) -> None:
+        reason = "single_file: paths ['x_www.evil.com/login', 'a@-evil.com'] != ['app.py']"
+        assert check(one_line(reason, 500)) == []
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Fixes #12",
+            "closes owner/other#3",
+            "RESOLVED: GH-4",
+            "fix https://github.com/o/r/issues/5",
+            "Resolves www.github.com/o/r/issues/5",
+            "x\n\nFixed #1 and closes #2\nfixes: o/r#3",
+        ],
+    )
+    def test_closing_keywords_never_survive_in_a_commit_message(self, text: str) -> None:
+        assert CLOSING_REF.search(text) is not None
+        out = guard_commit_message(text)
+        assert CLOSING_REF.search(out) is None, out
+        assert all(check(line) == [] for line in out.split("\n")), out
+        assert out.count("\n") == text.count("\n")
+
+    def test_commit_message_plain_text_unchanged(self) -> None:
+        msg = "Ido fix for F-1: Off-by-one in retry\n\nRequested by alice (preview FX-1)."
+        assert guard_commit_message(msg) == msg
+
+    def test_closing_word_breaker_when_the_title_guard_misses(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(render_guard, "guard_title", lambda line, where="": line)
+        out = guard_commit_message("Fixes #12; closes #3")
+        assert CLOSING_REF.search(out) is None and "#12" in out
+
+
 # --- fuzz -----------------------------------------------------------------------------
 
 _FRAGMENTS = [
@@ -491,6 +551,17 @@ _FRAGMENTS = [
     "`#123` and `www.example.com`",
     "``a ` b``",
     "\\`not code @victim`",
+    # review #43 round 4
+    "foo_www.evil.com",
+    "*www.evil.com*",
+    "(www.evil.com)",
+    "a@-evil.com",
+    "a@_evil.com",
+    "[^1]",
+    "[^1]: @victim",
+    "    @victim https://evil.com",
+    "Fixes #12",
+    "closes owner/other#3",
 ]
 
 

@@ -190,7 +190,8 @@ def _generate_preview(
             github,
             repo,
             pr,
-            f"Preview for {finding.external_key} failed validation: {reason}. "
+            # the details quote paths from the model's patch: untrusted text
+            f"Preview for {finding.external_key} failed validation: {one_line(reason, 500)}. "
             "Nothing has been changed.",
             action="fix_failed_comment",
             fix=fix,

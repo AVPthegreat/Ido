@@ -61,6 +61,9 @@ def _parser() -> MarkdownIt:
         md = MarkdownIt("commonmark", {"linkify": True}).enable(
             ["linkify", "table", "strikethrough"]
         )
+        # keep backslash escapes as their own ``text_special`` tokens: "\[^1]" is
+        # text on GitHub, "[^1]" is a footnote reference (see _inline_violations)
+        md.disable("text_join")
         # GitHub autolinks only scheme://, www. and e-mail addresses; "utils.py" and
         # "//host" stay text there, so they must stay text here too (www. and
         # e-mail are caught by the text rules below)
@@ -75,20 +78,32 @@ def _parser() -> MarkdownIt:
 # --- text rules (applied to rendered text outside code) --------------------------
 
 # "@" before a letter or digit pings a user or team (whatever precedes it: GitHub's
-# own rule treats "é" as a boundary) or forms an e-mail autolink
-_MENTION = re.compile(r"@[A-Za-z0-9]")
+# own rule treats "é" as a boundary); before any e-mail domain character
+# ("a@-evil.com", "a@_x.com") it can form an e-mail autolink
+_MENTION = re.compile(r"@[A-Za-z0-9._-]")
 # #12, owner/repo#12 and GH-12 link to (and leave a backlink on) an issue or PR
 _REFERENCE = re.compile(r"#[0-9]|(?<![A-Za-z0-9_])GH-[0-9]", re.IGNORECASE)
 _BARE_URL = re.compile(
-    r"(?:https?|ftp)://|(?<![A-Za-z0-9_.-])www\.|(?<![A-Za-z0-9_])(?:mailto|xmpp):",
+    # no lookbehind on www.: GitHub's extended autolink starts after "_", "*", "~", "("
+    r"(?:https?|ftp)://|www\.|(?<![A-Za-z0-9_])(?:mailto|xmpp):",
     re.IGNORECASE,
 )
 _TAG = re.compile(r"<[^<>]*>")
+# a GFM footnote reference ("[^1]"): markdown-it does not model footnotes, and on
+# GitHub the definition's body renders as live markdown (even when indented)
+_FOOTNOTE = "[^"
+# GitHub closes an issue when a merged commit message or a PR body says "fixes #12",
+# "Closes owner/repo#3", "resolved: GH-4" or "fixes https://github.com/o/r/issues/5"
+CLOSING_REF = re.compile(
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[\s:]*"
+    r"(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]|#[0-9]|GH-[0-9]|(?:https?://|www\.))",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
 class Violation:
-    kind: str  # html | link | image | mention | reference | url | size | parse
+    kind: str  # html | link | image | mention | reference | url | footnote | size | parse
     detail: str
 
 
@@ -114,15 +129,22 @@ def _html_violations(content: str) -> list[Violation]:
 def _inline_violations(children: Sequence[Token], trusted: frozenset[str]) -> list[Violation]:
     out: list[Violation] = []
     run: list[str] = []  # adjacent text tokens render as one text node
+    raw: list[str] = []  # the same, an escaped character standing for itself only
 
     def flush() -> None:
         if run:
             out.extend(_text_violations("".join(run)))
+            joined = "".join(raw)
+            if _FOOTNOTE in joined:
+                at = joined.index(_FOOTNOTE)
+                out.append(Violation("footnote", joined[max(0, at - 20) : at + 20]))
             run.clear()
+            raw.clear()
 
     for tok in children:
-        if tok.type == "text":
+        if tok.type in ("text", "text_special"):
             run.append(tok.content)
+            raw.append(tok.content if tok.type == "text" else "\x00")
             continue
         flush()
         if tok.type == "html_inline":
@@ -305,3 +327,18 @@ def guard_title(title: str, *, where: str = "title") -> str:
     for old, new in _TITLE_BREAKS:
         text = text.replace(old, new)
     return re.sub(r"(?<![A-Za-z0-9_])(GH)(?=-[0-9])", "\\1\u200d", text, flags=re.IGNORECASE)
+
+
+_CLOSING_WORD = re.compile(r"\b(c)(?=los)|\b(f)(?=ix)|\b(r)(?=esolv)", re.IGNORECASE)
+
+
+def guard_commit_message(message: str, *, where: str = "commit_message") -> str:
+    """A git commit message: every line made plain like a title (no live #N,
+    @mention or URL), and no closing keyword left in front of a reference, so a
+    merged commit can never close or cross-reference an issue."""
+    text = "\n".join(guard_title(line, where=where) for line in _plain(message).split("\n"))
+    while (m := CLOSING_REF.search(text)) is not None:  # defence in depth
+        text = (
+            text[: m.start()] + _CLOSING_WORD.sub("\\g<0>\u200d", m.group(0), 1) + text[m.end() :]
+        )
+    return text

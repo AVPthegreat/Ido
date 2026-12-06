@@ -668,3 +668,68 @@ class TestFixKeyScope:
         monkeypatch.setattr(gh, "create_pull", real_create_pull)
         out = _decide(db_session, gh, repo, pr, "approve", fix.external_key, "writer-user")
         assert out["status"] == "applied"
+
+
+class TestFixTextFromTheModel:
+    """Review #43 round 4: model-written text in commit messages and failure comments."""
+
+    def test_commit_message_and_pr_cannot_close_or_reference_issues(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.fixes import push
+        from ido.github.render_guard import CLOSING_REF, check
+
+        _, pr, repo, finding = review_seeded
+        finding.title = (
+            "Fixes #12, closes owner/other#3, RESOLVED: GH-4, fix https://github.com/o/r/issues/5"
+        )
+        db_session.commit()
+        built: list[str] = []
+        real = push.push_patch_branch
+
+        def spy(*args, **kwargs):
+            built.append(kwargs["message"])
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(push, "push_patch_branch", spy)
+        gh = _fake_gh()
+        _request(db_session, gh, repo, pr, finding, "test-author")
+        _run_worker(db_session, monkeypatch, db_session.scalar(select(FixRequest)).id, gh)
+        db_session.expire_all()
+        fix = db_session.scalar(select(FixRequest))
+        assert (
+            _decide(db_session, gh, repo, pr, "approve", fix.external_key, "writer-user")["status"]
+            == "applied"
+        )
+
+        commit = next(c for c in gh.calls if c["op"] == "create_commit")
+        create_pr = next(c for c in gh.calls if c["op"] == "create_pull")
+        # what the service builds is already safe, before the client's own guard
+        for text in (built[0], commit["message"], create_pr["title"], create_pr["body"]):
+            assert CLOSING_REF.search(text) is None, text
+        for text in (built[0], commit["message"]):
+            assert "@" not in text, text  # the requester as plain text: no ping
+            assert all(check(line) == [] for line in text.split("\n")), text
+        assert "Requested by test-author" in built[0]
+
+    def test_validation_failure_reason_is_sanitized(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Probe p8: the failure reason quotes paths from the model's patch."""
+        from ido.fixes.worker import run_fix_request
+        from ido.github.render_guard import PLAIN_NOTE, check
+
+        _, pr, repo, finding = review_seeded
+        gh = _fake_gh()
+        _request(db_session, gh, repo, pr, finding, "test-author")
+        bad = GOOD_PREVIEW_PATCH.replace("src/retry.py", "x_www.evil.com/a@-evil.com", 1)
+        monkeypatch.setattr(
+            "ido.fixes.worker.build_fix_github_client", lambda session, repository: gh
+        )
+        monkeypatch.setattr("ido.fixes.worker.build_fix_llm", lambda: FakeLLM([{"patch": bad}]))
+        with pytest.raises(RuntimeError, match="validation failed"):
+            run_fix_request(db_session.scalar(select(FixRequest)).id)
+        body = next(c for c in gh.calls if c["op"] == "post_issue_comment")["body"]
+        assert "failed validation" in body
+        assert not body.startswith(PLAIN_NOTE)  # sanitized, not the guard's fallback
+        assert check(body) == []

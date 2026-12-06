@@ -102,8 +102,8 @@ relies on regexes agreeing with the renderer:
    keeps its label, images go, every other `[` is escaped (no link, image,
    reference link or `[1]: url` definition can form); bare URLs go;
    @mentions go (an ASCII boundary: `café@victim` is a mention on GitHub) and
-   every other `@` before a letter or digit gets a zero-width joiner (e-mail
-   addresses); `#N` and `GH-N` get one too; entities other than `&amp;`
+   every other `@` before a letter, digit, `.`, `_` or `-` gets a zero-width
+   joiner (e-mail addresses, `a@-evil.com` too); `#N` and `GH-N` get one too; entities other than `&amp;`
    `&lt;` `&gt;` render literally; and every backtick outside a kept span is
    escaped, so nothing deleted, cut or joined later can re-pair backticks.
    Then the per-line allowlist (headings, lists, quotes, rules, text) and no
@@ -122,7 +122,9 @@ strikethrough) and rejects it if, outside code, it has: raw HTML other than
 the exact layout tags `<details>`, `</details>`, `<summary>`, `</summary>`;
 a link or image whose target is not in `trusted_links` (the layout's own
 links, e.g. the teaching concept link); or text with `@word`, `#N`,
-`owner/repo#N`, `GH-N`, a bare URL or an e-mail address. A rejected body is
+`owner/repo#N`, `GH-N`, a bare URL (`www.` anywhere, even after `_` `*` `~`
+`(`), an e-mail address or a GFM footnote reference `[^` (markdown-it does
+not model footnotes; a backslash-escaped `\[^` is fine). A rejected body is
 never raised and never skipped: the formatter's fallback is posted instead
 (same layout, every untrusted field in a code block whose fence is longer
 than any backtick run in it), or, if that fails too, the whole body in one
@@ -134,7 +136,18 @@ The guard runs in the formatters (`format_inline_comment`, teaching
 comments, `format_summary`, each with its structured fallback) *and* inside
 both GitHub clients' write methods (`post_review` summary and every inline
 body, `post_issue_comment`, `create_pull` body; PR titles get
-`guard_title`), so a new posting path cannot skip it.
+`guard_title`; git commit messages get `guard_commit_message`), so a new
+posting path cannot skip it.
+
+**Commit messages and PR bodies cannot close issues.** GitHub closes an issue
+when a merged commit message or PR body says `fixes #12`, `Closes
+owner/repo#3`, `resolved: GH-4` or `fixes <issue URL>`. The fix commit
+message uses `guard_title(finding.title)` (the title is model-written) and
+names the requester without `@`; `create_commit` in both clients runs
+`guard_commit_message`, which makes every line title-plain and breaks any
+closing keyword still followed by a reference (`render_guard.CLOSING_REF`).
+The only other commit Ido writes from untrusted text is the fix benchmark's
+local scratch repository (`bench/pragent.py`), which is never pushed.
 `tests/unit/test_render_guard.py` asserts both, with an AST check that any
 new client method sending a body calls the guard. There is no flag: a safety
 net that is off by default protects nobody.

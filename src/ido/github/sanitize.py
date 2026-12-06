@@ -217,7 +217,7 @@ _AT_ENTITY_RE = re.compile(r"&(?:#0*64|#x0*40|commat);", re.IGNORECASE)
 _ENTITY_RE = re.compile(r"&(?!(?:amp|lt|gt);)(?=#?[A-Za-z0-9]+;)", re.IGNORECASE)
 # a mention: "@" not after an ASCII letter or digit (GitHub's own boundary: "café@x" pings)
 _MENTION_RE = re.compile(r"(?<![A-Za-z0-9_])@[A-Za-z0-9_-]+(?:/[A-Za-z0-9_.-]+)?")
-_AT_RE = re.compile(r"@(?=[A-Za-z0-9])")  # what is left: e-mail addresses
+_AT_RE = re.compile(r"@(?=[A-Za-z0-9._-])")  # what is left: e-mail addresses ("a@-x.com" too)
 # GitHub cross-references (#12, owner/repo#12, GH-12) link to, and leave a
 # backlink on, an issue or PR, possibly in another repository (same rules as #40)
 _ISSUE_REF_RE = re.compile(r"#(?=[0-9])")

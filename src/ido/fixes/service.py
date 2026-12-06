@@ -43,6 +43,7 @@ from ido.db.models import (
 from ido.fixes.commands import IdoCommand
 from ido.github.client import GitHubClient, GitHubError
 from ido.github.fake import FakeGitHubClient
+from ido.github.render_guard import guard_title
 from ido.github.sanitize import sanitize_comment
 from ido.queue.enqueue import enqueue_fix_request, enqueue_review_job
 
@@ -580,8 +581,11 @@ def _handle_fix_decision(
             path=finding.file_path,
             new_content=new_content,
             message=(
-                f"Ido fix for {finding.external_key}: {finding.title}\n\n"
-                f"Requested by @{fix.requested_by_login} (preview {fix.external_key})."
+                # model-written title: no live "Fixes #12" / "owner/repo#3"; the
+                # requester as plain text (an @ in a commit message pings them)
+                f"Ido fix for {finding.external_key}: "
+                f"{guard_title(finding.title, where='commit_message')}\n\n"
+                f"Requested by {fix.requested_by_login} (preview {fix.external_key})."
             ),
             fallback_suffix=fix.external_key,
         )

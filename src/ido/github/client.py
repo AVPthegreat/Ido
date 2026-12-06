@@ -16,7 +16,7 @@ import httpx
 
 from ido.github.auth import GITHUB_API, get_token_source
 from ido.github.backoff import request_with_backoff
-from ido.github.render_guard import guard, guard_title
+from ido.github.render_guard import guard, guard_commit_message, guard_title
 
 # bounded one-shot reads (repository context): a few threads shared by the
 # worker; an abandoned call keeps its thread only until httpx's own timeout
@@ -310,7 +310,7 @@ class GitHubClient:
         return self._request_json(
             "POST",
             f"/repos/{repo_full_name}/git/commits",
-            json_body={"message": message, "tree": tree, "parents": parents},
+            json_body={"message": guard_commit_message(message), "tree": tree, "parents": parents},
             is_write=True,
         )
 
