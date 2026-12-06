@@ -261,6 +261,9 @@ class Settings(BaseSettings):
     # plan limits apply to it. Turning it on lets anyone who installs the App use
     # reviews (inside the Free plan), so it is the operator's decision.
     self_serve_enabled: bool = False  # env: IDO_SELF_SERVE_ENABLED
+    # `ido martian run` without --dry-run makes paid model calls (Ido's reviewers
+    # and Martian's judge): off by default, see docs/benchmark-martian.md
+    martian_bench_enabled: bool = False  # env: IDO_MARTIAN_BENCH_ENABLED
     invite_days: int = 14  # env: IDO_INVITE_DAYS, how long a teammate invite stays open
 
     # Billing (src/ido/billing). TEST MODE ONLY unless IDO_BILLING_LIVE=1: live
