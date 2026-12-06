@@ -1,0 +1,5 @@
+CREATE TABLE refund_reasons (
+    id BIGSERIAL PRIMARY KEY,
+    label TEXT NOT NULL
+);
+ALTER TABLE refunds ADD COLUMN reason_id BIGINT NOT NULL;

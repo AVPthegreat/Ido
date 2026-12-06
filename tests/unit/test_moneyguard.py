@@ -370,7 +370,7 @@ class TestModelPass:
 class TestEval:
     def test_dataset_size_and_balance(self) -> None:
         cases = mg_eval.load_cases(DATASET)
-        assert 30 <= len(cases) <= 60
+        assert 30 <= len(cases) <= 90
         assert sum(c.label == "negative" for c in cases) >= 15
 
     def test_dataset_scores(self) -> None:

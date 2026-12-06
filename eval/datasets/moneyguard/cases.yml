@@ -439,3 +439,109 @@ cases:
   file: files/n27_game_points.py
   risk: none
   note: a game's self.points += 10 in a file that calls .update(); not a balance
+# --- review round 2 of PR #41: false alarms that were posted as trusted HIGH
+- id: n28_decimal_int_paise
+  label: negative
+  path: shop/payments.py
+  file: files/n28_decimal_int_paise.py
+  risk: low
+  note: int(order.amount * 100) where amount is a DecimalField (exact, no truncation)
+- id: n29_razorpay_order_receipt_retry
+  label: negative
+  path: shop/pay.py
+  file: files/n29_razorpay_order_receipt_retry.py
+  risk: low
+  note: Razorpay order.create retried with a stable receipt id
+- id: n30_stripe_headers_built_earlier
+  label: negative
+  path: shop/charge.py
+  file: files/n30_stripe_headers_built_earlier.py
+  risk: low
+  note: Idempotency-Key set in a headers dict more than 10 lines above the retried call
+- id: n31_stripe_options_object
+  label: negative
+  path: shop/pay.js
+  file: files/n31_stripe_options_object.js
+  risk: low
+  note: Stripe options object with idempotencyKey built at the top of the function, passed as `opts`
+- id: n32_docs_accept_data_loss
+  label: negative
+  path: docs/database.md
+  file: files/n32_docs_accept_data_loss.md
+  risk: none
+  note: docs warning against --accept-data-loss are not a deploy script
+- id: n33_readme_accept_data_loss
+  label: negative
+  path: README.rst
+  file: files/n33_readme_accept_data_loss.rst
+  risk: none
+  note: README (rst) mentions --accept-data-loss
+- id: n34_alembic_drop_same_pr_column
+  label: negative
+  path: alembic/versions/0002_drop_tmp_flag.py
+  file: files/n34_alembic_drop_tmp_flag.py
+  also:
+  - path: alembic/versions/0001_add_tmp_flag.py
+    file: files/n34_alembic_add_tmp_flag.py
+  risk: low
+  note: 'two-file PR: 0001 adds orders.tmp_flag, 0002 drops it again (never deployed)'
+- id: n35_alembic_new_table_not_null
+  label: negative
+  path: alembic/versions/0003_ledger.py
+  file: files/n35_alembic_new_table_not_null.py
+  risk: low
+  note: NOT NULL column and alter on a table created in the same migration
+- id: n36_razorpay_capture_retry
+  label: negative
+  path: shop/rp.py
+  file: files/n36_razorpay_capture_retry.py
+  risk: low
+  note: payment.capture retried; a second capture is rejected, never a double charge
+- id: n37_sql_new_table_then_change
+  label: negative
+  path: db/migrations/0012_payout_batches.sql
+  file: files/n37_sql_new_table_then_change.sql
+  risk: low
+  note: raw SQL creates a table, then adds NOT NULL / retypes / drops its columns
+- id: n38_fixture_seed_balance
+  label: negative
+  path: app/fixtures_data/seed.py
+  file: files/n38_fixture_seed_balance.py
+  risk: low
+  note: seed fixture (fixtures_data/) adds to a balance; not production code
+- id: p32_stripe_key_other_function
+  label: positive
+  path: shop/charges.py
+  file: files/p32_stripe_key_other_function.py
+  risk: high
+  expect:
+  - rule: ido.money.charge-retry-no-idempotency-key
+    line: 11
+  note: an idempotency key in a different function does not cover this retried charge
+- id: p33_alembic_drop_recreated_in_downgrade
+  label: positive
+  path: alembic/versions/0009_drop_invoices.py
+  file: files/p33_alembic_drop_recreated_in_downgrade.py
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 10
+  note: create_table in downgrade() is not a same-PR creation; the drop still loses data
+- id: p34_deploy_script_accept_data_loss
+  label: positive
+  path: scripts/deploy.sh
+  file: files/p34_deploy_script_accept_data_loss.sh
+  risk: high
+  expect:
+  - rule: ido.money.prisma-accept-data-loss
+    line: 3
+  note: docs are excluded, a deploy script is not
+- id: p35_sql_not_null_existing_table
+  label: positive
+  path: db/migrations/0013_refund_reason.sql
+  file: files/p35_sql_not_null_existing_table.sql
+  risk: high
+  expect:
+  - rule: ido.money.migration-not-null-no-default
+    line: 5
+  note: a table created in the PR does not excuse a NOT NULL column on another, existing table
