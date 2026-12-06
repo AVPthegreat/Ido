@@ -42,8 +42,15 @@ WITHHELD_NOTE = (
 )
 PROMPT_VERSION = "teach-v2"
 
-_FENCE_RE = re.compile(r"^\s{0,3}(?:>\s?)*\s{0,3}(`{3,}|~{3,})")
+# blockquote markers in front of a fence ("> ```", "> > ~~~"); the fence itself
+# is matched by sanitize._match_open / _closes, exactly as CommonMark does
+_QUOTE_PREFIX_RE = re.compile(r"^(?:[ \t]{0,3}>[ \t]?)*")
 _INDENTED_RE = re.compile(r"^(?: {4,}|\t+)\S")
+
+
+def _unquoted(line: str) -> str:
+    m = _QUOTE_PREFIX_RE.match(line)
+    return line[m.end() :] if m else line
 
 
 @dataclass
@@ -56,9 +63,11 @@ class CheckResult:
 def withhold_code(text: str, *, max_lines: int = MAX_CODE_LINES) -> CheckResult:
     """Remove code blocks longer than `max_lines` from markdown text.
 
-    A fenced block counts its inner lines; an unterminated fence runs to the
-    end of the text (as GitHub renders it). An indented block is four-space
-    (or tab) indented lines after a blank line, the way markdown starts one.
+    Fences are matched with CommonMark's rules (``sanitize._match_open`` and
+    ``_closes``), also behind blockquote markers. A fenced block counts its
+    inner lines; an unterminated fence runs to the end of the text (as GitHub
+    renders it). An indented block is four-space (or tab) indented lines after
+    a blank line, the way markdown starts one.
     """
     if not text:
         return CheckResult(text or "")
@@ -68,14 +77,16 @@ def withhold_code(text: str, *, max_lines: int = MAX_CODE_LINES) -> CheckResult:
     i = 0
     while i < len(lines):
         line = lines[i]
-        m = _FENCE_RE.match(line)
-        if m:
-            marker = m.group(1)
+        # CommonMark: a backtick fence's info string has no backtick (else the
+        # line starts with a code span, "```x``` is the API"), and a closing
+        # fence has nothing but spaces after it. A looser match here would
+        # pair a code-span line with the real fence sanitize_comment emitted
+        # and leave that block's body live.
+        opened = _match_open(_unquoted(line))
+        if opened is not None:
+            marker = opened[0]
             j = i + 1
-            while j < len(lines):
-                close = _FENCE_RE.match(lines[j])
-                if close and close.group(1)[0] == marker[0] and len(close.group(1)) >= len(marker):
-                    break
+            while j < len(lines) and not _closes(_unquoted(lines[j]), marker):
                 j += 1
             inner = lines[i + 1 : j]
             if len([x for x in inner if x.strip()]) > max_lines:
