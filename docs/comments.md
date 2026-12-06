@@ -26,8 +26,10 @@ comment stays a few lines on a phone.
 3. **Why it matters:** the description, at most 600 characters.
 4. **💡 Suggested fix:** the prose, then the fix's first code block. It becomes a one-click
    ```` ```suggestion ```` only when the fix is written as a suggestion block **and** the finding is
-   one line (GitHub replaces exactly the commented line) **and** the block is at most 15 lines.
-   Any other code stays a plain code block, so a click never replaces the wrong lines.
+   one line (every comment is anchored on one line, and GitHub replaces exactly the commented
+   lines) **and** the block is exactly one line **and** the gate did not clamp the anchor
+   (`anchor_clamped`: the model pointed at other lines). Any other code stays a plain code block,
+   so a click never replaces the wrong lines.
 5. Collapsed **Evidence and details**: quoted code, verifier note, static-tool provenance, the
    proof test, and `key · file:line · confidence · verification`.
 
@@ -56,11 +58,25 @@ pass a proof yet; the proof-carrying-findings work fills it in.
 ### Safety of the layout
 
 The tables and `<details>` blocks are ours. Every untrusted piece (model text, PR paths, quoted
-code) is sanitized on its own before it is placed (`sanitize_comment`: no raw HTML, links,
-images, mentions), pipes in table cells are escaped, a code fence the model left open is closed,
-quoted code uses a fence longer than any backtick run inside it, and an over-long body is cut at
-a line boundary with open fences and `<details>` closed. Limits: inline comment 4,000
-characters, summary 12,000.
+code) is sanitized on its own before it is placed (`src/ido/github/sanitize.py`):
+
+- **Code blocks are re-fenced.** Fences in model text are found with CommonMark's rules (0-3
+  spaces of indent, ```` ``` ```` or `~~~`, a closer of the same character at least as long with
+  nothing after it) and every block is emitted again with Ido's own backtick fence, longer than
+  any backtick run inside it. A model fence is never passed through, so no "closing" line can
+  turn the rest of the block into live markdown. An unterminated fence runs to the end of the
+  text and is closed.
+- **Outside code**: raw HTML, HTML comments, images, links and bare URLs are removed; `[` and
+  `<` are backslash-escaped, so no link, reference link, footnote or HTML can form; every `@`
+  followed by a letter or digit (users, `@org/team`, `&#64;` entities) gets a zero-width joiner
+  so GitHub never pings. Mentions inside real code spans and blocks are left as written. A
+  backtick without a partner on its line is escaped, so a code span cannot open on one line and
+  close on another.
+- **PR-derived text in our own lines** goes through `code_span()` (paths, keys) or `one_line()`
+  (titles); in table cells every `|` is escaped whatever backslashes precede it
+  (`escape_table_pipes()`), and newlines collapse to spaces.
+- An over-long body is cut at a line boundary with open fences and `<details>` closed. Limits:
+  inline comment 4,000 characters, summary 12,000.
 
 ## Check run (APPROVAL P0-5)
 
@@ -83,6 +99,8 @@ at most 50).
 
 Needs the GitHub App permission **Checks: Read and write** (`docs/DEPLOY.md`). Check runs can only
 be created with an App installation token: with a personal access token (`IDO_GITHUB_TOKEN`) or
-without the permission GitHub answers 403. A refused or failed call never fails the review: it is
-logged and audited as `check_run_failed` (`check_run_created` on success). To make Ido block
+without the permission GitHub answers 403. A refused or failed call never fails the review: any
+error (GitHub, settings, a bug) is logged and audited as `check_run_failed` (`check_run_created`
+on success). The posted review is committed before the check run is attempted, so a worker
+retry finds it and never posts the review twice. To make Ido block
 merges, mark the **Ido** check as required in the branch protection rules.
