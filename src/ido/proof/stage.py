@@ -307,9 +307,32 @@ def run_test(
     if verdict.status == "error" and not records:
         if "No module named pytest" in res.output:
             verdict = Verdict("error", "pytest is not installed for the proof interpreter")
+        elif oom := _v8_out_of_memory(res.output):
+            verdict = Verdict(
+                "error",
+                f"node ran out of address space ({oom}) under "
+                f"IDO_PROOF_MEMORY_MB={pc.memory_mb}: no test ran",
+            )
         elif res.returncode not in (0, 1, None):
             verdict = Verdict("error", f"the test runner exited {res.returncode}: no test ran")
     return verdict, res
+
+
+_V8_OOM = "Fatal process out of memory:"
+
+
+def _v8_out_of_memory(output: str) -> str:
+    """V8's reason when node died reserving memory, else "".
+
+    V8 crashes on purpose (SIGTRAP, exit -5) when it cannot reserve its heap
+    or code range under RLIMIT_AS; Node 24 reserves more than 22 at start-up
+    (docs/proof.md "Node version and IDO_PROOF_MEMORY_MB").
+    """
+    for line in output.splitlines():
+        _, sep, reason = line.partition(_V8_OOM)
+        if sep:
+            return reason.strip()[:120] or "V8 fatal out of memory"
+    return ""
 
 
 # --- the control run on the base commit -----------------------------------------

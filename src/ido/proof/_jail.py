@@ -41,7 +41,7 @@ caller can record what was applied. If a REQUIRED layer cannot be applied
 it exits 125 without running anything (fail closed).
 
 Config keys: ro (paths), rw (paths), cwd, env, cpu_seconds, memory_bytes,
-fsize_bytes, nofile, nproc_extra, require_landlock (bool), min_landlock_abi,
+stack_bytes, fsize_bytes, nofile, nproc_extra, require_landlock (bool), min_landlock_abi,
 uid / gid, cgroup (path), keep_fds (descriptors left open across exec).
 """
 
@@ -387,6 +387,10 @@ def _uid_thread_count() -> int:
     return count
 
 
+# the Linux default `ulimit -s`; see apply_rlimits
+DEFAULT_STACK_BYTES = 8 * 1024 * 1024
+
+
 def apply_rlimits(cfg: dict) -> None:
     def cap(which: int, value: int) -> None:
         _soft, hard = resource.getrlimit(which)
@@ -398,6 +402,11 @@ def apply_rlimits(cfg: dict) -> None:
     cap(resource.RLIMIT_CPU, int(cfg.get("cpu_seconds", 60)))
     if cfg.get("memory_bytes"):
         cap(resource.RLIMIT_AS, int(cfg["memory_bytes"]))
+    # glibc reserves RLIMIT_STACK of address space for every new thread, and
+    # Node starts several: a host with `ulimit -s` 16 MB (GitHub's runner)
+    # would eat into RLIMIT_AS twice as fast. A fixed cap keeps the address
+    # space a test gets the same on every host.
+    cap(resource.RLIMIT_STACK, int(cfg.get("stack_bytes", DEFAULT_STACK_BYTES)))
     cap(resource.RLIMIT_FSIZE, int(cfg.get("fsize_bytes", 8 * 1024 * 1024)))
     cap(resource.RLIMIT_NOFILE, int(cfg.get("nofile", 64)))
     # RLIMIT_NPROC counts every thread of this uid, so the cap is "what
