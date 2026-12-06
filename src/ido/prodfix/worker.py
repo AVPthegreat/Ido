@@ -49,7 +49,7 @@ from ido.fixes.service import apply_preview
 from ido.fixes.worker import normalize_patch, reverse_apply, validate_patch
 from ido.github.client import GitHubError
 from ido.github.render_guard import guard
-from ido.github.sanitize import sanitize_comment
+from ido.github.sanitize import code_span, one_line
 from ido.llm.prompts import load_prompt
 from ido.prodfix.confidence import Signals, explain, score
 from ido.prodfix.config import (
@@ -102,9 +102,20 @@ def _now() -> datetime:
 
 
 def _inline(text: str, cap: int = 300) -> str:
-    """Untrusted text for one markdown line: sanitized, single line, no table pipes."""
-    clean = sanitize_comment(str(text), max_chars=cap).replace("\n", " ")
-    return clean.replace("|", "\\|").replace("`", "'")
+    """Untrusted text for one markdown line: sanitized, single line, no table pipes.
+
+    ``one_line`` keeps code spans as code (an earlier version turned backticks
+    into quotes after sanitizing, which made ``@x`` inside a span live text)."""
+    return one_line(str(text), cap)
+
+
+def merge_commit_message(external_key: str, head_sha: str) -> str:
+    """The auto-merge commit body: Ido's own fixed text only, never the PR body
+    or any error text, so the merge cannot close or mention anything."""
+    return (
+        f"Automated production fix by Ido, incident {external_key}.\n"
+        f"Merged at {head_sha[:12]} after every auto-merge gate passed."
+    )
 
 
 def changed_lines(patch: str) -> int:
@@ -696,7 +707,10 @@ def _pr_body(
         f"deployed commit `{evidence['deployed_sha'][:12]}`.",
         "",
         "### Stack (mapped to this repository)",
-        *[f"- `{_inline(m.path, 200)}:{m.line}` in `{_inline(m.function, 80)}`" for m in mapped],
+        *[
+            f"- {code_span(f'{m.path}:{m.line}', 210)} in {code_span(m.function, 80)}"
+            for m in mapped
+        ],
         "",
         "### Suspect change",
         (
@@ -719,8 +733,8 @@ def _pr_body(
         f"- regression test fails before the fix: {proof.get('failed_before', False)}"
         f" (raised the production error type at the production crash site: "
         f"{proof.get('reproduces_error', False)}"
-        + (f", `{_inline(proof['raised'], 120)}`" if proof.get("raised") else "")
-        + (f" from `{_inline(proof['raised_from'], 200)}`" if proof.get("raised_from") else "")
+        + (f", {code_span(proof['raised'], 120)}" if proof.get("raised") else "")
+        + (f" from {code_span(proof['raised_from'], 200)}" if proof.get("raised_from") else "")
         + ")",
         *(
             [f"- PR only: {_inline(proof['type_problem'], 200)}"]
@@ -873,6 +887,7 @@ def merge_check(
             sha=head,
             method="squash",
             title=f"Ido prod fix: {_etype(incident)} ({incident.external_key})"[:250],
+            message=merge_commit_message(incident.external_key, head),
         )
     except GitHubError as exc:
         return _to_human(

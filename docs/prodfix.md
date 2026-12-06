@@ -530,7 +530,9 @@ the PR head and the required checks **once more, immediately before the
 merge call**, and the merge call pins `sha` to Ido's proven commit, so
 GitHub itself refuses if anyone pushed in between. If any gate fails, the
 incident becomes `needs_human` and Ido comments the reason and every gate's
-state on the PR. On merge (squash):
+state on the PR. On merge (squash), the merge commit's title and body are both Ido's own
+text (`merge_commit_message`: the incident key and the proven sha), never GitHub's
+default of the PR description, so no error text can close or mention anything:
 
 - audit event `prodfix_auto_merged` with signals, gates, required checks,
   CI, head and merge sha;

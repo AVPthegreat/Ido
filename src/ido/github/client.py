@@ -528,17 +528,33 @@ class GitHubClient:
         return sorted(set(names))
 
     def merge_pull(
-        self, repo_full_name: str, number: int, *, sha: str, method: str, title: str
+        self,
+        repo_full_name: str,
+        number: int,
+        *,
+        sha: str,
+        method: str,
+        title: str,
+        message: str,
     ) -> dict:
         """Merge only if the PR head is still exactly `sha` (GitHub answers 409 if not).
 
-        The title becomes the merge commit's message: like every commit message
-        it cannot close or cross-reference an issue (``guard_commit_message``)."""
+        The title and message become the merge commit's message. Both are always
+        sent: without ``commit_message`` GitHub fills the body itself (for a
+        squash, from the PR description), which could close an issue. Like
+        every commit message neither can close or cross-reference an issue
+        (``guard_commit_message``)."""
         commit_title = guard_commit_message(title, where="merge_commit_title")
+        commit_message = guard_commit_message(message, where="merge_commit_message")
         return self._request_json(
             "PUT",
             f"/repos/{repo_full_name}/pulls/{number}/merge",
-            json_body={"sha": sha, "merge_method": method, "commit_title": commit_title},
+            json_body={
+                "sha": sha,
+                "merge_method": method,
+                "commit_title": commit_title,
+                "commit_message": commit_message,
+            },
             is_write=True,
         )
 

@@ -416,12 +416,29 @@ class FakeGitHubClient:
         return None if self.required is None else list(self.required)
 
     def merge_pull(
-        self, repo_full_name: str, number: int, *, sha: str, method: str, title: str
+        self,
+        repo_full_name: str,
+        number: int,
+        *,
+        sha: str,
+        method: str,
+        title: str,
+        message: str,
     ) -> dict:
-        # the same render guard as GitHubClient
+        # the same render guard as GitHubClient; the body is always set, so
+        # GitHub never fills it from the PR description
         title = guard_commit_message(title, where="merge_commit_title")
+        message = guard_commit_message(message, where="merge_commit_message")
+        assert message.strip(), "merge_pull must send its own commit message"
         self.calls.append(
-            {"op": "merge_pull", "number": number, "sha": sha, "method": method, "title": title}
+            {
+                "op": "merge_pull",
+                "number": number,
+                "sha": sha,
+                "method": method,
+                "title": title,
+                "message": message,
+            }
         )
         if self.merge_error is not None:
             raise self.merge_error

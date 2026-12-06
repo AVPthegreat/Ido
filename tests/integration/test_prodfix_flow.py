@@ -329,6 +329,11 @@ class TestHappyPath:
                 "sha": FIX_COMMIT,
                 "method": "squash",
                 "title": f"Ido prod fix: ZeroDivisionError ({incident.external_key})",
+                # always Ido's own body: GitHub never fills it from the PR description
+                "message": (
+                    f"Automated production fix by Ido, incident {incident.external_key}.\n"
+                    f"Merged at {FIX_COMMIT[:12]} after every auto-merge gate passed."
+                ),
             }
         ]
         # audit + evidence comment + one-click revert branch

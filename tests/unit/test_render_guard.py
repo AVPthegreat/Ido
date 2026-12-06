@@ -315,7 +315,7 @@ def test_check_run_output_goes_through_the_guard(monkeypatch: pytest.MonkeyPatch
 def test_merge_commit_title_cannot_close_an_issue(monkeypatch: pytest.MonkeyPatch) -> None:
     title = "Ido prod fix: fixes #12 for @victim (closes owner/repo#3)"
     fake = FakeGitHubClient()
-    fake.merge_pull("o/r", 5, sha="s", method="squash", title=title)
+    fake.merge_pull("o/r", 5, sha="s", method="squash", title=title, message=title)
     sent: list[Any] = []
 
     def fake_request(_method: str, _path: str, *, json_body: Any = None, **__: Any) -> dict:
@@ -324,8 +324,13 @@ def test_merge_commit_title_cannot_close_an_issue(monkeypatch: pytest.MonkeyPatc
 
     real = GitHubClient(pat_token="t")
     monkeypatch.setattr(real, "_request_json", fake_request)
-    real.merge_pull("o/r", 5, sha="s", method="squash", title=title)
-    for out in (fake.calls[-1]["title"], sent[0]["commit_title"]):
+    real.merge_pull("o/r", 5, sha="s", method="squash", title=title, message=title)
+    for out in (
+        fake.calls[-1]["title"],
+        fake.calls[-1]["message"],
+        sent[0]["commit_title"],
+        sent[0]["commit_message"],
+    ):
         assert not CLOSING_REF.search(out) and check(out) == []
         assert out.startswith("Ido prod fix")
 
