@@ -1,10 +1,13 @@
 """The proof stage: turn serious findings into proven ones, or leave them be.
 
-Runs after a review stored its findings and before it posts (both pipelines).
-For each posted finding of severity high or critical, up to the per-review
-caps (attempts, model dollars, review deadline):
+Runs AFTER the review comment is posted, as its own queued job
+(ido.proof.jobs), so a proof never delays or removes a finding; in a review
+that posts nothing (review-local, the bench) it runs straight after the
+findings are stored. For each posted finding of severity high or critical,
+up to the per-review caps (attempts, model dollars, the job's time budget):
 
-  1. download the repository at the PR head once, into a temp dir, read-only;
+  1. download the repository at the PR head once, into a temp dir, read-only,
+     and index its Python tree once (HeadIndex, cached by head sha);
   2. ask the ProofAgent for one small test (pytest / node:test);
   3. run that test in the sandbox (ido.proof.sandbox) against the head copy;
   4. FAILS with the bug's exception -> status "proven": the comment carries
@@ -360,7 +363,55 @@ JS_NOT_POSTED = (
 )
 
 
-def _posting(code: str, language: str, repo: Path) -> dict:
+class HeadIndex:
+    """What the posting rules need from one PR head tree, computed once.
+
+    The RepoIndex (module table and the whole-tree patch scan: about 7 s at
+    20k files) and the posted-command blockers are built on first use and
+    reused for every finding of the review. The scan runs eagerly at build
+    time, before any proof test is written into the copy, so every finding is
+    vetted against the pristine head tree (what a maintainer checks out)."""
+
+    def __init__(self, head_sha: str, root: Path) -> None:
+        self.head_sha = head_sha
+        self.root = root
+        self._index: RepoIndex | None = None
+        self._blockers: list[str] | None = None
+        self.builds = 0
+
+    def index(self) -> RepoIndex:
+        if self._index is None:
+            self.builds += 1
+            index = RepoIndex.from_root(self.root)
+            index.tainted()  # the expensive whole-tree scan, once
+            self._index = index
+        return self._index
+
+    def blockers(self) -> list[str]:
+        if self._blockers is None:
+            self._blockers = posted_command_blockers(self.root)
+        return list(self._blockers)
+
+
+class HeadIndexCache:
+    """HeadIndex per head sha for one proof run (one review = one head)."""
+
+    def __init__(self) -> None:
+        self._by_sha: dict[str, HeadIndex] = {}
+
+    def get(self, head_sha: str, root: Path) -> HeadIndex:
+        hit = self._by_sha.get(head_sha)
+        if hit is None or hit.root != root:
+            hit = HeadIndex(head_sha, root)
+            self._by_sha[head_sha] = hit
+        return hit
+
+    @property
+    def builds(self) -> int:
+        return sum(h.builds for h in self._by_sha.values())
+
+
+def _posting(code: str, language: str, repo: Path, head: HeadIndex | None = None) -> dict:
     """What of a proof may appear in the PR comment (ido.proof.vet).
 
     Postable or not, the test runs (the sandbox is the boundary); a refused
@@ -381,12 +432,13 @@ def _posting(code: str, language: str, repo: Path) -> dict:
             "grammar_ok": not reason,
             **({"grammar_reason": reason[:300]} if reason else {}),
         }
-    reason = vet_test_code(code, language, repo_modules=RepoIndex.from_root(repo))
+    head = head if head is not None else HeadIndex("", repo)
+    reason = vet_test_code(code, language, repo_modules=head.index())
     out: dict = {"shareable": not reason, "grammar_ok": not reason}
     if reason:
         out["vet_reason"] = reason[:300]
         out["grammar_reason"] = reason[:300]
-    blockers = posted_command_blockers(repo)
+    blockers = head.blockers()
     if blockers:
         out["command"] = ""
         out["command_withheld"] = (
@@ -483,11 +535,18 @@ def run_proof_stage(
     settings: Settings | None = None,
     time_left: Callable[[], float] | None = None,
     base_sha: str = "",
+    on_result: Callable[[GatedFinding, dict], None] | None = None,
+    indexes: HeadIndexCache | None = None,
 ) -> dict:
     """Prove what can be proved. Returns the meta stored on review.models["proof"].
 
     base_sha: the PR's base commit, for the control run (a test that fails on
     the head must pass there). Without it nothing can be PROVEN.
+    on_result: called once per candidate as soon as its outcome is recorded
+    (the deferred job edits the posted comment from it); an exception it
+    raises is the caller's own and is not caught here.
+    indexes: the per-review HeadIndex cache (a fresh one when None); the head
+    tree is indexed once, however many findings are proved.
 
     Never raises for a proof problem: the review always continues. The caller
     commits (the rows, gate checks and audit events are in its session).
@@ -514,6 +573,10 @@ def run_proof_stage(
         proof.setdefault("head_sha", head_sha)
         meta[proof["status"]] += 1
         _record(session, job_id=job_id, g=g, row=rows.get(g.external_key), proof=proof)
+        if on_result is not None:
+            on_result(g, proof)
+
+    indexes = indexes if indexes is not None else HeadIndexCache()
 
     unavailable = sandbox_unavailable(pc)
     if unavailable:
@@ -553,7 +616,7 @@ def run_proof_stage(
                 continue
             # two runs per finding: the PR head, then the base commit (control)
             if time_left is not None and time_left() < 2 * pc.timeout_s + 15:
-                done(g, {"status": "skipped", "reason": "not enough time left in the review"})
+                done(g, {"status": "skipped", "reason": "the proof time budget ran out"})
                 continue
             if not have_snapshot and not snapshot_error:
                 try:
@@ -568,6 +631,9 @@ def run_proof_stage(
                     make_read_only(repo)
                     make_read_only(support)
                     have_snapshot = True
+                    if any(language_for(x.draft.file_path) == "python" for x in serious):
+                        # index the pristine head tree now, before any test is written
+                        indexes.get(head_sha, repo).index()
                 except (SnapshotError, OSError) as exc:
                     snapshot_error = f"repository snapshot failed: {exc}"[:300]
             if snapshot_error:
@@ -628,7 +694,7 @@ def run_proof_stage(
             if problem:
                 done(g, {**proof, "status": "error", "reason": problem})
                 continue
-            proof.update(_posting(draft.test_code, language, repo))
+            proof.update(_posting(draft.test_code, language, repo, indexes.get(head_sha, repo)))
             try:
                 _write_test(repo, filename, draft.test_code)
                 verdict, res = run_test(
@@ -707,6 +773,7 @@ def run_proof_stage(
             )
     finally:
         remove_tree(workdir)
+    meta["index_builds"] = indexes.builds
     _finish(session, job_id, meta, started)
     return meta
 
