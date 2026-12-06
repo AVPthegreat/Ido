@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import select
 
 from ido.db.models_prodfix import IncidentStatus, ProductionIncident
+from ido.fixes.service import apply_preview
 from ido.prodfix.config import ProdfixRepoConfig
 from ido.prodfix.events import parse_event
 from ido.prodfix.keys import (
@@ -27,12 +28,11 @@ from ido.prodfix.trust import (
     TrustCheck,
     freshness_check,
     origin_check,
-    parse_sentry_server_projects,
     release_check,
 )
 from ido.prodfix.worker import merge_check
 from tests.integration import test_prodfix_flow as flow
-from tests.integration.test_prodfix_fix2 import BROWSER_EVENT, SERVER_EVENT, _gates, _run
+from tests.integration.test_prodfix_fix2 import SERVER_EVENT, _gates, _run
 from tests.integration.test_prodfix_flow import (
     BASE,
     FIX_OUTPUT,
@@ -107,14 +107,14 @@ class TestSentryNeverAutoMerges:
         assert status == IncidentStatus.pr_open.value
 
     def test_endpoint_records_the_scheme_and_key(self, client, db_session) -> None:
-        url = f"/api/webhooks/errors/{client.key_id}"
+        url = f"/api/webhooks/errors/{client.sentry_key_id}"
         raw = json.dumps(GENERIC_ERROR).encode()
-        # the generic body, but signed in the Sentry scheme: not the customer's server path
-        r = client.c.post(url, content=raw, headers=sign_sentry(client.secret, raw))
+        # the generic body, but via the Sentry-scheme key: not the customer's server path
+        r = client.c.post(url, content=raw, headers=sign_sentry(client.sentry_secret, raw))
         assert r.status_code == 202
         db_session.expire_all()
         origin = db_session.scalar(select(ProductionIncident)).evidence["origin"]
-        assert origin["scheme"] == "sentry" and origin["key_id"] == client.key_id
+        assert origin["scheme"] == "sentry" and origin["key_id"] == client.sentry_key_id
         assert not origin_check(origin).ok
 
     def test_endpoint_ido_scheme_is_trusted(self, client, db_session) -> None:
@@ -132,43 +132,37 @@ class TestSentryNeverAutoMerges:
         assert parse_event(_sentry(project), repository=REPO).sentry_project == want
 
 
-class TestSentryServerProjectAllowlist:
-    def test_parse(self) -> None:
-        raw = f"{KEY}:42, {KEY}:43 ,bad, pfk_x:notanumber, other:1,"
-        assert parse_sentry_server_projects(raw) == {(KEY, "42"), (KEY, "43")}
-        assert parse_sentry_server_projects("") == frozenset()
+class TestSentryAllowlistRemoved:
+    """Fourth review: the Sentry server-project allowlist was removed. A
+    Sentry-scheme key's secret is readable in Sentry, so no Sentry error
+    may ever auto-merge, whatever the project or an old env var says."""
 
-    def test_off_by_default(self) -> None:
+    def test_setting_is_gone(self) -> None:
         from ido.core.config import Settings
 
-        assert Settings().prodfix_sentry_server_projects == ""
+        assert not hasattr(Settings(), "prodfix_sentry_server_projects")
 
-    def test_listed_server_project_passes(self) -> None:
+    def test_server_side_sentry_origin_is_refused(self) -> None:
         o = _origin(source="sentry", scheme="sentry", sentry_project="42")
-        assert origin_check(o, frozenset({(KEY, "42")})).ok
-        assert not origin_check(o, frozenset({(KEY, "43")})).ok  # other project
-        assert not origin_check(o, frozenset({("pfk_other0000000", "42")})).ok  # other key
-        # listed, but the event claims a browser SDK: still refused
-        browser = {**o, "server_side": False}
-        assert not origin_check(browser, frozenset({(KEY, "42")})).ok
+        assert not origin_check(o).ok
+        assert not origin_check({**o, "source": "generic"}).ok  # sentry scheme alone
+        assert not origin_check({**o, "scheme": "ido"}).ok  # sentry-shaped body alone
 
-    def test_allowlisted_project_can_auto_merge(self, db_session, monkeypatch) -> None:
+    def test_old_allowlist_env_var_is_ignored(self, db_session, monkeypatch) -> None:
         _setenv(monkeypatch, "IDO_PRODFIX_SENTRY_SERVER_PROJECTS", f"{KEY}:42")
-        _r, incident, _gh, status = _run(db_session, _sentry(42))
-        assert _failed(incident) == []
-        assert status == IncidentStatus.pr_open.value
-
-    def test_allowlisted_browser_event_is_pr_only(self, db_session, monkeypatch) -> None:
-        _setenv(monkeypatch, "IDO_PRODFIX_SENTRY_SERVER_PROJECTS", f"{KEY}:42")
-        event = {**BROWSER_EVENT["data"]["event"], "project": 42}
-        _r, incident, _gh, status = _run(db_session, {"data": {"event": event}})
+        _r, incident, gh, status = _run(db_session, _sentry(42))
+        assert _ops(gh, "create_pull")
         assert _failed(incident) == ["trusted_origin"]
+        assert status == IncidentStatus.needs_human.value
 
-    def test_removing_the_project_stops_a_waiting_merge(self, db_session, monkeypatch) -> None:
-        _setenv(monkeypatch, "IDO_PRODFIX_SENTRY_SERVER_PROJECTS", f"{KEY}:42")
-        repo, incident, gh, status = _run(db_session, _sentry(42))
+    def test_stored_ok_origin_is_rejudged_at_merge_time(self, db_session) -> None:
+        # an incident recorded while the allowlist existed (origin ok) must
+        # not merge on that stored verdict
+        repo, incident, gh, status = _run(db_session)
         assert status == IncidentStatus.pr_open.value
-        _setenv(monkeypatch, "IDO_PRODFIX_SENTRY_SERVER_PROJECTS", "")
+        evidence = dict(incident.evidence)
+        evidence["origin"] = {**evidence["origin"], "source": "sentry", "scheme": "sentry"}
+        incident.evidence = evidence
         assert merge_check(db_session, incident, repo, gh) == IncidentStatus.needs_human.value
         assert not _ops(gh, "merge_pull")
 
@@ -277,20 +271,33 @@ class TestConfigModulesAndConstructs:
         assert problems and what in " ".join(problems)
 
     def test_ordinary_fix_has_no_problem(self) -> None:
-        assert patch_construct_problems(FIX_OUTPUT["patch"], "shop/pricing.py") == []
+        after = apply_preview(PRICING, FIX_OUTPUT["patch"])
+        assert (
+            patch_construct_problems(FIX_OUTPUT["patch"], "shop/pricing.py", PRICING, after) == []
+        )
         # an indented upper-case local and a comparison are not module constants
-        assert patch_construct_problems(self._patch("+    LIMIT = 3", "+    if x == 1:")) == []
+        before = "def f(x):\n    return x\n"
+        after = "def f(x):\n    LIMIT = 3\n    if x == 1:\n        return LIMIT\n    return x\n"
+        patch = self._patch("+    LIMIT = 3", "+    if x == 1:", "+        return LIMIT")
+        assert patch_construct_problems(patch, "shop/x.py", before, after) == []
+
+    def test_without_the_file_contents_nothing_is_verified(self) -> None:
+        problems = patch_construct_problems(FIX_OUTPUT["patch"], "shop/pricing.py")
+        assert problems and "not available" in problems[0]
 
     def test_ruby_instance_variable_is_not_a_decorator(self) -> None:
-        assert patch_construct_problems(self._patch("+    @count = 0"), "app/cart.rb") == []
+        problems = patch_construct_problems(self._patch("+    @count = 0"), "app/cart.rb", "a", "b")
+        assert not any("decorator" in p for p in problems)
+        # but Ruby has no function-scope check (fourth review): PR only
+        assert any("cannot check for function scope" in p for p in problems)
 
     def test_multiline_import_continuation_is_caught_by_the_syntax_tree(self) -> None:
         before = "from shop.money import (\n    round_half,\n)\n\ndef f():\n    return 1\n"
         after = "from shop.money import (\n    round_down,\n)\n\ndef f():\n    return 1\n"
         patch = self._patch("-    round_half,", "+    round_down,")
-        assert patch_construct_problems(patch, "shop/x.py") == []  # lines alone miss it
+        assert not any("import" in p for p in patch_construct_problems(patch, "shop/x.py"))
         problems = patch_construct_problems(patch, "shop/x.py", before, after)
-        assert problems == ["the fix changes an import"]
+        assert "the fix changes an import" in problems
 
     def test_constant_continuation_line_is_caught_by_the_syntax_tree(self) -> None:
         before = "LIMITS = {\n    'a': 1,\n}\n"
@@ -298,7 +305,7 @@ class TestConfigModulesAndConstructs:
         problems = patch_construct_problems(
             self._patch("-    'a': 1,", "+    'a': 100,"), "shop/x.py", before, after
         )
-        assert problems == ["the fix changes a module-level UPPER_CASE assignment"]
+        assert "the fix changes a module-level UPPER_CASE assignment" in problems
 
     def test_decorator_argument_change_is_caught(self) -> None:
         before = "@cache(ttl=60)\ndef f():\n    return 1\n"
@@ -321,7 +328,7 @@ class TestConfigModulesAndConstructs:
         _r, incident, gh, status = _run(db_session, fix={**FIX_OUTPUT, "patch": patch})
         assert _ops(gh, "create_pull")
         assert _failed(incident) == ["no_sensitive_constructs"]
-        assert incident.evidence["constructs"]["problems"] == ["the fix changes an import"]
+        assert "the fix changes an import" in incident.evidence["constructs"]["problems"]
         assert status == IncidentStatus.needs_human.value and prodfix_env == []
 
     def test_merge_check_refuses_an_incident_without_the_construct_check(self, db_session) -> None:

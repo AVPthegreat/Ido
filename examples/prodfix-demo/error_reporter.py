@@ -3,7 +3,7 @@
 Settings come from the environment:
   IDO_ERRORS_URL     the repository's webhook URL, which ends in its key id:
                      https://ido.example.com/api/webhooks/errors/pfk_xxxxxxxxxxxx
-                     (`ido prodfix keys create owner/name` prints it)
+                     (`ido prodfix keys create owner/name --scheme ido` prints it)
   IDO_ERRORS_SECRET  that key's secret
   GIT_SHA            the deployed commit
 

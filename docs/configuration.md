@@ -330,7 +330,8 @@ apply to self-serve teams). Plan limits live in the `plans` table, not in env.
 
 Off unless the server sets `IDO_PRODFIX_ENABLED=true` and
 `IDO_PRODFIX_SECRETS_KEY`; each repository then needs its own webhook key
-(`ido prodfix keys create owner/name`). Per repository:
+(`ido prodfix keys create owner/name --scheme ido`; see docs/prodfix.md
+"Intake" for the one-scheme-per-key rule). Per repository:
 
 ```yaml
 prodfix:

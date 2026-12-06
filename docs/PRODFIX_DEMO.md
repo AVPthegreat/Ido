@@ -30,8 +30,8 @@ tells you why."*
    Without it nothing runs: no proof, so the PR opens but never auto-merges.
    Then create the demo repository's own key (printed once):
    ```
-   ido prodfix keys create <you>/ido-prodfix-demo
-   # key pfk_xxxxxxxxxxxx ... webhook URL path: /api/webhooks/errors/pfk_xxxxxxxxxxxx
+   ido prodfix keys create <you>/ido-prodfix-demo --scheme ido
+   # key pfk_xxxxxxxxxxxx (ido scheme) ... webhook URL path: /api/webhooks/errors/pfk_xxxxxxxxxxxx
    ```
 3. "Deploy" the shop where the audience can see it (a laptop is fine):
    ```

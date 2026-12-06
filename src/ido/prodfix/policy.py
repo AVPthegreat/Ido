@@ -40,10 +40,16 @@ no score, however high, can make up for one that fails.
                        not the production code (fix_target_problem)
   no_risky_paths       no touched path matches the risky globs
   no_sensitive_constructs
-                       the fix patch changes no import line, no decorator
-                       and no module-level UPPER_CASE assignment (a
-                       constant / setting): each can change behaviour far
-                       from the crash site (patch_construct_problems)
+                       the fix changes lines INSIDE function bodies only
+                       (Python: verified on the syntax trees, signature,
+                       decorators and defaults unchanged; JS / TS: a
+                       conservative brace scanner; other languages: never),
+                       no import, decorator or module-level UPPER_CASE
+                       assignment, and no changed line adds __import__,
+                       importlib, exec, eval, compile, setattr, a getattr
+                       with a non-literal name, os.environ, subprocess,
+                       socket, ... (patch_construct_problems,
+                       ido.prodfix.scope)
   diff_small           fix changed lines + regression test lines
                        <= IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES
   base_matches_deploy  the fixed file is the same at the deployed sha and at
@@ -73,6 +79,7 @@ import re
 from dataclasses import asdict, dataclass
 from pathlib import PurePosixPath
 
+from ido.prodfix.scope import scope_problems
 from ido.prodfix.testpaths import shadowing_problem
 
 # only "success" counts: a skipped or neutral required check did not run the tests
@@ -248,13 +255,20 @@ def _py_shape(tree: ast.Module) -> tuple[list[str], list[str], list[str]]:
 def patch_construct_problems(
     patch: str, path: str = "", before: str | None = None, after: str | None = None
 ) -> list[str]:
-    """What the fix patch changes that needs a human: imports, decorators,
-    module-level UPPER_CASE assignments. Empty list = none.
+    """What the fix changes that needs a human. Empty list = none.
 
-    Two checks, either one refuses: the changed lines of the patch (any
-    language), and for Python files whose before / after both parse, a
-    comparison of the two syntax trees (catches a multi-line import or a
-    constant whose continuation line is the only one changed)."""
+    Every check refuses on its own:
+      - the changed lines of the patch (any language): imports, decorators,
+        module-level UPPER_CASE assignments;
+      - for Python, a comparison of the two syntax trees (a multi-line
+        import, a constant whose continuation line is the only one changed);
+      - the function-scope check (ido.prodfix.scope): auto-merge only when
+        every changed line is inside a function body (Python by syntax
+        tree, JS / TS by a conservative brace scanner, other languages
+        never), and no changed line adds a dangerous construct
+        (`__import__`, `importlib`, `exec`, `eval`, `setattr`,
+        `os.environ`, `subprocess`, `socket`, ...). Without the file
+        before and after the fix there is nothing to verify: refused."""
     found = _line_problems(patch, path)
     if path.lower().endswith(".py") and before is not None and after is not None:
         try:
@@ -267,7 +281,8 @@ def patch_construct_problems(
             found.add("a module-level UPPER_CASE assignment")
         if old[2] != new[2]:
             found.add("a decorator")
-    return [f"the fix changes {what}" for what in sorted(found)]
+    lines = [f"the fix changes {what}" for what in sorted(found)]
+    return lines + [p for p in scope_problems(path, before, after) if p not in lines]
 
 
 @dataclass(frozen=True)
@@ -383,7 +398,8 @@ def static_gates(f: StaticFacts) -> list[Gate]:
             f.constructs_checked and not f.construct_problems,
             "; ".join(f.construct_problems)
             if f.construct_problems
-            else "no import, decorator or module-level constant changed"
+            else "only lines inside function bodies changed; no import, decorator, "
+            "constant or dangerous construct"
             if f.constructs_checked
             else "the patch was not checked for imports, decorators and constants",
         ),

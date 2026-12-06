@@ -97,6 +97,15 @@ RISKY_GLOBS: tuple[str, ...] = (
     "*/conftest.py",
     "setup.py",
     "makefile",
+    # package initialisers run on every import of the package; server and
+    # worker config modules run at process start
+    "__init__.py",
+    "*/__init__.py",
+    "*.conf.py",
+    "gunicorn*.py",
+    "*/gunicorn*.py",
+    "celery*.py",
+    "*/celery*.py",
 )
 
 

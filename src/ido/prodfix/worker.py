@@ -72,7 +72,6 @@ from ido.prodfix.trust import (
     frames_check,
     freshness_check,
     origin_check,
-    parse_sentry_server_projects,
     release_check,
 )
 
@@ -82,6 +81,10 @@ ACTOR = "ido-prodfix"
 MAX_TEST_LINES = 300
 # the error message often carries end-user input: keep only what diagnosis needs
 MAX_PROMPT_MESSAGE = 500
+
+
+# bumped when the construct rule gets stricter; older verdicts do not count
+CONSTRUCTS_VERSION = 2  # 2 = function-scope check (ido.prodfix.scope)
 
 
 def _now() -> datetime:
@@ -163,9 +166,7 @@ def process_incident(
         return _fail(session, incident, f"no stack frame maps to a file at {deployed[:12]}")
     suspect = find_suspect(gh, repo, deployed, mapped[0])
     trust = {
-        "origin": origin_check(
-            origin, parse_sentry_server_projects(settings.prodfix_sentry_server_projects)
-        ).to_dict(),
+        "origin": origin_check(origin).to_dict(),
         "release": release.to_dict(),
         "frames": frames_check(unmapped).to_dict(),
         "fresh": freshness_check(
@@ -264,6 +265,7 @@ def process_incident(
     evidence["proof"] = proof.to_dict()
     evidence["constructs"] = {
         "checked": True,
+        "version": CONSTRUCTS_VERSION,
         "problems": patch_construct_problems(patch, target, base_content, fixed_content),
     }
 
@@ -452,7 +454,10 @@ def _facts(
         fix_target_problem=fix_target_problem(touched[0])
         if touched and touched[0]
         else "no fix path",
-        constructs_checked=shape.get("checked") is True,
+        # a verdict from an older, weaker rule (before the function-scope
+        # check) is not a check: the incident stays PR only
+        constructs_checked=shape.get("checked") is True
+        and shape.get("version") == CONSTRUCTS_VERSION,
         construct_problems=tuple(str(p) for p in shape.get("problems") or ()),
         test_vetted=vetted,
         vet_detail=(
@@ -694,14 +699,12 @@ def merge_check(
         False,
     )
 
-    # the origin is re-judged with the CURRENT Sentry allowlist (an operator
-    # who removes a project stops merges already waiting for CI)
+    # the origin is re-judged at merge time with the CURRENT rules (an
+    # incident recorded under older rules, e.g. the removed Sentry
+    # allowlist, cannot merge on its stored verdict)
     trust_now = dict(evidence.get("trust") or {})
     if trust_now.get("origin", {}).get("ok") is True:
-        trust_now["origin"] = origin_check(
-            dict(evidence.get("origin") or {}),
-            parse_sentry_server_projects(settings.prodfix_sentry_server_projects),
-        ).to_dict()
+        trust_now["origin"] = origin_check(dict(evidence.get("origin") or {})).to_dict()
 
     def gates_now() -> list[Gate]:
         return static_gates(
