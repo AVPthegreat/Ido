@@ -1,12 +1,15 @@
 # What Ido posts on a pull request
 
 Code: `src/ido/review/poster.py` (renderer), `src/ido/review/check_run.py` (check run).
-Snapshots of every shape below: `tests/snapshots/comments/*.md`
-(regenerate after an intended change with
-`IDO_UPDATE_SNAPSHOTS=1 uv run pytest tests/unit/test_comment_render.py`, then review the diff).
+Snapshots of every shape below: `tests/snapshots/comments/*.md`. Three full examples (clean PR,
+many findings, a proven finding), each rendered and as markdown source, are in
+[`docs/examples/comments/`](examples/comments/); the test fails if they drift from the renderer.
+Regenerate both after an intended change with
+`IDO_UPDATE_SNAPSHOTS=1 uv run pytest tests/unit/test_comment_render.py`, then review the diff.
 
 The layout is a presentation change only: no flag, no change to what is found or posted.
-Teaching mode keeps its own comment renderer (`docs/teaching.md`).
+Teaching mode keeps its own comment renderer (`docs/teaching.md`), with the same evidence and
+confidence rules.
 
 ## Colour on GitHub
 
@@ -15,28 +18,69 @@ GitHub strips custom colour, HTML styles and most HTML. Colour comes from two th
 - emoji severity badges: 🔴 **Critical**, 🟠 **High**, 🟡 **Medium**, 🔵 **Low**;
 - code, `diff` and ```` ```suggestion ```` blocks.
 
-Long content (evidence, verifier note, a proof test) sits in a collapsed `<details>` block, so a
-comment stays a few lines on a phone.
+The proof of a finding is never hidden: the quoted diff lines, with file and line, sit open
+directly under the title. Only secondary detail (verifier note, which tools found it, the proof
+test, the finding key) sits in a collapsed `<details>` block.
+
+Confidence is shown as a whole percent, `95% confident`, in the summary table and on every
+finding. It is rounded **down** and capped at 99: 0.999 shows as 99%, and nothing is ever shown as
+100% certain (`confidence_percent()` in `poster.py`).
 
 ## Inline comment (one per finding)
 
-1. Header: badge · `category` · **title** (`Possible issue:` before the title when the verifier
-   only found it plausible).
-2. `✅ Proven: test fails on this PR` when a proof is attached (hook below).
-3. **Why it matters:** the description, at most 600 characters.
-4. **💡 Suggested fix:** the prose, then the fix's first code block. It becomes a one-click
+1. Header: badge · `category` · **title** · `91% confident` (`Possible issue:` before the title
+   when the verifier only found it plausible).
+2. **Evidence** · `file:line` (or `file:start-end`), then the exact lines quoted from the diff in
+   a code block (at most 4 quotes, 300 characters each). Open, never folded. With no quote the
+   line is `**Where:** file:line`.
+3. `✅ Proven: test fails on this PR` when a proof is attached (hook below).
+4. **Why it matters:** the description, at most 600 characters.
+5. **💡 Suggested fix:** the prose, then the fix's first code block. It becomes a one-click
    ```` ```suggestion ```` only when the fix is written as a suggestion block **and** the finding is
    one line (every comment is anchored on one line, and GitHub replaces exactly the commented
    lines) **and** the block is exactly one line **and** the gate did not clamp the anchor
    (`anchor_clamped`: the model pointed at other lines). Any other code stays a plain code block,
    so a click never replaces the wrong lines.
-5. Collapsed **Evidence and details**: quoted code, verifier note, static-tool provenance, the
-   proof test, and `key · file:line · confidence · verification`.
+6. Collapsed **Verifier and details** (**Test, verifier and details** with a proof): verifier
+   note, static-tool provenance, the proof test with its command and output, and
+   `key · verification`.
+
+Because the evidence comes first, a comment cut at the 4,000-character limit still shows it.
+
+Example (`tests/snapshots/comments/one_finding_inline.md`):
+
+`````markdown
+🟠 **High** · `security` · **Webhook handler charges twice on retry** · 91% confident
+
+**Evidence** · `app/payments/webhook.py:42`
+
+```python
+charge = create_charge(order, amount)
+```
+
+**Why it matters:** Razorpay retries a webhook until it gets a 2xx. ...
+
+**💡 Suggested fix**
+...
+
+<details>
+<summary>Verifier and details</summary>
+
+**Verifier:** create_charge runs before the check.
+
+`F-7Q2K1` · verified: G0 + G2 CONFIRMED
+
+</details>
+`````
+
+Teaching mode follows the same rule (`docs/teaching.md`): the quoted lines and `file:line` open
+under the title, confidence as a whole percent.
 
 ### Proof hook (P0-1)
 
 `format_inline_comment(g, proof=Proof(failed=True, test_code=..., command=..., output=...))`
-adds the proven line and puts the test, the command to run it and its output in the details.
+adds the proven line (under the evidence) and puts the test, the command to run it and its
+output in the details.
 `failed=False` says the test passed, so the finding is *not* called proven. The pipelines do not
 pass a proof yet; the proof-carrying-findings work fills it in.
 
@@ -47,7 +91,8 @@ pass a proof yet; the proof-carrying-findings work fills it in.
   (truncated diff, skipped files, categories switched off, chunked coverage, ignored injection
   text) add a collapsed "Review details" block.
 - **Findings:** a one-row table (verdict, counts by severity, number of files), one row per
-  finding (badge, title, `file:line` linked to the reviewed commit; at most 10 rows), findings
+  finding (badge, title, `file:line` linked to the reviewed commit, `95% confident`; at most 10
+  rows), findings
   still open from earlier commits, the model's summary (600 characters) and a collapsed
   "Review details" block (rejected candidates, skipped files, static analysis, prompt and model).
 - **Receipt (last line, every review):** `N findings · cost $0.0xx · model <name> · <seconds>s`.

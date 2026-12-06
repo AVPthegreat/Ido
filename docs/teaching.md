@@ -75,12 +75,15 @@ trail (`repo_config_issues`).
 
 On each problem, one inline comment:
 
-- the same **severity label** as in review mode (critical, high, medium, low) and the category;
+- the same **severity label** as in review mode (critical, high, medium, low), the category and
+  the confidence as a whole percent (`91% confident`, rounded down, never 100%);
+- **Where**, directly under the title, before anything else: `file:line` (or `file:start-end`) and
+  the exact lines of their code it is about, each quote on its own line as inline code (at most 4
+  quotes of 300 characters; every comment must quote real lines in the diff, and the evidence gate
+  and the verifier are exactly as strict as in review mode);
 - **Concept**: the concept's name and one-line summary, with a "Learn more" link to its page;
 - **Why this matters**: what can go wrong, who could trigger it, the consequence, written for the
   configured level;
-- **Where**: the exact lines of their code it is about (every comment must quote real lines in the
-  diff; the evidence gate and the verifier are exactly as strict as in review mode);
 - **Hint**: a hint or a guiding question. When the model offers no usable hint, the concept's own
   question is shown ("Think about it: ...").
 - a footer saying when the full fix can be asked for.
