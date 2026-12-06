@@ -41,7 +41,7 @@ import posixpath
 import re
 from pathlib import PurePosixPath
 
-from ido.proof.vet import JsVetError, tokenize_js, vet_test_code
+from ido.proof.vet import JsVetError, RepoIndex, tokenize_js, vet_test_code
 
 PY_SOURCE_ATTRS = frozenset(
     {
@@ -182,9 +182,14 @@ def _js_reads_source(code: str, fix_path: str) -> str:
 
 
 def vet_regression_test(
-    code: str, *, test_path: str, fix_path: str, repo_modules: frozenset[str]
+    code: str, *, test_path: str, fix_path: str, repo_modules: RepoIndex | frozenset[str]
 ) -> str:
-    """'' when the regression test may count towards an auto-merge, else why not."""
+    """'' when the regression test may count towards an auto-merge, else why not.
+
+    repo_modules: the tree the test runs on (RepoIndex), so every imported
+    repository name is resolved against its source. A bare set of module
+    names has no sources: every repository import is refused (fail closed,
+    ido.proof.vet.vet_python_test)."""
     language = _language(test_path)
     if language == "python":
         problem = vet_test_code(code, "python", repo_modules=repo_modules)

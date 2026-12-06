@@ -404,6 +404,21 @@ def _required_checks(gh: Any, repo: str, branch: str, cfg: ProdfixRepoConfig) ->
     return tuple(sorted(n for n in names if n))
 
 
+def proven_from(proof: dict[str, Any]) -> tuple[bool, str]:
+    """(PROVEN?, why) from the stored proof's own steps, never its summary flag:
+    the test ran, failed before the fix with the production error type in its
+    output, and passed after it."""
+    if proof.get("ran") is not True:
+        return False, str(proof.get("note") or "the regression test did not run")[:300]
+    if proof.get("failed_before") is not True:
+        return False, "the regression test did not fail before the fix"
+    if proof.get("reproduces_error") is not True:
+        return False, "the failure before the fix does not name the production error type"
+    if proof.get("passed_after") is not True:
+        return False, "the regression test did not pass after the fix"
+    return True, "failed before the fix (production error type), passed after it"
+
+
 def _facts(
     session: Session,
     settings: Settings,
@@ -430,6 +445,7 @@ def _facts(
     origin, release, frames = check("origin"), check("release"), check("frames")
     fresh = check("fresh")
     vetted = proof.get("test_vetted") is True
+    proven, proven_detail = proven_from(proof)
     return StaticFacts(
         kill_switch=switch.engaged,
         kill_switch_detail=switch.detail,
@@ -459,6 +475,8 @@ def _facts(
         constructs_checked=shape.get("checked") is True
         and shape.get("version") == CONSTRUCTS_VERSION,
         construct_problems=tuple(str(p) for p in shape.get("problems") or ()),
+        regression_proven=proven,
+        proven_detail=proven_detail,
         test_vetted=vetted,
         vet_detail=(
             "allowlisted, does not read the fixed file"

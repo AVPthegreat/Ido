@@ -10,7 +10,8 @@ timeout and both sandbox runs, and when it cannot fit the next finding the
 stage stops and leaves that finding and every later one untouched):
 
   1. download the repository at the PR head once, into a temp dir, read-only,
-     and index its Python tree once (HeadIndex, cached by head sha);
+     and index its Python tree once (HeadIndex, cached by head sha, tree
+     path and a fingerprint of the tree's content);
   2. ask the ProofAgent for one small test (pytest / node:test);
   3. run that test in the sandbox (ido.proof.sandbox) against the head copy;
   4. FAILS with the bug's exception -> status "proven": the comment carries
@@ -25,7 +26,9 @@ gate check, a `finding_proof` audit event per finding and one
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -434,22 +437,86 @@ class HeadIndex:
         return list(self._blockers)
 
 
+# the proof stage's own test files, dropped at the root of the copy after the
+# index is built (ido.proof.runners.proof_filename); not part of the head tree
+_PROOF_TEST_FILE = re.compile(r"(test_ido_proof_[a-z0-9_]+\.py|ido_proof_[a-z0-9_]+\.test\.m[jt]s)")
+
+
+def tree_fingerprint(root: Path) -> str:
+    """A digest of what is in the tree at root, without reading file bodies.
+
+    Every entry (except .git and the proof stage's own root-level test files)
+    by relative path and kind; files by size, mtime, ctime and inode;
+    symlinks by target. Any write, replace, chmod, rename, add or delete
+    changes ctime or the listing, so the digest changes; an unreadable tree
+    gets a digest of its own error (never equal to a readable one)."""
+    digest = hashlib.sha256()
+    try:
+        top = root.resolve(strict=True)
+        digest.update(f"root\0{top}\0".encode())
+    except OSError as exc:
+        digest.update(f"error\0{type(exc).__name__}\0".encode())
+        return digest.hexdigest()
+
+    def failed(exc: OSError) -> None:
+        digest.update(f"walk-error\0{exc.filename}\0{type(exc).__name__}\0".encode())
+
+    for dirpath, dirnames, filenames in os.walk(top, onerror=failed):  # no symlink follow
+        dirnames[:] = sorted(d for d in dirnames if d != ".git")
+        rel_dir = Path(dirpath).relative_to(top)
+        for name in sorted(dirnames) + sorted(filenames):
+            if rel_dir == Path(".") and _PROOF_TEST_FILE.fullmatch(name):
+                continue
+            rel = (rel_dir / name).as_posix()
+            path = Path(dirpath) / name
+            try:
+                st = path.lstat()
+                if path.is_symlink():
+                    line = f"l\0{rel}\0{os.readlink(path)}\0{st.st_ctime_ns}"
+                elif path.is_dir():
+                    line = f"d\0{rel}"
+                else:
+                    line = (
+                        f"f\0{rel}\0{st.st_size}\0{st.st_mtime_ns}\0{st.st_ctime_ns}"
+                        f"\0{st.st_ino}\0{st.st_mode}"
+                    )
+            except OSError as exc:
+                line = f"e\0{rel}\0{type(exc).__name__}"
+            digest.update(line.encode("utf-8", "surrogateescape") + b"\n")
+    return digest.hexdigest()
+
+
 class HeadIndexCache:
-    """HeadIndex per head sha for one proof run (one review = one head)."""
+    """HeadIndex per head tree for one proof run (one review = one head).
+
+    Keyed by head sha, the resolved tree path AND a fingerprint of the tree
+    (tree_fingerprint), taken when the HeadIndex is created and checked on
+    every get: a tree whose content changed since (same sha, same path) gets
+    a new index, so a cached index never stands in for different content.
+    The proof stage's own test files are left out of the fingerprint: the
+    index is of the pristine head, built before any of them is written.
+
+    Deferred PR-comment proofs only; prodfix (ido.prodfix.prove) indexes each
+    of its own copies afresh and never uses this cache."""
 
     def __init__(self) -> None:
-        self._by_sha: dict[str, HeadIndex] = {}
+        self._by_key: dict[tuple[str, str], tuple[str, HeadIndex]] = {}
+        self._dropped_builds = 0  # builds of indexes replaced after the tree changed
 
     def get(self, head_sha: str, root: Path) -> HeadIndex:
-        hit = self._by_sha.get(head_sha)
-        if hit is None or hit.root != root:
-            hit = HeadIndex(head_sha, root)
-            self._by_sha[head_sha] = hit
-        return hit
+        key = (head_sha, os.path.realpath(root))
+        fingerprint = tree_fingerprint(root)
+        hit = self._by_key.get(key)
+        if hit is None or hit[0] != fingerprint:
+            if hit is not None:
+                self._dropped_builds += hit[1].builds
+            hit = (fingerprint, HeadIndex(head_sha, root))
+            self._by_key[key] = hit
+        return hit[1]
 
     @property
     def builds(self) -> int:
-        return sum(h.builds for h in self._by_sha.values())
+        return sum(h.builds for _f, h in self._by_key.values()) + self._dropped_builds
 
 
 def _posting(code: str, language: str, repo: Path, head: HeadIndex | None = None) -> dict:

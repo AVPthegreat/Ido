@@ -9,9 +9,13 @@ base commit:
   3. if the repo configured a test command, run it on the fixed code
 
 Before step 1 the test is vetted (ido.prodfix.testvet: dd-proof's
-allowlist, and no reading of the fixed file's source). A test that fails
-vetting still runs, so the PR shows what it does, but `test_vetted` is false
-and the merge policy never auto-merges it.
+allowlist, and no reading of the fixed file's source). Every repository
+name it imports must resolve (ido.proof.vet.RepoIndex) in BOTH trees it runs
+on: the unfixed tree of step 1 and the patched tree of step 2, each indexed
+from its own copy right here (prodfix shares no index or cache with the
+deferred PR-comment proofs). A test that fails vetting still runs, so the PR
+shows what it does, but `test_vetted` is false and the merge policy never
+auto-merges it.
 
 Every run gets its OWN freshly extracted copy of the repository (made
 read-only, plus the jail's Landlock rule) and its own empty scratch dir. So
@@ -41,7 +45,7 @@ from ido.prodfix.sandbox import (
 )
 from ido.prodfix.testvet import vet_regression_test
 from ido.proof.snapshot import make_read_only, remove_tree
-from ido.proof.vet import repo_python_modules
+from ido.proof.vet import RepoIndex
 
 logger = logging.getLogger("ido.prodfix.prove")
 
@@ -115,6 +119,20 @@ def _fresh_tree(tarball: bytes, parent: Path, files: dict[str, str]) -> Path:
     return root
 
 
+def _vet_on_both(code: str, *, test_path: str, fix_path: str, unfixed: Path, fixed: Path) -> str:
+    """'' when the test passes vetting against the unfixed AND the patched tree.
+
+    A fresh RepoIndex per tree, built from the copy the test runs in: never a
+    cached index, so the patched tree's own content is what gets resolved."""
+    for label, root in (("", unfixed), ("on the fixed tree: ", fixed)):
+        problem = vet_regression_test(
+            code, test_path=test_path, fix_path=fix_path, repo_modules=RepoIndex.from_root(root)
+        )
+        if problem:
+            return label + problem
+    return ""
+
+
 def prove_fix(
     tarball: bytes,
     *,
@@ -141,11 +159,9 @@ def prove_fix(
 
         try:
             first = tree({test_path: test_code})
-            proof.vet_problem = vet_regression_test(
-                test_code,
-                test_path=test_path,
-                fix_path=fix_path,
-                repo_modules=repo_python_modules(first),
+            fixed = tree({test_path: test_code, fix_path: fixed_content})
+            proof.vet_problem = _vet_on_both(
+                test_code, test_path=test_path, fix_path=fix_path, unfixed=first, fixed=fixed
             )[:300]
             proof.test_vetted = not proof.vet_problem
             before = runner(cmd, first)
@@ -159,7 +175,7 @@ def prove_fix(
                 f"before fix: exit {before.returncode}" + (" (timeout)" if before.timed_out else "")
             )
 
-            after = runner(cmd, tree({test_path: test_code, fix_path: fixed_content}))
+            after = runner(cmd, fixed)  # its own copy: the before run never touched it
             proof.after_output = after.output
             proof.passed_after = after.passed
             proof.steps.append(

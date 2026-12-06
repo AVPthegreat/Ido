@@ -22,6 +22,13 @@ no score, however high, can make up for one that fails.
                        and every mapped frame file is byte-identical at the
                        release and at the head (else the frames describe
                        code that is no longer there)
+  regression_proven    the regression test ran, FAILED on the unfixed code
+                       with the production error type in its output and
+                       PASSED on the patched code (each on its own fresh
+                       copy; ido.prodfix.prove). Recomputed from the stored
+                       steps, also at merge time; a hard gate on top of its
+                       0.40 confidence weight, so lowering the threshold can
+                       never merge an unproven fix
   test_vetted          the regression test passed dd-proof's allowlist and
                        does not read the fixed file's source
                        (ido.prodfix.testvet)
@@ -318,6 +325,8 @@ class StaticFacts:
     frames_detail: str = ""
     test_vetted: bool = False
     vet_detail: str = ""
+    regression_proven: bool = False
+    proven_detail: str = ""
     # third review: stale releases, test-tree targets, sensitive constructs
     release_fresh: bool = False
     fresh_detail: str = ""
@@ -360,6 +369,12 @@ def static_gates(f: StaticFacts) -> list[Gate]:
             "release_fresh",
             f.release_fresh,
             f.fresh_detail or ("fresh" if f.release_fresh else "release freshness not checked"),
+        ),
+        Gate(
+            "regression_proven",
+            f.regression_proven,
+            f.proven_detail
+            or ("failed before, passed after" if f.regression_proven else "not proven"),
         ),
         Gate(
             "test_vetted",
