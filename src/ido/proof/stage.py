@@ -61,6 +61,7 @@ from ido.proof.sandbox import (
     run_jail,
 )
 from ido.proof.snapshot import SnapshotError, fetch_snapshot, make_read_only, remove_tree
+from ido.proof.vet import repo_python_modules, vet_test_code
 from ido.repo_config import RepoConfig
 from ido.static_analysis.workspace import safe_relative
 from ido.verify.gate import GatedFinding
@@ -262,7 +263,7 @@ def run_test(
         )
     if not res.ran:
         return Verdict("error", f"sandbox: {res.error}"), res
-    records = parse_records(res.result)
+    records = parse_records(res.result, nonce=res.nonce)
     if res.quota_exceeded:
         return Verdict(
             "error", f"the test hit the scratch quota: {res.quota_exceeded}", records
@@ -573,6 +574,14 @@ def run_proof_stage(
             if problem:
                 done(g, {**proof, "status": "error", "reason": problem})
                 continue
+            # postable or not, the test runs (the sandbox is the boundary);
+            # a refused test's code is never posted, only its failure output
+            vet_reason = vet_test_code(
+                draft.test_code, language, repo_modules=repo_python_modules(repo)
+            )
+            proof["shareable"] = not vet_reason
+            if vet_reason:
+                proof["vet_reason"] = vet_reason[:300]
             try:
                 _write_test(repo, filename, draft.test_code)
                 verdict, res = run_test(

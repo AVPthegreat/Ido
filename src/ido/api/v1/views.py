@@ -707,6 +707,8 @@ def proof_out(f: Finding) -> ProofOut | None:
         language=opt("language"),
         test_file=opt("test_file"),
         test_code=opt("test_code"),
+        shareable=p["shareable"] if isinstance(p.get("shareable"), bool) else None,
+        vet_reason=opt("vet_reason"),
         command=opt("command"),
         expected_exception=opt("expected_exception"),
         head_sha=opt("head_sha"),

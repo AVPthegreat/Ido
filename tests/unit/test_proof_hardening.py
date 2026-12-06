@@ -30,6 +30,7 @@ from ido.proof.agent import ProofDraft, check_draft, vet_js_test, vet_python_tes
 from ido.proof.runners import RunRecord, Verdict, classify, parse_records
 from ido.proof.sandbox import JailOptions, SandboxLimits, jail_probe, run_jail
 from ido.proof.stage import base_lacks_code_path, control_outcome
+from ido.proof.vet import vet_test_code
 
 JAIL_PROBLEM = jail_probe(True)
 requires_jail = pytest.mark.skipif(bool(JAIL_PROBLEM), reason=f"jail unavailable: {JAIL_PROBLEM}")
@@ -272,8 +273,9 @@ class TestFinding3Vetting:
         ],
     )
     def test_python_payloads_are_refused(self, code: str) -> None:
-        problem = check_draft(_draft(code), "python")
-        assert problem.startswith("refused before running"), (code, problem)
+        # runnable (it still runs in the jail), but never postable
+        assert check_draft(_draft(code), "python") == ""
+        assert vet_test_code(code, "python", repo_modules=frozenset({"shop"})), code
 
     @pytest.mark.parametrize(
         "code",
@@ -295,26 +297,21 @@ class TestFinding3Vetting:
         ],
     )
     def test_js_payloads_are_refused(self, code: str) -> None:
-        problem = check_draft(_draft(code, "javascript"), "javascript")
-        assert problem.startswith("refused before running"), (code, problem)
+        assert vet_test_code(code, "javascript"), code
 
     def test_ordinary_tests_pass_the_vetting(self) -> None:
-        assert check_draft(_draft(PY_FIXTURE.read_text(encoding="utf-8")), "python") == ""
-        js = JS_FIXTURE.read_text(encoding="utf-8")
-        assert check_draft(_draft(js, "javascript"), "javascript") == ""
+        shop = frozenset({"shop"})
+        assert vet_python_test(PY_FIXTURE.read_text(encoding="utf-8"), shop) == ""
+        assert vet_js_test(JS_FIXTURE.read_text(encoding="utf-8")) == ""
         ordinary_py = (
-            "import json\nfrom unittest import mock\nfrom shop.cart import Cart\n\n"
+            "import json\nfrom shop.cart import Cart\n\n"
             "def test_remove_then_total():\n"
             "    cart = Cart()\n    cart.add('a', 100)\n    cart.remove('a')\n"
-            "    with open('fixtures/data.json') as fh:\n        json.load(fh)\n"
-            "    with mock.patch('shop.cart.now', return_value=0):\n"
-            "        assert cart.total() == 0\n"
+            "    assert json.dumps(cart.total()) == '0'\n"
         )
-        assert vet_python_test(ordinary_py) == ""
+        assert vet_python_test(ordinary_py, shop) == ""
         ordinary_js = (
             "import test from 'node:test';\nimport assert from 'node:assert/strict';\n"
-            "import { createRequire } from 'node:module';\n"
-            "const require = createRequire(import.meta.url);\n"
             "const { route } = require('./src/router.js');\n"
             "test('route', () => assert.equal(route('/api/v1/users'), 'users'));\n"
         )
@@ -331,6 +328,7 @@ class TestFinding3Vetting:
                 "head_sha": "c0ffee00",
                 "expected_exception": "AssertionError",
                 "language": "python",
+                "shareable": True,
                 "control": {"base_sha": "ba5eba5e", "outcome": "passed_on_base"},
             }
         )

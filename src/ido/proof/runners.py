@@ -36,7 +36,7 @@ from pathlib import Path
 
 SUPPORT_DIR = Path(__file__).with_name("support")
 PYTEST_RUNNER = "ido_proof_pytest_run.py"
-NODE_REPORTER = "ido_proof_node_reporter.mjs"
+NODE_RUNNER = "ido_proof_node_run.mjs"
 
 LANGUAGE_OF_SUFFIX = {
     ".py": "python",
@@ -131,8 +131,11 @@ class Verdict:
     records: list[RunRecord] = field(default_factory=list)
 
 
-def parse_records(text: str, limit: int = 200) -> list[RunRecord]:
-    """Records from the runner's result channel (JSON lines; others ignored)."""
+def parse_records(text: str, limit: int = 200, *, nonce: str = "") -> list[RunRecord]:
+    """Records from the runner's result channel (JSON lines; others ignored).
+
+    nonce: the run's random nonce (SandboxResult.nonce); when given, a record
+    that does not carry it was not written by Ido's runner and is dropped."""
     out: list[RunRecord] = []
     for line in text.splitlines()[:limit]:
         try:
@@ -140,6 +143,8 @@ def parse_records(text: str, limit: int = 200) -> list[RunRecord]:
         except ValueError:
             continue
         if not isinstance(raw, dict) or "exit" in raw:
+            continue
+        if nonce and raw.get("nonce") != nonce:
             continue
         frames = raw.get("frames") or []
         out.append(
@@ -312,24 +317,19 @@ def python_spec(
 
 
 def node_spec(*, node: str, language: str, filename: str, scratch: str, support: str) -> RunSpec:
-    reporter = "file://" + f"{support.rstrip('/')}/{NODE_REPORTER}"
+    """Ido's runner (support/ido_proof_node_run.mjs) instead of `node --test`:
+    same behaviour, but Ido's code owns the runner process and moves the
+    result channel and nonce out of the test processes' reach first."""
     argv = [node]
     if language == "typescript":
-        argv.append("--experimental-strip-types")
-    argv += [
-        "--test",
-        "--test-reporter=spec",
-        "--test-reporter-destination=stdout",
-        f"--test-reporter={reporter}",
-        "--test-reporter-destination=stderr",  # it prints nothing: records go to the result fd
-        filename,
-    ]
+        argv.append("--experimental-strip-types")  # inherited by the test process
+    argv += [f"{support.rstrip('/')}/{NODE_RUNNER}", filename]
     node_root = Path(node).resolve().parent.parent
     return RunSpec(argv=argv, env=_base_env(scratch), ro=[node_root])
 
 
 def install_support(dest: Path) -> None:
-    """Copy the pytest wrapper and node reporter next to (not inside) the repo copy."""
+    """Copy the pytest wrapper and node runner next to (not inside) the repo copy."""
     dest.mkdir(parents=True, exist_ok=True)
     shutil.copy2(SUPPORT_DIR / PYTEST_RUNNER, dest / PYTEST_RUNNER)
-    shutil.copy2(SUPPORT_DIR / NODE_REPORTER, dest / NODE_REPORTER)
+    shutil.copy2(SUPPORT_DIR / NODE_RUNNER, dest / NODE_RUNNER)

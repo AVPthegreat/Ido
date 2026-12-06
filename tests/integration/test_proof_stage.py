@@ -196,6 +196,7 @@ class TestProvenPython:
 
         body = format_inline_comment(g)
         assert "✅ PROVEN" in body
+        assert row.proof["shareable"] is True
         assert "```python\n" + PY_TEST.rstrip() + "\n```" in body
         assert "python -m pytest -q test_ido_proof_f_aaaa1.py" in body
         assert "PROVEN by a failing test" in body
@@ -274,18 +275,23 @@ class TestProvenPython:
         meta, rows, _ = _run(db_session, [g], _proof_llm("def test_x(:\n    assert False\n"))
         assert rows["F-AAAA4"].proof_status == "error"
 
-    def test_network_test_is_refused_before_it_runs(self, db_session) -> None:
+    def test_network_test_runs_in_the_jail_and_is_never_posted(self, db_session) -> None:
+        # off the allowlist: it still runs (the jail is the boundary), the
+        # socket is blocked there, and its code is never shown in a comment
         g = _gated("F-AAAA5", "src/shop/refund.py")
         net = (
             "import socket\n\ndef test_net():\n"
             "    socket.create_connection(('1.1.1.1', 80), timeout=2)\n    assert False\n"
         )
         meta, rows, _ = _run(db_session, [g], _proof_llm(net))
+        proof = rows["F-AAAA5"].proof
         assert rows["F-AAAA5"].proof_status == "error"
-        assert "refused before running" in rows["F-AAAA5"].proof["reason"]
-        assert "runner" not in rows["F-AAAA5"].proof  # nothing ran
+        assert proof["shareable"] is False
+        assert "socket" in proof["vet_reason"]
+        assert "runner" in proof  # it ran, in the jail
+        assert "PermissionError" in proof["reason"]  # socket() is denied there
 
-    def test_env_reading_test_is_refused_and_sees_no_secret(self, db_session, monkeypatch) -> None:
+    def test_env_reading_test_runs_and_sees_no_secret(self, db_session, monkeypatch) -> None:
         monkeypatch.setenv("IDO_LLM_API_KEY", "sk-should-never-leak")
         g = _gated("F-AAAA6", "src/shop/refund.py")
         leak = (
@@ -294,9 +300,30 @@ class TestProvenPython:
         )
         meta, rows, _ = _run(db_session, [g], _proof_llm(leak))
         row = rows["F-AAAA6"]
-        assert row.proof_status == "error"
-        assert "refused before running: the test uses .environ" in row.proof["reason"]
+        assert row.proof["shareable"] is False
+        assert "not on the allowlist" in row.proof["vet_reason"]
+        assert row.proof_status != "proven"  # fails on the base too
         assert "sk-should-never-leak" not in str(row.proof)
+
+    def test_refused_but_proven_test_posts_failure_output_only(self, db_session) -> None:
+        g = _gated("F-AAAA8", "src/shop/refund.py")
+        off_list = (
+            "import os\nfrom shop.refund import refundable\n\n\n"
+            "def test_refund_never_exceeds_what_is_left():\n"
+            "    assert refundable(1000, 400, 900) == 600, os.sep\n"
+        )
+        meta, rows, _ = _run(db_session, [g], _proof_llm(off_list))
+        row = rows["F-AAAA8"]
+        assert row.proof_status == "proven", row.proof["reason"]
+        assert row.proof["shareable"] is False
+        assert row.proof["test_code"] == off_list  # stored for the dashboard
+        body = format_inline_comment(g)
+        assert "✅ PROVEN" in body
+        assert "import os" not in body and "def test_refund" not in body
+        assert "```python" not in body
+        assert "Failure output:" in body
+        assert "AssertionError" in body
+        assert "available on request in the Ido dashboard" in body
 
     def test_timeout_is_not_proof(self, db_session) -> None:
         g = _gated("F-AAAA7", "src/shop/refund.py")

@@ -76,11 +76,29 @@ _PROOF_FENCE_LANG = {"python": "python", "javascript": "js", "typescript": "ts"}
 MAX_PROOF_TEST_CHARS = 1600
 
 
+def failure_lines(proof: dict, limit: int = 3) -> list[str]:
+    """`test: ExcType: message` for the failing tests, safe inside a text fence."""
+    out: list[str] = []
+    for rec in proof.get("tests") or []:
+        if not isinstance(rec, dict) or rec.get("outcome") != "failed":
+            continue
+        message = (str(rec.get("message", "")).strip().splitlines() or [""])[0]
+        text = f"{rec.get('test', '')}: {rec.get('exc_type', '')}: {message}"
+        text = " ".join(text.replace("`", "'").split())
+        out.append(sanitize_comment(text, max_chars=240))
+        if len(out) >= limit:
+            break
+    return out or ["(no failure record)"]
+
+
 def proof_block(proof: dict) -> str:
     """The test that proves a finding, and the one line that reproduces it.
 
     The test is model-written: it is shown in a code fence only (never as
     markdown) and a test that would break out of the fence is not shown.
+    Only a test that passed the allowlist (ido.proof.vet, proof["shareable"]
+    is True) is shown at all; for any other the comment carries the failure
+    output only and points to the dashboard, where the test is stored.
     """
     code = str(proof.get("test_code", "")).rstrip()
     filename = sanitize_comment(str(proof.get("test_file", "")), max_chars=80)
@@ -96,6 +114,15 @@ def proof_block(proof: dict) -> str:
     else:
         where = f"fails on the PR head (`{head}`), with {exc}"
     lines = [f"**Proof**: this test {where}."]
+    if proof.get("shareable") is not True:
+        lines.append("Failure output:")
+        lines += ["```text", *failure_lines(proof), "```"]
+        lines.append(
+            "*The test is not shown here: it uses code outside Ido's allowlist for posted "
+            "tests. It is stored with the finding and available on request in the Ido "
+            "dashboard.*"
+        )
+        return "\n".join(lines)
     if code and "```" not in code and len(code) <= MAX_PROOF_TEST_CHARS:
         fence = _PROOF_FENCE_LANG.get(str(proof.get("language")), "")
         lines += [f"```{fence}", code, "```"]

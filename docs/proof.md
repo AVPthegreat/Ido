@@ -32,12 +32,14 @@ the verifier and the judge), up to the per-review caps:
    project's normal framework: pytest for Python, `node:test` for JavaScript, `node:test` with
    `--experimental-strip-types` for TypeScript. It may also answer "cannot prove" (needs a
    database, the network, a third-party package...).
-3. The draft is **vetted** before anything runs (`check_draft`, see the threat model): a test that
-   spawns processes, evaluates strings, touches the network, the environment, `ctypes` or files
-   outside the repository is refused (`error`, nothing runs).
+3. The draft is checked for being runnable (`check_draft`: not empty, the right language, no
+   markdown fence), then **vetted for posting** against an allowlist (`ido.proof.vet`, see the
+   threat model). The vetting decides only whether the test's **code** may appear in the PR
+   comment; a test that is off the allowlist still runs (the sandbox is the security boundary).
 4. The test is written at the root of the read-only copy and run in the **sandbox** (below).
    Python runs through Ido's own wrapper (`support/ido_proof_pytest_run.py`) in isolated mode with
-   the PR's `conftest.py` and pytest settings switched off; JavaScript runs with `node --test`.
+   the PR's `conftest.py` and pytest settings switched off; JavaScript through Ido's node runner
+   (`support/ido_proof_node_run.mjs`), which does what `node --test` does.
 5. **Control run**: a test that fails on the head runs again on the **base commit** (a second
    archive download, only when needed). It must **pass** there. When the base has no such code
    path (the file or function is new in the PR: the base run fails with an import / attribute /
@@ -48,9 +50,9 @@ the verifier and the judge), up to the per-review caps:
 
 | Status | When | Effect |
 |---|---|---|
-| `proven` | on the head a test failed **in its body** with the exception the model named (normally `AssertionError`; any other exception must come from the finding's file), the runner exited 1, no failure is an import / syntax / name error, a missing file, a blocked socket or a fixture/setup error, **and** the same test passes on the base commit (or the code is new, see step 5) | the comment gets `✅ PROVEN`, the test and the command; the summary counts it |
+| `proven` | on the head a test failed **in its body** with the exception the model named (normally `AssertionError`; any other exception must come from the finding's file), the runner exited 1, no failure is an import / syntax / name error, a missing file, a blocked socket or a fixture/setup error, **and** the same test passes on the base commit (or the code is new, see step 5) | the comment gets `✅ PROVEN`; the summary counts it. An allowlist-clean test is shown with the command and "Review the test before running it."; any other test is **never posted**: the comment shows the failure output only and says the test is stored and available on request in the dashboard (API: `proof.shareable`, `proof.vet_reason`) |
 | `not_proven` | every test passed on the head (the bug was not reproduced), or the test fails on the base commit too (the bug is not new in this PR) | the finding is posted exactly as before |
-| `error` | timeout, scratch quota, collection or import error, the wrong exception, records that disagree with the exit code, no test, the test was refused by the vetting, the model declined or failed, a snapshot failed, no base commit, an inconclusive control run | the finding is posted exactly as before |
+| `error` | timeout, scratch quota, collection or import error, the wrong exception, records that disagree with the exit code, no test, the model declined or failed, a snapshot failed, no base commit, an inconclusive control run | the finding is posted exactly as before |
 | `skipped` | not attempted: caps reached, language without a runner, sandbox unavailable | the finding is posted exactly as before |
 
 **A failed proof never drops or weakens a finding.** Proof only ever adds evidence.
@@ -107,28 +109,48 @@ then `exec`s the test command, so every process the test starts inherits all of 
   fails closed.
 - **seccomp**: `socket(2)` fails for every address family (no network at all, not even unix
   sockets); `ptrace`, `process_vm_readv/writev`, `io_uring`, `bpf`, `perf_event_open`, keyrings,
-  `setsid`, `setpgid` and `setns` fail. So does every call that changes **file metadata**
+  `setsid`, `setpgid`, `setns`, `memfd_create` and `memfd_secret` fail (a memfd is under
+  neither the scratch quota nor `RLIMIT_AS`). So does every call that changes **file metadata**
   (`chmod`/`fchmod`/`fchmodat`/`fchmodat2`, `chown`/`fchown`/`lchown`/`fchownat`, the `setxattr`
   and `removexattr` families, `utime`/`utimes`/`utimensat`/`futimesat`), because Landlock does not
   cover metadata; `kill()` with a negative pid (`-1` or another process group);
-  `pidfd_send_signal` and `rt_(tg)sigqueueinfo`; and `unshare`/`clone` with `CLONE_NEWUSER`
+  `pidfd_send_signal`, `pidfd_getfd` and `rt_(tg)sigqueueinfo`; and `unshare`/`clone` with `CLONE_NEWUSER`
   (`clone3` gets `ENOSYS`, so libc falls back to `clone`, whose flags seccomp can read). Other
   syscall ABIs (i386, x32) are killed.
 - **Limits**: wall clock and CPU seconds (`IDO_PROOF_TIMEOUT_SECONDS`), address space per process
-  (`IDO_PROOF_MEMORY_MB`), at most `IDO_PROOF_DISK_MB` (64 MB) in the scratch dir and 4096 files
-  (a watchdog checks every 20 ms and kills the run; a fast writer can overshoot by what it writes
-  in one interval, tens of MB, never the disk), files up to min(16 MB, the disk cap), 256 open
-  files, 16 new processes/threads (`IDO_PROOF_MAX_PROCESSES`), no core dumps, `no_new_privs`.
-  With `IDO_PROOF_CGROUP_PARENT` the run also gets its own cgroup (`memory.max` for the whole
-  tree, `pids.max`). The whole process group is killed at the deadline.
+  (`IDO_PROOF_MEMORY_MB`), files up to min(8 MB, the disk cap) (`RLIMIT_FSIZE`), 64 open
+  descriptors per process (`RLIMIT_NOFILE`), 16 new processes/threads (`IDO_PROOF_MAX_PROCESSES`),
+  no core dumps, `no_new_privs`. With `IDO_PROOF_CGROUP_PARENT` (preferred where available) the
+  run also gets its own cgroup (`memory.max` for the whole tree, `pids.max`). The whole process
+  group is killed at the deadline.
+- **Disk**: at most `IDO_PROOF_DISK_MB` (64 MB) and 4096 files in the scratch dir.
+  - When the worker may mount (root with `CAP_SYS_ADMIN`), the scratch dir is a **tmpfs with
+    `size=IDO_PROOF_DISK_MB`**: a hard cap that also counts files held open after deletion
+    (isolation layer `tmpfs-scratch-<N>mb`).
+  - Otherwise a watchdog walks the scratch dir every 20 ms and, every 100 ms, adds the size of
+    files the run's processes **hold open after deleting them** (from `/proc/<pid>/fd`, the run's
+    process group); past the cap the run is killed (`quota_exceeded`). Worst case between two
+    checks: every process holds 64 descriptors to deleted files of 8 MB each, so at most
+    `8 MB x 64 x 17` (about 8.5 GB) for one 100 ms interval; in practice what the disk can write
+    in 100 ms. All of it is freed when the group is killed. memfd is blocked, so anonymous files
+    are not a way around the count.
+  - The docker backend uses `--tmpfs` with `size=` for `/tmp` and the scratch dir.
 - **Separate uid** (optional, `IDO_PROOF_JAIL_UID`): when the worker runs as root, the jail drops
   to an unprivileged uid with nothing of its own before anything else, so even a hole in the
   layers above meets ordinary Unix permissions. The Docker image ships `idoproof` (10002) for this;
   the image's default `USER ido` cannot switch users, so this needs a root worker.
 - **Output cap**: stdout and stderr go to one size-capped file, never into the worker's memory.
-- **Result channel**: test records go to a file Ido opens **outside** every allowlisted path and
-  hands to the runner only as an inherited descriptor (`IDO_PROOF_RESULT_FD`); the jail cannot
-  open, replace or pre-plant it by path, and nothing in the scratch dir is read as a result.
+- **Result channel**: test records go to a pipe Ido drains, handed to the runner only as an
+  inherited descriptor (`IDO_PROOF_RESULT_FD`); nothing in the scratch dir is read as a result.
+  Every record must carry a **per-run random nonce** that Ido sends through a second pipe
+  (`IDO_PROOF_NONCE_FD`); the runner reads it and closes that pipe **before the test is
+  imported** (docker: a file the runner deletes), and records without it are dropped. The pytest
+  wrapper keeps the writer in a closure inside `main()` (there is no `__main__._emit` to call) and
+  marks the descriptor close-on-exec. The node runner owns the `node:test` runner process (no test
+  code runs there), reopens the pipe close-on-exec through `/proc/self/fd` and closes the
+  inherited descriptor before spawning the test process (libuv would otherwise hand it over).
+  A process that reopens the pipe through `/proc/<runner pid>/fd` can write to it, but not with
+  the nonce.
 
 `IDO_PROOF_REQUIRE_LANDLOCK=false` runs without the Landlock checks (any ABI), which keeps the
 network and environment isolation but **not** the file-system isolation. Do not turn it off on a
@@ -169,6 +191,8 @@ uv run pytest -q tests/unit/test_proof_sandbox.py
 # the security review's findings: metadata syscalls, ABI 6, signals, vetting, control run,
 # disk / process caps, user namespaces (one class per finding)
 uv run pytest -q tests/unit/test_proof_hardening.py
+# second round: allowlist bypasses, open-and-deleted files, memfd, forged records / nonce
+uv run pytest -q tests/unit/test_proof_fix2.py
 # by hand: the fixture test fails on the buggy code and passes on the fixed code
 cd tests/fixtures/proof/py_shop/head && cp ../proof_case.py test_ido_proof_demo.py \
   && PYTHONPATH=src python -m pytest -q test_ido_proof_demo.py; rm test_ido_proof_demo.py
@@ -188,24 +212,59 @@ Who can attack a proof run, and what stops them:
 | Attacker | Controls | Wants | Stopped by |
 |---|---|---|---|
 | PR author | the head code, its `conftest.py`, `sitecustomize.py`, `pytest.py`, `*.pth`, pytest ini / pyproject settings, PR text the model reads | reach the worker (secrets, other repos, network), or make Ido post a false `PROVEN` | the jail (all layers above); PR config files switched off (`-I`, repo appended after the stdlib, `--noconftest -c /dev/null -p no:cacheprovider`, plugin autoload off); the control run on the base, which the PR does not control |
-| Prompt injection via the PR | what the ProofAgent writes | a test that runs a payload on a **maintainer's machine** once posted (`curl ... \| sh`, env exfiltration) while still failing on an assert | `check_draft` vetting (below) before anything runs; the comment says **"Review the test before running it."** |
+| Prompt injection via the PR | what the ProofAgent writes | a test that runs a payload on a **maintainer's machine** once posted (`curl ... \| sh`, env exfiltration) while still failing on an assert | only allowlist-clean tests are posted (below), with **"Review the test before running it."**; any other test runs in the jail but its code is never posted |
 | Test code inside the jail | everything a process can do | chmod/chown/touch files it cannot open, signal the worker or other groups, new user namespaces, fill the disk or memory, fork bombs, forge the result | seccomp metadata / signal / userns rules, Landlock ABI 6 scoping, the scratch quota, rlimits or cgroup, the Ido-owned result channel + exit-code cross-check |
 
-The vetting refuses (Python, over the syntax tree) imports of `subprocess`, `socket`, `ssl`,
-`urllib`, `http`, `requests`, `httpx`, `ctypes`, `multiprocessing`, `importlib`, `pickle`,
-`shutil` and similar; `eval` / `exec` / `compile` / `__import__` / `getattr`-style indirection;
-`os.system`, `popen`, `exec*`, `spawn*`, `fork`, `kill`, `os.environ` / `getenv`; dunder attribute
-access; `sys.modules`; and `open()` / `Path()` on anything but a literal relative path inside the
-repository. JavaScript (over the source text): `child_process`, `worker_threads`, `http` / `https`
-/ `net` / `tls` / `dgram` / `dns` / `vm` modules, `fetch` and other network APIs, `process.env`
-and other `process` internals, `eval` / `Function`, computed `import()` / `require()`, system or
-`../` paths, and file-system writes. It is a denylist that stops a careless or injected payload; it
-is not a sandbox, which is why the sandbox still runs every test and the comment asks for review.
+**What may be posted** (`src/ido/proof/vet.py`) is an **allowlist**, because a denylist of
+dangerous calls is never complete:
+
+- **Python**, over the parsed syntax tree: imports only of the repository's own modules (top-level
+  names in the snapshot root and `src/`, minus anything that shadows the standard library or the
+  runner's packages) and `pytest`, `unittest`, `math`, `decimal`, `fractions`, `datetime`, `json`,
+  `re`, `collections`, `itertools`, `functools`, `dataclasses`, `typing`, `enum`, `string`.
+  `pytest.*` and `unittest.*` attributes are allowlisted one by one (`raises`, `mark`, `approx`,
+  `fixture`, `param`, ... / `TestCase`, `skip*`, ...). Refused: coding cookies, a BOM, non-ASCII
+  identifiers, star and relative imports, any dunder name or attribute, attributes starting with
+  `_`, strings naming a dunder (`"{0.__class__}"`), `getattr` / `setattr` / `delattr` /
+  `globals` / `locals` / `vars` / `eval` / `exec` / `compile` / `open` / `breakpoint` / `input` /
+  `help`, a module used as a value (`u = unittest`), test fixtures other than the file's own,
+  its `parametrize` names, `capsys`, `caplog` and `recwarn` (so no `request`, `monkeypatch`,
+  `tmp_path`), and attribute names that reach processes, files, the environment or a lookup by
+  string (`importorskip`, `mock`, `patch`, `system`, `environ`, `read_text`, `home`, ... and the
+  names of risky modules such as `os`, `subprocess`, `pathlib`, so `mypkg.os.system` is refused).
+- **JavaScript / TypeScript**, with a strict tokenizer (no JS parser is a dependency): imports
+  only `node:test`, `node:assert`, `node:assert/strict`, `assert`, `assert/strict` and plain
+  relative paths (`./...`, no `..`); `require` only as `require('<one of those>')`. Refused:
+  dynamic `import()`, `import.meta`, escapes in identifiers or module names, `process`,
+  `globalThis`, `Function`, `constructor`, `eval`, `Reflect`, `module` / `exports`,
+  `createRequire`, `getBuiltinModule`, `fs` and file APIs, `localStorage`, computed member access
+  with anything but a plain literal (`o[k]`, `o['con' + 'structor']`), and anything the tokenizer
+  could read differently from node (a `/` after `)` or `}`, nested regex classes, HTML-like
+  comments, U+2028/U+2029, a BOM, a hashbang).
+
+A test that fails the allowlist still runs in the jail and can still be `PROVEN`; its code stays
+in the database (dashboard, API `proof.test_code` with `shareable: false` and `vet_reason`) and
+the comment shows only the failure output (first line of each failing test's message, in a text
+fence) plus "available on request in the Ido dashboard".
+
+**Residual risk of the allowlist**: the repository's own modules are importable, and a module the
+PR adds can itself re-export a dangerous callable (`from mypkg import run_shell`) under an
+innocent name. The allowlist cannot see through that, which is why a posted test still says
+"Review the test before running it."
 
 What the control run does and does not give: on the base the code under test is the reviewed,
 merged code, so "passes on the base" is not PR-controlled. On the head, the PR's own code runs
-inside the test process and can still make a test fail on purpose, and code in that process can
-write to the inherited result descriptor. That can only make Ido claim a bug **in that same PR**
+inside the test process and can still make a test fail on purpose.
+
+**Residual risk of the result channel**: Python tests run **in the wrapper's process** (that is
+how pytest works), so test or PR code there can still write to the result descriptor, walk the
+garbage collector to the wrapper's closure, or read the nonce from its own memory
+(`/proc/self/mem`); the nonce and the closure stop accidental and naive forgery
+(`__main__._emit`, writing to a descriptor found in `/proc/self/fd`), not a determined in-process
+attacker. Node test files run in a separate process that holds neither the descriptor nor the
+nonce; reading the runner's memory would need ptrace-level access, which Yama
+(`ptrace_scope >= 1`) refuses to a child and seccomp refuses as `ptrace` / `process_vm_readv` /
+`pidfd_getfd`. In both cases the records must still agree with the runner's exit code. That can only make Ido claim a bug **in that same PR**
 (and only when the base has the code path and the test passes there); it cannot reach the worker,
 the network or another repository. When the code is new in the PR there is no base to compare
 with; then only an `AssertionError` or the bug's exception raised from the finding's own file
@@ -226,9 +285,10 @@ counts.
 - The PR's `conftest.py` and pytest settings are **not** applied inside the sandbox (the posted
   command, plain `python -m pytest`, does apply them on a developer's machine). A test that needs
   a fixture from `conftest.py` therefore errors instead of proving.
-- The scratch quota is a watchdog, not a file system limit: a fast writer can overshoot by what it
-  writes in 20 ms before the run is killed. A cgroup (`IDO_PROOF_CGROUP_PARENT`) caps memory for
-  the whole process tree; without one, memory is capped per process (`RLIMIT_AS`) and by the
-  process count.
-- The vetting is a denylist; a determined injection could find an expression it does not
-  recognise. That is why the sandbox does not trust it and the comment asks for a review.
+- Without a tmpfs (an unprivileged worker), the scratch quota is a watchdog, not a file system
+  limit: a fast writer can overshoot by what it writes in one check interval (20 ms for visible
+  files, 100 ms for open-and-deleted ones; worst case above) before the run is killed. A cgroup
+  (`IDO_PROOF_CGROUP_PARENT`) caps memory for the whole process tree; without one, memory is
+  capped per process (`RLIMIT_AS`) and by the process count.
+- The posting allowlist is strict on purpose: some ordinary tests (`arr[i]`, `(a + b) / 2`, the
+  `tmp_path` fixture) are not shown in the comment. They still run and can still be `PROVEN`.
