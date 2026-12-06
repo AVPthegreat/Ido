@@ -69,14 +69,31 @@ code) is sanitized on its own before it is placed (`src/ido/github/sanitize.py`)
 - **Outside code**: raw HTML, HTML comments, images, links and bare URLs are removed; `[` and
   `<` are backslash-escaped, so no link, reference link, footnote or HTML can form; every `@`
   followed by a letter or digit (users, `@org/team`, `&#64;` entities) gets a zero-width joiner
-  so GitHub never pings. Mentions inside real code spans and blocks are left as written. A
-  backtick without a partner on its line is escaped, so a code span cannot open on one line and
-  close on another.
+  so GitHub never pings. Issue and PR cross-references (`#12`, `owner/repo#12`, `GH-12`) get a
+  zero-width joiner after the `#` (or `GH`), so GitHub links nothing and leaves no backlink on
+  another repository's issue. HTML character references render literally (`&#35;12` stays
+  `&#35;12`), so no entity can spell out a mention or a reference. Mentions and references
+  inside real code spans and blocks are left as written. A backtick without a partner on its
+  line is escaped, so a code span cannot open on one line and close on another.
+- **A sanitized block never follows a label on the same line.** `labelled()` writes
+  `**Why it matters:** text` only when the text is one plain line; a list or a code block gets
+  its own paragraph under `**Why it matters**`. A fence placed mid-line is not a fence: its body
+  would render as live markdown and its closing line would open a new block that swallows
+  `</details>`. The same rule holds for the verifier line, teaching-mode hints and the fix
+  preview's title (which is collapsed to one line).
+- **Fence info strings** are vetted: `fence()` keeps only a plain language word.
 - **PR-derived text in our own lines** goes through `code_span()` (paths, keys) or `one_line()`
   (titles); in table cells every `|` is escaped whatever backslashes precede it
   (`escape_table_pipes()`), and newlines collapse to spaces.
 - An over-long body is cut at a line boundary with open fences and `<details>` closed. Limits:
-  inline comment 4,000 characters, summary 12,000.
+  inline comment 4,000 characters, summary 12,000. A field cut through a code span is
+  sanitized again, so what was inside the span (a mention, a tag) cannot turn live.
+- `tests/unit/test_render_properties.py` checks all of this structurally: every untrusted field
+  of the inline comment, the summary, the proof block and the teaching comment is filled with
+  hostile shapes (fence first, fence only, tilde, long, indented and unterminated fences,
+  multi-line markdown, entities) and the body is parsed with markdown-it-py; the test fails on
+  any live HTML other than our `<details>`/`<summary>`, any image or foreign link, any live
+  mention, cross-reference or bare URL, and any unbalanced `<details>`.
 
 ## Check run (APPROVAL P0-5)
 

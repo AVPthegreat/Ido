@@ -76,10 +76,13 @@ containing `@admin`, a tracking link, HTML, or a hidden payload.
 *Defense:* strict pydantic schema on all structured output (invalid → one
 repair re-ask → graceful empty); posted text passes
 `github/sanitize.py`: HTML + HTML comments stripped, images stripped, all
-links stripped, `@mentions` stripped, control chars stripped, markdown
+links stripped, `@mentions` and `#N` / `owner/repo#N` / `GH-N` cross-references
+neutralised (zero-width joiner), control chars stripped, markdown
 allowlist per line (headings/bold/code/lists/quotes only), pipes escaped so
-tables can't be smuggled through, length caps. Fenced code is kept verbatim
-— rendered as code by GitHub, not markup.
+tables can't be smuggled through, length caps. Fenced code is re-fenced with
+Ido's own fence and kept verbatim — rendered as code by GitHub, not markup;
+a sanitized block is never placed after a label on the same line
+(`docs/comments.md`, "Safety of the layout").
 
 ### T4 — Stale anchors / comment mispositioning
 
