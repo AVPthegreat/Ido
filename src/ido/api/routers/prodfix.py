@@ -13,7 +13,9 @@ Order is load-bearing, cheapest and safest checks first:
      parsing (401)
   5. per-key and per-installation limits, counted only for signed requests
      (429), so unsigned noise cannot use up a sender's budget
-  6. replay cache: one signature is accepted once per window (409)
+  6. replay cache, shared by every worker (Redis, TTL 10 min): one
+     signature and one delivery id are each accepted once (409); Redis
+     unreachable = 503, never accepted unchecked
   7. parse + validate; a body naming another repository is refused (400)
   8. dedupe by fingerprint; per-repo daily cap; enqueue the fix job (202)
 """
@@ -32,13 +34,43 @@ from ido.api.v1.ratelimit import SlidingWindowLimiter
 from ido.core.config import get_settings
 from ido.prodfix.events import EventError, parse_event
 from ido.prodfix.intake import record_error
-from ido.prodfix.keys import ReplayCache, cipher, resolve_key, touch, verify_signature
+from ido.prodfix.keys import (
+    RedisReplayCache,
+    ReplayStore,
+    ReplayUnavailable,
+    cipher,
+    claim_delivery,
+    replay_keys,
+    resolve_key,
+    touch,
+    verify_signature,
+)
 
 logger = logging.getLogger("ido.api.prodfix")
 
 router = APIRouter()
 limiter = SlidingWindowLimiter()
-replays = ReplayCache()
+_replays: ReplayStore | None = None
+
+
+def replay_store() -> ReplayStore:
+    """The shared (Redis) replay cache, built on first use."""
+    global _replays
+    if _replays is None:
+        import redis as redis_lib
+
+        settings = get_settings()
+        client = redis_lib.Redis.from_url(
+            settings.redis_url, socket_timeout=2, socket_connect_timeout=2
+        )
+        _replays = RedisReplayCache(client, ttl=settings.prodfix_replay_ttl_seconds)
+    return _replays
+
+
+def set_replay_store(store: ReplayStore | None) -> None:
+    """Replace the replay cache (tests: an in-process ReplayCache)."""
+    global _replays
+    _replays = store
 
 
 def _trusted_client_ip(request: Request, header: str) -> str | None:
@@ -95,10 +127,11 @@ async def _handle(key_id: str, request: Request, session: Session) -> JSONRespon
     # unknown, expired and badly signed all look the same to the sender
     if key is None:
         return JSONResponse(status_code=401, content={"error": "bad signature"})
+    headers = {k.lower(): v for k, v in request.headers.items()}
     check = verify_signature(
         key.secret,
         raw,
-        {k.lower(): v for k, v in request.headers.items()},
+        headers,
         max_age=settings.prodfix_signature_max_age_seconds,
     )
     if not check.ok:
@@ -111,12 +144,19 @@ async def _handle(key_id: str, request: Request, session: Session) -> JSONRespon
         if limited is not None:
             return limited
 
-    replay_key = f"{key.key_id}:{check.signature}"
-    if not replays.first_time(replay_key):
-        return JSONResponse(status_code=409, content={"error": "replayed delivery"})
+    claims = replay_keys(key.key_id, check, headers)
+    try:
+        store = replay_store()
+        if not claim_delivery(store, claims):
+            return JSONResponse(status_code=409, content={"error": "replayed delivery"})
+    except ReplayUnavailable:
+        logger.warning("prodfix replay cache unavailable; delivery refused")
+        return JSONResponse(status_code=503, content={"error": "try again later"})
 
     try:
         err = parse_event(json.loads(raw), repository=key.repository)
+        # the per-repo key verified this delivery (the only path that sets it)
+        err.authenticated = True
     except (json.JSONDecodeError, UnicodeDecodeError):
         return JSONResponse(status_code=400, content={"error": "invalid json"})
     except EventError as exc:
@@ -139,6 +179,7 @@ async def _handle(key_id: str, request: Request, session: Session) -> JSONRespon
         logger.exception("prodfix enqueue failed for %s", incident.external_key)
         session.delete(incident)
         session.commit()
-        replays.forget(replay_key)  # the sender's retry of this delivery must get through
+        for claim in claims:  # the sender's retry of this delivery must get through
+            store.forget(claim)
         return JSONResponse(status_code=503, content={"error": "queue unavailable, retry"})
     return JSONResponse(status_code=202, content=body)

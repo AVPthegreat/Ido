@@ -26,9 +26,16 @@ Signatures (HMAC-SHA256, constant-time compare, over the RAW body bytes):
   - Sentry integration webhooks:
         Sentry-Hook-Timestamp: <unix seconds>
         Sentry-Hook-Signature: <hex HMAC(secret, body)>
-    Sentry does not sign its timestamp, so the window alone is weaker; both
-    schemes also go through a replay cache (the same signature is accepted
-    once per window) in this process.
+    Sentry does not sign its timestamp (an attacker who captured a
+    delivery can re-date it), so both schemes also go through a replay
+    cache SHARED by every API worker (Redis, SET NX with a 10-minute TTL,
+    IDO_PRODFIX_REPLAY_TTL_SECONDS): the same signature AND the same
+    delivery id (Sentry's `Request-ID`, the optional `X-Ido-Delivery`) are
+    each accepted once. Redis unreachable = the delivery is refused (503,
+    the sender retries), never accepted unchecked. A replay after the TTL
+    is outside the timestamp window for the Ido scheme; for Sentry it can
+    at most bump an existing incident's counter (fingerprint dedupe), and
+    never starts a second fix job.
 
 Rotation: `rotate` creates a new key and expires the old one, now or after a
 short grace period so the sender can switch without dropping errors.
@@ -46,6 +53,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any, Protocol
 
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import or_, select
@@ -320,12 +328,55 @@ def verify_signature(
     return SignatureCheck(False, "no signature header")
 
 
-class ReplayCache:
-    """Signatures accepted in the last `window` seconds (bounded, thread-safe).
+class ReplayStore(Protocol):
+    def first_time(self, key: str) -> bool: ...
 
-    In-process: with several API replicas each has its own cache, so a replay
-    inside the window could reach another replica once; the fingerprint
-    dedupe then only bumps the incident's counter (no second fix job)."""
+    def forget(self, key: str) -> None: ...
+
+
+class ReplayUnavailable(RuntimeError):
+    """The shared replay cache cannot be reached: refuse the delivery."""
+
+
+def replay_keys(key_id: str, check: SignatureCheck, headers: dict[str, str]) -> list[str]:
+    """What one delivery claims in the replay cache: its signature, and its
+    delivery id when the sender gave one (lower-cased header names)."""
+    keys = [f"sig:{key_id}:{check.signature}"]
+    delivery = (headers.get("request-id") or headers.get("x-ido-delivery") or "").strip()
+    if delivery:
+        keys.append(f"delivery:{key_id}:{delivery[:200]}")
+    return keys
+
+
+class RedisReplayCache:
+    """Replay cache shared by every API worker: one Redis key per claim,
+    SET NX EX ttl. Keys are hashed (a header value never becomes a raw key)."""
+
+    PREFIX = "ido:prodfix:replay:"
+
+    def __init__(self, client: Any, ttl: int = 600) -> None:
+        self.client = client
+        self.ttl = max(1, int(ttl))
+
+    def _key(self, key: str) -> str:
+        return self.PREFIX + hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+    def first_time(self, key: str) -> bool:
+        try:
+            return bool(self.client.set(self._key(key), b"1", nx=True, ex=self.ttl))
+        except Exception as exc:  # noqa: BLE001 - unknown = not accepted
+            raise ReplayUnavailable(type(exc).__name__) from exc
+
+    def forget(self, key: str) -> None:
+        try:
+            self.client.delete(self._key(key))
+        except Exception:  # noqa: BLE001 - the key expires with its TTL anyway
+            return
+
+
+class ReplayCache:
+    """In-process replay cache (tests, single-process tools). The API uses
+    RedisReplayCache so that every worker shares one cache."""
 
     def __init__(self, window: float = 600.0, max_entries: int = 100_000) -> None:
         self.window = window
@@ -354,3 +405,10 @@ class ReplayCache:
     def reset(self) -> None:
         with self._lock:
             self._seen.clear()
+
+
+def claim_delivery(store: ReplayStore, keys: list[str]) -> bool:
+    """True when NONE of the delivery's keys was seen; then all are claimed.
+    A seen key leaves the ones this call claimed in place (a replay keeps
+    its own claims: harmless, they expire). Raises ReplayUnavailable."""
+    return all([store.first_time(k) for k in keys])
