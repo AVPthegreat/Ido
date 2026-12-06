@@ -67,6 +67,7 @@ from __future__ import annotations
 import ast
 import builtins
 import io
+import os
 import re
 import sys
 import tokenize
@@ -348,6 +349,40 @@ _PY_DYNAMIC_CALLS = frozenset({"globals", "vars", "exec", "eval", "setattr", "de
 _PY_DYNAMIC_ATTRS = frozenset({"__dict__", "modules", "__builtins__", "__class__"})
 _PY_MAX_SOURCE_BYTES = 2_000_000
 _PY_MAX_RESOLVE_DEPTH = 8
+# the whole-tree scan for code that patches a repository module or class
+_PY_MAX_SCAN_FILES = 20_000
+_ANY = "*"  # taint: an unknown module may be patched, nothing resolves
+# a dunder read on a repository module / class / function that hands out (or
+# rewrites) its namespace or code
+_PY_PATCH_DUNDERS = frozenset(
+    {
+        "__dict__",
+        "__setattr__",
+        "__delattr__",
+        "__code__",
+        "__defaults__",
+        "__kwdefaults__",
+        "__globals__",
+        "__class__",
+        "__func__",
+        "__wrapped__",
+        "__getattribute__",
+        "__getattr__",
+    }
+)
+# names anywhere in the tree that reach every module (introspection gadgets)
+_PY_ANY_NAMES = frozenset({"__builtins__", "__subclasses__", "__globals__", "__loader__"})
+_PY_SCAN_EXEC = frozenset({"exec", "eval", "compile"})
+# loaders that run a file (any suffix) the scan may not have parsed
+_PY_SCAN_LOADERS = frozenset({"exec_module", "load_module", "run_path", "run_module", "exec_"})
+_PY_SCAN_NAMESPACE = frozenset({"globals", "locals", "vars"})
+_PY_SCAN_SETATTR = frozenset({"setattr", "delattr", "__setattr__", "__delattr__", "patch"})
+# a class body may bind a name only to a def / class, a literal, or one of these
+_PY_SAFE_CLASS_VALUES = frozenset({("enum", "auto"), ("dataclasses", "field")})
+_PY_SAFE_METHOD_DECORATORS = frozenset({"staticmethod", "classmethod", "property"})
+_PY_SAFE_FACTORIES = frozenset(
+    {"list", "dict", "set", "tuple", "str", "int", "float", "bool", "frozenset", "bytes"}
+)
 
 
 @dataclass(frozen=True)
@@ -377,6 +412,7 @@ class RepoIndex:
         self._root = root
         self._files = dict(files or {})
         self._trees: dict[str, ast.Module | None] = {}
+        self._taint: frozenset[str] | None = None
         if root is not None:
             self.modules = repo_python_modules(root)
         else:
@@ -446,6 +482,70 @@ class RepoIndex:
                 tree = None
             self._trees[rel] = tree
         return self._trees[rel]
+
+    # --- patching anywhere in the tree -------------------------------------------
+
+    def _py_sources(self) -> list[tuple[str, bytes | None]]:
+        """(repo-relative path, source or None when unreadable / too large) of
+        every .py file in the tree; None as the path when there are too many."""
+        out: list[tuple[str, bytes | None]] = []
+        if self._root is None:
+            for rel, text in self._files.items():
+                if rel.endswith(".py"):
+                    out.append((rel, text.encode("utf-8")))
+            return out
+        root = self._root
+        for dirpath, dirnames, filenames in os.walk(root):  # does not follow symlinks
+            dirnames[:] = [d for d in dirnames if d != ".git"]
+            for fn in filenames:
+                if not fn.endswith(".py"):
+                    continue
+                path = Path(dirpath) / fn
+                rel = path.relative_to(root).as_posix()
+                data: bytes | None = None
+                try:
+                    if not path.is_symlink() and path.stat().st_size <= _PY_MAX_SOURCE_BYTES:
+                        data = path.read_bytes()
+                except OSError:
+                    data = None
+                out.append((rel, data))
+                if len(out) > _PY_MAX_SCAN_FILES:
+                    return [("", None)]
+        return out
+
+    def tainted(self) -> frozenset[str]:
+        """Dotted paths (modules, classes, functions) that some file in the
+        head tree patches: stores or deletes an attribute on, hands to
+        setattr / patch, reaches through importlib / __import__ / sys.modules,
+        or passes around as a value (a module). _ANY: anything may be patched."""
+        if self._taint is None:
+            taint: set[str] = set()
+            for rel, data in self._py_sources():
+                if data is None:
+                    taint.add(_ANY)
+                    break
+                try:
+                    # bytes: decoded exactly as the interpreter would (BOM, coding cookie)
+                    tree = ast.parse(data)
+                except (SyntaxError, ValueError, RecursionError):
+                    taint.add(_ANY)
+                    break
+                _TaintScan(self, rel, tree, taint).run()
+                if _ANY in taint:
+                    break
+            self._taint = frozenset(taint)
+        return self._taint
+
+    def patched(self, dotted: str) -> bool:
+        """True when dotted, or a module / class it lives in, is patched."""
+        taint = self.tainted()
+        if _ANY in taint:
+            return True
+        parts = dotted.split(".")
+        return any(".".join(parts[:i]) in taint for i in range(1, len(parts) + 1))
+
+    def is_module(self, dotted: str) -> bool:
+        return self.module(dotted) is not None
 
     # --- modules ----------------------------------------------------------------
 
@@ -561,6 +661,56 @@ class RepoIndex:
                     problem = self._base_problem(mod, tree, base, depth + 1)
                     if problem:
                         return f"{name} in {where}: {problem}"
+                problem = _class_body_problem(tree, node)
+                if problem:
+                    return f"{name} in {where}: {problem}"
+        full = f"{mod.dotted}.{name}"
+        # a patched member (C.run.x = ...) refuses the class: an instance
+        # (`C().run`) reaches it without the member check
+        if self.patched(full) or any(t.startswith(f"{full}.") for t in self.tainted()):
+            return (
+                f"code in the repository patches {mod.dotted}.{name} or its module "
+                "(an attribute store, setattr / patch, importlib / sys.modules, "
+                "or the module passed around as a value)"
+            )
+        return ""
+
+    def member_problem(self, ref: RepoRef, path: list[str]) -> str:
+        """'' when `Name.a.b...` is usable, where Name is the definition ref and
+        path the attributes read off it. A class member is usable only when it
+        is a def / nested class / literal bound once in that very class body
+        (an inherited, rebound or patched member is not). Attributes of a
+        function or a literal are not resolved further."""
+        mod = self.module(ref.dotted)
+        tree = self._tree(mod.source) if mod is not None and mod.source else None
+        nodes = _bindings(tree, ref.name) if tree is not None else []
+        if len(nodes) != 1:
+            return f"{ref.dotted}.{ref.name} cannot be resolved"
+        node = nodes[0]
+        dotted = f"{ref.dotted}.{ref.name}"
+        for attr in path:
+            if not isinstance(node, ast.ClassDef):
+                return ""
+            owner = dotted
+            dotted = f"{dotted}.{attr}"
+            bound = _bindings(ast.Module(body=node.body, type_ignores=[]), attr)
+            member = bound[0] if len(bound) == 1 else None
+            if member is None or not (
+                member in node.body
+                or any(
+                    isinstance(s, ast.Assign | ast.AnnAssign) and member in _assigned(s)
+                    for s in node.body
+                )
+            ):
+                return (
+                    f"{attr} is not a def, nested class or literal defined once in the class "
+                    f"body of {owner} (inherited and rebound members are not postable)"
+                )
+            if self.patched(dotted):
+                return f"code in the repository patches {dotted}"
+            if not isinstance(member, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+                return ""  # a literal
+            node = member
         return ""
 
     def _base_problem(self, mod: _Mod, tree: ast.Module, base: ast.expr, depth: int) -> str:
@@ -582,6 +732,283 @@ class RepoIndex:
                 return f"the base class {target.id} is not from the repository"
             return self.definition_problem(other, alias.name, depth)
         return self.definition_problem(mod, target.id, depth)
+
+
+def _assigned(stmt: ast.Assign | ast.AnnAssign) -> list[ast.expr]:
+    return list(stmt.targets) if isinstance(stmt, ast.Assign) else [stmt.target]
+
+
+def _literal(node: ast.expr) -> bool:
+    if isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub | ast.UAdd):
+        return isinstance(node.operand, ast.Constant)
+    if isinstance(node, ast.Tuple | ast.List | ast.Set):
+        return all(_literal(e) for e in node.elts)
+    if isinstance(node, ast.Dict):
+        return all(k is not None and _literal(k) for k in node.keys) and all(
+            _literal(v) for v in node.values
+        )
+    return False
+
+
+def _class_value_ok(tree: ast.Module, node: ast.expr) -> bool:
+    """A literal, `auto()`, or `field(...)` whose arguments are literals or a
+    builtin container type (`default_factory=list`)."""
+    if _literal(node):
+        return True
+    if not isinstance(node, ast.Call):
+        return False
+    if _std_ref(tree, node.func, allow_call=False) not in _PY_SAFE_CLASS_VALUES:
+        return False
+    values = [*node.args, *(k.value for k in node.keywords)]
+    if any(k.arg is None for k in node.keywords):
+        return False
+    return all(
+        _literal(v)
+        or (isinstance(v, ast.Name) and v.id in _PY_SAFE_FACTORIES and not _bindings(tree, v.id))
+        for v in values
+    )
+
+
+def _class_body_problem(tree: ast.Module, cls: ast.ClassDef, depth: int = 0) -> str:
+    """'' when every statement of the class body binds a def, a nested class
+    or a vetted value, so no member of the class is a foreign callable
+    (`run = os.system`, `run = staticmethod(subprocess.run)`, `@foreign def`)."""
+    if depth > _PY_MAX_RESOLVE_DEPTH:
+        return "classes nested too deeply"
+    body = ast.Module(body=cls.body, type_ignores=[])
+    for stmt in cls.body:
+        if isinstance(stmt, ast.Pass) or (
+            isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant)
+        ):
+            continue
+        if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef):
+            for deco in stmt.decorator_list:
+                if _std_ref(tree, deco, allow_call=True) in _PY_SAFE_DECORATORS:
+                    continue
+                if (
+                    isinstance(deco, ast.Name)
+                    and deco.id in _PY_SAFE_METHOD_DECORATORS
+                    and not _bindings(tree, deco.id)
+                    and not _bindings(body, deco.id)
+                ):
+                    continue
+                if (
+                    isinstance(deco, ast.Attribute)
+                    and deco.attr in ("setter", "getter", "deleter")
+                    and isinstance(deco.value, ast.Name)
+                    and all(isinstance(b, ast.FunctionDef) for b in _bindings(body, deco.value.id))
+                ):
+                    continue
+                return f"{cls.name}.{stmt.name} has a decorator Ido cannot vet"
+            continue
+        if isinstance(stmt, ast.ClassDef):
+            if stmt.keywords or any(
+                _std_ref(tree, d, allow_call=True) not in _PY_SAFE_DECORATORS
+                for d in stmt.decorator_list
+            ):
+                return f"the nested class {cls.name}.{stmt.name} has a decorator or keywords"
+            for base in stmt.bases:
+                ok = _std_ref(tree, base, allow_call=False) in _PY_SAFE_BASES or (
+                    isinstance(base, ast.Name)
+                    and base.id in _PY_SAFE_BUILTIN_BASES
+                    and not _bindings(tree, base.id)
+                    and not _bindings(body, base.id)
+                )
+                if not ok:
+                    return f"the nested class {cls.name}.{stmt.name} has a base Ido cannot vet"
+            problem = _class_body_problem(tree, stmt, depth + 1)
+            if problem:
+                return problem
+            continue
+        if isinstance(stmt, ast.Assign | ast.AnnAssign):
+            if not all(isinstance(t, ast.Name) for t in _assigned(stmt)):
+                return f"the class body of {cls.name} assigns to something other than a name"
+            if stmt.value is not None and not _class_value_ok(tree, stmt.value):
+                names = ", ".join(t.id for t in _assigned(stmt) if isinstance(t, ast.Name))
+                return (
+                    f"the class body of {cls.name} binds {names} to a value Ido cannot vet "
+                    "(only defs, nested classes, literals, auto() and field())"
+                )
+            continue
+        return f"the class body of {cls.name} has a {type(stmt).__name__} statement"
+    return ""
+
+
+def _file_module(rel: str) -> _Mod | None:
+    """The module a repository file is imported as (root or src/ layout)."""
+    parts = rel.split("/")
+    if parts[0] == "src" and len(parts) > 1:
+        parts = parts[1:]
+    if not parts[-1].endswith(".py"):
+        return None
+    parts[-1] = parts[-1][:-3]
+    is_pkg = parts[-1] == "__init__"
+    if is_pkg:
+        parts = parts[:-1]
+    if not parts or not all(p.isidentifier() and p.isascii() for p in parts):
+        return None
+    dotted = ".".join(parts)
+    return _Mod(dotted, rel, rel.rsplit("/", 1)[0] if is_pkg else None)
+
+
+class _TaintScan:
+    """One file of the head tree: which repository modules / classes /
+    functions it patches (see RepoIndex.tainted). Every name an import binds
+    anywhere in the file counts as that alias in every scope (conservative)."""
+
+    def __init__(self, repo: RepoIndex, rel: str, tree: ast.Module, taint: set[str]) -> None:
+        self.repo = repo
+        self.tree = tree
+        self.taint = taint
+        self.mod = _file_module(rel)
+        self.aliases: dict[str, set[str]] = {}
+        self.parents: dict[int, ast.AST] = {}
+        self.memo: dict[int, frozenset[str]] = {}
+
+    def _alias(self, name: str, dotted: str) -> None:
+        if dotted:
+            self.aliases.setdefault(name, set()).add(dotted)
+
+    def run(self) -> None:
+        tree = self.tree
+        for parent in ast.walk(tree):
+            for child in ast.iter_child_nodes(parent):
+                self.parents[id(child)] = parent
+            if isinstance(parent, ast.Import):
+                for alias in parent.names:
+                    if alias.asname:
+                        self._alias(alias.asname, alias.name)
+                    else:
+                        top = alias.name.split(".", 1)[0]
+                        self._alias(top, top)
+            elif isinstance(parent, ast.ImportFrom):
+                src = _absolute_from(parent, self.mod) if self.mod else (parent.module or "")
+                if parent.level and not self.mod:
+                    src = ""
+                for alias in parent.names:
+                    if alias.name != "*" and src:
+                        self._alias(alias.asname or alias.name, f"{src}.{alias.name}")
+        if self.mod is not None:
+            for stmt in tree.body:
+                if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                    self._alias(stmt.name, f"{self.mod.dotted}.{stmt.name}")
+        for node in ast.walk(tree):
+            self._visit(node)
+
+    def _add(self, paths: frozenset[str] | set[str]) -> None:
+        self.taint.update(paths)
+
+    def _resolve(self, node: ast.AST) -> frozenset[str]:
+        key = id(node)
+        if key not in self.memo:
+            self.memo[key] = frozenset()  # cycles cannot happen in a tree; guard anyway
+            self.memo[key] = self._resolve_uncached(node)
+        return self.memo[key]
+
+    def _resolve_uncached(self, node: ast.AST) -> frozenset[str]:
+        if isinstance(node, ast.Name):
+            return frozenset(self.aliases.get(node.id, ()))
+        if isinstance(node, ast.Attribute):
+            return frozenset(
+                _ANY if d == _ANY else f"{d}.{node.attr}" for d in self._resolve(node.value)
+            )
+        if isinstance(node, ast.Call):
+            func = node.func
+            importer = isinstance(func, ast.Name) and func.id == "__import__"
+            importer = importer or "importlib.import_module" in self._resolve(func)
+            if not importer:
+                return frozenset()
+            arg = node.args[0] if node.args else None
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                return frozenset({arg.value, arg.value.split(".", 1)[0]})
+            return frozenset({_ANY})
+        if isinstance(node, ast.Subscript) and "sys.modules" in self._resolve(node.value):
+            key = node.slice
+            if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                return frozenset({key.value})
+            if isinstance(key, ast.Name) and key.id == "__name__" and self.mod is not None:
+                return frozenset({self.mod.dotted})
+            return frozenset({_ANY})
+        return frozenset()
+
+    def _modules_in(self, paths: frozenset[str]) -> set[str]:
+        return {p for p in paths if p == _ANY or self.repo.is_module(p)}
+
+    def _visit(self, node: ast.AST) -> None:
+        parent = self.parents.get(id(node))
+        if isinstance(node, ast.Name) and node.id in _PY_ANY_NAMES:
+            self._add({_ANY})
+        if isinstance(node, ast.Attribute):
+            if node.attr in _PY_ANY_NAMES:
+                self._add({_ANY})
+            if isinstance(node.ctx, ast.Store | ast.Del):
+                # `m.f = ...` / `del m.f` / `C.run = ...`: the target's owner is patched
+                self._add(self._resolve(node.value))
+            elif node.attr in _PY_PATCH_DUNDERS:
+                self._add(self._resolve(node.value))
+        if (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.ctx, ast.Store | ast.Del)
+            and "sys.modules" in self._resolve(node.value)
+        ):
+            self._add(self._resolve(node))  # a module replaced in sys.modules
+        if isinstance(node, ast.Call):
+            self._visit_call(node)
+        if not isinstance(node, ast.expr) or isinstance(node, ast.Starred):
+            return
+        paths = self._resolve(node)
+        if not paths:
+            return
+        if "sys.modules" in paths:
+            # `"x" in sys.modules` reads nothing; a subscript is resolved; any
+            # other use (.get / .values / passed on) may hand out a module
+            if not isinstance(parent, ast.Compare | ast.Subscript):
+                self._add({_ANY})
+            return
+        if isinstance(parent, ast.Attribute) and parent.value is node:
+            return
+        if isinstance(parent, ast.Call) and parent.func is node:
+            return
+        if isinstance(node, ast.Name | ast.Attribute) and not isinstance(node.ctx, ast.Load):
+            return
+        # a module object used as a value (assigned, passed, returned): whoever
+        # receives it may patch it
+        self._add(self._modules_in(paths))
+
+    def _visit_call(self, node: ast.Call) -> None:
+        func = node.func
+        name = func.id if isinstance(func, ast.Name) else ""
+        attr = func.attr if isinstance(func, ast.Attribute) else ""
+        if name in _PY_SCAN_EXEC or (name or attr) in _PY_SCAN_LOADERS:
+            self._add({_ANY})
+            return
+        if name in _PY_SCAN_NAMESPACE and not node.args:
+            # globals() / vars(): every module this file names may be reached
+            for paths in self.aliases.values():
+                self._add(paths)
+            if self.mod is not None:
+                self._add({self.mod.dotted})
+            return
+        patch_object = (
+            attr in ("object", "multiple", "dict")
+            and isinstance(func, ast.Attribute)
+            and (
+                (isinstance(func.value, ast.Name) and func.value.id == "patch")
+                or (isinstance(func.value, ast.Attribute) and func.value.attr == "patch")
+            )
+        )
+        if (name or attr) in _PY_SCAN_SETATTR or patch_object or name == "vars":
+            if not node.args:
+                return
+            first = node.args[0]
+            self._add(self._resolve(first))
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                # monkeypatch.setattr("pkg.mod.f", ...) / patch("pkg.mod.f")
+                text = first.value
+                if text.split(".", 1)[0] in self.repo.modules:
+                    self._add({text, text.rsplit(".", 1)[0]})
 
 
 class _NamesOnly(RepoIndex):
@@ -920,6 +1347,8 @@ class _PyTestChecker:
         if ref is not None:
             if ref.kind == "module":
                 self._module_chain(node, ref)
+            else:
+                self._member_chain(node, ref)
             return
         if name in self.locals:
             return
@@ -949,8 +1378,24 @@ class _PyTestChecker:
             problem = self.repo.definition_problem(mod, attr)
             if problem:
                 raise _PyRefused(f"the test uses {mod.dotted}.{attr}: {problem}")
+            self._member_chain(owner, RepoRef("definition", mod.dotted, attr))
             return
         raise _PyRefused(f"the test uses {ref.dotted}, which Ido cannot resolve in the repository")
+
+    def _member_chain(self, node: ast.expr, ref: RepoRef) -> None:
+        """`Def.a.b`: a class member must be defined in that class body."""
+        path: list[str] = []
+        cur = node
+        while True:
+            owner = self.parents.get(cur)
+            if not (isinstance(owner, ast.Attribute) and owner.value is cur):
+                break
+            path.append(owner.attr)
+            cur = owner
+        if path:
+            problem = self.repo.member_problem(ref, path)
+            if problem:
+                raise _PyRefused(f"the test uses {ref.name}.{'.'.join(path)}: {problem}")
 
     def _attribute(self, node: ast.Attribute) -> None:
         _check_attr_name(node.attr)
