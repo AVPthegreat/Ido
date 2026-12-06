@@ -818,6 +818,7 @@ def format_summary(
     repo_full_name: str = "",
     head_sha: str = "",
     proofs_pending: int = 0,
+    money_line: str = "",
 ) -> str:
     """The review body. A clean PR gets one line plus the receipt; otherwise a
     verdict table, one row per finding (linked to file:line, with its confidence)
@@ -862,6 +863,9 @@ def format_summary(
 
     if not postable and not still_open:
         lines.append(CLEAN_LINE)
+        if money_line:
+            # built by ido.moneyguard: PR paths/titles via code_span()/one_line()
+            lines += ["", money_line]
         if caveats:
             lines += ["", *_details("Review details", caveats + notes)]
     else:
@@ -895,6 +899,8 @@ def format_summary(
                 lines += ["", proofs_pending_line(proofs_pending)]
         else:
             lines.append("No new findings on this commit.")
+        if money_line:
+            lines += ["", money_line]
         if still_open:
             lines += [
                 "",
@@ -928,6 +934,7 @@ def format_summary(
             footer=f"reviewer prompt {prompt_version} · {model_id}",
             receipt=receipt,
             proofs_pending=proofs_pending,
+            money_line=money_line,
         )
 
     links = summary_links(repo_full_name, head_sha, postable, still_open or [])
@@ -963,6 +970,7 @@ def _safe_summary(
     footer: str,
     receipt: Receipt | None,
     proofs_pending: int = 0,
+    money_line: str = "",
 ) -> str:
     """The summary with every untrusted field in a code block (guard fallback)."""
     if not postable and not still_open:
@@ -987,6 +995,8 @@ def _safe_summary(
             rows = [f"{k} {p}:{ln} {' '.join(t.split())}" for k, p, ln, t in still_open[:10]]
             title = f"Still open from earlier commits ({len(still_open)})"
             lines += fenced(title, "\n".join(rows), 2000)
+    if money_line:  # #41, fenced like every other field here
+        lines += fenced("Money / data risk", money_line, 1500)
     if any(notes):
         lines += fenced("Notes", "\n".join(n for n in notes if n), 1500)
     if model_summary.strip():

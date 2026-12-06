@@ -59,7 +59,13 @@ from ido.review.poster import (
     receipt_model,
 )
 from ido.security.injection import scan as scan_injection
-from ido.static_analysis.fusion import fuse
+from ido.static_analysis.fusion import (
+    candidate_drafts,
+    fuse,
+    guard_provenance,
+    unverified_candidates,
+)
+from ido.static_analysis.models import StaticFinding
 from ido.static_analysis.stage import persist_static, run_static_stage
 from ido.verify.gate import CheckRecord, GatedFinding, run_gate
 from ido.verify.repeats import Repeat, apply_repeat_suppression, still_open_lines
@@ -400,6 +406,12 @@ def run_multi_pipeline(
             roles = selected_specialists(triage, ctx)
             # a category turned off in .ido.yml: its specialist is not run (no cost)
             roles = [r for r in roles if cfg.category_allowed(r)]
+            # money and data-loss guard: the focused "money" specialist runs on
+            # PRs that touch money or schema code (ido.moneyguard.model)
+            if ctx.money_focus and roles:
+                from ido.moneyguard.model import ROLE as MONEY_ROLE
+
+                roles.append(MONEY_ROLE)
         except (BudgetExceeded, LLMError) as exc:
             triage = TriageResult(
                 output=TriageOutput(pr_type="code"),
@@ -470,6 +482,20 @@ def run_multi_pipeline(
     drafts = []
     for agent in specialist_results.values():
         drafts.extend(agent.output.findings)
+    # money-guard candidates (lower-confidence rules): verified like agent
+    # findings (G0 -> G2 -> judge) when the AI review ran; otherwise stored
+    # unposted, never trusted (static_analysis/fusion.py)
+    guard_of: dict[int, StaticFinding] = {}
+    guard_unverified: list[GatedFinding] = []
+    if specialist_results:
+        part_of = chunk_plan.chunk_of() if chunk_plan is not None else {}
+        for draft, sf in candidate_drafts(static_report):
+            drafts.append(draft)
+            guard_of[id(draft)] = sf
+            if chunk_plan is not None and sf.file_path in part_of:
+                chunk_of_draft[id(draft)] = part_of[sf.file_path]
+    else:
+        guard_unverified = unverified_candidates(static_report, static_files)
     injection_flag = triage.output.injection_flag or any(
         a.output.injection_flag for a in specialist_results.values()
     )
@@ -545,12 +571,21 @@ def run_multi_pipeline(
     # -- STATIC/LLM FUSION: static findings are authoritative (they skip G2 and
     # the judge); LLM findings on the same line + class fold into them
     role_of = {id(d): role for role, a in specialist_results.items() for d in a.output.findings}
+    for g in gate.gated:
+        guard_sf = guard_of.get(id(g.draft))
+        if guard_sf is not None:
+            role_of[id(g.draft)] = "money"
+            g.provenance = guard_provenance(guard_sf)
+    gate.gated.extend(guard_unverified)
+    guard_gated = [g for g in gate.gated if id(g.draft) in guard_of] + guard_unverified
+    money_keys = {g.external_key for g in gate.gated if role_of.get(id(g.draft)) == "money"}
     fusion = fuse(
         gate,
         static_report,
         static_files,
         agent_of=lambda g: f"{role_of.get(id(g.draft), 'LLM').capitalize()} agent",
     )
+    fusion.candidates = guard_gated
     if fusion.static or fusion.merges:
         audit(
             session,
@@ -1027,6 +1062,7 @@ def run_multi_pipeline(
             model_id=(judge_result.usage.model if judge_result else "multi"),
             degraded_note=degraded_note,
             static_line=static_report.summary_line(),
+            money_line=static_report.money_line(*_money_counts(now_posted, money_keys)),
             still_open=merge_still_open(still_open_lines(repeats), plan.carried),
             scope_note=plan.note,
             proofs_pending=proofs_pending,
@@ -1211,6 +1247,17 @@ def run_multi_pipeline(
     result.posted_inline = len(posted_inline)
     result.summary = summary
     return result
+
+
+def _money_counts(posted: list[GatedFinding], money_keys: set[str]) -> tuple[int, int]:
+    """(high, other) posted findings that came from the money specialist."""
+    mine = [g for g in posted if g.external_key in money_keys]
+    high = sum(
+        1
+        for g in mine
+        if str(getattr(g.draft.severity, "value", g.draft.severity)) in ("critical", "high")
+    )
+    return high, len(mine) - high
 
 
 def _models_meta(triage, specialist_results, verifier_result, judge_result) -> dict:

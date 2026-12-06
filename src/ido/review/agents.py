@@ -42,6 +42,13 @@ def reviewer_system(ctx: ReviewContext, prompt: str | None = None) -> tuple[str,
         block = policy_block([f.new_path for f in ctx.included])
         if block:
             system = system + "\n\n" + block
+    if ctx.money_focus:
+        # money and data-loss guard: checklist for PRs touching money or schema
+        from ido.moneyguard.model import money_addendum
+
+        addendum, money_version = money_addendum()
+        system = system + "\n\n" + addendum
+        version = f"{version}+{money_version}"
     if ctx.teaching_level:
         from ido.teaching.comments import PROMPT_VERSION as TEACH_VERSION
         from ido.teaching.comments import teaching_addendum

@@ -325,3 +325,13 @@ Full guide: [billing.md](billing.md). Billing is TEST MODE ONLY unless `IDO_BILL
 A provider is on only when all of its settings and `IDO_BILLING_RETURN_URL` are set. With none set,
 the dashboard says "Billing is not configured" and everything else works (Free plan limits still
 apply to self-serve teams). Plan limits live in the `plans` table, not in env.
+
+## Money and data-loss guard
+
+Server settings only (no `.ido.yml` key yet). See [moneyguard.md](moneyguard.md).
+
+| Server setting | Default | What it does |
+|---|---|---|
+| `IDO_MONEYGUARD_ENABLED` | `false` | `true`: money/data line rules on every PR, a "Money/data risk: none/low/high" line on the summary, and the focused model pass on PRs that touch money or schema code. |
+| `IDO_MONEYGUARD_MODEL_PASS` | `true` | With the guard on, `false` keeps the rules and the risk line but skips the money specialist (multi) and the reviewer checklist (single). |
+| `IDO_MONEYGUARD_TIME_BUDGET_S` | `5.0` | Wall-clock cap for the guard's line rules per review. It stops cleanly, keeps what it found and the risk line says how many files were not checked. Head files over `IDO_STATIC_MAX_FILE_BYTES` and changed lines over 2 KB are never scanned. |

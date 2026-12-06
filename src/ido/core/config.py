@@ -234,6 +234,18 @@ class Settings(BaseSettings):
     codeql_threads: int = 2
     codeql_ram_mb: int = 4096
     static_max_file_bytes: int = 512_000
+    # Money and data-loss guard (APPROVAL.md P0-3, ido.moneyguard): line rules
+    # for payment webhooks, double charges, float money, refunds, money
+    # endpoints without auth and destructive migrations, a per-PR "money/data
+    # risk" line on the summary, and a focused model pass (the "money"
+    # specialist in multi, a reviewer checklist in single) on PRs that touch
+    # money or schema code. Off by default.
+    moneyguard_enabled: bool = False  # env: IDO_MONEYGUARD_ENABLED
+    moneyguard_model_pass: bool = True  # env: IDO_MONEYGUARD_MODEL_PASS (needs the guard on)
+    # wall-clock cap for the guard's line rules per review; it stops cleanly
+    # and the risk line says how many files were not checked. Head files over
+    # static_max_file_bytes and lines over 2 KB are never scanned.
+    moneyguard_time_budget_s: float = 5.0  # env: IDO_MONEYGUARD_TIME_BUDGET_S
 
     # Proof-carrying findings (ido.proof, docs/proof.md). OFF by default; a
     # repository must ALSO opt in with `proof: true` in .ido.yml (read from the

@@ -50,7 +50,7 @@ from ido.review.poster import (
     post_review,
 )
 from ido.security.injection import scan as scan_injection
-from ido.static_analysis.fusion import fuse
+from ido.static_analysis.fusion import fuse, unverified_candidates
 from ido.static_analysis.stage import persist_static, run_static_stage
 from ido.verify.gate import GatedFinding, run_gate
 from ido.verify.repeats import Repeat, apply_repeat_suppression, still_open_lines
@@ -472,6 +472,10 @@ def _run_single(
     # static/LLM fusion: static findings are authoritative; matching LLM
     # findings fold into them (one comment, both sources credited)
     fusion = fuse(gate, static_report, static_files, agent_of=lambda _g: "Reviewer agent")
+    # money-guard candidates (lower-confidence rules) need the G2 verifier,
+    # which this pipeline does not run: stored unposted, never trusted
+    fusion.candidates = unverified_candidates(static_report, static_files)
+    gate.gated.extend(fusion.candidates)
     # .ido.yml skip_categories: stored with a visible check, never posted
     from ido.verify.repo_filters import apply_category_filter, categories_off_note
 
@@ -692,6 +696,7 @@ def _run_single(
             model_id=agent.usage.model,
             degraded_note=degraded_note,
             static_line=static_report.summary_line(),
+            money_line=static_report.money_line(verifier=False),
             still_open=merge_still_open(still_open_lines(repeats), plan.carried),
             scope_note=plan.note,
             proofs_pending=proofs_pending,

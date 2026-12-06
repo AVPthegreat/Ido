@@ -54,7 +54,7 @@ from ido.db.models import (
 from ido.db.models_human import FindingState, FindingStatus, Resolution
 from ido.teaching.review import visible_suggested_fix
 
-STATIC_TOOLS = {"semgrep", "codeql"}
+STATIC_TOOLS = {"semgrep", "codeql", "moneyguard"}
 
 # The spec's three agent types; Ido's specialists map onto them.
 AGENT_TYPE_BY_CATEGORY = {
@@ -663,7 +663,7 @@ def _tool_name(f: Finding) -> str | None:
     return None
 
 
-_TOOL_LABELS = {"semgrep": "Semgrep", "codeql": "CodeQL"}
+_TOOL_LABELS = {"semgrep": "Semgrep", "codeql": "CodeQL", "moneyguard": "Ido money guard"}
 
 
 def _static_meta(ev: Any) -> list[dict[str, Any]]:
