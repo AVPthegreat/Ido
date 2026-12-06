@@ -376,7 +376,12 @@ class TestEval:
     def test_dataset_scores(self) -> None:
         _, summary = mg_eval.run_dataset(DATASET)
         assert summary["recall"] >= 0.95
-        assert summary["false_alarm_rate"] <= 0.05
+        # review round 3: exceptions demote instead of suppressing, so a few
+        # clean cases now carry a verifier candidate (n29, n35, n37) and two a
+        # trusted finding Ted's rule keeps on purpose (n28 Decimal declared
+        # outside the function, n34 a drop of a column another migration adds)
+        assert summary["false_alarm_rate"] <= 0.15
+        assert summary["trusted_false_alarm_cases"] <= 2
         assert summary["risk_accuracy"] >= 0.95
 
     def test_modified_file_case_only_scans_changed_lines(self) -> None:

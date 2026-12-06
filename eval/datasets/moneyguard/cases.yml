@@ -445,13 +445,13 @@ cases:
   path: shop/payments.py
   file: files/n28_decimal_int_paise.py
   risk: low
-  note: int(order.amount * 100) where amount is a DecimalField (exact, no truncation)
+  note: int(order.amount * 100) where amount is a DecimalField (exact, no truncation) (round 3, flagged on purpose, the Decimal is declared outside the function)
 - id: n29_razorpay_order_receipt_retry
   label: negative
   path: shop/pay.py
   file: files/n29_razorpay_order_receipt_retry.py
   risk: low
-  note: Razorpay order.create retried with a stable receipt id
+  note: Razorpay order.create retried with a stable receipt id (round 3, demoted to the verifier, not hidden)
 - id: n30_stripe_headers_built_earlier
   label: negative
   path: shop/charge.py
@@ -484,13 +484,13 @@ cases:
   - path: alembic/versions/0001_add_tmp_flag.py
     file: files/n34_alembic_add_tmp_flag.py
   risk: low
-  note: 'two-file PR: 0001 adds orders.tmp_flag, 0002 drops it again (never deployed)'
+  note: 'two-file PR: 0001 adds orders.tmp_flag, 0002 drops it again (never deployed); round 3: flagged on purpose, only a creation in the same function demotes'
 - id: n35_alembic_new_table_not_null
   label: negative
   path: alembic/versions/0003_ledger.py
   file: files/n35_alembic_new_table_not_null.py
   risk: low
-  note: NOT NULL column and alter on a table created in the same migration
+  note: NOT NULL column and alter on a table created in the same migration (round 3, demoted to the verifier, not hidden)
 - id: n36_razorpay_capture_retry
   label: negative
   path: shop/rp.py
@@ -502,7 +502,7 @@ cases:
   path: db/migrations/0012_payout_batches.sql
   file: files/n37_sql_new_table_then_change.sql
   risk: low
-  note: raw SQL creates a table, then adds NOT NULL / retypes / drops its columns
+  note: raw SQL creates a table, then adds NOT NULL / retypes / drops its columns (round 3, demoted to the verifier, not hidden)
 - id: n38_fixture_seed_balance
   label: negative
   path: app/fixtures_data/seed.py
@@ -545,3 +545,94 @@ cases:
   - rule: ido.money.migration-not-null-no-default
     line: 5
   note: a table created in the PR does not excuse a NOT NULL column on another, existing table
+# --- review round 3 of PR #41: real bugs the round 2 exceptions hid
+- id: p36_alembic_drop_then_readd
+  label: positive
+  path: alembic/versions/0010_reset_email.py
+  file: files/p36_alembic_drop_then_readd.py
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-column
+    line: 10
+  note: drop then re-add in the same upgrade; the re-added column is empty, the data is gone
+- id: p37_sql_drop_then_readd
+  label: positive
+  path: db/migrations/0014_rebuild_payments.sql
+  file: files/p37_sql_drop_then_readd.sql
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 2
+  note: DROP TABLE then CREATE TABLE of the same name; the creation comes after the drop
+- id: p38_django_remove_then_add
+  label: positive
+  path: shop/migrations/0012_reset_total.py
+  file: files/p38_django_remove_then_add.py
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-column
+    line: 8
+  note: RemoveField then AddField of the same field loses every order total
+- id: p39_sql_if_not_exists_then_drop
+  label: positive
+  path: db/migrations/0015_payments.sql
+  file: files/p39_sql_if_not_exists_then_drop.sql
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 5
+  note: CREATE TABLE IF NOT EXISTS creates nothing when the table exists; the drop is real
+- id: p40_sql_schema_mismatch
+  label: positive
+  path: db/migrations/0016_staging.sql
+  file: files/p40_sql_schema_mismatch.sql
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 5
+  note: staging.payments is created, public.payments is dropped
+- id: p41_alembic_create_in_string
+  label: positive
+  path: alembic/versions/0011_drop_payments.py
+  file: files/p41_alembic_create_in_string.py
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 11
+  note: op.create_table inside a string literal is not a creation
+- id: p42_stripe_receipt_retry
+  label: positive
+  path: shop/stripe_charge.py
+  file: files/p42_stripe_receipt_retry.py
+  risk: high
+  expect:
+  - rule: ido.money.charge-retry-no-idempotency-key
+    line: 8
+  note: a receipt in Stripe metadata is not an idempotency key (receipt counts only on Razorpay orders)
+- id: p43_retry_log_names_key
+  label: positive
+  path: shop/charge_retry.py
+  file: files/p43_retry_log_names_key.py
+  risk: high
+  expect:
+  - rule: ido.money.charge-retry-no-idempotency-key
+    line: 11
+  note: a log string and a comment naming idempotency_key are not a key
+- id: p44_decimal_other_function
+  label: positive
+  path: shop/paise.py
+  file: files/p44_decimal_other_function.py
+  risk: low
+  expect:
+  - rule: ido.money.float-cents-truncation
+    line: 10
+  note: Decimal in another function does not make this float exact
+- id: p45_docs_python_script
+  label: positive
+  path: docs/tools/reset_db.py
+  file: files/p45_docs_python_script.py
+  risk: high
+  expect:
+  - rule: ido.money.prisma-accept-data-loss
+    line: 6
+  note: a .py file under docs/ is code; only prose extensions are skipped

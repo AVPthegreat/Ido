@@ -20,9 +20,10 @@ from re import _parser as sre  # type: ignore[attr-defined]
 
 import pytest
 
+from ido.moneyguard import codeview
 from ido.moneyguard import created as created_mod
 from ido.moneyguard import rules as rules_mod
-from ido.moneyguard.created import CreatedObjects, target_of
+from ido.moneyguard.created import CreatedObjects, Creation, DbObject, target_of
 from ido.moneyguard.guard import run_moneyguard
 from ido.moneyguard.rules import (
     MAX_SCOPE_LINES,
@@ -75,13 +76,24 @@ def _all_patterns() -> list[tuple[str, str, re.Pattern[str]]]:
                 out.append((r.id, kind, w.pattern))
         out += [(r.id, "file_requires", p) for p in r.file_requires]
         out += [(r.id, "file_unless", p) for p in r.file_unless]
+        for d in r.demote_unless:
+            out.append((r.id, "demote_unless", d.window.pattern))
+            if d.call_requires is not None:
+                out.append((r.id, "match", d.call_requires))  # sees one statement
+            out += [(r.id, "file_requires", p) for p in d.file_requires]
     out += [
         ("engine", "window", rules_mod._SCOPE_RE),
         ("engine", "window", rules_mod._BARE_ARG_RE),
-        ("created", "window", created_mod._CREATE_TABLE),
-        ("created", "window", created_mod._ADD_COLUMN),
+        ("created", "window", created_mod._SCHEMA_KW),
+        ("created", "window", created_mod._IF_NOT_EXISTS),
     ]
+    out += [("created", "window", p) for p in created_mod._CREATE_TABLE]
+    out += [("created", "window", p) for p in created_mod._ADD_COLUMN]
     out += [("created", "window", p) for p in created_mod._TARGETS]
+    out += [
+        ("codeview", "window", p)
+        for p in (codeview._PY, codeview._RB, codeview._JS, codeview._PHP, codeview._SQL)
+    ]
     return out
 
 
@@ -165,8 +177,10 @@ def test_every_rule_regex_on_generated_worst_case_corpus(
         )
 
 
-# an unbounded negated class (`[^)]*`) or a `^\s*` that can run over newlines
-_UNBOUNDED = re.compile(r"\[\^(?:\\.|[^\]\\])*\][*+]|\^\\s[*+]")
+# an unbounded negated class (`[^)]*`, `[^)]+`, `[^)]{0,}`, `[^)]{1,}`) or a
+# `^\s*` / `^\s{0,}` that can run over newlines (round 3: the `{n,}` forms too)
+_UNBOUNDED_REPEAT = r"(?:[*+]|\{\d*,\})"
+_UNBOUNDED = re.compile(rf"\[\^(?:\\.|[^\]\\])*\]{_UNBOUNDED_REPEAT}|\^\\s{_UNBOUNDED_REPEAT}")
 
 
 def test_no_unbounded_negated_class_in_any_rule() -> None:
@@ -350,20 +364,17 @@ class TestFalsePositives:
     @pytest.mark.parametrize(
         ("path", "text"),
         [
-            ("shop/payments.py", DECIMAL_INT),
             ("shop/charge.py", STRIPE_HEADERS),
             ("shop/c2.js", STRIPE_MODULE_OPTS),
-            ("shop/pay.py", RZP_ORDER_RECEIPT),
             ("shop/rp.py", RZP_CAPTURE),
             ("docs/database.md", "Never run `prisma db push --accept-data-loss` in prod.\n"),
             ("README.rst", "Do not use --accept-data-loss in deploy scripts.\n"),
             ("deploy/NOTES.txt", "--accept-data-loss is banned\n"),
-            ("docs/deploy.sh", "npx prisma db push --accept-data-loss\n"),
             ("app/fixtures_data/seed.py", "x.balance += 10\nsession.commit()\n"),
         ],
         ids=[
-            "decimal", "headers_above", "module_opts", "rzp_receipt", "rzp_capture",
-            "docs_md", "readme_rst", "notes_txt", "docs_dir", "fixtures_dir",
+            "headers_above", "module_opts", "rzp_capture",
+            "docs_md", "readme_rst", "notes_txt", "fixtures_dir",
         ],
     )  # fmt: skip
     def test_review_false_positives_are_clean(self, path: str, text: str) -> None:
@@ -432,7 +443,7 @@ class TestFalsePositives:
         ]
 
 
-# -- 2b. objects created in the same PR ---------------------------------------------
+# -- 2b. objects created in the same migration (round 3: demoted, never hidden) ------
 
 ADD_FLAG = (
     "def upgrade():\n"
@@ -448,30 +459,68 @@ DROP_FLAG = (
 )
 
 
+def _found_repo(
+    *files: tuple[str, str], repo: tuple[tuple[str, str], ...] = ()
+) -> list[tuple[str, str, int, bool]]:
+    """Like `_found`, with a repository listing (PR files plus `repo` files)
+    so the same-migration demotion's repo check can run."""
+    src = dict(repo) | dict(files)
+    res = run_moneyguard(
+        [_added(p, t) for p, t in files],
+        lambda p: src[p],
+        list_dir=lambda d: [p for p in src if p.rpartition("/")[0] == d],
+    )
+    return [
+        (f.file_path, f.rule_id, f.line_start, not f.needs_verifier)
+        for f in res.findings
+        if f.reportable
+    ]
+
+
 class TestSamePrObjects:
-    def test_drop_of_a_column_added_by_another_migration_of_the_pr(self) -> None:
+    def test_drop_of_a_column_added_by_another_migration_is_not_demoted(self) -> None:
+        # round 3: only a creation earlier in the same function counts
         a = ("alembic/versions/0001_add.py", ADD_FLAG)
         b = ("alembic/versions/0002_drop.py", DROP_FLAG)
-        assert _found(a, b) == []
-        assert _found(b, a) == []  # order of files in the PR does not matter
+        expected = [("alembic/versions/0002_drop.py", "ido.money.migration-drop-column", 2, True)]
+        assert _found_repo(a, b) == expected
+        assert _found_repo(b, a) == expected
 
     def test_downgrade_creation_does_not_excuse_the_drop(self) -> None:
-        assert _found(("alembic/versions/0002_drop.py", DROP_FLAG)) == [
+        assert _found_repo(("alembic/versions/0002_drop.py", DROP_FLAG)) == [
             ("alembic/versions/0002_drop.py", "ido.money.migration-drop-column", 2, True)
         ]
 
     def test_other_columns_are_still_flagged(self) -> None:
-        a = ("alembic/versions/0001_add.py", ADD_FLAG)
-        c = ("alembic/versions/0003.py", 'def upgrade():\n    op.drop_column("orders", "email")\n')
-        assert [r for _, r, _, _ in _found(a, c)] == ["ido.money.migration-drop-column"]
+        c = (
+            "alembic/versions/0003.py",
+            "def upgrade():\n"
+            '    op.add_column("orders", sa.Column("tmp", sa.Boolean()))\n'
+            '    op.drop_column("orders", "email")\n',
+        )
+        assert _found_repo(c) == [
+            ("alembic/versions/0003.py", "ido.money.migration-drop-column", 3, True)
+        ]
 
-    def test_not_null_on_a_new_table(self) -> None:
+    def test_not_null_on_a_new_table_is_demoted_not_hidden(self) -> None:
         text = (
             "def upgrade():\n"
             '    op.create_table("ledger", sa.Column("id", sa.Integer, primary_key=True))\n'
             '    op.add_column("ledger", sa.Column("amount", sa.Numeric(12, 2), nullable=False))\n'
         )
-        assert _found(("alembic/versions/0003.py", text)) == []
+        assert _found_repo(("alembic/versions/0003.py", text)) == [
+            ("alembic/versions/0003.py", "ido.money.migration-not-null-no-default", 3, False)
+        ]
+
+    def test_without_a_repo_listing_nothing_is_demoted(self) -> None:
+        text = (
+            "def upgrade():\n"
+            '    op.create_table("ledger", sa.Column("id", sa.Integer, primary_key=True))\n'
+            '    op.drop_table("ledger")\n'
+        )
+        assert _found(("alembic/versions/0003.py", text)) == [
+            ("alembic/versions/0003.py", "ido.money.migration-drop-table", 3, True)
+        ]
 
     def test_not_null_column_added_by_the_pr_to_an_existing_table_still_fires(self) -> None:
         text = (
@@ -480,9 +529,9 @@ class TestSamePrObjects:
             '    op.alter_column("orders", "note", nullable=False)\n'
         )
         # the column is new but the table has rows: SET NOT NULL fails on them
-        assert [r for _, r, _, _ in _found(("alembic/versions/0004.py", text))] == [
-            "ido.money.migration-set-not-null"
-        ]
+        assert _found_repo(("alembic/versions/0004.py", text)) == [
+            ("alembic/versions/0004.py", "ido.money.migration-set-not-null", 3, False)
+        ]  # a MEDIUM-confidence rule: always a verifier candidate, never demoted further
 
     @pytest.mark.parametrize(
         ("path", "text", "expected"),
@@ -490,17 +539,17 @@ class TestSamePrObjects:
             (
                 "db/migrations/1.sql",
                 "CREATE TABLE ledger (id int);\nALTER TABLE ledger ADD COLUMN amount numeric NOT NULL;\n",
-                [],
+                [("ido.money.migration-not-null-no-default", 2, False)],
             ),
             (
                 "db/migrations/1.sql",
                 "CREATE TABLE tmp_x (id int);\nDROP TABLE tmp_x;\nDROP TABLE users;\n",
-                ["ido.money.migration-drop-table"],
+                [("ido.money.migration-drop-table", 2, False), ("ido.money.migration-drop-table", 3, True)],
             ),
             (
                 "db/migrations/1.sql",
-                'CREATE TABLE IF NOT EXISTS public."tmp_y" (id int);\nTRUNCATE tmp_y;\n',
-                [],
+                'CREATE TABLE public."tmp_y" (id int);\nTRUNCATE public.tmp_y;\n',
+                [("ido.money.migration-drop-table", 2, False)],
             ),
             (
                 "shop/migrations/0007.py",
@@ -511,7 +560,11 @@ class TestSamePrObjects:
                 "    migrations.DeleteModel(name='Coupon'),\n"
                 "    migrations.RemoveField(model_name='order', name='total'),\n"
                 "]\n",
-                ["ido.money.migration-drop-column"],
+                [
+                    ("ido.money.migration-drop-column", 4, False),
+                    ("ido.money.migration-drop-table", 5, False),
+                    ("ido.money.migration-drop-column", 6, True),
+                ],
             ),
             (
                 "db/migrate/20261206_x.rb",
@@ -522,18 +575,20 @@ class TestSamePrObjects:
                 "    remove_column :orders, :total\n"
                 "  end\n"
                 "end\n",
-                ["ido.money.migration-drop-column"],
+                [("ido.money.migration-drop-column", 4, False), ("ido.money.migration-drop-column", 5, True)],
             ),
         ],
         ids=["sql_not_null", "sql_drop", "sql_schema_quoted", "django", "rails"],
-    )
-    def test_frameworks(self, path: str, text: str, expected: list[str]) -> None:
-        assert [r for _, r, _, _ in _found((path, text))] == expected
+    )  # fmt: skip
+    def test_frameworks(self, path: str, text: str, expected: list[tuple[str, int, bool]]) -> None:
+        assert [(r, n, t) for _, r, n, t in _found_repo((path, text))] == expected
 
     def test_down_sql_file_creations_do_not_count(self) -> None:
         down = ("db/migrations/0002_x.down.sql", "CREATE TABLE users (id int);\n")
         up = ("db/migrations/0002_x.up.sql", "DROP TABLE users;\n")
-        assert [r for _, r, _, _ in _found(down, up)] == ["ido.money.migration-drop-table"]
+        assert [r for _, r, _, t in _found_repo(down, up) if t] == [
+            "ido.money.migration-drop-table"
+        ]
 
     def test_batch_op_target_is_unknown_so_never_excused(self) -> None:
         assert target_of('batch_op.drop_column("tmp")') is None
@@ -543,47 +598,56 @@ class TestSamePrObjects:
             '    with op.batch_alter_table("orders") as batch_op:\n'
             '        batch_op.drop_column("tmp")\n'
         )
-        assert [r for _, r, _, _ in _found(("alembic/versions/0005.py", text))] == [
-            "ido.money.migration-drop-column"
+        assert _found_repo(("alembic/versions/0005.py", text)) == [
+            ("alembic/versions/0005.py", "ido.money.migration-drop-column", 4, True)
         ]
 
     @pytest.mark.parametrize(
         ("stmt", "target"),
         [
-            ('op.drop_column("orders", "tmp")', ("orders", "tmp")),
-            ("op.drop_table('Orders')", ("orders", None)),
-            ('op.alter_column("t", "c", new_column_name="d")', ("t", "c")),
-            ("migrations.RenameField(model_name='order', old_name='a', new_name='b')", ("order", "a")),
-            ("ALTER TABLE `shop`.`orders` DROP COLUMN IF EXISTS tmp;", ("orders", "tmp")),
-            ("ALTER TABLE orders ADD COLUMN x int NOT NULL;", ("orders", None)),
-            ("DELETE FROM audit;", ("audit", None)),
-            ("knex.schema.dropTable('tmp')", ("tmp", None)),
-            ("op.execute('DROP TABLE x')", ("x", None)),
+            ('op.drop_column("orders", "tmp")', (None, "orders", "tmp")),
+            ("op.drop_table('Orders')", (None, "orders", None)),
+            ('op.drop_table("payments", schema="Staging")', ("staging", "payments", None)),
+            ('op.alter_column("t", "c", new_column_name="d")', (None, "t", "c")),
+            ("migrations.RenameField(model_name='order', old_name='a', new_name='b')", (None, "order", "a")),
+            ("ALTER TABLE `shop`.`orders` DROP COLUMN IF EXISTS tmp;", ("shop", "orders", "tmp")),
+            ("ALTER TABLE orders ADD COLUMN x int NOT NULL;", (None, "orders", None)),
+            ("DELETE FROM audit;", (None, "audit", None)),
+            ("knex.schema.dropTable('tmp')", (None, "tmp", None)),
+            ("op.execute('DROP TABLE x')", (None, "x", None)),
+            ("DROP TABLE tmp, payments;", None),
+            ("DROP TABLE tmp; DROP TABLE payments;", None),
             ("something else", None),
         ],
     )  # fmt: skip
-    def test_target_of(self, stmt: str, target: tuple[str, str | None] | None) -> None:
-        assert target_of(stmt) == target
+    def test_target_of(self, stmt: str, target: tuple[str | None, str, str | None] | None) -> None:
+        got = target_of(stmt)
+        assert (None if got is None else (got.schema, got.table, got.column)) == target
 
-    def test_excused_ignores_other_rules_and_empty_sets(self) -> None:
+    def test_candidate_ignores_other_rules_and_empty_sets(self) -> None:
         rs = load_rules()
-        hit = Hit(rule=rs.by_id("ido.money.float-for-money"), line=1, end_line=1, snippet="")
-        objs = CreatedObjects(tables={"orders"})
-        assert not objs.excused(hit, ['op.drop_table("orders")'])
-        drop = Hit(rule=rs.by_id("ido.money.migration-drop-table"), line=1, end_line=1, snippet="")
-        assert not CreatedObjects().excused(drop, ['op.drop_table("orders")'])
-        assert objs.excused(drop, ['op.drop_table("orders")'])
-        assert not objs.excused(
-            Hit(rule=drop.rule, line=9, end_line=9, snippet=""), ['op.drop_table("orders")']
+        lines = ['op.create_table("orders")', 'op.drop_table("orders")']
+        objs = CreatedObjects(creations=[Creation("m.py", "", 1, DbObject(None, "orders"))])
+        hit = Hit(rule=rs.by_id("ido.money.float-for-money"), line=2, end_line=2, snippet="")
+        assert objs.candidate(hit, "m.py", lines) is None
+        drop = Hit(rule=rs.by_id("ido.money.migration-drop-table"), line=2, end_line=2, snippet="")
+        assert CreatedObjects().candidate(drop, "m.py", lines) is None
+        assert objs.candidate(drop, "m.py", lines) == DbObject(None, "orders")
+        assert objs.candidate(drop, "other.py", lines) is None  # another file
+        assert (
+            objs.candidate(Hit(rule=drop.rule, line=9, end_line=9, snippet=""), "m.py", lines)
+            is None
         )
+        before = Hit(rule=drop.rule, line=1, end_line=1, snippet="")
+        assert objs.candidate(before, "m.py", ['op.drop_table("orders")'] * 2) is None
 
     def test_collection_stops_at_the_deadline(self) -> None:
         objs = CreatedObjects()
         text = 'def upgrade():\n    op.create_table("t")\n'
         objs.add_from("alembic/versions/1.py", text, {2}, deadline=time.monotonic() - 1)
-        assert objs.tables == set()
+        assert objs.creations == []
         objs.add_from("alembic/versions/1.py", text, {2})
-        assert objs.tables == {"t"}
+        assert [c.obj for c in objs.creations] == [DbObject(None, "t")]
 
 
 def test_docs_paths_are_excluded_by_default() -> None:
