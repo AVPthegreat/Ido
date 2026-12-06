@@ -21,14 +21,31 @@ review does nothing. With IDO_PAUSED (or proof switched off) the job is
 cancelled before it spends anything; the only edit is the summary line,
 which then says the proofs were cancelled.
 
-No proof is ever stuck: `sweep_stale_proofs` (run by every Ido worker when
-it starts and then every IDO_PROOF_SWEEP_SECONDS, see ido.queue.worker)
-marks as failed every "running" row older than the budget plus a grace (its
-worker was killed: OOM, SIGKILL, host restart), every "queued" row older
-than that (no worker listens on the proof queue) and every "enqueue_failed"
-row, and turns that PR's "proofs are running" summary line into "did not
-finish". Each step is a compare-and-set, so two sweepers (or a sweeper and
-a late job) never both act on one review.
+No proof is ever stuck, and a healthy proof is never swept:
+`sweep_stale_proofs` (run by every Ido worker when it starts and then every
+IDO_PROOF_SWEEP_SECONDS, see ido.queue.worker) closes a proof job that can
+no longer finish:
+  - "running" for longer than max(the job's own budget, this server's
+    budget) + a grace, measured on the DATABASE clock (its worker was
+    killed: OOM, SIGKILL, host restart; the RQ timeout, budget + 120 s,
+    already ended any live run);
+  - "queued" only when no proof worker has been alive for longer than the
+    grace, or its RQ job is no longer on the proof queue (a row that is just
+    waiting its turn behind other proofs is never closed);
+  - "enqueue_failed" (it was never queued).
+A sweep is two steps. Any worker flips the row's state in the database to
+"swept" (no GitHub call: review workers stay free of GitHub work). A proof
+worker then reports each "swept" row: the PR summary's "proofs are running"
+line becomes "did not finish" and the state becomes "failed" (no GitHub edit
+for a suspended or removed installation or tenant). Both steps are
+compare-and-sets, so two sweepers never act on one review, and a sweep does
+bounded work (IDO_PROOF_SWEEP_MAX_ROWS rows, IDO_PROOF_SWEEP_MAX_SECONDS).
+With IDO_PAUSED the sweep does nothing at all.
+
+Every state write the job makes after its claim is a compare-and-set on
+state = 'running' (a progress write before each comment edit, then the final
+"done"). When one fails, the job was swept: it makes no further GitHub edit,
+so a PR never says "did not finish" and then "PROVEN".
 
 Before each comment edit the PR head is read: when the PR has new commits
 since the reviewed sha, the comment says "PROVEN on commit <short sha>" and
@@ -38,8 +55,9 @@ the final count ("Proof tests finished: 2 of 3 proven.").
 
 State lives in review.models["proof"]:
   {"enabled": True, "state": "queued" | "running" | "done" | "cancelled" |
-   "failed" | "enqueue_failed", "keys": [...], "head_sha", "base_sha",
-   "queued_at" / "started_at" (wall clock), ...stage meta}
+   "failed" | "enqueue_failed" | "swept", "keys": [...], "head_sha",
+   "base_sha", "budget_s", "queued_at" / "started_at" (database clock, epoch
+   seconds), ...stage meta}
 """
 
 from __future__ import annotations
@@ -48,15 +66,18 @@ import contextlib
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
-from sqlalchemy import select, update
+from sqlalchemy import TextClause, select, text, update
 from sqlalchemy.orm import Session
 
 from ido.audit.service import audit
 from ido.core.config import Settings, get_settings
-from ido.db.models import Finding, PullRequest, Repository, Review
+from ido.db.models import Finding, Installation, PullRequest, Repository, Review
+from ido.db.models_billing import Tenant
 from ido.github.client import GitHubError
 from ido.llm.client import LLMClient
 from ido.llm.schema import FindingCategory, FindingDraft, FindingSeverity
@@ -108,24 +129,40 @@ def _enqueue_rq(review_id: str) -> str:
         "ido.proof.jobs.run_proof_job",
         review_id,
         # no retry: a proof that did not finish leaves its finding as posted
-        job_timeout=int(job_budget(settings)) + 120,
+        job_timeout=int(job_budget(settings)) + RQ_TIMEOUT_EXTRA_S,
         job_id=proof_rq_job_id(int(review_id)),
     )
     return str(rq_job.id)
 
 
 DEFAULT_PROOF_QUEUE = "proof"
-# a "running" row older than the budget plus this (the RQ job timeout is the
-# budget + 120 s) belongs to a worker that died: it counts as failed. A
-# "queued" row older than it was never picked up (no proof worker).
+# RQ ends a proof job this long after its budget (`_enqueue_rq` job_timeout)
+RQ_TIMEOUT_EXTRA_S = 120
+# a "running" row older than its budget plus this belongs to a worker that
+# died (RQ's timeout, budget + 120 s, ended any live run before). A "queued"
+# row is closed only when no proof worker has been alive for this long, or
+# its RQ job left the proof queue (and the row is at least this old).
 STALE_GRACE_S = 180.0
-# the proof states a sweep may close (every other state is final)
+# the states a sweep may close (every other state is final, or "swept")
 OPEN_STATES = ("queued", "running", "enqueue_failed")
+# flipped by a sweep in the database; a proof worker reports it on GitHub
+# and moves it to "failed"
+SWEPT = "swept"
+# every non-final state: the partial index ix_reviews_proof_open covers them
+INDEXED_STATES = (*OPEN_STATES, SWEPT)
 STALE_ERRORS = {
     "running": "the proof worker stopped (stale run)",
     "queued": "no proof worker took the job (stale queue)",
     "enqueue_failed": "the proof job could not be queued",
 }
+# the job keeps this much of its budget for the last PR head re-check and
+# the summary edit (capped at a tenth of a small budget) ...
+RECHECK_RESERVE_S = 20.0
+# ... and skips the re-check when RQ would end the job within this
+RECHECK_MIN_S = 30.0
+# rows read per page while a sweep scans the open proof states
+SCAN_PAGE = 200
+NO_WORKER_KEY = "ido:proof:no_worker_since"
 
 
 def proof_queue_name(settings: Settings) -> str:
@@ -137,18 +174,61 @@ def job_budget(settings: Settings) -> float:
     return max(30.0, float(settings.proof_job_budget_seconds))
 
 
-def stale_after(settings: Settings) -> float:
-    """Seconds after which a "running" proof job is considered dead."""
-    return job_budget(settings) + STALE_GRACE_S
+def _meta_budget(meta: dict | None) -> float | None:
+    try:
+        raw = (meta or {}).get("budget_s")
+        return max(30.0, float(raw)) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def stale_after(settings: Settings, meta: dict | None = None) -> float:
+    """Seconds after which a "running" proof job is considered dead: the
+    larger of the budget it was queued with and this server's budget (a
+    deploy may change it while the job runs), plus the grace."""
+    own = _meta_budget(meta)
+    budget = job_budget(settings) if own is None else max(own, job_budget(settings))
+    return budget + STALE_GRACE_S
+
+
+def recheck_reserve(budget: float) -> float:
+    return min(RECHECK_RESERVE_S, budget / 10.0)
+
+
+@dataclass(frozen=True)
+class QueueView:
+    """What a sweep knows about the proof queue (read once per sweep).
+
+    `idle_s`: how long no proof worker has been alive (None: one is alive).
+    `job_waiting(review_id)`: the review's RQ job is still on the proof queue
+    (queued, scheduled, or taken by a worker that has not claimed it yet)."""
+
+    idle_s: float | None
+    job_waiting: Callable[[int], bool]
+
+
+QueueProbe = Callable[[float], QueueView]
 
 
 def is_stale(
-    meta: dict, settings: Settings, now: float, *, fallback_since: float | None = None
+    meta: dict,
+    settings: Settings,
+    now: float,
+    *,
+    fallback_since: float | None = None,
+    review_id: int | None = None,
+    queue: QueueView | None = None,
 ) -> bool:
-    """True for a proof job that can no longer finish: "running" past the
-    budget plus a grace (its worker died), "queued" as long (no worker took
-    it), or "enqueue_failed" (it was never queued).
+    """True for a proof job that can no longer finish:
+      - "running" past `stale_after` (its worker died);
+      - "queued" (and older than the grace) while no proof worker has been
+        alive for longer than the grace, or its RQ job is gone from the
+        proof queue. Without a `queue` view (Redis unreadable, or the job
+        itself asking) a queued row is never stale: it may be waiting its
+        turn;
+      - "enqueue_failed" (it was never queued).
 
+    `now` and the stored times are database-clock epoch seconds.
     `fallback_since` dates a "queued" row written before "queued_at" existed
     (the review's creation time); without either, a queued row is not stale.
     A "running" row without a start time is a dead legacy row: stale."""
@@ -159,6 +239,8 @@ def is_stale(
     if state == "running":
         raw, default = meta.get("started_at"), 0.0
     elif state == "queued":
+        if queue is None:
+            return False
         raw, default = meta.get("queued_at"), fallback_since
     else:
         return False
@@ -168,7 +250,47 @@ def is_stale(
         since = default
     if since is None:
         return False
-    return now - since > stale_after(settings)
+    if state == "running":
+        return now - since > stale_after(settings, meta)
+    assert queue is not None
+    if now - since <= STALE_GRACE_S:
+        return False  # just queued (the RQ job is enqueued after the row is written)
+    if queue.idle_s is not None and queue.idle_s > STALE_GRACE_S:
+        return True
+    return review_id is not None and not queue.job_waiting(review_id)
+
+
+def db_now(session: Session) -> float:
+    """The database clock, epoch seconds (every proof timestamp uses it, so a
+    skewed host clock never makes a live job look stale). Postgres:
+    clock_timestamp(), the real time even inside a long transaction."""
+    if session.get_bind().dialect.name == "postgresql":
+        sql = "SELECT EXTRACT(EPOCH FROM clock_timestamp())"
+    else:
+        sql = "SELECT (julianday('now') - 2440587.5) * 86400.0"
+    return float(session.execute(text(sql)).scalar_one())
+
+
+def proof_state_sql(dialect: str) -> str:
+    """The proof-state expression exactly as ix_reviews_proof_open indexes it
+    (alembic proof_0002): a query must use the same text to use the index."""
+    if dialect == "postgresql":
+        return "(models #>> '{proof,state}')"
+    return "json_extract(models, '$.proof.state')"
+
+
+def _quoted(states: tuple[str, ...]) -> str:
+    return ", ".join(f"'{state}'" for state in states)  # module constants only
+
+
+def _state_filter(session: Session, states: tuple[str, ...]) -> TextClause:
+    """WHERE clause for proof rows in `states` that the partial index serves:
+    the index predicate verbatim (so both planners match it), narrowed."""
+    expr = proof_state_sql(session.get_bind().dialect.name)
+    where = f"{expr} IN ({_quoted(INDEXED_STATES)})"
+    if tuple(states) != INDEXED_STATES:
+        where += f" AND {expr} IN ({_quoted(states)})"
+    return text(where)
 
 
 def _created_ts(review: Review) -> float | None:
@@ -217,7 +339,7 @@ def schedule_proofs(
         "head_sha": head_sha,
         "base_sha": base_sha,
         "budget_s": job_budget(settings),
-        "queued_at": time.time(),
+        "queued_at": db_now(session),
     }
     review.models = {**review.models, "proof": dict(meta)}
     session.commit()
@@ -287,6 +409,7 @@ class CommentEditor:
         repo: str,
         number: int,
         reviewed_sha: str = "",
+        alive: Callable[[], bool] | None = None,
     ) -> None:
         self.session = session
         self.github = github
@@ -300,6 +423,16 @@ class CommentEditor:
         # comments edited while the head was still the reviewed sha:
         # (finding key, comment, proof), relabelled by recheck_head if it moves
         self._current: list[tuple[str, dict, dict]] = []
+        # `alive()` is the job's compare-and-set progress write: False once the
+        # job was swept, and from then on the editor makes no GitHub edit
+        self._alive = alive
+        self.stopped = False
+
+    def still_alive(self) -> bool:
+        if not self.stopped and self._alive is not None and not self._alive():
+            self.stopped = True
+            logger.warning("proof job for review %s was swept: no more edits", self.review.id)
+        return not self.stopped
 
     def _head_now(self) -> str:
         """'' when the PR head is still the reviewed sha, else the newer head
@@ -334,6 +467,8 @@ class CommentEditor:
     def apply(self, g: GatedFinding, proof: dict) -> None:
         if proof.get("status") not in ("proven", "not_proven"):
             return  # error / skipped / timeout: the comment stays as posted
+        if not self.still_alive():
+            return  # swept: the summary says "did not finish"; never contradict it
         action, payload = "proof_comment_updated", {"status": proof.get("status")}
         try:
             comment = self._by_key().get(g.external_key)
@@ -378,18 +513,33 @@ class CommentEditor:
         )
         self.session.commit()
 
-    def recheck_head(self) -> None:
+    def recheck_head(self, time_left: Callable[[], float] | None = None) -> bool:
         """After the last edit, read the PR head once more. When it moved while
         the job ran, relabel every comment edited as current ("PROVEN on commit
         <sha>", "not re-run on the newer commits"). An unreadable head changes
-        nothing here: each of those edits saw the reviewed head just before."""
+        nothing here: each of those edits saw the reviewed head just before.
+
+        `time_left()` is the time until RQ ends the job: below RECHECK_MIN_S
+        the re-check is skipped (or stops between relabels) and audited, so
+        the job still writes its final state. False when it was skipped."""
         if not self._current:
-            return
+            return True
+
+        def short() -> bool:
+            return time_left is not None and time_left() < RECHECK_MIN_S
+
+        if short() or not self.still_alive():
+            self._skipped_recheck("time is short" if not self.stopped else "swept")
+            return False
         newer = self._head_now()
         if not newer or newer == UNKNOWN_HEAD:
-            return
+            return True
         self.stale_head = newer
-        for key, comment, proof in self._current:
+        for i, (key, comment, proof) in enumerate(self._current):
+            if i and short():
+                self._current = self._current[i:]
+                self._skipped_recheck("time is short")
+                return False
             labelled = {**proof, "head_sha": self.reviewed_sha, "stale_head": newer}
             body = with_proof_result(str(comment.get("body", "")), labelled)
             action = "proof_comment_relabelled"
@@ -413,11 +563,19 @@ class CommentEditor:
             )
         self._current = []
         self.session.commit()
+        return True
 
-
-def _set_meta(session: Session, review: Review, meta: dict) -> None:
-    review.models = {**(review.models or {}), "proof": dict(meta)}
-    session.commit()
+    def _skipped_recheck(self, why: str) -> None:
+        audit(
+            self.session,
+            actor=ACTOR,
+            action="proof_head_recheck_skipped",
+            entity_type="review",
+            entity_id=self.review.id,
+            job_id=self.review.review_job_id,
+            payload={"why": why, "comments": len(self._current)},
+        )
+        self.session.commit()
 
 
 def _transition(session: Session, review: Review, *, expect: str, meta: dict) -> bool:
@@ -521,19 +679,30 @@ def cancelled_summary(session: Session, *, github: object, review: Review) -> bo
 
 
 def fail_if_stale(
-    session: Session, review: Review, *, github: object, settings: Settings, now: float
+    session: Session,
+    review: Review,
+    *,
+    settings: Settings,
+    now: float,
+    queue: QueueView | None = None,
 ) -> bool:
-    """Mark a proof job that can no longer finish as failed and set its PR's
-    summary line to "did not finish". False when it is not stale, or another
-    sweeper/run changed its state first (compare-and-set: one winner)."""
+    """Flip a proof job that can no longer finish (see `is_stale`) to "swept"
+    in the database: no GitHub call (`report_swept` makes the summary edit,
+    on a proof worker). False when it is not stale, or another sweeper/run
+    changed its state first (compare-and-set: one winner)."""
     meta = dict((review.models or {}).get("proof") or {})
     state = str(meta.get("state") or "")
     if state not in OPEN_STATES or not is_stale(
-        meta, settings, now, fallback_since=_created_ts(review)
+        meta,
+        settings,
+        now,
+        fallback_since=_created_ts(review),
+        review_id=review.id,
+        queue=queue,
     ):
         return False
-    failed = {**meta, "state": "failed", "error": STALE_ERRORS[state], "swept_at": now}
-    if not _transition(session, review, expect=state, meta=failed):
+    swept = {**meta, "state": SWEPT, "error": STALE_ERRORS[state], "swept_at": now}
+    if not _transition(session, review, expect=state, meta=swept):
         return False
     audit(
         session,
@@ -543,22 +712,31 @@ def fail_if_stale(
         entity_id=review.id,
         job_id=review.review_job_id,
         payload={
-            "error": failed["error"],
+            "error": swept["error"],
             "was": state,
             "since": meta.get("started_at") or meta.get("queued_at"),
         },
     )
     session.commit()
-    repo, number = _location(session, review)
-    _update_summary(
-        session,
-        github=github,
-        review=review,
-        repo=repo,
-        number=number,
-        line=proofs_failed_line(),
-    )
     return True
+
+
+def inactive_reason(session: Session, review: Review) -> str:
+    """'' when Ido may still post on this review's repository; otherwise why
+    not (installation or tenant suspended/removed, repository removed)."""
+    pr = session.get(PullRequest, review.pull_request_id)
+    repo = session.get(Repository, pr.repository_id) if pr is not None else None
+    if repo is None:
+        return "the repository is gone"
+    if not repo.is_active:
+        return "the repository was removed from the installation"
+    inst = session.get(Installation, repo.installation_id)
+    if inst is None or inst.status != "active":
+        return f"the installation is {inst.status if inst is not None else 'gone'}"
+    tenant = session.scalar(select(Tenant).where(Tenant.installation_id == inst.id))
+    if tenant is not None and tenant.status != "active":
+        return f"the tenant is {tenant.status}"
+    return ""
 
 
 GitHubFor = Callable[[Session, Review], object]
@@ -574,63 +752,194 @@ def _github_for_review(session: Session, review: Review) -> object:
     return build_github_client(session, repo)
 
 
+def report_swept(session: Session, review: Review, *, github_for: GitHubFor) -> bool:
+    """A "swept" row on GitHub: claim it (swept -> failed, compare-and-set,
+    so one reporter), then set the PR summary line to "did not finish". A
+    suspended or removed installation/tenant gets no GitHub call (audited).
+    A GitHub problem is audited; the state stays failed either way."""
+    meta = dict((review.models or {}).get("proof") or {})
+    if meta.get("state") != SWEPT:
+        return False
+    if not _transition(session, review, expect=SWEPT, meta={**meta, "state": "failed"}):
+        return False
+    why = inactive_reason(session, review)
+    if why:
+        audit(
+            session,
+            actor=ACTOR,
+            action="proof_summary_skipped_inactive",
+            entity_type="review",
+            entity_id=review.id,
+            job_id=review.review_job_id,
+            payload={"why": why},
+        )
+        session.commit()
+        return True
+    try:
+        github = github_for(session, review)
+    except Exception as exc:  # noqa: BLE001 - no client: audited by _update_summary
+        logger.warning("proof sweep: no GitHub client for review %s: %s", review.id, exc)
+        github = None
+    repo, number = _location(session, review)
+    _update_summary(
+        session, github=github, review=review, repo=repo, number=number, line=proofs_failed_line()
+    )
+    return True
+
+
+def _view(probe: QueueProbe | None, now: float) -> QueueView | None:
+    if probe is None:
+        return None
+    try:
+        return probe(now)
+    except Exception as exc:  # noqa: BLE001 - Redis unreadable: leave queued rows alone
+        logger.warning("proof sweep: cannot read the proof queue (%s): queued rows kept", exc)
+        return None
+
+
 def sweep_stale_proofs(
     session: Session,
     *,
     settings: Settings | None = None,
     github_for: GitHubFor = _github_for_review,
-    wall: Callable[[], float] = time.time,
-    limit: int = 1000,
+    wall: Callable[[], float] | None = None,
+    probe: QueueProbe | None = None,
+    edits: bool = True,
+    clock: Callable[[], float] = time.monotonic,
 ) -> list[int]:
-    """Close every proof job that can no longer finish (see `is_stale`) and
-    update its PR summary to "did not finish". Returns the review ids closed.
+    """Close every proof job that can no longer finish (see `is_stale`).
+    Returns the review ids flipped to "swept" by this call.
 
-    Never raises for one review: a GitHub problem there leaves the state
-    failed (the summary edit is audited as failed) and the sweep goes on."""
+    Step 1 (any worker, database only): flip stale rows to "swept".
+    Step 2 (`edits`, proof workers only): report every "swept" row on GitHub
+    (`report_swept`). Bounded: at most IDO_PROOF_SWEEP_MAX_ROWS rows per
+    step and IDO_PROOF_SWEEP_MAX_SECONDS in all; the rest waits for the next
+    sweep. IDO_PAUSED: nothing at all (zero posts, zero writes).
+
+    `wall` defaults to the database clock; `probe` reads the proof queue
+    (no probe: queued rows are left alone). Never raises for one review."""
     s = settings or get_settings()
-    now = wall()
-    open_rows = session.scalars(
-        select(Review)
-        .where(Review.models[("proof", "state")].as_string().in_(OPEN_STATES))
-        .order_by(Review.id)
-        .limit(limit)
-    ).all()
+    if s.paused:
+        return []
+    started = clock()
+    max_rows = max(1, int(s.proof_sweep_max_rows))
+    cap = max(1.0, float(s.proof_sweep_max_seconds))
+
+    def out_of_time() -> bool:
+        return clock() - started > cap
+
+    now = wall() if wall is not None else db_now(session)
     closed: list[int] = []
-    for review in open_rows:
-        meta = dict((review.models or {}).get("proof") or {})
-        if not is_stale(meta, s, now, fallback_since=_created_ts(review)):
-            continue
-        try:
-            github = github_for(session, review)
-        except Exception as exc:  # noqa: BLE001 - no client: still close the row
-            logger.warning("proof sweep: no GitHub client for review %s: %s", review.id, exc)
-            github = None
-        try:
-            if fail_if_stale(session, review, github=github, settings=s, now=now):
-                closed.append(review.id)
-        except Exception:  # noqa: BLE001 - one bad row never stops the sweep
-            logger.exception("proof sweep: review %s", review.id)
-            session.rollback()
+    queue: QueueView | None = None
+    probed = False
+    last_id = 0
+    while len(closed) < max_rows and not out_of_time():
+        page = session.scalars(
+            select(Review)
+            .where(_state_filter(session, OPEN_STATES), Review.id > last_id)
+            .order_by(Review.id)
+            .limit(SCAN_PAGE)
+        ).all()
+        if not page:
+            break
+        for review in page:
+            if len(closed) >= max_rows or out_of_time():
+                break
+            last_id = review.id
+            if not probed and (review.models or {}).get("proof", {}).get("state") == "queued":
+                probed, queue = True, _view(probe, now)
+            try:
+                if fail_if_stale(session, review, settings=s, now=now, queue=queue):
+                    closed.append(review.id)
+            except Exception:  # noqa: BLE001 - one bad row never stops the sweep
+                logger.exception("proof sweep: review %s", review.id)
+                session.rollback()
     if closed:
         logger.info("proof sweep: %d stuck proof job(s) marked failed", len(closed))
+    if edits:
+        reported = 0
+        swept = session.scalars(
+            select(Review)
+            .where(_state_filter(session, (SWEPT,)))
+            .order_by(Review.id)
+            .limit(max_rows)
+        ).all()
+        for review in swept:
+            if out_of_time():
+                break
+            try:
+                reported += report_swept(session, review, github_for=github_for)
+            except Exception:  # noqa: BLE001
+                logger.exception("proof sweep: report for review %s", review.id)
+                session.rollback()
+        if reported:
+            logger.info("proof sweep: %d failed proof job(s) reported on GitHub", reported)
     return closed
 
 
-def sweep_now(settings: Settings | None = None) -> int:
+class RedisQueueProbe:
+    """`QueueProbe` on the real RQ queue. "No proof worker since" lives in
+    Redis (NO_WORKER_KEY), shared by every sweeper, in database-clock time."""
+
+    def __init__(self, settings: Settings, connection: object) -> None:
+        self.settings = settings
+        self.connection = connection
+
+    def __call__(self, now: float) -> QueueView:
+        conn: Any = self.connection
+        if proof_workers(self.settings, conn) > 0:
+            conn.delete(NO_WORKER_KEY)
+            idle: float | None = None
+        else:
+            conn.set(NO_WORKER_KEY, repr(now), nx=True, ex=7 * 86400)
+            raw = conn.get(NO_WORKER_KEY)
+            try:
+                idle = max(0.0, now - float(raw)) if raw is not None else 0.0
+            except (TypeError, ValueError):
+                idle = 0.0
+        return QueueView(idle_s=idle, job_waiting=self.job_waiting)
+
+    def job_waiting(self, review_id: int) -> bool:
+        from rq.exceptions import NoSuchJobError
+        from rq.job import Job, JobStatus
+
+        try:
+            job = Job.fetch(proof_rq_job_id(review_id), connection=self.connection)  # type: ignore[arg-type]
+        except NoSuchJobError:
+            return False
+        if job.origin != proof_queue_name(self.settings):
+            return False
+        waiting = (JobStatus.QUEUED, JobStatus.STARTED, JobStatus.DEFERRED, JobStatus.SCHEDULED)
+        return job.get_status(refresh=False) in waiting
+
+
+def sweep_now(settings: Settings | None = None, *, edits: bool = True) -> int:
     """The worker's sweep: its own short-lived engine (no pooled connection
-    survives into a forked job process). Never raises."""
+    survives into a forked job process). `edits`: this worker serves the
+    proof queue and may make the GitHub edits. Never raises."""
     from sqlalchemy import create_engine
     from sqlalchemy.pool import NullPool
 
     s = settings or get_settings()
+    if s.paused:
+        return 0
     try:
         engine = create_engine(s.database_url, poolclass=NullPool)
     except Exception:  # noqa: BLE001
         logger.exception("proof sweep: no database")
         return 0
+    probe: QueueProbe | None = None
+    try:
+        import redis as redis_lib
+
+        probe = RedisQueueProbe(
+            s, redis_lib.Redis.from_url(s.redis_url, socket_connect_timeout=2, socket_timeout=2)
+        )
+    except Exception:  # noqa: BLE001 - no Redis: queued rows are left alone
+        logger.warning("proof sweep: no Redis connection: queued rows kept")
     try:
         with Session(engine, expire_on_commit=False) as session:
-            return len(sweep_stale_proofs(session, settings=s))
+            return len(sweep_stale_proofs(session, settings=s, probe=probe, edits=edits))
     except Exception:  # noqa: BLE001 - a sweep problem never stops a worker
         logger.exception("proof sweep failed")
         return 0
@@ -646,16 +955,25 @@ def run_proof_job_with(
     client: LLMClient,
     settings: Settings | None = None,
     clock: Callable[[], float] = time.monotonic,
-    wall: Callable[[], float] = time.time,
+    wall: Callable[[], float] | None = None,
     indexes: HeadIndexCache | None = None,
 ) -> dict:
-    """Run the queued proofs of one review and update its posted comments."""
+    """Run the queued proofs of one review and update its posted comments.
+
+    `wall` (default: the database clock) dates the claim; `clock` measures
+    the budget."""
     s = settings or get_settings()
     review = session.get(Review, int(review_id))
     if review is None:
         return {"state": "missing"}
-    # its worker died, or it waited past budget + grace: failed, not stuck
-    if fail_if_stale(session, review, github=github, settings=s, now=wall()):
+
+    def now() -> float:
+        return wall() if wall is not None else db_now(session)
+
+    # a re-run of a job whose worker died (a "queued" row is never stale
+    # here: this job is the proof worker taking it)
+    if fail_if_stale(session, review, settings=s, now=now()):
+        report_swept(session, review, github_for=lambda _s, _r: github)
         return dict((review.models or {}).get("proof") or {})
     meta = dict((review.models or {}).get("proof") or {})
     if meta.get("state") != "queued":
@@ -669,11 +987,21 @@ def run_proof_job_with(
         if _transition(session, review, expect="queued", meta=meta):
             cancelled_summary(session, github=github, review=review)
         return dict((review.models or {}).get("proof") or {})
+    # RQ ends this job at the budget it was QUEUED with + 120 s: never plan
+    # past that, even if this server's budget is larger now
+    queued_budget = _meta_budget(meta)
+    budget = job_budget(s) if queued_budget is None else min(queued_budget, job_budget(s))
+    start = clock()
     # claim the review: exactly one run moves it from queued to running
-    claimed = {**meta, "state": "running", "started_at": wall()}
+    claimed = {**meta, "state": "running", "started_at": now()}
     if not _transition(session, review, expect="queued", meta=claimed):
         return dict((review.models or {}).get("proof") or {})
     meta = claimed
+
+    def alive() -> bool:
+        """Every state write after the claim is a compare-and-set on
+        'running': False once a sweep closed the job."""
+        return _transition(session, review, expect="running", meta=meta)
 
     keys = list(meta.get("keys") or [])
     rows = {
@@ -693,8 +1021,11 @@ def run_proof_job_with(
         repo=repo,
         number=number,
         reviewed_sha=head_sha,
+        alive=alive,
     )
-    deadline = clock() + job_budget(s)
+    # the stage leaves room for the head re-check and the summary edit
+    deadline = start + budget - recheck_reserve(budget)
+    rq_end = start + (queued_budget or budget) + RQ_TIMEOUT_EXTRA_S
     stage = run_proof_stage(
         session,
         job_id=review.review_job_id,
@@ -708,21 +1039,35 @@ def run_proof_job_with(
         # the repository opted in when the review was queued (.ido.yml proof: true)
         cfg=RepoConfig(proof=True),
         settings=s,
-        time_left=lambda: deadline - clock(),
+        # swept: stop spending at once
+        time_left=lambda: -1.0 if editor.stopped else deadline - clock(),
         on_result=editor.apply,
         indexes=indexes,
     )
     total = len(keys)
-    meta.update({k: v for k, v in stage.items() if k != "enabled"})
-    meta.update(state="done", comments_edited=editor.edited, candidates=total)
-    meta.pop("started_at", None)
-    # the PR may have moved on after the last edit: check once more
-    editor.recheck_head()
+    # the PR may have moved on after the last edit: check once more (skipped
+    # when RQ would end the job first)
+    editor.recheck_head(time_left=lambda: rq_end - clock())
+    final = {**meta, **{k: v for k, v in stage.items() if k != "enabled"}}
+    final.update(state="done", comments_edited=editor.edited, candidates=total)
+    final.pop("started_at", None)
     if editor.stale_head:
-        meta["stale_head"] = editor.stale_head
-    _set_meta(session, review, meta)
+        final["stale_head"] = editor.stale_head
+    if editor.stopped or not _transition(session, review, expect="running", meta=final):
+        # swept while it ran: the sweep owns the summary ("did not finish")
+        audit(
+            session,
+            actor=ACTOR,
+            action="proof_job_lost_to_sweep",
+            entity_type="review",
+            entity_id=review.id,
+            job_id=review.review_job_id,
+            payload={"comments_edited": editor.edited},
+        )
+        session.commit()
+        return dict((review.models or {}).get("proof") or {})
     proven = int(stage.get("proven") or 0)
-    meta["summary_updated"] = _update_summary(
+    final["summary_updated"] = _update_summary(
         session,
         github=github,
         review=review,
@@ -736,17 +1081,23 @@ def run_proof_job_with(
             head_sha=head_sha,
         ),
     )
-    _set_meta(session, review, meta)
-    return meta
+    _transition(session, review, expect="done", meta=final)
+    return final
 
 
-def _mark_failed(session: Session, review_id: int, exc: Exception) -> None:
+def _mark_failed(session: Session, review_id: int, exc: Exception) -> bool:
+    """The job raised: failed, compare-and-set on the state it was in. False
+    when a sweep (or anything else) closed it first: then no GitHub edit."""
     review = session.get(Review, review_id)
     if review is None:
-        return
+        return False
     meta = dict((review.models or {}).get("proof") or {})
+    was = str(meta.get("state") or "")
+    if was not in ("queued", "running"):
+        return False
     meta.update(state="failed", error=f"{type(exc).__name__}: {exc}"[:300])
-    review.models = {**review.models, "proof": dict(meta)}
+    if not _transition(session, review, expect=was, meta=meta):
+        return False
     audit(
         session,
         actor=ACTOR,
@@ -757,6 +1108,7 @@ def _mark_failed(session: Session, review_id: int, exc: Exception) -> None:
         payload={"error": meta["error"]},
     )
     session.commit()
+    return True
 
 
 def run_proof_job(review_id: str) -> None:
@@ -802,8 +1154,7 @@ def run_proof_job(review_id: str) -> None:
         except Exception as exc:  # noqa: BLE001 - a proof failure never touches the review
             logger.exception("proof job for review %s failed", review_id)
             session.rollback()
-            _mark_failed(session, review.id, exc)
-            if github is not None:
+            if _mark_failed(session, review.id, exc) and github is not None:
                 with contextlib.suppress(Exception):  # best effort: the findings stand
                     _update_summary(
                         session,
@@ -852,7 +1203,8 @@ def proof_worker_warning(settings: Settings, *, connection: object | None = None
         return ""
     return (
         f"IDO_PROOF_ENABLED is true but no worker listens on the '{name}' queue: proof jobs "
-        f'wait, then are marked "did not finish" after {int(stale_after(settings))} s. '
+        f'wait, then are marked "did not finish" once no proof worker has been alive for '
+        f"{int(STALE_GRACE_S)} s. "
         f"Start one with IDO_WORKER_QUEUES={name} (docker compose --profile proof up -d, "
         "or make proof-worker)."
     )

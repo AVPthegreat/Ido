@@ -277,6 +277,11 @@ class Settings(BaseSettings):
     # when it starts and then about this often (min 60 s; RQ runs it between
     # jobs, so an idle worker sweeps at least every ~7 minutes).
     proof_sweep_seconds: int = 300  # env: IDO_PROOF_SWEEP_SECONDS
+    # One sweep does bounded work: it closes at most this many rows and stops
+    # after this many seconds (the rest waits for the next sweep). Only a
+    # proof worker makes the GitHub edits; a review worker flips DB state only.
+    proof_sweep_max_rows: int = 20  # env: IDO_PROOF_SWEEP_MAX_ROWS
+    proof_sweep_max_seconds: float = 30.0  # env: IDO_PROOF_SWEEP_MAX_SECONDS
 
     # Ops
     admin_token: str = ""
