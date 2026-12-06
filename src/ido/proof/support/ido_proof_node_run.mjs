@@ -62,10 +62,43 @@ function frames(err) {
   return found.slice(-30);
 }
 
+// V8 lists the INNERMOST frame first: `at fn (file:///path:12:5)`,
+// `at /path:12:5`, `at async fn (node:internal/...:1:2)`. The stack keeps
+// that order, with the 1-based line and the function name; frames that are
+// not a file on disk (node:internal/..., native) keep their name as `file`
+// so Ido can skip them as runtime-internal.
+const STACK_LINE = /^\s*at\s+(?:(.+?)\s+\((.+)\)|(.+))$/;
+const LOCATION = /^(?:file:\/\/)?(.+?):(\d+):\d+$/;
+
+export function stackOf(err) {
+  const out = [];
+  for (const raw of String(err?.stack ?? '').split('\n')) {
+    const m = STACK_LINE.exec(raw);
+    if (!m) continue;
+    const fn = m[1] ?? '';
+    const where = (m[2] ?? m[3] ?? '').trim();
+    const loc = LOCATION.exec(where);
+    if (loc) out.push({ file: loc[1], line: Number(loc[2]), function: fn });
+    else out.push({ file: where, line: 0, function: fn });
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+
 export function recordFor(type, data) {
   const details = data?.details ?? {};
   if (details.type === 'suite') return null;
-  if (type === 'test:pass') return { test: String(data.name), phase: 'call', outcome: 'passed' };
+  const skipped = Boolean(data?.skip);
+  const todo = Boolean(data?.todo);
+  if (type === 'test:pass') {
+    // a skipped test is reported as a pass by node:test: say what it was
+    return {
+      test: String(data.name),
+      phase: 'call',
+      outcome: skipped ? 'skipped' : 'passed',
+      xfail: todo,
+    };
+  }
   const err = details.error ?? {};
   const cause = err.cause ?? err;
   return {
@@ -76,6 +109,8 @@ export function recordFor(type, data) {
     code: String(cause?.code ?? ''),
     message: String(cause?.message ?? '').slice(0, 300),
     frames: frames(cause),
+    stack: stackOf(cause),
+    xfail: todo,
   };
 }
 

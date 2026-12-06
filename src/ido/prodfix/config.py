@@ -25,6 +25,31 @@ import yaml
 # budget; the regression test's vetting gets what is left of it after the
 # sandbox runs are reserved (ido.prodfix.worker.vet_deadline)
 PRODFIX_JOB_TIMEOUT_SECONDS = 900
+# kept back for slack (commit, PR, audit) after the vetting and the runs
+PRODFIX_JOB_SLACK_SECONDS = 60
+# sandbox runs per job at most: before the fix, after it, the repo's tests
+PRODFIX_MAX_RUNS = 3
+
+
+def sandbox_timeout_problem(timeout_s: float) -> str | None:
+    """Why IDO_PRODFIX_SANDBOX_TIMEOUT_SECONDS cannot work, or None.
+
+    Every sandbox run may take the whole timeout, and the job must still have
+    time left for the vetting before them: PRODFIX_MAX_RUNS * timeout plus
+    the slack must stay under the job's budget, else the vetting deadline
+    lands before the job even starts (every proof silently PR only)."""
+    if timeout_s <= 0:
+        return "IDO_PRODFIX_SANDBOX_TIMEOUT_SECONDS must be positive"
+    reserve = PRODFIX_MAX_RUNS * timeout_s + PRODFIX_JOB_SLACK_SECONDS
+    if reserve >= PRODFIX_JOB_TIMEOUT_SECONDS:
+        limit = (PRODFIX_JOB_TIMEOUT_SECONDS - PRODFIX_JOB_SLACK_SECONDS) / PRODFIX_MAX_RUNS
+        return (
+            f"IDO_PRODFIX_SANDBOX_TIMEOUT_SECONDS={timeout_s:g} leaves no time in the "
+            f"{PRODFIX_JOB_TIMEOUT_SECONDS}s prodfix job ({PRODFIX_MAX_RUNS} sandbox runs + "
+            f"{PRODFIX_JOB_SLACK_SECONDS}s slack): it must be below {limit:g}"
+        )
+    return None
+
 
 # Paths a fix may touch only with a human merge. Lower-cased globs matched
 # against the lower-cased path (a substring glob like *auth* also matches

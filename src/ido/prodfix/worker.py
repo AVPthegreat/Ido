@@ -52,10 +52,13 @@ from ido.github.sanitize import sanitize_comment
 from ido.llm.prompts import load_prompt
 from ido.prodfix.confidence import Signals, explain, score
 from ido.prodfix.config import (
+    PRODFIX_JOB_SLACK_SECONDS,
     PRODFIX_JOB_TIMEOUT_SECONDS,
+    PRODFIX_MAX_RUNS,
     ProdfixRepoConfig,
     load_prodfix_config,
 )
+from ido.prodfix.crashsite import CrashSite
 from ido.prodfix.events import Frame
 from ido.prodfix.killswitch import kill_switch_state
 from ido.prodfix.locate import MappedFrame, Suspect, find_suspect, map_frames
@@ -137,8 +140,7 @@ class Deps:
     started: float = field(default_factory=time.monotonic)  # job start (monotonic clock)
 
 
-# kept back for slack (commit, PR, audit) after the vetting and the runs
-_JOB_SLACK_SECONDS = 60.0
+_JOB_SLACK_SECONDS = float(PRODFIX_JOB_SLACK_SECONDS)
 
 
 def vet_deadline(started: float, settings: Settings, test_command: list[str]) -> float:
@@ -146,7 +148,7 @@ def vet_deadline(started: float, settings: Settings, test_command: list[str]) ->
     the job's budget (PRODFIX_JOB_TIMEOUT_SECONDS from `started`) minus one
     sandbox timeout per run still to come and some slack. Past it the vetting
     fails closed (not vetted: PR only)."""
-    runs = 2 + (1 if test_command else 0)
+    runs = PRODFIX_MAX_RUNS - (0 if test_command else 1)
     reserve = runs * float(settings.prodfix_sandbox_timeout_seconds) + _JOB_SLACK_SECONDS
     return started + PRODFIX_JOB_TIMEOUT_SECONDS - reserve
 
@@ -282,6 +284,7 @@ def process_incident(
         deps.runner,
         settings,
         started=deps.started,
+        crash=CrashSite(mapped[0].path, mapped[0].line, mapped[0].function, mapped[0].content),
     )
     evidence["proof"] = proof.to_dict()
     evidence["constructs"] = {
@@ -433,7 +436,7 @@ def proven_from(proof: dict[str, Any]) -> tuple[bool, str]:
     """(PROVEN?, why) from the stored proof's own steps, never its summary flag:
     made under the current rules (VET_VERSION), for a specific production
     error type, the test ran, failed before the fix by raising that type from
-    repository code, and passed after it."""
+    the production crash site, and passed after it (a clean pass in the records)."""
     if proof.get("vet_version") != VET_VERSION:
         return False, "the proof was made under older rules (re-run needed): PR only"
     if proof.get("type_problem"):
@@ -443,15 +446,20 @@ def proven_from(proof: dict[str, Any]) -> tuple[bool, str]:
     if proof.get("failed_before") is not True:
         return False, "the regression test did not fail before the fix"
     if proof.get("reproduces_error") is not True:
+        detail = str(proof.get("crash_problem") or "")[:200]
         return False, (
             "the failure before the fix did not raise the production error type "
-            "from repository code"
+            "at the production crash site" + (f" ({detail})" if detail else "")
         )
     if proof.get("passed_after") is not True:
-        return False, "the regression test did not pass after the fix"
+        detail = str(proof.get("after_problem") or "")[:200]
+        return False, "the regression test did not pass after the fix" + (
+            f" ({detail})" if detail else ""
+        )
     return (
         True,
-        "failed before the fix (production error type, from repository code), passed after it",
+        "failed before the fix (production error type, at the production crash site), "
+        "passed after it",
     )
 
 
@@ -545,6 +553,7 @@ def _prove(
     settings: Settings,
     *,
     started: float,
+    crash: CrashSite | None = None,
 ) -> Proof:
     try:
         tarball = gh.download_tarball(repo, base_sha, max_bytes=settings.prodfix_tarball_max_bytes)
@@ -559,6 +568,7 @@ def _prove(
         error_type=error_type,
         test_command=cfg.test_command,
         runner=runner,
+        crash=crash,
         vet_deadline=vet_deadline(started, settings, cfg.test_command),
     )
 
@@ -692,7 +702,7 @@ def _pr_body(
         "",
         "### Proof (sandbox, isolation: " + _inline(proof.get("isolation") or "none", 160) + ")",
         f"- regression test fails before the fix: {proof.get('failed_before', False)}"
-        f" (raised the production error type from repository code: "
+        f" (raised the production error type at the production crash site: "
         f"{proof.get('reproduces_error', False)}"
         + (f", `{_inline(proof['raised'], 120)}`" if proof.get("raised") else "")
         + (f" from `{_inline(proof['raised_from'], 200)}`" if proof.get("raised_from") else "")
@@ -700,6 +710,11 @@ def _pr_body(
         *(
             [f"- PR only: {_inline(proof['type_problem'], 200)}"]
             if proof.get("type_problem")
+            else []
+        ),
+        *(
+            [f"- not the crash site: {_inline(proof['crash_problem'], 200)}"]
+            if proof.get("crash_problem")
             else []
         ),
         f"- regression test passes after the fix: {proof.get('passed_after', False)}",

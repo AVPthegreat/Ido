@@ -6,17 +6,27 @@ base commit:
      must reproduce THE production error (reproduces_error): one of its
      failing tests raised exactly the production exception type, read from
      the structured records of Ido's own runner (exc_type / exc_qualname,
-     as ido.proof does), never from the text output, and raised from
-     repository code: the stack goes from the test into a repository file
-     other than the test (a test that raises the type itself, or whose own
-     assert fails, does not reproduce anything)
-  2. apply the fix, run the test again: it must pass
+     as ido.proof does), never from the text output, and raised AT THE
+     PRODUCTION CRASH SITE (ido.prodfix.crashsite): the innermost repository
+     frame of the exception (not the test, not a test / fixture file) is in
+     the production crash frame's file and function, and its line lies in
+     that function's range after the fix. Python stacks are read innermost
+     repository frame first; JavaScript (V8) stacks list the innermost frame
+     first and the first non-internal frame must be that repository frame.
+     No production frame, or one that cannot be mapped: not reproduced, PR
+     only. (A test that raises the type itself, calls a repository helper,
+     or whose own assert fails does not reproduce anything.)
+  2. apply the fix, run the test again: it must pass, read from the records
+     too: a nonce-checked call record with outcome "passed", and no failure,
+     skip or xfail / todo (exit code 0 alone is not enough)
   3. if the repo configured a test command, run it on the fixed code
 
 A production type that is missing or generic (GENERIC_ERROR_TYPES: Error,
 Exception, BaseException, AssertionError, RuntimeError) says too little to
 tell one failure from another: `type_problem` is set and regression_proven
-is false, so the incident is PR only.
+is false, so the incident is PR only. With the crash-site binding a builtin
+type (KeyError, ZeroDivisionError, TypeError) is safe to prove, so this list
+is not grown.
 
 The structured records are the only evidence. A qualified production type
 (module.Name; Sentry's `module` is joined on in ido.prodfix.events) must
@@ -51,7 +61,6 @@ symlink on the way.
 from __future__ import annotations
 
 import logging
-import os
 import tempfile
 import time
 from collections.abc import Callable
@@ -59,6 +68,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ido.fixes.paths import safe_join
+from ido.prodfix.crashsite import CrashSite, bind
 from ido.prodfix.sandbox import (
     REGRESSION_PROGRAM,
     RunResult,
@@ -76,9 +86,11 @@ logger = logging.getLogger("ido.prodfix.prove")
 
 Runner = Callable[[list[str], Path], RunResult]
 
-# 2: fix 7 (reproduces_error from structured records, the generic-type
-# refusal, the index time budget). 1 (or none): the output-substring rule.
-VET_VERSION = 2
+# 3: fix 8 (the raise site is bound to the production crash site;
+# passed_after needs a passing call record). 2: fix 7 (structured records,
+# the generic-type refusal, the index time budget). 1 (or none): the
+# output-substring rule.
+VET_VERSION = 3
 
 # production types too generic to show THE error was reproduced
 GENERIC_ERROR_TYPES = frozenset(
@@ -116,23 +128,23 @@ def type_matches(error_type: str, rec: RunRecord) -> bool:
     return "." not in want and rec.exc_type == want  # javascript: the error's name
 
 
-def raised_from_repo(rec: RunRecord, root: Path, test_path: str) -> str:
-    """The repository file the exception came out of, or '' when it did not
-    come from repository code: after the test file's last frame on the stack
-    there must be a frame in the repository copy that is not the test."""
-    top = os.path.realpath(root)
-    test_file = os.path.realpath(os.path.join(top, test_path))
-
-    def real(frame: str) -> str:
-        return os.path.realpath(frame) if os.path.isabs(frame) else ""
-
-    frames = [real(f) for f in rec.frames]
-    last_test = max((i for i, f in enumerate(frames) if f == test_file), default=-1)
-    if last_test < 0:
-        return ""
-    for f in reversed(frames[last_test + 1 :]):
-        if f and f != test_file and f.startswith(top + os.sep):
-            return os.path.relpath(f, top)
+def passed_cleanly(result: RunResult) -> str:
+    """'' when the run's own records show a clean pass, else why not: exit 0,
+    a nonce-checked channel, at least one call record with outcome passed,
+    and no failed, skipped or xfail / todo record."""
+    if not result.passed:
+        return "the run did not exit 0"
+    if not result.nonce_checked:
+        return "the run's records are not nonce-checked"
+    records = result.records
+    if not any(r.phase == "call" and r.outcome == "passed" for r in records):
+        return "no test call passed"
+    if any(r.xfail for r in records):
+        return "a test is xfail / todo"
+    if any(r.outcome == "skipped" for r in records):
+        return "a test was skipped"
+    if any(r.outcome != "passed" for r in records):
+        return "a test did not pass"
     return ""
 
 
@@ -140,11 +152,14 @@ def raised_from_repo(rec: RunRecord, root: Path, test_path: str) -> str:
 class Proof:
     ran: bool = False
     failed_before: bool = False
-    reproduces_error: bool = False  # the production type, raised from repository code
+    reproduces_error: bool = False  # the production type, raised at the production crash site
     raised: str = ""  # what the failing run raised (qualified type, from the records)
-    raised_from: str = ""  # the repository file it came out of
+    raised_from: str = ""  # the repository frame it came out of (path:line in function)
+    crash_site: str = ""  # the production crash frame it was bound to
+    crash_problem: str = ""  # why the raise site is not the crash site ('' when it is)
     type_problem: str = ""  # the production type is missing / generic: never proven
-    passed_after: bool = False
+    passed_after: bool = False  # exit 0 AND a clean pass in the records
+    after_problem: str = ""
     existing_tests: str = "not_configured"  # not_configured | passed | failed
     isolation: str = ""
     test_vetted: bool = False  # passed ido.prodfix.testvet (allowlist, no source reading)
@@ -250,21 +265,41 @@ def _vet_on_both(
 
 
 def _reproduction(
-    proof: Proof, records: tuple[RunRecord, ...], error_type: str, root: Path, test_path: str
+    proof: Proof,
+    records: tuple[RunRecord, ...],
+    error_type: str,
+    root: Path,
+    test_path: str,
+    *,
+    crash: CrashSite | None,
+    fix_path: str,
+    fixed_content: str,
 ) -> None:
-    failed = [r for r in records if r.phase == "call" and r.outcome == "failed"]
+    failed = [r for r in records if r.phase == "call" and r.outcome == "failed" and not r.xfail]
     if failed:
         first = failed[0]
         proof.raised = (first.exc_qualname or first.exc_type or first.code)[:200]
+    problem = ""
     for rec in failed:
         if not type_matches(error_type, rec):
             continue
-        where = raised_from_repo(rec, root, test_path)
-        if where:
+        b = bind(
+            rec.stack,
+            root=root,
+            test_path=test_path,
+            crash=crash,
+            fix_path=fix_path,
+            fixed_content=fixed_content,
+        )
+        if b.ok:
             proof.reproduces_error = True
+            proof.crash_problem = ""
             proof.raised = (rec.exc_qualname or rec.exc_type)[:200]
-            proof.raised_from = where[:300]
+            proof.raised_from = b.where[:300]
             return
+        problem = problem or b.problem
+        proof.raised_from = proof.raised_from or b.where[:300]
+    proof.crash_problem = problem[:300]
 
 
 def prove_fix(
@@ -277,9 +312,13 @@ def prove_fix(
     error_type: str,
     test_command: list[str],
     runner: Runner,
+    crash: CrashSite | None = None,
     vet_deadline: float | None = None,
 ) -> Proof:
+    """crash: the production crash frame (crash site first), mapped to the
+    repository; None means the raise site cannot be bound: never proven."""
     proof = Proof(type_problem=production_type_problem(error_type))
+    proof.crash_site = crash.label()[:300] if crash is not None else ""
     cmd = regression_command(test_path)
     if cmd is None:
         proof.note = f"no runner for {test_path!r} (python and javascript tests are supported)"
@@ -309,14 +348,24 @@ def prove_fix(
             proof.isolation = before.isolation
             proof.before_output = before.output
             proof.failed_before = not before.passed and not before.timed_out
-            _reproduction(proof, before.records, error_type, first, test_path)
+            _reproduction(
+                proof,
+                before.records,
+                error_type,
+                first,
+                test_path,
+                crash=crash,
+                fix_path=fix_path,
+                fixed_content=fixed_content,
+            )
             proof.steps.append(
                 f"before fix: exit {before.returncode}" + (" (timeout)" if before.timed_out else "")
             )
 
             after = runner(cmd, fixed)  # its own copy: the before run never touched it
             proof.after_output = after.output
-            proof.passed_after = after.passed
+            proof.after_problem = passed_cleanly(after)
+            proof.passed_after = not proof.after_problem
             proof.steps.append(
                 f"after fix: exit {after.returncode}" + (" (timeout)" if after.timed_out else "")
             )

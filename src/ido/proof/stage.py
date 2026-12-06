@@ -30,6 +30,7 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import time
@@ -483,7 +484,13 @@ def tree_fingerprint(root: Path) -> str:
                         f"f\0{rel}\0{st.st_size}\0{st.st_mtime_ns}\0{st.st_ctime_ns}"
                         f"\0{st.st_ino}\0{st.st_mode}"
                     )
-                    if name.endswith(".py") and st.st_size <= _PY_MAX_SOURCE_BYTES:
+                    # only a regular file is read: a FIFO or device named
+                    # *.py would block (or never end) the hash
+                    if (
+                        name.endswith(".py")
+                        and stat.S_ISREG(st.st_mode)
+                        and st.st_size <= _PY_MAX_SOURCE_BYTES
+                    ):
                         line += "\0" + hashlib.sha256(path.read_bytes()).hexdigest()
             except OSError as exc:
                 line = f"e\0{rel}\0{type(exc).__name__}"

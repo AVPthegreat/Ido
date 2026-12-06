@@ -86,6 +86,9 @@ class RunResult:
     # the regression run's records (Ido's runner, nonce-checked); empty for
     # any other command and when the runner wrote nothing
     records: tuple[RunRecord, ...] = ()
+    # the records were filtered by this run's random nonce (only the
+    # regression run with a working result channel)
+    nonce_checked: bool = False
 
     @property
     def passed(self) -> bool:
@@ -296,6 +299,7 @@ def run_sandboxed(argv: list[str], repo: Path, *, cfg: SandboxConfig) -> RunResu
         timed_out=timed_out,
         isolation=",".join(res.isolation) or "jail",
         records=records,
+        nonce_checked=regression and bool(res.nonce),
     )
 
 

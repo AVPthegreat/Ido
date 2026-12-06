@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -399,6 +400,18 @@ class Settings(BaseSettings):
     # repository sets no concepts_link_base. Empty: falls back to an absolute
     # IDO_GITHUB_OAUTH_DASHBOARD_URL, else comments carry no link.
     dashboard_public_url: str = ""  # env: IDO_DASHBOARD_PUBLIC_URL
+
+    @field_validator("prodfix_sandbox_timeout_seconds")
+    @classmethod
+    def _prodfix_sandbox_timeout_fits(cls, value: int) -> int:
+        """Refuse to start when the sandbox timeout leaves the prodfix job no
+        time (ido.prodfix.config.sandbox_timeout_problem)."""
+        from ido.prodfix.config import sandbox_timeout_problem  # light: no db / app imports
+
+        problem = sandbox_timeout_problem(float(value))
+        if problem:
+            raise ValueError(problem)
+        return value
 
     def review_deadline_seconds(self) -> float:
         """Seconds a review pipeline may run: a fraction (0.1-0.95) of the job timeout."""
