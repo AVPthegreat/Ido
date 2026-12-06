@@ -6,25 +6,40 @@ P0-3). **Off by default.** Turn it on with `IDO_MONEYGUARD_ENABLED=true`.
 ## What it does on a PR
 
 1. **Line rules** (deterministic, no model, no cost) run on every changed line
-   of the PR, in the static-analysis stage, next to Semgrep. Findings are normal
-   static findings (tool `moneyguard`): they are anchored at the exact line,
-   stored, fused with matching agent findings and posted inline with
-   "Found by Ido money guard (`rule id`, CWE)".
+   of the PR, in the static-analysis stage, next to Semgrep. Findings are
+   static findings (tool `moneyguard`), anchored at the exact line and stored.
+   What happens next depends on the rule's confidence (column "Trust" below):
+   - **HIGH-confidence rules** (drop column, retry without idempotency key, ...)
+     are trusted like Semgrep: fused with matching agent findings and posted
+     inline with "Found by Ido money guard (`rule id`, CWE)", skipping the
+     verifier.
+   - **Every other rule** (name-based heuristics: float money, read-modify-write,
+     webhooks, refunds, endpoint auth, ...) produces a *candidate*. In the multi
+     pipeline (the default) the candidate joins the agents' drafts and goes
+     through G0, the G2 verifier and the judge; it posts only if they keep it.
+     The single pipeline has no verifier, so candidates are stored rejected
+     (check `verifier_required`) and shown to the reviewer as static hints only.
+     The same happens in multi when no AI review runs (static-only).
 2. **A "Money/data risk" line** on the summary comment:
-   - `HIGH`: at least one high-severity money/data finding on the changed lines
-   - `LOW`: medium findings only, or the PR touches money or schema code and no
-     rule fired
+   - `HIGH`: at least one high-severity trusted finding on the changed lines,
+     or a high-severity finding the verifier confirmed
+   - `LOW`: other findings or candidates, or the PR touches money or schema
+     code and no rule fired
    - `NONE`: no payment, money or migration code changed
 
-   Example: `**Money/data risk: HIGH** · 3 money/data finding(s) on changed lines: Migration drops a column (data is lost) (`alembic/versions/7c1d.py:5`); ...`.
-   The level is also stored on `reviews.models.money_risk` and in the
+   Example: `**Money/data risk: HIGH** · 1 money/data finding(s) on changed lines: Migration drops a column (data is lost) (`alembic/versions/7c1d.py:5`). 2 possible money/data issue(s) from lower-confidence rules went to the verifier. The money review confirmed 3 finding(s).`
+   The line is trusted text: rule titles go through `one_line()` and PR paths
+   through `code_span()` (`ido.github.sanitize`), so a path with backticks,
+   newlines or `@org/team` in it cannot break out of its code span or ping
+   anyone. The level is also stored on `reviews.models.money_risk` and in the
    `money_guard_completed` audit event.
 3. **A focused model pass** only on PRs that touch money or schema code (risk not
    `NONE`):
    - multi pipeline: an extra specialist, role `money`, on the security agent's
      model (one extra call). Its findings go through G0, the verifier and the
-     judge like any other. Posted ones can raise the risk level and are counted
-     in the summary line ("The money reviewer added N finding(s)").
+     judge like any other. Posted ones (and confirmed guard candidates) can
+     raise the risk level and are counted in the summary line ("The money
+     review confirmed N finding(s)").
    - single pipeline: the reviewer prompt gets a money checklist
      (`llm/prompts/money_addendum.md`, version `money-v1`); no extra call.
    - `IDO_MONEYGUARD_MODEL_PASS=false` keeps the rules and the risk line and
@@ -32,6 +47,25 @@ P0-3). **Off by default.** Turn it on with `IDO_MONEYGUARD_ENABLED=true`.
 
 The guard never fails a review: a crash is audited as `money_guard_failed` and
 the review goes on without it.
+
+## Cost bounds
+
+The line rules must stay cheap on any PR, including a 300 KB minified bundle:
+
+- Every rule regex runs in linear time: bounded gaps (`[^\n]{0,160}?`),
+  possessive / atomic groups, keyword lookaheads; no
+  `[^\n]*\w*(kw)\w*[^\n]*` shapes. `tests/unit/test_moneyguard_review_fixes.py`
+  runs every rule on ten adversarial 100 KB lines (each under 0.5 s) and a
+  300 KB minified line through the whole guard (under 1 s).
+- Files the chunker never reviews are skipped (`review.chunking.skip_reason`:
+  lockfiles, vendored and build dirs, generated files and markers, minified
+  files).
+- Head files over `IDO_STATIC_MAX_FILE_BYTES` (512 KB) are not scanned; changed
+  lines over 2 KB are skipped and context lines are cut to 2 KB.
+- `IDO_MONEYGUARD_TIME_BUDGET_S` (default 5 s) caps the whole run. When it is
+  reached the guard stops, keeps what it found, and the risk line says
+  "Stopped at the 5 s time budget; N file(s) not checked" (also in the tool
+  run's `error` field).
 
 ## What the rules cover
 
@@ -42,23 +76,34 @@ starts on a changed line, plus file-level and nearby-line conditions
 (`file_requires`, `file_unless`, `near_requires`, `near_unless`) and the
 enclosing function (`downgrade` / `down` are ignored). Tests are excluded.
 
-| Rule | Severity | Catches |
-|---|---|---|
-| `webhook-no-signature` | high | Razorpay / Stripe / PayPal webhook handler with no signature check in the file |
-| `webhook-no-idempotency` | high | Payment-success webhook that never stores or checks the event id (or paid status) |
-| `charge-retry-no-idempotency-key` | high | Charge / order / payout / transfer created in a retry loop without an idempotency key |
-| `non-atomic-balance-update` | high | `x.balance -= ...` / `x.seats_left -= 1` style read-modify-write without a row lock or atomic UPDATE |
-| `float-for-money` | medium | `float(amount)`, `parseFloat(price)`, `Column(Float)` / `FloatField` / Prisma `Float` / SQL `FLOAT` on money names |
-| `float-cents-truncation` | medium | `int(total * 100)` / `Math.floor(price * 100)` |
-| `float-rounding` | medium | `round(subtotal * rate, 2)`, `parseFloat(x.toFixed(2))` with no Decimal library in the file |
-| `refund-no-ownership-check` | high | Refund call in a request handler with no ownership or admin check nearby |
-| `endpoint-no-auth` | high | Route on a money/admin path (refund, payout, wallet, admin, ...) with no auth decorator, dependency or middleware |
-| `migration-drop-column` / `migration-drop-table` | high | Alembic, Django, Prisma SQL, raw SQL, knex, Rails: drop column / table, TRUNCATE, `DELETE FROM` without WHERE |
-| `migration-rename` | medium | Column or table rename (breaks the code still running during deploy) |
-| `migration-type-narrowing` / `migration-type-change` | high / medium | Type changed to a smaller type / any type change |
-| `migration-not-null-no-default` | high | NOT NULL column added to an existing table without a server default |
-| `migration-set-not-null` | medium | Existing column made NOT NULL with no backfill in the migration |
-| `prisma-accept-data-loss` | high | `prisma db push --accept-data-loss` in scripts |
+Trust: **trusted** = HIGH-confidence rule, posted without the verifier;
+**verifier** = candidate, posted only if G2 and the judge keep it.
+
+| Rule | Severity | Trust | Catches |
+|---|---|---|---|
+| `webhook-no-signature` | high | verifier | Razorpay / Stripe / PayPal webhook handler with no signature check in the file |
+| `webhook-no-idempotency` | high | verifier | Payment-success webhook that never stores or checks the event id (or paid status) |
+| `charge-retry-no-idempotency-key` | high | trusted | Charge / order / payout / transfer created in a retry loop without an idempotency key |
+| `non-atomic-balance-update` | high | verifier | `x.balance -= ...` / `x.seats_left -= 1` style read-modify-write without a row lock or atomic UPDATE (not `points`; `.update(` alone is not a DB write) |
+| `non-atomic-points-update` | high | verifier | the same for `x.points`, only in files about redemption, rewards, loyalty, vouchers, cashback or wallets (a game score is not money) |
+| `float-for-money` | medium | verifier | `float(amount)`, `parseFloat(price)`, `Column(Float)` / `FloatField` / Prisma `Float` / SQL `FLOAT` on money names |
+| `float-cents-truncation` | medium | trusted | `int(total * 100)` / `Math.floor(price * 100)` |
+| `float-rounding` | medium | verifier | `round(subtotal * rate, 2)`, `parseFloat(x.toFixed(2))` with no Decimal library in the file |
+| `refund-no-ownership-check` | high | verifier | Refund call in a request handler with no ownership or admin check nearby |
+| `endpoint-no-auth` | high | verifier | Route on a money/admin path (refund, payout, wallet, admin, ...) with no auth decorator, dependency or middleware |
+| `migration-drop-column` / `migration-drop-table` | high | trusted | Alembic, Django, Prisma SQL, raw SQL, knex, Rails: drop column / table, TRUNCATE, `DELETE FROM` without WHERE |
+| `migration-rename` | medium | trusted | Column or table rename (breaks the code still running during deploy) |
+| `migration-type-narrowing` / `migration-type-change` | high / medium | verifier | Type changed to a smaller type / any type change |
+| `migration-not-null-no-default` | high | trusted | NOT NULL column added to an existing table without a server default |
+| `migration-set-not-null` | medium | verifier | Existing column made NOT NULL with no backfill in the migration |
+| `prisma-accept-data-loss` | high | trusted | `prisma db push --accept-data-loss` in scripts |
+
+The three float rules also need **money context**: one of price, amount,
+paise, cents, balance, charge, refund, invoice, payment, wallet, currency (and
+a few more: `defaults.money_context` in the rule file) somewhere in the file's
+code. `total`, `cost`, `fee`, `tax`, `fare`, `gst` and `vat` only count as
+money names as a whole word or after `_` (`order_total` yes, `total_time`,
+`totalHeight`, `total_loss` no).
 
 Everything that needs judgement (two writes not in one transaction, refund above
 the captured amount, paise vs rupees, mixed currencies) is left to the model pass.
@@ -66,7 +111,7 @@ the captured amount, paise vs rupees, mixed currencies) is left to the model pas
 ## Eval
 
 ```
-uv run python -m ido.moneyguard.eval                      # main set, 50 cases
+uv run python -m ido.moneyguard.eval                      # main set, 55 cases
 uv run python -m ido.moneyguard.eval --dataset eval/datasets/moneyguard_holdout
 uv run python -m ido.moneyguard.eval --json eval/results/moneyguard/latest.json \
     --min-recall 0.9 --max-false-alarm 0.1                # exit 1 below the bar
@@ -74,10 +119,26 @@ uv run python -m ido.moneyguard.eval --json eval/results/moneyguard/latest.json 
 
 Static rules only: no model call, no network.
 
-| Set | Cases | Recall | False-alarm rate | Risk level right |
+| Set | Cases | Recall | False-alarm rate | Posted without verifier | Risk level right |
+|---|---|---|---|---|---|
+| `eval/datasets/moneyguard` (31 positive, 24 clean) | 55 | 100% (34/34) | 0% (0/24) | 0/24 | 100% |
+| `eval/datasets/moneyguard_holdout` (6 positive, 4 clean) | 10 | 71% (5/7) | 0% (0/4) | 0/4 | 80% |
+
+"Risk level right" compares the level the guard would give if the verifier
+confirmed every candidate (the eval makes no model calls).
+
+**Before / after the PR #41 review fixes** (rules-v1 vs rules-v2). The five
+review snippets were added as clean cases n23-n27 before the fix; the holdout
+was not touched and was not used to tune anything.
+
+| Set | Recall before | Recall after | False alarms before | False alarms after |
 |---|---|---|---|---|
-| `eval/datasets/moneyguard` (31 positive, 19 clean) | 50 | 100% (34/34) | 0% (0/19) | 100% |
-| `eval/datasets/moneyguard_holdout` (6 positive, 4 clean) | 10 | 71% (5/7) | 0% (0/4) | 80% |
+| main (55 cases) | 100% (34/34) | 100% (34/34) | 20.8% (5/24), all posted as trusted | 0% (0/24) |
+| holdout (10 cases) | 71.4% (5/7) | 71.4% (5/7) | 0% (0/4) | 0% (0/4) |
+
+One expectation changed: p31 (loyalty points redeemed with read-modify-write)
+is now found by the new `non-atomic-points-update` rule instead of
+`non-atomic-balance-update`, which no longer matches `points`.
 
 Read these numbers honestly:
 
@@ -100,18 +161,24 @@ Read these numbers honestly:
 - `src/ido/moneyguard/model.py`: the money specialist focus and reviewer addendum
 - `src/ido/moneyguard/eval.py`: eval runner
 - `src/ido/static_analysis/stage.py`: where the guard runs (`_run_moneyguard`)
-- `tests/unit/test_moneyguard.py`, `tests/integration/test_moneyguard_pipeline.py`
+- `src/ido/static_analysis/fusion.py`: trusted findings vs verifier candidates
+  (`candidate_drafts`, `unverified_candidates`)
+- `tests/unit/test_moneyguard.py`, `tests/unit/test_moneyguard_review_fixes.py`,
+  `tests/integration/test_moneyguard_pipeline.py`
 
 ## Try it in 5 minutes
 
 ```
 uv sync
 uv run python -m ido.moneyguard.eval
-uv run pytest -q tests/unit/test_moneyguard.py tests/integration/test_moneyguard_pipeline.py
+uv run pytest -q tests/unit/test_moneyguard.py tests/unit/test_moneyguard_review_fixes.py \
+    tests/integration/test_moneyguard_pipeline.py
 ```
 
 The integration test is the demo: a PR adding a Razorpay webhook without a
-signature or idempotency check, plus an Alembic migration that drops a column,
-gets three inline comments at the exact lines and "Money/data risk: HIGH" on the
-summary (fake LLM, fake GitHub). On a real install set
+signature or idempotency check, plus an Alembic migration that drops a column.
+In the multi pipeline (the default) the drop column posts as a trusted finding,
+the two webhook candidates post once the (fake) verifier confirms them, all at
+the exact lines, and the summary says "Money/data risk: HIGH". When the
+verifier rejects them, only the drop column posts. On a real install set
 `IDO_MONEYGUARD_ENABLED=true` on the worker and open such a PR.

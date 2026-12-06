@@ -2,8 +2,11 @@
 
 The demo PR adds a Razorpay webhook without a signature or idempotency check
 and an Alembic migration that drops a column. With IDO_MONEYGUARD_ENABLED the
-guard posts all three at their exact lines and the summary says "Money/data
-risk: HIGH". With the flag off (default) nothing about the review changes.
+drop column (a HIGH-confidence rule) posts as a trusted static finding; the
+two webhook findings (MEDIUM-confidence rules) are candidates: the multi
+pipeline (the default) posts them once the G2 verifier confirms them, the
+single pipeline (no verifier) keeps them unposted as hints. The summary says
+"Money/data risk: HIGH". With the flag off (default) nothing changes.
 Fake LLM and fake GitHub only: no network, no cost.
 """
 
@@ -122,15 +125,16 @@ class TestSinglePipeline:
         result, post = _run(db_session, monkeypatch, llm, enabled=True)
 
         anchors = sorted((c["path"], c["line"]) for c in post["comments"])
-        # webhook: no signature + no idempotency, both on the route line
-        assert anchors == [(MIGRATION_PATH, 5), (WEBHOOK_PATH, 10), (WEBHOOK_PATH, 10)]
+        # only the trusted drop column posts: the webhook candidates need the
+        # verifier, which the single pipeline does not have
+        assert anchors == [(MIGRATION_PATH, 5)]
         bodies = "\n".join(c["body"] for c in post["comments"])
         assert "Migration drops a column" in bodies
-        assert "signature" in bodies and "idempotency" in bodies
         assert "Ido money guard" in bodies  # provenance label
 
         assert "**Money/data risk: HIGH**" in post["body"]
         assert "**Money/data risk: HIGH**" in result.summary
+        assert "2 possible money/data issue(s) from lower-confidence rules" in post["body"]
 
         rows = list(db_session.scalars(select(Finding)))
         rules = sorted(
@@ -143,6 +147,11 @@ class TestSinglePipeline:
             "ido.money.webhook-no-idempotency",
             "ido.money.webhook-no-signature",
         ]
+        # the candidates are stored (for eval), rejected, with the reason
+        webhook_rows = [f for f in rows if f.file_path == WEBHOOK_PATH]
+        assert len(webhook_rows) == 2
+        assert all(f.gate_status == "rejected" for f in webhook_rows)
+        assert all("needs the verifier" in str(f.gate_reason) for f in webhook_rows)
         review = db_session.scalar(select(Review))
         assert review.models["money_risk"]["level"] == "high"
         assert review.models["static"]["moneyguard"]["status"] == "ok"
@@ -197,7 +206,7 @@ MONEY_LLM_FINDING = {
 }
 
 
-def _multi_llm(seen_roles: list[str]) -> FakeLLM:
+def _multi_llm(seen_roles: list[str], verdict: str = "CONFIRMED") -> FakeLLM:
     def selector(call: dict) -> dict:
         system = call["system"]
         if "TriageAgent" in system:
@@ -218,7 +227,7 @@ def _multi_llm(seen_roles: list[str]) -> FakeLLM:
             n = len(re.findall(r"### \d+\. F-", call["user"]))
             return {
                 "verdicts": [
-                    {"index": i, "verdict": "CONFIRMED", "justification": "Amount is unchecked."}
+                    {"index": i, "verdict": verdict, "justification": "Checked the handler."}
                     for i in range(1, n + 1)
                 ]
             }
@@ -246,8 +255,40 @@ class TestMultiPipeline:
         )
         assert "money" in seen and "correctness" in seen
         assert any(c["line"] == 15 and c["path"] == WEBHOOK_PATH for c in post["comments"])
+        # the guard's webhook candidates, confirmed by the verifier, post too
+        assert sum(c["line"] == 10 and c["path"] == WEBHOOK_PATH for c in post["comments"]) == 2
         assert "**Money/data risk: HIGH**" in post["body"]
-        assert "The money reviewer added 1 finding(s)." in post["body"]
+        assert (
+            "2 possible money/data issue(s) from lower-confidence rules went to the verifier"
+            in post["body"]
+        )
+        assert "The money review confirmed 3 finding(s)." in post["body"]
+
+    def test_rejected_candidates_are_not_posted(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review of PR #41: a lower-confidence money finding is not trusted;
+        when the verifier rejects it, it is stored and never posted."""
+        seen: list[str] = []
+        _, post = _run(
+            db_session,
+            monkeypatch,
+            _multi_llm(seen, verdict="REJECTED"),
+            enabled=True,
+            pipeline="multi",
+        )
+        anchors = sorted((c["path"], c["line"]) for c in post["comments"])
+        assert anchors == [(MIGRATION_PATH, 5)]  # the trusted drop column only
+        assert "**Money/data risk: HIGH**" in post["body"]
+        assert "went to the verifier. None confirmed." in post["body"]
+        rows = list(db_session.scalars(select(Finding)))
+        guard_rows = [
+            f
+            for f in rows
+            if f.file_path == WEBHOOK_PATH
+            and (f.evidence or {}).get("provenance", {}).get("static")
+        ]
+        assert len(guard_rows) == 2 and all(f.gate_status == "rejected" for f in guard_rows)
 
     def test_money_specialist_not_run_when_flag_off(
         self, db_session, monkeypatch: pytest.MonkeyPatch

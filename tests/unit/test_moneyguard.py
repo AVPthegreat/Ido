@@ -57,7 +57,7 @@ class TestRuleFile:
         rs = load_rules()
         ids = [r.id for r in rs.rules]
         assert len(ids) == len(set(ids)) >= 15
-        assert rs.version == "rules-v1"
+        assert rs.version == "rules-v2"
         assert all(r.id.startswith("ido.money.") for r in rs.rules)
 
     def test_every_rule_has_a_positive_eval_case(self) -> None:
@@ -221,7 +221,12 @@ class TestGuard:
         assert all(f.tool == "moneyguard" and f.reportable for f in res.findings)
         assert "Fix:" in res.findings[0].message
         assert res.run.status == "ok" and res.run.raw_findings == 3
-        assert res.risk.level == "high" and res.risk.high == 3
+        # the webhook rules are MEDIUM confidence: candidates for the verifier,
+        # so only the drop column (HIGH confidence) counts as a trusted finding
+        assert [f.rule_id for f in res.findings if f.authoritative] == [
+            "ido.money.migration-drop-column"
+        ]
+        assert res.risk.level == "high" and res.risk.high == 1 and res.risk.candidates == 2
         assert res.relevant
 
     def test_fetch_failure_falls_back_to_patch_text(self) -> None:
@@ -263,10 +268,11 @@ class TestGuard:
         f = StaticFinding(
             tool="moneyguard",
             tool_version="v1",
-            rule_id="ido.money.float-for-money",
-            title="Money stored or parsed as a binary float",
+            rule_id="ido.money.float-cents-truncation",
+            title="Converting a float amount to minor units by truncation loses money",
             message="m",
             severity=FindingSeverity.medium,
+            confidence="HIGH",
             category=load_rules().rules[0].category,
             file_path="a.py",
             line_start=3,
@@ -289,7 +295,7 @@ class TestRiskLine:
     def test_escalate_with_model(self) -> None:
         assert MoneyRisk().escalate_with_model(1, 0).level == "high"
         low = MoneyRisk().escalate_with_model(0, 2)
-        assert low.level == "low" and "added 2 finding(s)" in low.line()
+        assert low.level == "low" and "confirmed 2 finding(s)" in low.line()
         assert MoneyRisk(level="high").escalate_with_model(0, 1).level == "high"
 
     def test_static_report_money_line(self) -> None:
@@ -364,7 +370,7 @@ class TestModelPass:
 class TestEval:
     def test_dataset_size_and_balance(self) -> None:
         cases = mg_eval.load_cases(DATASET)
-        assert 30 <= len(cases) <= 50
+        assert 30 <= len(cases) <= 60
         assert sum(c.label == "negative" for c in cases) >= 15
 
     def test_dataset_scores(self) -> None:

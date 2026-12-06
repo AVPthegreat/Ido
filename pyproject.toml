@@ -43,7 +43,8 @@ packages = ["src/ido"]
 line-length = 100
 src = ["src", "tests"]
 # rendered-comment snapshots are exact GitHub output: never reformat the code inside them
-extend-exclude = ["tests/snapshots"]
+# eval fixture files are labelled by line number: never reformat or re-sort them
+extend-exclude = ["tests/snapshots", "eval/datasets/*/files"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "W"]
