@@ -1,0 +1,88 @@
+# What Ido posts on a pull request
+
+Code: `src/ido/review/poster.py` (renderer), `src/ido/review/check_run.py` (check run).
+Snapshots of every shape below: `tests/snapshots/comments/*.md`
+(regenerate after an intended change with
+`IDO_UPDATE_SNAPSHOTS=1 uv run pytest tests/unit/test_comment_render.py`, then review the diff).
+
+The layout is a presentation change only: no flag, no change to what is found or posted.
+Teaching mode keeps its own comment renderer (`docs/teaching.md`).
+
+## Colour on GitHub
+
+GitHub strips custom colour, HTML styles and most HTML. Colour comes from two things only:
+
+- emoji severity badges: 🔴 **Critical**, 🟠 **High**, 🟡 **Medium**, 🔵 **Low**;
+- code, `diff` and ```` ```suggestion ```` blocks.
+
+Long content (evidence, verifier note, a proof test) sits in a collapsed `<details>` block, so a
+comment stays a few lines on a phone.
+
+## Inline comment (one per finding)
+
+1. Header: badge · `category` · **title** (`Possible issue:` before the title when the verifier
+   only found it plausible).
+2. `✅ Proven: test fails on this PR` when a proof is attached (hook below).
+3. **Why it matters:** the description, at most 600 characters.
+4. **💡 Suggested fix:** the prose, then the fix's first code block. It becomes a one-click
+   ```` ```suggestion ```` only when the fix is written as a suggestion block **and** the finding is
+   one line (GitHub replaces exactly the commented line) **and** the block is at most 15 lines.
+   Any other code stays a plain code block, so a click never replaces the wrong lines.
+5. Collapsed **Evidence and details**: quoted code, verifier note, static-tool provenance, the
+   proof test, and `key · file:line · confidence · verification`.
+
+### Proof hook (P0-1)
+
+`format_inline_comment(g, proof=Proof(failed=True, test_code=..., command=..., output=...))`
+adds the proven line and puts the test, the command to run it and its output in the details.
+`failed=False` says the test passed, so the finding is *not* called proven. The pipelines do not
+pass a proof yet; the proof-carrying-findings work fills it in.
+
+## Summary (the review body)
+
+- **Clean PR:** one line, `✅ Ido found nothing worth your time in this PR.`, then the receipt.
+  The model's own summary is not shown. Only notes that limit what "nothing found" means
+  (truncated diff, skipped files, categories switched off, chunked coverage, ignored injection
+  text) add a collapsed "Review details" block.
+- **Findings:** a one-row table (verdict, counts by severity, number of files), one row per
+  finding (badge, title, `file:line` linked to the reviewed commit; at most 10 rows), findings
+  still open from earlier commits, the model's summary (600 characters) and a collapsed
+  "Review details" block (rejected candidates, skipped files, static analysis, prompt and model).
+- **Receipt (last line, every review):** `N findings · cost $0.0xx · model <name> · <seconds>s`.
+  Cost is the review's metered LLM spend (the budget guard's run total, retries of the same job
+  included; `$0.000` with the fake or offline client). Model is the model(s) that ran (multi
+  pipeline: unique models, `a + 2 more` beyond two). Seconds is wall time of the pipeline run.
+
+### Safety of the layout
+
+The tables and `<details>` blocks are ours. Every untrusted piece (model text, PR paths, quoted
+code) is sanitized on its own before it is placed (`sanitize_comment`: no raw HTML, links,
+images, mentions), pipes in table cells are escaped, a code fence the model left open is closed,
+quoted code uses a fence longer than any backtick run inside it, and an over-long body is cut at
+a line boundary with open fences and `<details>` closed. Limits: inline comment 4,000
+characters, summary 12,000.
+
+## Check run (APPROVAL P0-5)
+
+One completed check run named **Ido** on the reviewed head commit, after the review is posted:
+
+| Review | Title | Conclusion |
+|---|---|---|
+| nothing found | `Ido: no issues` | success |
+| findings below the threshold | `Ido: 2 issues (1 high)` | neutral |
+| a finding at or above the threshold | `Ido: 1 issue (1 critical)` | failure |
+
+The check's summary has the severity counts, the policy and the receipt; each finding is an
+annotation on its lines (`failure` at or above the threshold, `notice` for low, else `warning`;
+at most 50).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `IDO_CHECK_RUN_ENABLED` | `false` | create the check run |
+| `IDO_CHECK_RUN_FAIL_ON` | `critical` | lowest severity that makes the check fail: `critical`, `high`, `medium`, `low` or `never` |
+
+Needs the GitHub App permission **Checks: Read and write** (`docs/DEPLOY.md`). Check runs can only
+be created with an App installation token: with a personal access token (`IDO_GITHUB_TOKEN`) or
+without the permission GitHub answers 403. A refused or failed call never fails the review: it is
+logged and audited as `check_run_failed` (`check_run_created` on success). To make Ido block
+merges, mark the **Ido** check as required in the branch protection rules.
