@@ -42,6 +42,8 @@ packages = ["src/ido"]
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
+# rendered-comment snapshots are exact GitHub output: never reformat the code inside them
+extend-exclude = ["tests/snapshots"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "W"]
