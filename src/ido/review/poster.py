@@ -30,6 +30,7 @@ from ido.github.sanitize import (
     first_code_block,
     labelled,
     layout_details_open,
+    longest_backtick_run,
     one_line,
     open_fence,
     sanitize_comment,
@@ -132,8 +133,10 @@ def _verdict_label(g: GatedFinding) -> str:
 
 def _sanitized_block(text: str, max_chars: int) -> str:
     """Model prose for its own paragraph. ``sanitize_comment`` re-fences every
-    code block and closes what it truncates, so nothing is left open."""
-    return sanitize_comment(text, max_chars=max_chars)
+    code block and closes what it truncates, so nothing is left open. Runs of
+    more than 16 backticks are shortened first (shorten_backtick_runs), so a
+    re-fenced block, and the layout fences that must be longer, stay short."""
+    return sanitize_comment(shorten_backtick_runs(text), max_chars=max_chars)
 
 
 def _balanced(text: str) -> str:
@@ -171,6 +174,15 @@ def _cap(text: str, limit: int) -> str:
     return TRUNCATED_NOTE
 
 
+def _layout_fence(body: str, info: str, ticks: int) -> list[str]:
+    """A fence of the layout, at least ``ticks`` backticks long. ``ticks=0`` is
+    the measuring pass of ``format_inline_comment``: a placeholder fence with
+    no backticks, so only the backtick runs of the content are measured."""
+    if ticks <= 0:
+        return ["~~~", body, "~~~"]
+    return fence(body, info, min_ticks=ticks)
+
+
 def _lang(path: str) -> str:
     return _LANG_BY_EXT.get(path.rsplit(".", 1)[-1].lower(), "") if "." in path else ""
 
@@ -204,7 +216,7 @@ def evidence_quotes(evidence: list[str]) -> list[str]:
     ]
 
 
-def _evidence_lines(g: GatedFinding) -> list[str]:
+def _evidence_lines(g: GatedFinding, ticks: int) -> list[str]:
     """The proof of the finding, shown OPEN under the title: the file path and
     line (or range), then the exact lines quoted from the diff."""
     d = g.draft
@@ -212,7 +224,12 @@ def _evidence_lines(g: GatedFinding) -> list[str]:
     quotes = evidence_quotes(d.evidence)
     if not quotes:
         return ["", f"**Where:** {where}"]
-    return ["", f"**Evidence** · {where}", "", *fence("\n".join(quotes), _lang(d.file_path))]
+    return [
+        "",
+        f"**Evidence** · {where}",
+        "",
+        *_layout_fence("\n".join(quotes), _lang(d.file_path), ticks),
+    ]
 
 
 def blob_link(repo_full_name: str, head_sha: str, path: str, start: int, end: int) -> str:
@@ -244,17 +261,21 @@ class Proof:
     output: str = ""
 
 
-def _proof_lines(proof: Proof, path: str) -> tuple[list[str], list[str]]:
+def _proof_lines(proof: Proof, path: str, ticks: int) -> tuple[list[str], list[str]]:
     """(visible lines, lines for inside the details block)."""
+    test_code, command, output = (
+        shorten_backtick_runs(x) for x in (proof.test_code, proof.command, proof.output[-1500:])
+    )
     if proof.failed:
         visible = ["", "✅ **Proven:** test fails on this PR"]
     else:
         visible = ["", "🧪 *Ido wrote a test for this; it passes, so this is not proven.*"]
-    inner = ["", "**Test**", "", *fence(proof.test_code, proof.language or _lang(path))]
-    if proof.command:
-        inner += ["", "**Run it**", "", *fence(proof.command, "bash")]
-    if proof.output:
-        inner += ["", "**Output**", "", *fence(proof.output[-1500:])]
+    lang = proof.language or _lang(path)
+    inner = ["", "**Test**", "", *_layout_fence(test_code, lang, ticks)]
+    if command:
+        inner += ["", "**Run it**", "", *_layout_fence(command, "bash", ticks)]
+    if output:
+        inner += ["", "**Output**", "", *_layout_fence(output, "", ticks)]
     return visible, inner
 
 
@@ -265,7 +286,7 @@ def _anchor_clamped(g: GatedFinding) -> bool:
     return any(c.check_name == "anchor_clamped" for c in g.checks)
 
 
-def _fix_lines(g: GatedFinding) -> list[str]:
+def _fix_lines(g: GatedFinding, ticks: int) -> list[str]:
     """The suggested fix: prose, then the first code block of the fix.
 
     A ```suggestion block (one click "Commit suggestion" on GitHub) replaces
@@ -279,7 +300,7 @@ def _fix_lines(g: GatedFinding) -> list[str]:
     d = g.draft
     if not d.suggested_fix.strip():
         return []
-    prose, code, info = first_code_block(d.suggested_fix)
+    prose, code, info = first_code_block(shorten_backtick_runs(d.suggested_fix))
     out = ["", "**💡 Suggested fix**"]
     if prose:
         out += ["", _sanitized_block(prose, _FIX_CHARS)]
@@ -292,7 +313,7 @@ def _fix_lines(g: GatedFinding) -> list[str]:
             and len(code.splitlines()) == commented_lines
         )
         label = "suggestion" if can_suggest else (info if info != "suggestion" else "")
-        out += ["", *fence(code, label or _lang(d.file_path))]
+        out += ["", *_layout_fence(code, label or _lang(d.file_path), ticks)]
     return out
 
 
@@ -305,11 +326,22 @@ def format_inline_comment(
     *,
     proof: Proof | None = None,
 ) -> str:
-    """One finding as a GitHub inline comment (layout in docs/comments.md)."""
+    """One finding as a GitHub inline comment (layout in docs/comments.md).
+
+    Every fence of the layout (evidence, fix code, proof test, command and
+    output) is longer than any backtick run anywhere else in the comment, so
+    no fence in model text can close one of them or be closed by one: the
+    comment is laid out once with placeholder fences to measure the longest
+    backtick run, then with layout fences one tick longer (three at least)."""
     if teaching is not None:
         from ido.teaching.comments import format_teaching_comment
 
         return format_teaching_comment(g, teaching)
+    longest = longest_backtick_run(_inline_layout(g, proof, ticks=0))
+    return _cap(_inline_layout(g, proof, ticks=max(3, longest + 1)), MAX_COMMENT_CHARS)
+
+
+def _inline_layout(g: GatedFinding, proof: Proof | None, *, ticks: int) -> str:
     d = g.draft
     sev = severity_of(g)
     badge = SEVERITY_BADGE.get(sev, f"**{sev.title()}**")
@@ -318,15 +350,15 @@ def format_inline_comment(
         title = f"Possible issue: {title}"
     lines = [f"{badge} · {code_span(_cat(g), 40)} · **{title}** · {confidence_label(d.confidence)}"]
     # the proof first: the quoted diff lines with path and line, always open
-    lines += _evidence_lines(g)
+    lines += _evidence_lines(g, ticks)
 
     proof_inner: list[str] = []
     if proof is not None:
-        visible, proof_inner = _proof_lines(proof, d.file_path)
+        visible, proof_inner = _proof_lines(proof, d.file_path, ticks)
         lines += visible
 
     lines += labelled("Why it matters", _sanitized_block(d.description, _WHY_CHARS))
-    lines += _fix_lines(g)
+    lines += _fix_lines(g, ticks)
 
     # secondary detail only: verifier note, tools, the proof test, raw metadata
     inner: list[str] = []
@@ -347,7 +379,7 @@ def format_inline_comment(
         "",
         "</details>",
     ]
-    return _cap("\n".join(lines), MAX_COMMENT_CHARS)
+    return "\n".join(lines)
 
 
 def _details_title(proof: Proof | None) -> str:

@@ -81,13 +81,17 @@ _ASCII_PUNCT = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 # --- public helpers -------------------------------------------------------------
 
 
-def fence(body: str, info: str = "") -> list[str]:
-    """A fenced block whose backtick fence is longer than any backtick run inside it."""
+def fence(body: str, info: str = "", *, min_ticks: int = 3) -> list[str]:
+    """A fenced block whose backtick fence is longer than any backtick run inside
+    it, and at least ``min_ticks`` long."""
     clean = _CONTROL_RE.sub("", body).rstrip("\n")
-    longest = max((len(m) for m in _BACKTICK_RUN_RE.findall(clean)), default=0)
-    ticks = "`" * max(3, longest + 1)
+    ticks = "`" * max(3, min_ticks, longest_backtick_run(clean) + 1)
     # the info string is ours to vet too: only a plain language word survives
     return [f"{ticks}{_safe_info(info)}", clean, ticks]
+
+
+def longest_backtick_run(text: str) -> int:
+    return max((len(m) for m in _BACKTICK_RUN_RE.findall(text)), default=0)
 
 
 MAX_BACKTICK_RUN = 16
@@ -166,10 +170,11 @@ def escape_table_pipes(text: str) -> str:
 def one_line(text: str, max_chars: int) -> str:
     """Untrusted text for a heading, a list item or a table cell.
 
-    Sanitized, one line (newlines and tabs collapse to spaces), and safe in a
+    Sanitized, one line (newlines and tabs collapse to spaces), runs of more
+    than 16 backticks shortened (shorten_backtick_runs), and safe in a
     table cell: no pipe can end the cell, whatever backslashes precede it.
     """
-    out = sanitize_comment(" ".join(str(text).split()), max_chars=max_chars)
+    out = sanitize_comment(shorten_backtick_runs(" ".join(str(text).split())), max_chars=max_chars)
     return escape_table_pipes(" ".join(out.split()))
 
 
@@ -301,7 +306,10 @@ def _denylist(text: str) -> str:
     out = _MD_LINK_RE.sub(r"\1", out)  # [label](url) -> label
     out = _HTML_RE.sub("", out)
     out = _AUTOLINK_RE.sub("", out)
-    return _CONTROL_RE.sub("", out)
+    # removing HTML, a link or a control character between two backtick runs
+    # joins them ("`"*16 + "<b>" + "`"*16): shorten what the removals built, so
+    # no text line holds a run longer than MAX_BACKTICK_RUN + 1 ("`×N" included)
+    return shorten_backtick_runs(_CONTROL_RE.sub("", out))
 
 
 def _allowed_line(line: str) -> str:
@@ -382,7 +390,8 @@ def sanitize_comment(text: str, *, max_chars: int = MAX_COMMENT_CHARS) -> str:
 def _truncate(text: str, max_chars: int) -> str:
     """Cut to at most ``max_chars``, ending in "…", with nothing left open.
 
-    A fence the cut went through is closed. Outside a fence, the cut line is
+    A fence the cut went through is closed; a cut that ends on a fence's
+    closing line keeps that line as it is. Outside a fence, the cut line is
     sanitized again: a code span the cut went through loses its closing
     backticks, so its content is now plain text that was never neutralised
     (a mention, a reference, an HTML tag inside the span), and its opening
@@ -394,10 +403,15 @@ def _truncate(text: str, max_chars: int) -> str:
     while True:
         cut = text[: max(0, budget)].rstrip()
         marker = open_fence(cut)
+        head, sep, last = cut.rpartition("\n")
         if marker is not None:
             out = f"{cut}…\n{marker}"
+        elif open_fence(head) is not None:
+            # the cut ends exactly on a fence's closing line: keep it raw (as
+            # text it would be escaped and the fence would stay open, to be
+            # closed by the next bare fence of the layout around this block)
+            out = f"{cut}\n…"
         else:
-            head, sep, last = cut.rpartition("\n")
             out = head + sep + _text_line(last) + "…"
         if len(out) <= max_chars or budget <= 0:
             return out
