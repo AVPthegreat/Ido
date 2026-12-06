@@ -81,6 +81,15 @@ allowlist per line (headings/bold/code/lists/quotes only), pipes escaped so
 tables can't be smuggled through, length caps. Fenced code is kept verbatim
 — rendered as code by GitHub, not markup.
 
+*Fence matching follows CommonMark 4.5* (`_match_open` / `_closes`): an
+opener is 0-3 spaces then ```` ``` ```` or `~~~`, and a backtick opener's info
+string has no backtick (so "```` ```x``` is the API ```` is a code span on a text
+line, not a fence); a closer is the same character, at least as long, with
+only spaces after it. A kept fence is written at column 0; a text line that
+would still open a fence is escaped; a length cut through a kept fence closes
+it. So the sanitizer's idea of "code" matches GitHub's, and model text can
+never be kept verbatim yet rendered live.
+
 ### T4 — Stale anchors / comment mispositioning
 
 *Attack is the race, not malice:* a push between fetch and post makes
