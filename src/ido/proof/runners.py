@@ -7,13 +7,20 @@ command Ido runs and the one-line command it posts are the same:
     javascript:  node --test ido_proof_f_3k7qd.test.mjs
     typescript:  node --experimental-strip-types --test ido_proof_f_3k7qd.test.mts
 
-A run is classified from the machine-readable records our pytest plugin /
-node reporter write (support/), never from free text alone:
+(that is the command a developer runs; inside the sandbox Python goes
+through Ido's own wrapper, support/ido_proof_pytest_run.py, in isolated
+mode with the PR's conftest.py and pytest config switched off).
+
+A run is classified from the machine-readable records our pytest wrapper /
+node reporter write to an Ido-owned result channel (support/), never from
+free text alone, and they must agree with the runner's exit code:
 
   proven  at least one test FAILED in its body with the exception type the
-          model said the bug raises (AssertionError by default), and no
-          failure is an infrastructure error (import, syntax, name errors,
-          missing files, blocked network, setup/fixture failures)
+          model said the bug raises (AssertionError by default; any other
+          exception must come from a stack frame in the finding's file),
+          the runner exited 1, and no failure is an infrastructure error
+          (import, syntax, name errors, missing files, blocked network,
+          setup/fixture failures)
   passed  every test passed: the bug was not reproduced
   error   anything else (timeout, collection error, wrong exception, no test)
 """
@@ -28,9 +35,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SUPPORT_DIR = Path(__file__).with_name("support")
-PYTEST_PLUGIN = "ido_proof_pytest_plugin"
+PYTEST_RUNNER = "ido_proof_pytest_run.py"
 NODE_REPORTER = "ido_proof_node_reporter.mjs"
-RESULT_FILE = "proof-result.jsonl"
 
 LANGUAGE_OF_SUFFIX = {
     ".py": "python",
@@ -115,6 +121,7 @@ class RunRecord:
     exc_type: str = ""
     code: str = ""
     message: str = ""
+    frames: list[str] = field(default_factory=list)  # files on the failure's stack
 
 
 @dataclass
@@ -124,19 +131,17 @@ class Verdict:
     records: list[RunRecord] = field(default_factory=list)
 
 
-def read_records(path: Path, limit: int = 200) -> list[RunRecord]:
+def parse_records(text: str, limit: int = 200) -> list[RunRecord]:
+    """Records from the runner's result channel (JSON lines; others ignored)."""
     out: list[RunRecord] = []
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return out
-    for line in lines[:limit]:
+    for line in text.splitlines()[:limit]:
         try:
             raw = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(raw, dict):
+        if not isinstance(raw, dict) or "exit" in raw:
             continue
+        frames = raw.get("frames") or []
         out.append(
             RunRecord(
                 test=str(raw.get("test", ""))[:200],
@@ -145,9 +150,16 @@ def read_records(path: Path, limit: int = 200) -> list[RunRecord]:
                 exc_type=str(raw.get("exc_type", ""))[:80],
                 code=str(raw.get("code", ""))[:80],
                 message=str(raw.get("message", ""))[:300],
+                frames=[str(f)[:300] for f in frames[:30]] if isinstance(frames, list) else [],
             )
         )
     return out
+
+
+def has_frame_in(rec: RunRecord, rel_path: str) -> bool:
+    """The failure's stack passes through the repository file rel_path."""
+    want = "/" + rel_path.strip("/")
+    return any(f.endswith(want) or f == rel_path for f in rec.frames)
 
 
 def _is_infra(language: str, rec: RunRecord) -> bool:
@@ -165,8 +177,16 @@ def classify(
     *,
     expected_exception: str = "",
     timed_out: bool = False,
+    returncode: int | None = None,
+    finding_file: str = "",
 ) -> Verdict:
-    """Decide proven / passed / error from the run's test records."""
+    """Decide proven / passed / error from the run's test records.
+
+    returncode (when given) must agree with the records: 1 for a failing run,
+    0 for a passing one. finding_file (when given): an expected exception
+    other than AssertionError only counts if its stack passes through it,
+    so a test that raises the exception itself proves nothing.
+    """
     if timed_out:
         return Verdict("error", "the test run hit the time limit", records)
     broken = [r for r in records if r.outcome == "failed" and r.phase != "call"]
@@ -182,7 +202,9 @@ def classify(
         return Verdict("error", "no test ran", records)
     failed = [r for r in calls if r.outcome == "failed"]
     if not failed:
-        return Verdict("passed", "the test passed on the PR head: the bug was not reproduced")
+        if returncode not in (None, 0):
+            return Verdict("error", f"the tests passed but the runner exited {returncode}", records)
+        return Verdict("passed", "the test passed: the bug was not reproduced", records)
     infra = [r for r in failed if _is_infra(language, r)]
     if infra:
         first = infra[0]
@@ -197,9 +219,17 @@ def classify(
         return Verdict(
             "error", f"the test failed with {got}, but the bug should raise {expected}", records
         )
-    return Verdict(
-        "proven", f"{len(matching)} test(s) fail on the PR head with {expected}", records
-    )
+    if expected != "AssertionError" and finding_file:
+        matching = [r for r in matching if has_frame_in(r, finding_file)]
+        if not matching:
+            return Verdict(
+                "error",
+                f"{expected} was not raised from {finding_file} (no stack frame there)",
+                records,
+            )
+    if returncode not in (None, 1):
+        return Verdict("error", f"a test failed but the runner exited {returncode}", records)
+    return Verdict("proven", f"{len(matching)} test(s) fail with {expected}", records)
 
 
 # --- how to run each language ---------------------------------------------------
@@ -244,29 +274,37 @@ def _base_env(scratch: str) -> dict[str, str]:
 def python_spec(
     *, python: str, repo: str, filename: str, scratch: str, support: str, src_dir: bool = False
 ) -> RunSpec:
-    """`src_dir`: the repository has a top-level src/ (put it on sys.path too)."""
-    paths = [support, repo]
+    """`src_dir`: the repository has a top-level src/ (put it on sys.path too).
+
+    The run goes through Ido's wrapper in isolated mode (-I): the repo is
+    appended AFTER the stdlib on sys.path, and the PR's conftest.py and
+    pytest settings are switched off (--noconftest -c /dev/null)."""
+    paths = ["--path", repo]
     if src_dir:
-        paths.append(f"{repo.rstrip('/')}/src")
+        paths += ["--path", f"{repo.rstrip('/')}/src"]
     env = {
         **_base_env(scratch),
-        "PYTHONPATH": ":".join(paths),
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "PYTHONHASHSEED": "0",
-        "IDO_PROOF_RESULT": f"{scratch.rstrip('/')}/{RESULT_FILE}",
+        "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
     }
     argv = [
         python,
-        "-m",
-        "pytest",
+        "-I",
+        "-B",
+        f"{support.rstrip('/')}/{PYTEST_RUNNER}",
+        *paths,
+        "--",
         "-q",
         "-p",
         "no:cacheprovider",
-        "-p",
-        PYTEST_PLUGIN,
+        "--noconftest",
+        "-c",
+        "/dev/null",
         "-o",
         "addopts=",
+        "--import-mode=append",
         "--rootdir",
+        repo,
+        "--confcutdir",  # else collection starts at / (the common root with /dev/null)
         repo,
         filename,
     ]
@@ -283,7 +321,7 @@ def node_spec(*, node: str, language: str, filename: str, scratch: str, support:
         "--test-reporter=spec",
         "--test-reporter-destination=stdout",
         f"--test-reporter={reporter}",
-        f"--test-reporter-destination={scratch.rstrip('/')}/{RESULT_FILE}",
+        "--test-reporter-destination=stderr",  # it prints nothing: records go to the result fd
         filename,
     ]
     node_root = Path(node).resolve().parent.parent
@@ -291,7 +329,7 @@ def node_spec(*, node: str, language: str, filename: str, scratch: str, support:
 
 
 def install_support(dest: Path) -> None:
-    """Copy the plugin and reporter next to (not inside) the repo copy."""
+    """Copy the pytest wrapper and node reporter next to (not inside) the repo copy."""
     dest.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(SUPPORT_DIR / f"{PYTEST_PLUGIN}.py", dest / f"{PYTEST_PLUGIN}.py")
+    shutil.copy2(SUPPORT_DIR / PYTEST_RUNNER, dest / PYTEST_RUNNER)
     shutil.copy2(SUPPORT_DIR / NODE_REPORTER, dest / NODE_REPORTER)

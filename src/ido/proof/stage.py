@@ -18,6 +18,7 @@ gate check, a `finding_proof` audit event per finding and one
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import sys
@@ -37,19 +38,28 @@ from ido.llm.budget import BudgetExceeded
 from ido.llm.client import LLMClient, LLMError
 from ido.proof.agent import FindingBrief, check_draft, write_proof
 from ido.proof.runners import (
-    RESULT_FILE,
+    RunRecord,
     RunSpec,
     Verdict,
     classify,
+    has_frame_in,
     install_support,
     language_for,
     node_spec,
+    parse_records,
     proof_filename,
     python_spec,
-    read_records,
     repro_command,
 )
-from ido.proof.sandbox import SandboxLimits, SandboxResult, jail_probe, run_docker, run_jail
+from ido.proof.sandbox import (
+    DOCKER_RESULT_NAME,
+    JailOptions,
+    SandboxLimits,
+    SandboxResult,
+    jail_probe,
+    run_docker,
+    run_jail,
+)
 from ido.proof.snapshot import SnapshotError, fetch_snapshot, make_read_only, remove_tree
 from ido.repo_config import RepoConfig
 from ido.static_analysis.workspace import safe_relative
@@ -65,8 +75,14 @@ _SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "b
 class ProofConfig:
     sandbox: str = "jail"
     require_landlock: bool = True
+    min_landlock_abi: int = 6
     timeout_s: float = 60.0
     memory_mb: int = 1024
+    disk_mb: int = 64
+    max_processes: int = 16
+    cgroup_parent: str = ""
+    jail_uid: int | None = None
+    jail_gid: int | None = None
     output_bytes: int = 8000
     max_attempts: int = 3
     max_usd: float = 0.10
@@ -82,8 +98,14 @@ class ProofConfig:
         return cls(
             sandbox=s.proof_sandbox.strip().lower() or "jail",
             require_landlock=s.proof_require_landlock,
+            min_landlock_abi=max(1, int(s.proof_min_landlock_abi)),
             timeout_s=max(5.0, float(s.proof_timeout_seconds)),
             memory_mb=max(128, int(s.proof_memory_mb)),
+            disk_mb=max(4, int(s.proof_disk_mb)),
+            max_processes=max(4, int(s.proof_max_processes)),
+            cgroup_parent=s.proof_cgroup_parent.strip(),
+            jail_uid=s.proof_jail_uid,
+            jail_gid=s.proof_jail_gid,
             output_bytes=max(1000, int(s.proof_output_bytes)),
             max_attempts=max(0, int(s.proof_max_attempts)),
             max_usd=max(0.0, float(s.proof_max_usd_per_review)),
@@ -100,6 +122,17 @@ class ProofConfig:
             timeout_s=self.timeout_s,
             memory_mb=self.memory_mb,
             output_bytes=max(self.output_bytes * 4, 16_000),
+            disk_mb=self.disk_mb,
+            max_processes=self.max_processes,
+        )
+
+    def jail_options(self) -> JailOptions:
+        return JailOptions(
+            require_landlock=self.require_landlock,
+            min_landlock_abi=self.min_landlock_abi,
+            uid=self.jail_uid,
+            gid=self.jail_gid,
+            cgroup_parent=self.cgroup_parent,
         )
 
 
@@ -119,7 +152,7 @@ def proof_gate(settings: Settings, cfg: RepoConfig) -> str:
 def sandbox_unavailable(pc: ProofConfig) -> str:
     """'' when the configured sandbox can run here, else why not (fail closed)."""
     if pc.sandbox == "jail":
-        return jail_probe(pc.require_landlock)
+        return jail_probe(pc.require_landlock, pc.jail_options())
     if pc.sandbox == "docker":
         return "" if shutil.which(pc.docker_bin) else f"docker CLI not found ({pc.docker_bin})"
     return f"unknown sandbox backend {pc.sandbox!r} (jail | docker)"
@@ -171,6 +204,7 @@ def run_test(
     language: str,
     filename: str,
     expected_exception: str,
+    finding_file: str = "",
 ) -> tuple[Verdict, SandboxResult]:
     """Run one proof test file (already at the repo root) and classify it."""
     scratch = workdir / f"scratch-{uuid.uuid4().hex[:8]}"
@@ -202,7 +236,7 @@ def run_test(
             repo=repo,
             scratch=scratch,
             mounts=[(support, "/support")],
-            env=spec.env,
+            env={**spec.env, "IDO_PROOF_RESULT_PATH": f"/ido-result/{DOCKER_RESULT_NAME}"},
             limits=pc.limits(),
             docker_bin=pc.docker_bin,
         )
@@ -223,13 +257,23 @@ def run_test(
             scratch=scratch,
             env=spec.env,
             limits=pc.limits(),
-            require_landlock=pc.require_landlock,
+            options=pc.jail_options(),
+            result_channel=True,
         )
     if not res.ran:
         return Verdict("error", f"sandbox: {res.error}"), res
-    records = read_records(scratch / RESULT_FILE)
+    records = parse_records(res.result)
+    if res.quota_exceeded:
+        return Verdict(
+            "error", f"the test hit the scratch quota: {res.quota_exceeded}", records
+        ), res
     verdict = classify(
-        language, records, expected_exception=expected_exception, timed_out=res.timed_out
+        language,
+        records,
+        expected_exception=expected_exception,
+        timed_out=res.timed_out,
+        returncode=res.returncode,
+        finding_file=finding_file,
     )
     if verdict.status == "error" and not records:
         if "No module named pytest" in res.output:
@@ -237,6 +281,66 @@ def run_test(
         elif res.returncode not in (0, 1, None):
             verdict = Verdict("error", f"the test runner exited {res.returncode}: no test ran")
     return verdict, res
+
+
+# --- the control run on the base commit -----------------------------------------
+
+# a base run that fails this way means "the base has no such code path"
+# (the module, function or name the test calls is new in the PR)
+_NO_CODE_PATH = frozenset(
+    {"ImportError", "ModuleNotFoundError", "AttributeError", "NameError", "ReferenceError"}
+)
+_NO_CODE_PATH_JS = frozenset({"ERR_MODULE_NOT_FOUND", "MODULE_NOT_FOUND"})
+_IMPORT_FAILURE = ("ImportError", "ModuleNotFoundError", "cannot import name")
+
+
+def _missing_code(r: RunRecord) -> bool:
+    if r.phase == "collect":
+        return any(m in r.message for m in _IMPORT_FAILURE)
+    if r.exc_type in _NO_CODE_PATH or r.code in _NO_CODE_PATH_JS:
+        return True
+    # node: `import { x } from './a.mjs'` where a.mjs has no export x yet
+    return r.exc_type == "SyntaxError" and "export" in r.message
+
+
+def base_lacks_code_path(verdict: Verdict) -> bool:
+    """The base run could not reach the code under test (vs. a real failure)."""
+    failed = [r for r in verdict.records if r.outcome == "failed"]
+    return bool(failed) and all(_missing_code(r) for r in failed)
+
+
+def control_outcome(
+    head: Verdict, base: Verdict | None, *, file_on_base: bool, finding_file: str
+) -> tuple[str, str]:
+    """(status, reason) for a test that is PROVEN on the head, given the base run.
+
+    PROVEN needs: it fails on the head AND passes on the base. When the base
+    has no such code path (new file / function), the head failure must be an
+    AssertionError, or the bug's exception raised from the finding's file."""
+    if base is not None and base.status == "passed":
+        return "proven", f"{head.reason} on the PR head and passes on the base commit"
+    if base is not None and base.status == "proven":
+        return (
+            "not_proven",
+            "the test also fails on the base commit: it does not show a bug this PR adds",
+        )
+    if not file_on_base or (base is not None and base_lacks_code_path(base)):
+        ok = [
+            r
+            for r in head.records
+            if r.phase == "call"
+            and r.outcome == "failed"
+            and (r.exc_type == "AssertionError" or has_frame_in(r, finding_file))
+        ]
+        if ok:
+            return "proven", f"{head.reason} on the PR head; the code is new (no base code path)"
+        return (
+            "error",
+            "the code is new in the PR and the failure is neither an assertion "
+            f"nor raised from {finding_file}",
+        )
+    why = base.reason if base is not None else "no base run"
+    return "error", f"control run on the base commit was inconclusive: {why}"[:300]
 
 
 # --- the stage -------------------------------------------------------------------
@@ -328,8 +432,12 @@ def run_proof_stage(
     cfg: RepoConfig,
     settings: Settings | None = None,
     time_left: Callable[[], float] | None = None,
+    base_sha: str = "",
 ) -> dict:
     """Prove what can be proved. Returns the meta stored on review.models["proof"].
+
+    base_sha: the PR's base commit, for the control run (a test that fails on
+    the head must pass there). Without it nothing can be PROVEN.
 
     Never raises for a proof problem: the review always continues. The caller
     commits (the rows, gate checks and audit events are in its session).
@@ -367,9 +475,12 @@ def run_proof_stage(
 
     workdir = Path(tempfile.mkdtemp(prefix="ido-proof-"))
     repo = workdir / "repo"
+    base_repo = workdir / "base"
     support = workdir / "support"
     snapshot_error = ""
     have_snapshot = False
+    base_error = "" if base_sha else "no base commit for the control run"
+    have_base = False
     spent = 0.0
     try:
         for g in serious:
@@ -390,7 +501,8 @@ def run_proof_stage(
             if spent >= pc.max_usd:  # 0 = no model spend allowed
                 done(g, {"status": "skipped", "reason": "per-review proof cost cap reached"})
                 continue
-            if time_left is not None and time_left() < pc.timeout_s + 15:
+            # two runs per finding: the PR head, then the base commit (control)
+            if time_left is not None and time_left() < 2 * pc.timeout_s + 15:
                 done(g, {"status": "skipped", "reason": "not enough time left in the review"})
                 continue
             if not have_snapshot and not snapshot_error:
@@ -471,17 +583,53 @@ def run_proof_stage(
                     language=language,
                     filename=filename,
                     expected_exception=proof["expected_exception"],
+                    finding_file=rel.as_posix() if rel is not None else path,
                 )
             except OSError as exc:
                 done(g, {**proof, "status": "error", "reason": f"sandbox: {exc}"[:300]})
                 continue
             status = {"proven": "proven", "passed": "not_proven"}.get(verdict.status, "error")
+            reason = verdict.reason
+            control: dict = {}
+            if status == "proven":
+                # control run: the same test on the base commit must PASS
+                if not have_base and not base_error:
+                    try:
+                        fetch_snapshot(
+                            github,
+                            repo_full_name,
+                            base_sha,
+                            base_repo,
+                            max_bytes=pc.snapshot_max_mb * 1_000_000,
+                        )
+                        make_read_only(base_repo)
+                        have_base = True
+                    except (SnapshotError, OSError) as exc:
+                        base_error = f"base snapshot failed: {exc}"[:300]
+                if base_error:
+                    status, reason = "error", f"control run impossible: {base_error}"
+                    control = {"base_sha": base_sha, "outcome": "unavailable", "reason": base_error}
+                else:
+                    status, reason, control = _control_run(
+                        pc,
+                        workdir=workdir,
+                        base_repo=base_repo,
+                        support=support,
+                        language=language,
+                        filename=filename,
+                        code=draft.test_code,
+                        expected_exception=proof["expected_exception"],
+                        finding_file=rel.as_posix() if rel is not None else path,
+                        head=verdict,
+                    )
+                    control["base_sha"] = base_sha
             done(
                 g,
                 {
                     **proof,
                     "status": status,
-                    "reason": verdict.reason,
+                    "reason": reason,
+                    **({"control": control} if control else {}),
                     "runner": {
                         "backend": res.backend,
                         "isolation": res.isolation,
@@ -505,6 +653,61 @@ def run_proof_stage(
         remove_tree(workdir)
     _finish(session, job_id, meta, started)
     return meta
+
+
+def _control_run(
+    pc: ProofConfig,
+    *,
+    workdir: Path,
+    base_repo: Path,
+    support: Path,
+    language: str,
+    filename: str,
+    code: str,
+    expected_exception: str,
+    finding_file: str,
+    head: Verdict,
+) -> tuple[str, str, dict]:
+    """Run the head-proven test on the base copy; (status, reason, control meta)."""
+    file_on_base = (base_repo / finding_file).is_file()
+    base: Verdict | None = None
+    meta: dict = {}
+    try:
+        _write_test(base_repo, filename, code)
+        base, bres = run_test(
+            pc,
+            workdir=workdir,
+            repo=base_repo,
+            support=support,
+            language=language,
+            filename=filename,
+            expected_exception=expected_exception,
+            finding_file=finding_file,
+        )
+        meta = {
+            "returncode": bres.returncode,
+            "timed_out": bres.timed_out,
+            "duration_s": bres.duration_s,
+            "base_status": base.status,
+            "base_reason": base.reason[:300],
+        }
+    except OSError as exc:
+        meta = {"base_status": "error", "base_reason": f"sandbox: {exc}"[:300]}
+    finally:
+        with contextlib.suppress(OSError):
+            base_repo.chmod(0o755)
+            (base_repo / filename).unlink(missing_ok=True)
+            base_repo.chmod(0o555)
+    status, reason = control_outcome(
+        head, base, file_on_base=file_on_base, finding_file=finding_file
+    )
+    meta["outcome"] = (
+        "passed_on_base"
+        if base is not None and base.status == "passed"
+        else ("no_base_code_path" if status == "proven" else status)
+    )
+    meta["file_on_base"] = file_on_base
+    return status, reason, meta
 
 
 def _tail(text: str, limit: int) -> str:

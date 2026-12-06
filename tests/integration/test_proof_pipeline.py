@@ -19,6 +19,17 @@ from tests.integration.test_multi_pipeline import _make_llm
 from tests.integration.test_pipeline_flow import FILES, LLM_RESPONSE, PULL, _seed
 
 HEAD = PULL["head"]["sha"]
+BASE = PULL["base"]["sha"]
+# the base commit (control run): the same helper without the off-by-one
+RETRY_BASE = """\
+MAX_RETRIES = 3
+def run(task):
+    for i in range(0, MAX_RETRIES):
+        try:
+            return task()
+        except Exception:
+            continue
+"""
 RETRY_HEAD = """\
 MAX_RETRIES = 3
 # helper below
@@ -78,7 +89,9 @@ def _run(db_session, monkeypatch, *, pipeline: str, llm: FakeLLM, proof: bool, o
     get_settings.cache_clear()
     job, pr, repo = _seed(db_session)
     gh = FakeGitHubClient(
-        pull=PULL, files=FILES, file_contents={f"src/retry.py@{HEAD}": RETRY_HEAD}
+        pull=PULL,
+        files=FILES,
+        file_contents={f"src/retry.py@{HEAD}": RETRY_HEAD, f"src/retry.py@{BASE}": RETRY_BASE},
     )
     result = run_pipeline(
         db_session,
@@ -113,6 +126,9 @@ class TestProofInPipelines:
         assert "python -m pytest -q test_ido_proof_" in proven[0]
         assert "def test_run_makes_at_most_max_retries_attempts" in proven[0]
         assert "1 PROVEN by a failing test" in summary
+        assert "Review the test before running it." in proven[0]
+        # control run: the base commit was fetched and the test passed there
+        assert [c["ref"] for c in gh.calls if c["op"] == "get_tarball"] == [HEAD, BASE]
 
         row = db_session.scalar(select(Finding).where(Finding.proof_status == "proven"))
         assert row is not None and row.severity == "high"
@@ -147,3 +163,32 @@ class TestProofOffChangesNothing:
         assert db_session.scalar(select(Finding).where(Finding.proof_status.is_not(None))) is None
         review = db_session.scalar(select(Review))
         assert review is not None and "proof" not in review.models
+
+
+def test_single_pipeline_passes_the_deadline_and_base_to_the_proof_stage(
+    db_session, monkeypatch
+) -> None:
+    seen: dict = {}
+
+    def fake_stage(session, **kw):  # noqa: ANN001, ANN003, ANN202
+        seen.update(kw)
+        return {"enabled": False}
+
+    monkeypatch.setattr("ido.proof.stage.run_proof_stage", fake_stage)
+    llm = FakeLLM([LLM_RESPONSE])
+    _run(db_session, monkeypatch, pipeline="single", llm=llm, proof=True, opt_in=True)
+    assert callable(seen.get("time_left"))
+    assert 0 < seen["time_left"]() <= 3600
+    assert seen["base_sha"] == BASE
+
+
+def test_multi_pipeline_passes_the_base_to_the_proof_stage(db_session, monkeypatch) -> None:
+    seen: dict = {}
+
+    def fake_stage(session, **kw):  # noqa: ANN001, ANN003, ANN202
+        seen.update(kw)
+        return {"enabled": False}
+
+    monkeypatch.setattr("ido.proof.stage.run_proof_stage", fake_stage)
+    _run(db_session, monkeypatch, pipeline="multi", llm=_make_llm(), proof=True, opt_in=True)
+    assert callable(seen.get("time_left")) and seen["base_sha"] == BASE

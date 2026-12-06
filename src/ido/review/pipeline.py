@@ -226,6 +226,14 @@ def _run_single(
     cfg = repo_config or RepoConfig()
     result = PipelineResult()
     repo_full_name = repository.full_name
+    # the pipeline's own deadline, well inside the RQ job timeout (the proof
+    # stage skips test runs that would not finish before it)
+    from ido.review.chunked import _clock
+
+    deadline = _clock() + settings.review_deadline_seconds()
+
+    def time_left() -> float:
+        return deadline - _clock()
 
     # -- kill switch: .ido.yml enabled: false -------------------------------
     if not cfg.enabled:
@@ -611,11 +619,13 @@ def _run_single(
         repo_full_name=repo_full_name,
         github=github,
         head_sha=head_sha,
+        base_sha=pr_data.get("base", {}).get("sha") or pull_request.base_sha or "",
         findings=postable[:max_inline],
         rows=rows,
         client=router.for_role("proof"),
         cfg=cfg,
         settings=settings,
+        time_left=time_left,
     )
     if proof_meta.get("enabled"):
         review.models = {**review.models, "proof": proof_meta}

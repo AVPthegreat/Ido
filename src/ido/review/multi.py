@@ -935,6 +935,7 @@ def run_multi_pipeline(
         repo_full_name=repo_full_name,
         github=github,
         head_sha=head_sha,
+        base_sha=pr_data.get("base", {}).get("sha") or pull_request.base_sha or "",
         findings=posted,
         rows=rows,
         client=router.for_role("proof"),
