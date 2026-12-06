@@ -93,7 +93,9 @@ services:
   # holds a worker for minutes never delays a review. Off by default, like
   # proof itself: `docker compose --profile proof up -d` starts this worker
   # (set IDO_PROOF_ENABLED=true in the env file too). The review worker above
-  # never takes proof jobs.
+  # never takes proof jobs. Proof on without this worker: `ido check-config`
+  # and /readyz warn, and every worker sweeps the waiting proof jobs to "did
+  # not finish" after the budget + 180 s (docs/proof.md).
   proof-worker:
     <<: *app
     profiles: ["proof"]

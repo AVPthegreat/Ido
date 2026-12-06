@@ -34,34 +34,54 @@ RQ, only the review id on the queue, no retry):
   (`make proof-worker`; in Compose, `docker compose --profile proof up -d` starts the
   `proof-worker` service). The review worker (default `review,fix`) never takes a proof job, so
   a proof job that holds its worker for up to about 7 minutes (budget + RQ grace) never delays
-  another tenant's review. Without a proof worker the proof jobs simply wait on the queue: the
-  reviews are posted and unaffected.
+  another tenant's review. Without a proof worker the proof jobs wait on the queue (the
+  reviews are posted and unaffected) and are swept as "did not finish" after the budget + 180 s
+  (see "No proof is ever stuck"). `ido check-config` and `/readyz` (`warnings`) say so when
+  `IDO_PROOF_ENABLED=true` and no worker listens on the proof queue, and `/metrics` exports
+  `ido_proof_queue_workers` (alert on 0).
 - One job per review, within a time budget (`IDO_PROOF_JOB_BUDGET_SECONDS`, default 300 s; the
   RQ job timeout is the budget + 120 s). The budget counts **everything**: the repository
-  download and the index build (measured), each model call (its timeout, `IDO_LLM_TIMEOUT`, is
-  reserved before it starts) and both test runs (head + control, `IDO_PROOF_TIMEOUT_SECONDS`
+  download and the index build (measured), each model call (its worst case, reserved before
+  it starts: see "The model call's worst case" below) and both test runs (head + control, `IDO_PROOF_TIMEOUT_SECONDS`
   each). When what is left cannot fit the next finding, the job **stops cleanly**: that finding
   and every later one are left untouched (no proof record, no edit) and counted as "not run"
   (`budget_stopped`, `budget_stopped_keys` in `reviews.models.proof`).
 - **One run per review.** The `queued` -> `running` step is a single conditional
   `UPDATE ... WHERE models.proof.state = 'queued'` with its row count checked, so a second run of
-  the same review (a duplicate enqueue, a manual re-run) does nothing. A `running` row older
-  than the budget + 180 s belongs to a worker that was killed: the next run of that review marks
-  it `failed` (audited `proof_job_failed`) instead of leaving it stuck.
-- **Paused.** With `IDO_PAUSED=true` the job is `cancelled` before it builds a GitHub client or
-  a model router: nothing is spent and nothing is edited (audited `proof_job_skipped_paused`).
+  the same review (a duplicate enqueue, a manual re-run) does nothing.
+- **No proof is ever stuck.** Every Ido worker (review or proof; `ido.queue.worker.IdoWorker`)
+  sweeps when it starts and then every `IDO_PROOF_SWEEP_SECONDS` (default 300, min 60; RQ runs
+  it between jobs, so an idle worker sweeps at least every ~7 minutes). The sweep
+  (`ido.proof.jobs.sweep_stale_proofs`) marks `failed` every `running` row older than the
+  budget + 180 s (its worker was killed: OOM, SIGKILL, host restart; the RQ job timeout of
+  budget + 120 s has passed), every `queued` row as old (no worker took it; `queued_at`, or the
+  review's creation time for older rows) and every `enqueue_failed` row, and sets that PR's
+  summary line to "Proof tests did not finish". It needs no second run of the job. Each close is
+  a compare-and-set on the state, so two sweepers, or a sweeper and a late job, never both act;
+  a late job finds the row `failed` and does nothing. Audited `proof_job_failed` (`was`:
+  `running` / `queued` / `enqueue_failed`). A GitHub problem leaves the summary as posted
+  (audited `proof_summary_update_failed`); the row is closed anyway.
+- **Paused.** With `IDO_PAUSED=true` the job is `cancelled` before it builds a model router:
+  nothing is spent and no comment is edited (audited `proof_job_skipped_paused`). The one
+  GitHub write is the summary line, which becomes "Proof tests were cancelled (the server is
+  paused)" instead of saying "running" forever. The same holds when proof was switched off
+  ("proof is switched off").
 - **The PR moved on.** Right before each comment edit the job reads the PR head. If the PR has
   new commits since the reviewed sha, the comment is still edited but labelled: the badge reads
   `✅ PROVEN on commit abc1234` and a line says the PR has newer commits and the proof was not
   re-run on them. It is never shown as PROVEN on the current code. (Chosen over skipping the
   edit: the proof is still true for the reviewed commit, and the new push gets its own review
   and its own proofs.) If the head cannot be read, the label says Ido could not check it.
+  After the last edit the head is read **once more**: when a push landed while the job ran,
+  the comments edited as current are relabelled the same way (audited
+  `proof_comment_relabelled`; an unreadable head here changes nothing, since each of those
+  edits saw the reviewed head just before).
 - **The summary's final count.** When the job ends, the summary line "Proof tests for N serious
   finding(s) are running..." is replaced with the result, e.g. "Proof tests finished: 2 of 3
   proven." (plus "1 not run (the proof time budget ran out)" or the stale-commit note when they
   apply). A job that crashes or is found stale sets "Proof tests did not finish; every finding
-  stays exactly as posted." A cancelled (paused / switched off) job leaves the summary alone. A
-  failed summary edit is audited (`proof_summary_update_failed`) and changes nothing else.
+  stays exactly as posted." A cancelled (paused / switched off) job says "Proof tests were
+  cancelled (...)". A failed summary edit is audited (`proof_summary_update_failed`) and changes nothing else.
 - As each proof finishes, its posted inline comment is **edited** in place (found by the
   finding key in the comment footer): `PROVEN` adds the `✅ PROVEN` badge and the proof block,
   `not_proven` adds one line. If the edit fails, a **reply** with the proof is added under the
@@ -73,12 +93,13 @@ RQ, only the review id on the queue, no retry):
   first test is written and reused for every finding.
 - A review that posts nothing (`ido review-local`, `ido bench`) has no comment to wait on: there
   the proofs still run inline, straight after the findings are stored.
-- State: `reviews.models.proof.state` = `queued` / `running` (with `started_at`) / `done` /
-  `cancelled` (proof was switched off, or the server paused, before the job ran) / `failed`
-  (crash or stale run) / `enqueue_failed` (the review stands; audited).
+- State: `reviews.models.proof.state` = `queued` (with `queued_at`) / `running` (with
+  `started_at`) / `done` / `cancelled` (proof was switched off, or the server paused, before the
+  job ran) / `failed` (crash, or swept: stale run, stale queue, never queued) /
+  `enqueue_failed` (the review stands; audited; swept to `failed`).
   Audit events: `proof_job_queued`, `proof_comment_updated` / `_replied` / `_missing` /
-  `_failed`, `proof_summary_updated` / `_update_failed`, `proof_job_skipped_paused`,
-  `proof_job_failed`.
+  `_failed`, `proof_comment_relabelled` / `_relabel_failed`, `proof_summary_updated` /
+  `_update_failed`, `proof_job_skipped_paused`, `proof_job_failed`.
 
 Timings (6 Dec 2026, dev server, jail sandbox, fake LLM and GitHub, 3 serious findings;
 `uv run python scripts/proof_timing.py --files N --findings 3`):
@@ -156,12 +177,27 @@ Two switches, both off by default:
 | `IDO_LLM_MODEL_PROOF` | `anthropic/claude-sonnet-5-5` | ProofAgent model |
 | `IDO_PROOF_JOB_BUDGET_SECONDS` | `300` | time budget of the proof job that runs after the review is posted (minimum 30) |
 | `IDO_PROOF_QUEUE` | `proof` | RQ queue of the proof job; served by a separate worker with `IDO_WORKER_QUEUES=proof`. Never put it in the review worker's queues |
+| `IDO_PROOF_SWEEP_SECONDS` | `300` | how often every worker sweeps proof jobs that can no longer finish (min 60) |
 
 The proof calls go through the review's budget guard like every other agent (role `proof` in
 `/api/v1/stats/spend`), so the review, day and month caps still apply on top of the proof cap.
 The proof job continues the review job's budget (a retried job keeps what it spent). It stops
-when its time budget cannot fit the next finding (model timeout + two test runs, after the
-download and index build); in review-local / bench mode the review's deadline plays that role.
+when its time budget cannot fit the next finding (the model call's worst case + two test
+runs, after the download and index build); in review-local / bench mode the review's deadline
+plays that role.
+
+### The model call's worst case
+
+The proof role gets **its own client with no transport retries and no fallback model**
+(`ido.llm.router.proof_client`: `max_retries=0`, `fallback_model=""`, whatever
+`IDO_LLM_MAX_RETRIES` and `IDO_LLM_FALLBACK_MODEL` say for the other roles). One ProofAgent call
+is then at most 2 provider calls (the first, and the one repair re-ask the client makes on a
+contract violation), each capped at `IDO_LLM_TIMEOUT`, so the budget reserves exactly
+`2 x IDO_LLM_TIMEOUT` (`PROOF_MODEL_CALLS`) before each call. This was chosen over reserving the
+retrying client's true worst case ((retries + 1) attempts + backoff, twice with a fallback, all
+doubled by the repair re-ask: over 12 minutes with the defaults), which would not fit one
+finding in the default 300 s budget. A failed proof call costs nothing but that proof: the
+finding stays exactly as posted.
 
 ## The sandbox
 
@@ -261,6 +297,17 @@ uv run pytest -q tests/integration/test_proof_stage.py tests/integration/test_pr
 # proofs never slow the review: posted first with the proof job held, index built once for N
 # findings, a timeout / error / GitHub problem leaves the comment as posted
 uv run pytest -q tests/integration/test_proof_deferred.py
+# nothing stuck: own proof queue, pause, atomic claim, budget, stale head, final count (fix 7);
+# the sweep of killed / never-picked-up jobs, no-retry proof client, no-worker warning,
+# head re-check after the last edit (fix 8)
+uv run pytest -q tests/integration/test_proof_fix7.py tests/integration/test_proof_fix8.py
+# the same proof job tests on Postgres 16 (a throwaway container on localhost)
+docker run -d --rm --name ido-pgtest -e POSTGRES_PASSWORD=pw -e POSTGRES_USER=ido \
+  -e POSTGRES_DB=ido_test -p 127.0.0.1:55432:5432 postgres:16-alpine
+until docker exec ido-pgtest pg_isready -U ido -d ido_test; do sleep 1; done
+IDO_TEST_POSTGRES_URL=postgresql+psycopg://ido:pw@127.0.0.1:55432/ido_test \
+  uv run pytest -q tests/integration/test_proof_fix7.py tests/integration/test_proof_fix8.py
+docker stop ido-pgtest
 # timings: proof OFF vs ON, small repo and a ~20k-file repo (fake LLM, real sandbox)
 timeout 600 uv run python scripts/proof_timing.py --files 19900 --findings 3
 # the sandbox: no network, no secrets from env or /proc, read-only repo, limits
