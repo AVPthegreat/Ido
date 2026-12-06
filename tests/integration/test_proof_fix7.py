@@ -103,7 +103,7 @@ class TestProofQueue:
 
 
 class TestPaused:
-    def test_paused_cancels_spends_nothing_edits_nothing(
+    def test_paused_cancels_spends_nothing_edits_only_the_summary(
         self, db_session, monkeypatch, proof_queue
     ) -> None:
         runs = _scripted_sandbox(monkeypatch)
@@ -111,7 +111,7 @@ class TestPaused:
         llm = _proof_llm()
         review = _posted_review(db_session, gh, [_gated(0), _gated(1)])
         calls_before = len(gh.calls)
-        summary_before = _summary(gh, review)
+        comments_before = _bodies(gh)
         meta = jobs.run_proof_job_with(
             db_session,
             review_id=review.id,
@@ -121,8 +121,12 @@ class TestPaused:
         )
         assert meta["state"] == "cancelled" and "paused" in meta["reason"]
         assert llm.calls == [] and runs == []
-        assert len(gh.calls) == calls_before  # not even a read
-        assert _summary(gh, review) == summary_before
+        # the one GitHub call: the summary says cancelled, not "running" forever
+        assert [c["op"] for c in gh.calls[calls_before:]] == ["update_review"]
+        assert _bodies(gh) == comments_before
+        summary = _summary(gh, review)
+        assert "are running" not in summary
+        assert "Proof tests were cancelled (the server is paused)" in summary
         assert {r.proof_status for r in db_session.scalars(select(Finding))} == {None}
         assert "proof_job_skipped_paused" in _actions(db_session)
         # unpausing later does not resurrect it: cancelled is final
@@ -130,8 +134,9 @@ class TestPaused:
             db_session, review_id=review.id, github=gh, client=llm, settings=_settings()
         )
         assert again["state"] == "cancelled" and llm.calls == []
+        assert [c["op"] for c in gh.calls[calls_before:]] == ["update_review"]  # no 2nd edit
 
-    def test_rq_entrypoint_paused_builds_no_client(
+    def test_rq_entrypoint_paused_builds_no_model_client(
         self, db_session, monkeypatch, proof_queue
     ) -> None:
         gh = _github()
@@ -140,17 +145,40 @@ class TestPaused:
         from ido.core.config import get_settings
 
         get_settings.cache_clear()
+        built: list[str] = []
 
-        def no_client(*a, **kw):  # noqa: ANN002, ANN003, ANN202
-            raise AssertionError("a paused proof job must not build a GitHub client")
+        def no_router(*a, **kw):  # noqa: ANN002, ANN003, ANN202
+            built.append("router")
+            raise AssertionError("a paused proof job must not build a model router")
 
-        monkeypatch.setattr("ido.review.jobs.build_github_client", no_client)
-        monkeypatch.setattr("ido.llm.router.build_router", no_client)
+        def github_client(*a, **kw):  # noqa: ANN002, ANN003, ANN202
+            built.append("github")
+            return gh
+
+        monkeypatch.setattr("ido.review.jobs.build_github_client", github_client)
+        monkeypatch.setattr("ido.llm.router.build_router", no_router)
         jobs.run_proof_job(str(review.id))
         db_session.expire_all()
         fresh = db_session.get(Review, review.id)
         assert fresh is not None and fresh.models["proof"]["state"] == "cancelled"
+        assert built == ["github"]  # for the summary line only
+        assert "Proof tests were cancelled (the server is paused)" in _summary(gh, review)
+        assert "are running" not in fresh.summary
         get_settings.cache_clear()
+
+    def test_switched_off_says_cancelled(self, db_session, monkeypatch, proof_queue) -> None:
+        gh = _github()
+        llm = _proof_llm()
+        review = _posted_review(db_session, gh, [_gated(0)])
+        meta = jobs.run_proof_job_with(
+            db_session,
+            review_id=review.id,
+            github=gh,
+            client=llm,
+            settings=_settings(proof_enabled=False),
+        )
+        assert meta["state"] == "cancelled" and llm.calls == []
+        assert "Proof tests were cancelled (proof is switched off)" in _summary(gh, review)
 
 
 # --- 3. one run per review ---------------------------------------------------
@@ -260,8 +288,9 @@ class TestAtomicClaim:
 
 class TestBudget:
     def _settings(self) -> Settings:
-        # per finding from the model call on: 100 (model) + 2 * 30 (runs) + 15 = 175 s
-        return _settings(proof_job_budget_seconds=300.0, llm_timeout=100.0)
+        # per finding from the model call on: 2 * 50 (the model call and its one
+        # repair re-ask, no retries) + 2 * 30 (runs) + 15 = 175 s
+        return _settings(proof_job_budget_seconds=300.0, llm_timeout=50.0)
 
     def test_slow_download_and_index_stop_before_the_model_call(
         self, db_session, monkeypatch, proof_queue
@@ -349,10 +378,10 @@ class TestBudget:
             review_id=review.id,
             github=gh,
             client=llm,
-            settings=_settings(proof_job_budget_seconds=300.0, llm_timeout=210.0),
+            settings=_settings(proof_job_budget_seconds=300.0, llm_timeout=105.0),
             clock=clock,
         )
-        # need 210 + 75 = 285 s per finding: 300 fits the first, 280 left does not
+        # need 2 * 105 + 75 = 285 s per finding: 300 fits the first, 280 left does not
         assert meta["proven"] == 1 and meta["budget_stopped"] == 1
         assert meta["budget_stopped_keys"] == ["F-TEST1"]
         assert len(llm.calls) == 1
@@ -369,7 +398,7 @@ class TestBudget:
         real_structured = llm.structured
 
         def retried(*a, **kw):  # noqa: ANN002, ANN003, ANN202
-            clock.now += 250.0  # retries with backoff: past the 100 s timeout
+            clock.now += 250.0  # a provider far past its 2 x 50 s worst case
             return real_structured(*a, **kw)
 
         monkeypatch.setattr(llm, "structured", retried)
@@ -452,7 +481,8 @@ class TestStaleHead:
         )
         (body,) = _bodies(gh)
         assert "· ✅ PROVEN** — " in body.splitlines()[0] and "newer commits" not in body
-        assert [c["op"] for c in gh.calls].count("get_pull") == 1  # checked before the edit
+        # checked before the edit, and once more after the last edit
+        assert [c["op"] for c in gh.calls].count("get_pull") == 2
 
     def test_unreadable_head_is_labelled_not_current(
         self, db_session, monkeypatch, proof_queue
