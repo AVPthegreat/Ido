@@ -15,6 +15,12 @@ like any finding, but skip the LLM confidence floor, the G2 verifier and the
 judge (an LLM must not be able to veto a deterministic security finding).
 Provenance lives on GatedFinding.provenance, which only code sets; a model
 cannot claim to be a static tool through its JSON output.
+
+Exception: money-guard findings of rules below HIGH confidence
+(`StaticFinding.needs_verifier`) are not authoritative. The multi pipeline
+adds them to the agents' drafts (`candidate_drafts`) so G0, the G2 verifier
+and the judge decide; the single pipeline, which has no verifier, stores them
+rejected (`unverified_candidates`) and only shows them to the reviewer as hints.
 """
 
 from __future__ import annotations
@@ -125,6 +131,8 @@ def provenance_label(prov: dict) -> str:
 class FusionResult:
     static: list[GatedFinding] = field(default_factory=list)  # authoritative, in-diff
     merges: list[dict] = field(default_factory=list)  # static<-LLM merges, for audit
+    # money-guard candidates (not authoritative): verified, or stored unposted
+    candidates: list[GatedFinding] = field(default_factory=list)
     attached: bool = False
 
     def audit_payload(self) -> dict:
@@ -215,10 +223,10 @@ def _cluster_static(findings: list[StaticFinding]) -> list[list[StaticFinding]]:
 
 
 def build_static_findings(report: StaticReport, files: list[FileDiff]) -> list[GatedFinding]:
-    """Reportable static findings -> GatedFindings with G0 anchor checks run."""
+    """Authoritative static findings -> GatedFindings with G0 anchor checks run."""
     by_path = {f.new_path: f for f in files}
     out: list[GatedFinding] = []
-    for cluster in _cluster_static(report.reportable):
+    for cluster in _cluster_static([f for f in report.findings if f.authoritative]):
         # primary = most severe; on a tie prefer the one with dataflow evidence
         primary = sorted(
             cluster, key=lambda f: (severity_rank(f.severity), 0 if f.flow_lines else 1)
@@ -271,6 +279,61 @@ def build_static_findings(report: StaticReport, files: list[FileDiff]) -> list[G
                 {"tools": prov["sources"], "rule_ids": [f.rule_id for f in cluster]},
             ),
         ]
+        out.append(g)
+    return out
+
+
+GUARD_AGENT = "Money guard"  # label of verifier-routed money-guard candidates
+
+
+def _candidate_draft(f: StaticFinding) -> FindingDraft:
+    description = f.message + (f"\n\nClass: {', '.join(f.cwe)}." if f.cwe else "")
+    return FindingDraft(
+        file_path=f.file_path,
+        line_start=f.line_start,
+        line_end=f.line_end,
+        category=f.category,
+        severity=f.severity,
+        title=f.title[:MAX_TITLE] if len(f.title) >= 3 else f.rule_id,
+        description=description[:MAX_DESCRIPTION],
+        evidence=f.evidence[:MAX_EVIDENCE_ITEMS],
+        confidence=_CONFIDENCE.get(f.confidence, 0.85),
+    )
+
+
+def guard_provenance(f: StaticFinding) -> dict:
+    """Provenance of a verifier-routed money-guard candidate (not authoritative)."""
+    return {"sources": [f.tool], "static": [_static_meta(f)], "agents": [], "authoritative": False}
+
+
+def candidate_drafts(report: StaticReport) -> list[tuple[FindingDraft, StaticFinding]]:
+    """Money-guard candidates as agent drafts (multi: G0 -> G2 verifier -> judge)."""
+    return [(_candidate_draft(f), f) for f in report.reportable if f.needs_verifier]
+
+
+def unverified_candidates(report: StaticReport, files: list[FileDiff]) -> list[GatedFinding]:
+    """Single pipeline (no verifier): money-guard candidates stored rejected,
+    with a `verifier_required` check, so they are kept for eval but never posted."""
+    by_path = {f.new_path: f for f in files}
+    out: list[GatedFinding] = []
+    for draft, f in candidate_drafts(report):
+        fdiff = by_path.get(f.file_path)
+        header = _hunk_header_for(fdiff, f.line_start, f.line_end) if fdiff else None
+        if header is None:
+            continue
+        g = GatedFinding(
+            draft=draft,
+            external_key=short_id("F"),
+            hunk_header=header,
+            gate_status="rejected",
+            rejection_reason=(
+                "money guard candidate (lower-confidence rule): needs the verifier, "
+                "which did not run (single pipeline or no AI review); shown to the "
+                "reviewer as a hint"
+            ),
+            provenance=guard_provenance(f),
+        )
+        g.checks.append(CheckRecord("verifier_required", CheckResult.fail, {"rule": f.rule_id}))
         out.append(g)
     return out
 

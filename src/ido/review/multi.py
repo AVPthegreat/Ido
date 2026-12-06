@@ -59,7 +59,13 @@ from ido.review.poster import (
     receipt_model,
 )
 from ido.security.injection import scan as scan_injection
-from ido.static_analysis.fusion import fuse
+from ido.static_analysis.fusion import (
+    candidate_drafts,
+    fuse,
+    guard_provenance,
+    unverified_candidates,
+)
+from ido.static_analysis.models import StaticFinding
 from ido.static_analysis.stage import persist_static, run_static_stage
 from ido.verify.gate import CheckRecord, GatedFinding, run_gate
 from ido.verify.repeats import Repeat, apply_repeat_suppression, still_open_lines
@@ -476,6 +482,20 @@ def run_multi_pipeline(
     drafts = []
     for agent in specialist_results.values():
         drafts.extend(agent.output.findings)
+    # money-guard candidates (lower-confidence rules): verified like agent
+    # findings (G0 -> G2 -> judge) when the AI review ran; otherwise stored
+    # unposted, never trusted (static_analysis/fusion.py)
+    guard_of: dict[int, StaticFinding] = {}
+    guard_unverified: list[GatedFinding] = []
+    if specialist_results:
+        part_of = chunk_plan.chunk_of() if chunk_plan is not None else {}
+        for draft, sf in candidate_drafts(static_report):
+            drafts.append(draft)
+            guard_of[id(draft)] = sf
+            if chunk_plan is not None and sf.file_path in part_of:
+                chunk_of_draft[id(draft)] = part_of[sf.file_path]
+    else:
+        guard_unverified = unverified_candidates(static_report, static_files)
     injection_flag = triage.output.injection_flag or any(
         a.output.injection_flag for a in specialist_results.values()
     )
@@ -551,6 +571,13 @@ def run_multi_pipeline(
     # -- STATIC/LLM FUSION: static findings are authoritative (they skip G2 and
     # the judge); LLM findings on the same line + class fold into them
     role_of = {id(d): role for role, a in specialist_results.items() for d in a.output.findings}
+    for g in gate.gated:
+        guard_sf = guard_of.get(id(g.draft))
+        if guard_sf is not None:
+            role_of[id(g.draft)] = "money"
+            g.provenance = guard_provenance(guard_sf)
+    gate.gated.extend(guard_unverified)
+    guard_gated = [g for g in gate.gated if id(g.draft) in guard_of] + guard_unverified
     money_keys = {g.external_key for g in gate.gated if role_of.get(id(g.draft)) == "money"}
     fusion = fuse(
         gate,
@@ -558,6 +585,7 @@ def run_multi_pipeline(
         static_files,
         agent_of=lambda g: f"{role_of.get(id(g.draft), 'LLM').capitalize()} agent",
     )
+    fusion.candidates = guard_gated
     if fusion.static or fusion.merges:
         audit(
             session,

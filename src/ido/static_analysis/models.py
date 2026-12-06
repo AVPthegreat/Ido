@@ -72,6 +72,18 @@ class StaticFinding:
         return self.in_hunk and (self.on_changed_line or self.flow_touches_change)
 
     @property
+    def needs_verifier(self) -> bool:
+        """A money-guard finding of a rule below HIGH confidence (name-based
+        heuristics such as float money or read-modify-write): a candidate for
+        the G2 verifier, never posted as an authoritative static finding."""
+        return self.tool == "moneyguard" and self.confidence != "HIGH"
+
+    @property
+    def authoritative(self) -> bool:
+        """Reportable and trusted: posted without the verifier (fusion)."""
+        return self.reportable and not self.needs_verifier
+
+    @property
     def fingerprint(self) -> str:
         raw = f"{self.tool}|{self.rule_id}|{self.file_path}|{self.line_start}"
         return hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -135,18 +147,22 @@ class StaticReport:
     # money and data-loss guard (ido.moneyguard): None when the guard is off
     money_risk: MoneyRisk | None = None
 
-    def money_line(self, model_high: int = 0, model_other: int = 0) -> str:
+    def money_line(
+        self, model_high: int = 0, model_other: int = 0, *, verifier: bool = True
+    ) -> str:
         """The bold "Money/data risk" summary line ('' when the guard is off).
 
-        `model_high` / `model_other`: posted findings of the money specialist,
-        which can raise the level the line rules gave.
+        `model_high` / `model_other`: posted money findings that went through
+        the verifier (the money specialist's, and guard candidates the
+        verifier confirmed), which can raise the level the line rules gave.
+        `verifier=False` (single pipeline): guard candidates were not posted.
         """
         if self.money_risk is None:
             return ""
         risk = self.money_risk
         if model_high or model_other:
             risk = risk.escalate_with_model(model_high, model_other)
-        return risk.line()
+        return risk.line(verifier=verifier)
 
     @property
     def reportable(self) -> list[StaticFinding]:
