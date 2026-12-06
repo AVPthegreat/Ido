@@ -373,12 +373,16 @@ class TestBudget:
         monkeypatch.setattr(llm, "structured", slow_structured)
         gh = _github()
         review = _posted_review(db_session, gh, [_gated(0), _gated(1)])
+        # queued with the same budget (the job never plans past its queued budget)
+        review.models = {**review.models, "proof": {**review.models["proof"], "budget_s": 320.0}}
+        db_session.commit()
         meta = jobs.run_proof_job_with(
             db_session,
             review_id=review.id,
             github=gh,
             client=llm,
-            settings=_settings(proof_job_budget_seconds=300.0, llm_timeout=105.0),
+            # 320 s budget - 20 s kept for the head re-check = 300 s for proofs
+            settings=_settings(proof_job_budget_seconds=320.0, llm_timeout=105.0),
             clock=clock,
         )
         # need 2 * 105 + 75 = 285 s per finding: 300 fits the first, 280 left does not

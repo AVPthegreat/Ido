@@ -56,6 +56,12 @@ def _set_proof(session, review: Review, **kw: object) -> None:
     session.commit()
 
 
+def _no_worker(idle_s: float = 1e9) -> jobs.QueueProbe:
+    """No proof worker alive for `idle_s` (fix 9: the only way, with a lost RQ
+    job, that a queued row is closed)."""
+    return lambda _now: jobs.QueueView(idle_s=idle_s, job_waiting=lambda _id: True)
+
+
 class _Clock:
     def __init__(self) -> None:
         self.now = 0.0
@@ -130,6 +136,7 @@ class TestSweep:
             settings=s,
             github_for=lambda _s, _r: gh,
             wall=lambda: 1000.0 + jobs.stale_after(s) + 1,
+            probe=_no_worker(),
         )
         llm = _proof_llm()
         meta = jobs.run_proof_job_with(
@@ -205,7 +212,9 @@ class TestWorkerSweeps:
 
         calls: list[str] = []
         monkeypatch.setattr(Worker, "run_maintenance_tasks", lambda self: calls.append("rq"))
-        monkeypatch.setattr(jobs, "sweep_now", lambda s=None: calls.append("sweep") or 0)
+        monkeypatch.setattr(
+            jobs, "sweep_now", lambda s=None, edits=True: calls.append(f"sweep:{edits}") or 0
+        )
         w = worker_mod.IdoWorker.__new__(worker_mod.IdoWorker)  # no Redis needed
         return w, calls
 
@@ -216,7 +225,7 @@ class TestWorkerSweeps:
 
         get_settings.cache_clear()
         w.run_maintenance_tasks()  # type: ignore[attr-defined]
-        assert calls == ["rq", "sweep"]
+        assert calls == ["rq", "sweep:False"]  # not a proof worker: DB state only
         get_settings.cache_clear()
 
     def test_no_sweep_when_proof_is_off(self, monkeypatch) -> None:
@@ -231,7 +240,7 @@ class TestWorkerSweeps:
 
         get_settings.cache_clear()
 
-        def boom(s=None):  # noqa: ANN001, ANN202
+        def boom(s=None, edits=True):  # noqa: ANN001, ANN202
             raise RuntimeError("boom")
 
         monkeypatch.setattr(jobs, "sweep_now", boom)
@@ -363,18 +372,21 @@ class TestNoProofWorker:
         s = _settings()
         queued_at = float(review.models["proof"]["queued_at"])
         assert queued_at > 0
+        # no proof worker, but not for longer than the grace yet
         early = jobs.sweep_stale_proofs(
             db_session,
             settings=s,
             github_for=lambda _s, _r: gh,
-            wall=lambda: queued_at + jobs.stale_after(s) - 1,
+            wall=lambda: queued_at + jobs.stale_after(s) + 1,
+            probe=_no_worker(jobs.STALE_GRACE_S - 1),
         )
         assert early == []
         closed = jobs.sweep_stale_proofs(
             db_session,
             settings=s,
             github_for=lambda _s, _r: gh,
-            wall=lambda: queued_at + jobs.stale_after(s) + 1,
+            wall=lambda: queued_at + jobs.STALE_GRACE_S + 1,
+            probe=_no_worker(jobs.STALE_GRACE_S + 1),
         )
         assert closed == [review.id]
         db_session.refresh(review)
@@ -395,7 +407,11 @@ class TestNoProofWorker:
         s = _settings()
         assert (
             jobs.sweep_stale_proofs(
-                db_session, settings=s, github_for=lambda _s, _r: gh, wall=lambda: created + 5
+                db_session,
+                settings=s,
+                github_for=lambda _s, _r: gh,
+                wall=lambda: created + 5,
+                probe=_no_worker(),
             )
             == []
         )
@@ -403,7 +419,8 @@ class TestNoProofWorker:
             db_session,
             settings=s,
             github_for=lambda _s, _r: gh,
-            wall=lambda: created + jobs.stale_after(s) + 5,
+            wall=lambda: created + jobs.STALE_GRACE_S + 5,
+            probe=_no_worker(),
         ) == [review.id]
 
     def test_enqueue_failed_row_is_swept_at_once(
@@ -420,10 +437,13 @@ class TestNoProofWorker:
 
     def test_is_stale_states(self) -> None:
         s = _settings(proof_job_budget_seconds=300.0)
-        assert not jobs.is_stale({"state": "queued"}, s, 1e9)  # undated: unknown
-        assert not jobs.is_stale({"state": "queued", "queued_at": 100.0}, s, 580.0)
-        assert jobs.is_stale({"state": "queued", "queued_at": 100.0}, s, 581.0)
-        assert jobs.is_stale({"state": "queued"}, s, 581.0, fallback_since=100.0)
+        idle = jobs.QueueView(idle_s=1e9, job_waiting=lambda _id: True)
+        q = {"state": "queued", "queued_at": 100.0}
+        assert not jobs.is_stale({"state": "queued"}, s, 1e9, queue=idle)  # undated: unknown
+        assert not jobs.is_stale(q, s, 1e9)  # no queue view: may be waiting its turn
+        assert not jobs.is_stale(q, s, 280.0, queue=idle)  # inside the grace
+        assert jobs.is_stale(q, s, 281.0, queue=idle)
+        assert jobs.is_stale({"state": "queued"}, s, 281.0, fallback_since=100.0, queue=idle)
         assert jobs.is_stale({"state": "enqueue_failed"}, s, 0.0)
         assert not jobs.is_stale({"state": "done", "started_at": 0.0}, s, 1e9)
 
