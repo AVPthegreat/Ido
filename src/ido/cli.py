@@ -199,6 +199,14 @@ def main() -> None:
             f"${settings.max_usd_per_month:.2f}/month, "
             f"${settings.max_usd_per_installation_day:.2f}/installation/day"
         )
+        print(f"proof.enabled         = {settings.proof_enabled}")
+        if settings.proof_enabled:
+            from ido.proof.jobs import proof_queue_name, proof_worker_warning
+
+            print(f"proof.queue           = {proof_queue_name(settings)}")
+            warning = proof_worker_warning(settings)
+            if warning:
+                print(f"WARNING: {warning}")
 
     elif args.command == "review-local":
         from ido.review.local import run_local_review

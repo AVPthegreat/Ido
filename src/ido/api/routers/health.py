@@ -37,8 +37,18 @@ def readyz(
             # informational, never fails readiness: without a key reviews go
             # dead with a configuration error (and `ido demo` still works)
             "info": _llm_info(),
+            # informational too: things that will not work as configured
+            "warnings": _warnings(),
         },
     )
+
+
+def _warnings() -> list[str]:
+    from ido.core.config import get_settings
+    from ido.proof.jobs import proof_worker_warning
+
+    warning = proof_worker_warning(get_settings())
+    return [warning] if warning else []
 
 
 def _llm_info() -> dict[str, str]:

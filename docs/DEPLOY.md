@@ -113,10 +113,16 @@ sudo docker compose --env-file /etc/ido/ido.env \
 |---|---|---|
 | `migrate` | one-shot `alembic upgrade heads`, runs before api/worker | none |
 | `api` | FastAPI (Uvicorn), HEALTHCHECK on `/healthz` | `127.0.0.1:8000` only |
-| `worker` | RQ worker on queues `review,fix` | none |
+| `worker` | RQ worker on queues `review,fix` (never takes proof jobs) | none |
+| `proof-worker` | only with `--profile proof`: RQ worker on queue `proof` (proof-carrying findings, [proof.md](proof.md)) | none |
 | `postgres` | Postgres 16, volume `pgdata` | none |
 | `redis` | Redis 7 with AOF, volume `redisdata` | none |
 | `web` | Caddy 2.10 + the dashboard build; TLS, security headers, `/api` proxy | 80, 443 (public) |
+
+Proof-carrying findings are off by default. To switch them on, set `IDO_PROOF_ENABLED=true` in
+`/etc/ido/ido.env` and add `--profile proof` to the `up` command above: that starts the extra
+`proof-worker`. Proof jobs wait on the `proof` queue and only that worker takes them, so a proof
+that holds a worker for up to about 7 minutes never delays a review.
 
 Caddy does not expose `/metrics` publicly; scrape it on the host with the admin token
 (`curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/metrics`).

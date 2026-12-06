@@ -36,14 +36,27 @@ from ido.proof.sandbox import (
     run_jail,
     scratch_over_quota,
 )
-from ido.proof.vet import repo_python_modules, tokenize_js, vet_js_test, vet_python_test
+from ido.proof.vet import (
+    RepoIndex,
+    repo_python_modules,
+    tokenize_js,
+    vet_js_test,
+    vet_python_test,
+)
 from ido.review.poster import proof_block
 
 JAIL_PROBLEM = jail_probe(True)
 requires_jail = pytest.mark.skipif(bool(JAIL_PROBLEM), reason=f"jail unavailable: {JAIL_PROBLEM}")
 NODE = shutil.which("node")
 requires_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
-SHOP = frozenset({"shop"})
+# the PR head tree the vetter resolves imports against (round 4)
+SHOP = RepoIndex.from_files(
+    {
+        "src/shop/__init__.py": "",
+        "src/shop/cart.py": "class Cart:\n    def total(self):\n        return 0\n",
+        "src/shop/refund.py": "def refundable(a, b, c):\n    return max(c, a - b)\n",
+    }
+)
 
 
 # --- 1. allowlist ----------------------------------------------------------------

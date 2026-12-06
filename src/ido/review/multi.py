@@ -927,24 +927,32 @@ def run_multi_pipeline(
     result.rejected_findings = len(gate.rejected) - len(repeats)
 
     # -- PROOF: a failing test for each serious posted finding (ido.proof) ---------
+    # A posting review never waits on a proof: the comment goes out first and
+    # the proofs run after it as their own queued job (ido.proof.jobs), which
+    # edits each comment when its proof finishes. A review that posts nothing
+    # (review-local, the bench) has no comment to wait on: proofs run here.
+    from ido.proof.jobs import pending_count, schedule_proofs
     from ido.proof.stage import run_proof_stage
 
-    proof_meta = run_proof_stage(
-        session,
-        job_id=job.id,
-        repo_full_name=repo_full_name,
-        github=github,
-        head_sha=head_sha,
-        base_sha=pr_data.get("base", {}).get("sha") or pull_request.base_sha or "",
-        findings=posted,
-        rows=rows,
-        client=router.for_role("proof"),
-        cfg=cfg,
-        settings=settings,
-        time_left=time_left,
-    )
-    if proof_meta.get("enabled"):
-        review.models = {**review.models, "proof": proof_meta}
+    base_sha_for_proof = pr_data.get("base", {}).get("sha") or pull_request.base_sha or ""
+    proofs_pending = pending_count(settings, cfg, posted) if post else 0
+    if not post:
+        proof_meta = run_proof_stage(
+            session,
+            job_id=job.id,
+            repo_full_name=repo_full_name,
+            github=github,
+            head_sha=head_sha,
+            base_sha=base_sha_for_proof,
+            findings=posted,
+            rows=rows,
+            client=router.for_role("proof"),
+            cfg=cfg,
+            settings=settings,
+            time_left=time_left,
+        )
+        if proof_meta.get("enabled"):
+            review.models = {**review.models, "proof": proof_meta}
     checkpoint()
 
     total_usage: dict = {"models": []}
@@ -997,6 +1005,7 @@ def run_multi_pipeline(
             static_line=static_report.summary_line(),
             still_open=merge_still_open(still_open_lines(repeats), plan.carried),
             scope_note=plan.note,
+            proofs_pending=proofs_pending,
         )
 
     summary = compose_summary(posted)
@@ -1145,6 +1154,19 @@ def run_multi_pipeline(
         review.status = ReviewStatus.failed.value
     job.status = JobStatus.succeeded.value
     session.commit()
+
+    if outcome.posted:
+        # proofs run after the comment, as their own job (never delays it)
+        schedule_proofs(
+            session,
+            review=review,
+            job_id=job.id,
+            findings=posted,
+            cfg=cfg,
+            settings=settings,
+            head_sha=head_sha,
+            base_sha=base_sha_for_proof,
+        )
 
     result.posted = outcome.posted
     result.posted_inline = len(posted_inline)

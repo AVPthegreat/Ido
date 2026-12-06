@@ -138,6 +138,63 @@ def _image_or(image: str, default: str) -> str:
     return image if _IMAGE_RE.fullmatch(image) and ".." not in image else default
 
 
+# The posted Python run, mirroring Ido's own wrapper (support/ido_proof_pytest_run.py):
+# `-I` (isolated: no PYTHON* variables, no user site, neither the cwd nor /src
+# first on sys.path), pytest imported BEFORE the repository is on sys.path, the
+# repository APPENDED after the stdlib and site-packages, and the PR's
+# conftest.py, pytest.ini / pyproject addopts and plugins switched off.
+_PY_POSTED_ENV = "-e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1"
+_PY_POSTED_RUN = (
+    'python -I -B -c \'import sys, pytest; sys.path += ["/src", "/src/src"]; '
+    'sys.exit(pytest.main(["-q", "-p", "no:cacheprovider", "--noconftest", '
+    '"-c", "/dev/null", "-o", "addopts=", "--import-mode=append", '
+    '"--rootdir=/src", "--confcutdir=/src", "{filename}"]))\''
+)
+# top-level names in the head tree (root or src/) that could stand in for the
+# runner, its plugins or interpreter start-up: with any of them no command is
+# posted at all (the test still runs in Ido's sandbox; defence in depth on top
+# of -I and the appended path)
+POSTED_COMMAND_BLOCKERS = frozenset(
+    {
+        "pytest",
+        "_pytest",
+        "pluggy",
+        "iniconfig",
+        "packaging",
+        "py",
+        "exceptiongroup",
+        "tomli",
+        "conftest",
+        "sitecustomize",
+        "usercustomize",
+    }
+)
+
+
+# what Python could import or run at start-up (pytest.ini / setup.cfg are not:
+# `-c /dev/null` ignores them)
+_IMPORTABLE_SUFFIXES = frozenset({".py", ".pyc", ".pyo", ".so", ".pyd", ".pth", ".zip", ".egg"})
+
+
+def posted_command_blockers(repo: Path) -> list[str]:
+    """Entries of the head tree (root and src/) that stop the Python command
+    from being posted: pytest / _pytest / pluggy (and pytest's other
+    dependencies), conftest.py, sitecustomize, usercustomize, as a module, a
+    package, bytecode or an extension."""
+    found: list[str] = []
+    for base in (repo, repo / "src"):
+        try:
+            entries = sorted(base.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            stem, dot, _ = entry.name.partition(".")
+            importable = not dot or entry.suffix in _IMPORTABLE_SUFFIXES or entry.is_dir()
+            if stem in POSTED_COMMAND_BLOCKERS and importable:
+                found.append(entry.relative_to(repo).as_posix())
+    return found
+
+
 def posted_command(
     language: str,
     filename: str,
@@ -149,39 +206,48 @@ def posted_command(
     (--rm, --network none, all capabilities dropped, no-new-privileges, the
     repository mounted read-only, no .pyc / pytest cache written), never the
     bare test command. An image name that is not a plain reference falls back
-    to the default; a file name that is not plain is refused."""
+    to the default; a file name that is not plain is refused.
+
+    Python runs the image's pytest in isolated mode with the repository
+    appended to sys.path (never `python -m pytest`, which puts /src first so
+    a PR's pytest.py would replace pytest), and with `-c /dev/null
+    --noconftest -p no:cacheprovider` so no repository pytest settings apply.
+    The caller must not post it when posted_command_blockers() finds anything."""
     if not _FILENAME_RE.fullmatch(filename) or filename.startswith("-"):
         raise ValueError(f"not a plain proof file name: {filename!r}")
     if language == "python":
         image = _image_or(image_python, DEFAULT_POSTED_IMAGE_PYTHON)
-        # `python -m` puts /src (the repository root) on sys.path; src/ is added
-        # too, as Ido's own runner does (support/ido_proof_pytest_run.py)
-        return (
-            f"{POSTED_COMMAND_PREFIX}-e PYTHONPATH=/src/src {image} "
-            f"python -B -m pytest -q -p no:cacheprovider --noconftest {filename}"
-        )
+        run = _PY_POSTED_RUN.format(filename=filename)
+        return f"{POSTED_COMMAND_PREFIX}{_PY_POSTED_ENV} {image} {run}"
     image = _image_or(image_node, DEFAULT_POSTED_IMAGE_NODE)
     return f"{POSTED_COMMAND_PREFIX}{image} {repro_command(language, filename)}"
 
 
 def is_contained_command(command: str) -> bool:
-    """True for a command posted_command could have made (the poster shows
-    nothing else, so a stale or edited bare command is never posted)."""
+    """True only for a command posted_command makes, byte for byte (the poster
+    shows nothing else, so a stale or edited command is never posted)."""
     if not command.startswith(POSTED_COMMAND_PREFIX):
         return False
-    rest = command[len(POSTED_COMMAND_PREFIX) :].split(" ")
-    python = rest[:2] == ["-e", "PYTHONPATH=/src/src"]
+    rest = command[len(POSTED_COMMAND_PREFIX) :]
+    python = rest.startswith(_PY_POSTED_ENV + " ")
     if python:
-        rest = rest[2:]
-    if not rest or not _IMAGE_RE.fullmatch(rest[0]):
+        rest = rest[len(_PY_POSTED_ENV) + 1 :]
+    image, _, _ = rest.partition(" ")
+    if not _IMAGE_RE.fullmatch(image) or ".." in image:
         return False
-    tail = " ".join(rest[1:])
-    runner = (
-        r"python -B -m pytest -q -p no:cacheprovider --noconftest"
-        if python
-        else r"node --test|node --experimental-strip-types --test"
-    )
-    return bool(re.fullmatch(rf"(?:{runner}) [A-Za-z0-9_.-]{{1,120}}", tail))
+    if python:
+        m = re.search(r'"([A-Za-z0-9_.-]{1,120})"\]\)\)\'$', command)
+        candidates = [("python", m.group(1))] if m else []
+    else:
+        name = command.rsplit(" ", 1)[-1]
+        candidates = [("javascript", name), ("typescript", name)]
+    for language, filename in candidates:
+        try:
+            if command == posted_command(language, filename, image_python=image, image_node=image):
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 @dataclass

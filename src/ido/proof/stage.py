@@ -1,10 +1,16 @@
 """The proof stage: turn serious findings into proven ones, or leave them be.
 
-Runs after a review stored its findings and before it posts (both pipelines).
-For each posted finding of severity high or critical, up to the per-review
-caps (attempts, model dollars, review deadline):
+Runs AFTER the review comment is posted, as its own queued job
+(ido.proof.jobs), so a proof never delays or removes a finding; in a review
+that posts nothing (review-local, the bench) it runs straight after the
+findings are stored. For each posted finding of severity high or critical,
+up to the per-review caps (attempts, model dollars, the job's time budget;
+the budget counts the download, the index build, each model call at its
+timeout and both sandbox runs, and when it cannot fit the next finding the
+stage stops and leaves that finding and every later one untouched):
 
-  1. download the repository at the PR head once, into a temp dir, read-only;
+  1. download the repository at the PR head once, into a temp dir, read-only,
+     and index its Python tree once (HeadIndex, cached by head sha);
   2. ask the ProofAgent for one small test (pytest / node:test);
   3. run that test in the sandbox (ido.proof.sandbox) against the head copy;
   4. FAILS with the bug's exception -> status "proven": the comment carries
@@ -36,6 +42,7 @@ from ido.core.config import Settings, get_settings
 from ido.db.models import CheckResult, Finding, GateCheck
 from ido.llm.budget import BudgetExceeded
 from ido.llm.client import LLMClient, LLMError
+from ido.llm.router import PROOF_MODEL_CALLS
 from ido.proof.agent import FindingBrief, check_draft, write_proof
 from ido.proof.runners import (
     DEFAULT_POSTED_IMAGE_NODE,
@@ -50,6 +57,7 @@ from ido.proof.runners import (
     node_spec,
     parse_records,
     posted_command,
+    posted_command_blockers,
     proof_filename,
     python_spec,
 )
@@ -63,7 +71,7 @@ from ido.proof.sandbox import (
     run_jail,
 )
 from ido.proof.snapshot import SnapshotError, fetch_snapshot, make_read_only, remove_tree
-from ido.proof.vet import repo_python_modules, vet_test_code
+from ido.proof.vet import RepoIndex, vet_test_code
 from ido.repo_config import RepoConfig
 from ido.static_analysis.workspace import safe_relative
 from ido.verify.gate import GatedFinding
@@ -71,6 +79,7 @@ from ido.verify.gate import GatedFinding
 ACTOR = "ido-worker"
 SERIOUS = frozenset({"critical", "high"})
 STATUSES = ("proven", "not_proven", "error", "skipped")
+BUDGET_MARGIN_S = 15.0  # writing the test, recording, editing the comment
 _SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
 
 
@@ -80,6 +89,9 @@ class ProofConfig:
     require_landlock: bool = True
     min_landlock_abi: int = 6
     timeout_s: float = 60.0
+    # worst case of one ProofAgent call: PROOF_MODEL_CALLS x IDO_LLM_TIMEOUT
+    # (the proof client never retries and has no fallback, ido.llm.router)
+    model_timeout_s: float = 180.0
     memory_mb: int = 1024
     disk_mb: int = 64
     max_processes: int = 16
@@ -105,6 +117,7 @@ class ProofConfig:
             require_landlock=s.proof_require_landlock,
             min_landlock_abi=max(1, int(s.proof_min_landlock_abi)),
             timeout_s=max(5.0, float(s.proof_timeout_seconds)),
+            model_timeout_s=PROOF_MODEL_CALLS * max(1.0, float(s.llm_timeout)),
             memory_mb=max(128, int(s.proof_memory_mb)),
             disk_mb=max(4, int(s.proof_disk_mb)),
             max_processes=max(4, int(s.proof_max_processes)),
@@ -123,6 +136,15 @@ class ProofConfig:
             posted_image_python=s.proof_posted_image_python,
             posted_image_node=s.proof_posted_image_node,
         )
+
+    def runs_need_s(self) -> float:
+        """Worst case of the two sandbox runs of one finding (head + control)."""
+        return 2 * self.timeout_s + BUDGET_MARGIN_S
+
+    def finding_need_s(self) -> float:
+        """Worst case of one finding from the model call on: the model timeout,
+        then the two runs."""
+        return self.model_timeout_s + self.runs_need_s()
 
     def limits(self) -> SandboxLimits:
         return SandboxLimits(
@@ -285,9 +307,32 @@ def run_test(
     if verdict.status == "error" and not records:
         if "No module named pytest" in res.output:
             verdict = Verdict("error", "pytest is not installed for the proof interpreter")
+        elif oom := _v8_out_of_memory(res.output):
+            verdict = Verdict(
+                "error",
+                f"node ran out of address space ({oom}) under "
+                f"IDO_PROOF_MEMORY_MB={pc.memory_mb}: no test ran",
+            )
         elif res.returncode not in (0, 1, None):
             verdict = Verdict("error", f"the test runner exited {res.returncode}: no test ran")
     return verdict, res
+
+
+_V8_OOM = "Fatal process out of memory:"
+
+
+def _v8_out_of_memory(output: str) -> str:
+    """V8's reason when node died reserving memory, else "".
+
+    V8 crashes on purpose (SIGTRAP, exit -5) when it cannot reserve its heap
+    or code range under RLIMIT_AS; Node 24 reserves more than 22 at start-up
+    (docs/proof.md "Node version and IDO_PROOF_MEMORY_MB").
+    """
+    for line in output.splitlines():
+        _, sep, reason = line.partition(_V8_OOM)
+        if sep:
+            return reason.strip()[:120] or "V8 fatal out of memory"
+    return ""
 
 
 # --- the control run on the base commit -----------------------------------------
@@ -351,6 +396,97 @@ def control_outcome(
 
 
 # --- the stage -------------------------------------------------------------------
+
+
+JS_NOT_POSTED = (
+    "JavaScript / TypeScript proof tests are not posted in PR comments; "
+    "the test is available in the Ido dashboard"
+)
+
+
+class HeadIndex:
+    """What the posting rules need from one PR head tree, computed once.
+
+    The RepoIndex (module table and the whole-tree patch scan: about 7 s at
+    20k files) and the posted-command blockers are built on first use and
+    reused for every finding of the review. The scan runs eagerly at build
+    time, before any proof test is written into the copy, so every finding is
+    vetted against the pristine head tree (what a maintainer checks out)."""
+
+    def __init__(self, head_sha: str, root: Path) -> None:
+        self.head_sha = head_sha
+        self.root = root
+        self._index: RepoIndex | None = None
+        self._blockers: list[str] | None = None
+        self.builds = 0
+
+    def index(self) -> RepoIndex:
+        if self._index is None:
+            self.builds += 1
+            index = RepoIndex.from_root(self.root)
+            index.tainted()  # the expensive whole-tree scan, once
+            self._index = index
+        return self._index
+
+    def blockers(self) -> list[str]:
+        if self._blockers is None:
+            self._blockers = posted_command_blockers(self.root)
+        return list(self._blockers)
+
+
+class HeadIndexCache:
+    """HeadIndex per head sha for one proof run (one review = one head)."""
+
+    def __init__(self) -> None:
+        self._by_sha: dict[str, HeadIndex] = {}
+
+    def get(self, head_sha: str, root: Path) -> HeadIndex:
+        hit = self._by_sha.get(head_sha)
+        if hit is None or hit.root != root:
+            hit = HeadIndex(head_sha, root)
+            self._by_sha[head_sha] = hit
+        return hit
+
+    @property
+    def builds(self) -> int:
+        return sum(h.builds for h in self._by_sha.values())
+
+
+def _posting(code: str, language: str, repo: Path, head: HeadIndex | None = None) -> dict:
+    """What of a proof may appear in the PR comment (ido.proof.vet).
+
+    Postable or not, the test runs (the sandbox is the boundary); a refused
+    test's code is never posted, only its failure output.
+
+    - JavaScript / TypeScript: the code is never posted (6 Dec 2026: the
+      token grammar was escaped twice). The grammar still runs, as an extra
+      check for the dashboard view (grammar_ok / grammar_reason).
+    - Python: posted only inside the grammar, with every imported name
+      resolved against the head tree; the run command only when the head tree
+      has nothing that could stand in for pytest (posted_command_blockers).
+    """
+    if language != "python":
+        reason = vet_test_code(code, language)
+        return {
+            "shareable": False,
+            "vet_reason": JS_NOT_POSTED,
+            "grammar_ok": not reason,
+            **({"grammar_reason": reason[:300]} if reason else {}),
+        }
+    head = head if head is not None else HeadIndex("", repo)
+    reason = vet_test_code(code, language, repo_modules=head.index())
+    out: dict = {"shareable": not reason, "grammar_ok": not reason}
+    if reason:
+        out["vet_reason"] = reason[:300]
+        out["grammar_reason"] = reason[:300]
+    blockers = head.blockers()
+    if blockers:
+        out["command"] = ""
+        out["command_withheld"] = (
+            "the repository has its own " + ", ".join(blockers[:5]) + " on the import path, "
+            "so no run command is posted"
+        )[:300]
+    return out
 
 
 def _layout(root: Path, limit: int = 400) -> list[str]:
@@ -440,11 +576,18 @@ def run_proof_stage(
     settings: Settings | None = None,
     time_left: Callable[[], float] | None = None,
     base_sha: str = "",
+    on_result: Callable[[GatedFinding, dict], None] | None = None,
+    indexes: HeadIndexCache | None = None,
 ) -> dict:
     """Prove what can be proved. Returns the meta stored on review.models["proof"].
 
     base_sha: the PR's base commit, for the control run (a test that fails on
     the head must pass there). Without it nothing can be PROVEN.
+    on_result: called once per candidate as soon as its outcome is recorded
+    (the deferred job edits the posted comment from it); an exception it
+    raises is the caller's own and is not caught here.
+    indexes: the per-review HeadIndex cache (a fresh one when None); the head
+    tree is indexed once, however many findings are proved.
 
     Never raises for a proof problem: the review always continues. The caller
     commits (the rows, gate checks and audit events are in its session).
@@ -471,6 +614,18 @@ def run_proof_stage(
         proof.setdefault("head_sha", head_sha)
         meta[proof["status"]] += 1
         _record(session, job_id=job_id, g=g, row=rows.get(g.external_key), proof=proof)
+        if on_result is not None:
+            on_result(g, proof)
+
+    indexes = indexes if indexes is not None else HeadIndexCache()
+
+    def out_of_time(need_s: float) -> bool:
+        return time_left is not None and time_left() < need_s
+
+    def stop(pos: int) -> None:
+        left = serious[pos:]
+        meta["budget_stopped"] = len(left)
+        meta["budget_stopped_keys"] = [x.external_key for x in left]
 
     unavailable = sandbox_unavailable(pc)
     if unavailable:
@@ -490,7 +645,7 @@ def run_proof_stage(
     have_base = False
     spent = 0.0
     try:
-        for g in serious:
+        for pos, g in enumerate(serious):
             path = g.draft.file_path
             language = language_for(path)
             if language is None:
@@ -508,10 +663,13 @@ def run_proof_stage(
             if spent >= pc.max_usd:  # 0 = no model spend allowed
                 done(g, {"status": "skipped", "reason": "per-review proof cost cap reached"})
                 continue
-            # two runs per finding: the PR head, then the base commit (control)
-            if time_left is not None and time_left() < 2 * pc.timeout_s + 15:
-                done(g, {"status": "skipped", "reason": "not enough time left in the review"})
-                continue
+            # the time budget counts everything: the download and index build
+            # (measured, the clock is live), the model call (its timeout is the
+            # worst case) and the two sandbox runs. Not enough left: stop here and
+            # leave this and every later finding untouched (no record, no edit).
+            if out_of_time(pc.finding_need_s()):
+                stop(pos)
+                break
             if not have_snapshot and not snapshot_error:
                 try:
                     fetch_snapshot(
@@ -525,6 +683,9 @@ def run_proof_stage(
                     make_read_only(repo)
                     make_read_only(support)
                     have_snapshot = True
+                    if any(language_for(x.draft.file_path) == "python" for x in serious):
+                        # index the pristine head tree now, before any test is written
+                        indexes.get(head_sha, repo).index()
                 except (SnapshotError, OSError) as exc:
                     snapshot_error = f"repository snapshot failed: {exc}"[:300]
             if snapshot_error:
@@ -535,6 +696,11 @@ def run_proof_stage(
             if source_path is None or not source_path.is_file():
                 done(g, {"status": "error", "reason": "the file is not in the PR head snapshot"})
                 continue
+            # the download and the index build above took real time: check again
+            # with the model call's worst case before starting it
+            if out_of_time(pc.finding_need_s()):
+                stop(pos)
+                break
             meta["attempted"] += 1
             brief = FindingBrief(
                 key=g.external_key,
@@ -585,14 +751,11 @@ def run_proof_stage(
             if problem:
                 done(g, {**proof, "status": "error", "reason": problem})
                 continue
-            # postable or not, the test runs (the sandbox is the boundary);
-            # a refused test's code is never posted, only its failure output
-            vet_reason = vet_test_code(
-                draft.test_code, language, repo_modules=repo_python_modules(repo)
-            )
-            proof["shareable"] = not vet_reason
-            if vet_reason:
-                proof["vet_reason"] = vet_reason[:300]
+            proof.update(_posting(draft.test_code, language, repo, indexes.get(head_sha, repo)))
+            if out_of_time(pc.runs_need_s()):
+                # the model call overran its timeout (retries): no room for both runs
+                stop(pos)
+                break
             try:
                 _write_test(repo, filename, draft.test_code)
                 verdict, res = run_test(
@@ -611,6 +774,10 @@ def run_proof_stage(
             status = {"proven": "proven", "passed": "not_proven"}.get(verdict.status, "error")
             reason = verdict.reason
             control: dict = {}
+            if status == "proven" and out_of_time(pc.timeout_s + BUDGET_MARGIN_S):
+                # no time for the control run: nothing can be PROVEN, stop cleanly
+                stop(pos)
+                break
             if status == "proven":
                 # control run: the same test on the base commit must PASS
                 if not have_base and not base_error:
@@ -671,6 +838,7 @@ def run_proof_stage(
             )
     finally:
         remove_tree(workdir)
+    meta["index_builds"] = indexes.builds
     _finish(session, job_id, meta, started)
     return meta
 

@@ -324,6 +324,23 @@ class Settings(BaseSettings):
     # in a throwaway container: no network, read-only repository mount)
     proof_posted_image_python: str = "ido-proof-python:3.12"  # env: IDO_PROOF_POSTED_IMAGE_PYTHON
     proof_posted_image_node: str = "node:22-alpine"  # env: IDO_PROOF_POSTED_IMAGE_NODE
+    # Proofs never delay a review: the comment is posted first, then one proof
+    # job per review runs on this queue, served by its own worker
+    # (IDO_WORKER_QUEUES=proof; the review worker never takes it), within this
+    # time budget; a proof the budget cannot fit is not run and its finding
+    # stays exactly as posted.
+    proof_queue: str = "proof"  # env: IDO_PROOF_QUEUE (empty also means "proof")
+    proof_job_budget_seconds: float = 300.0  # env: IDO_PROOF_JOB_BUDGET_SECONDS
+    # Every Ido worker (review or proof) sweeps proof jobs that cannot finish
+    # any more (a killed worker's "running" row, a "queued" row no worker took)
+    # when it starts and then about this often (min 60 s; RQ runs it between
+    # jobs, so an idle worker sweeps at least every ~7 minutes).
+    proof_sweep_seconds: int = 300  # env: IDO_PROOF_SWEEP_SECONDS
+    # One sweep does bounded work: it closes at most this many rows and stops
+    # after this many seconds (the rest waits for the next sweep). Only a
+    # proof worker makes the GitHub edits; a review worker flips DB state only.
+    proof_sweep_max_rows: int = 20  # env: IDO_PROOF_SWEEP_MAX_ROWS
+    proof_sweep_max_seconds: float = 30.0  # env: IDO_PROOF_SWEEP_MAX_SECONDS
 
     # Ops
     admin_token: str = ""

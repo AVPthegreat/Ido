@@ -252,6 +252,13 @@ class ProofOut(ApiModel):
     vet_reason: str | None = Field(
         default=None, description="Why the test is not shown in the PR comment"
     )
+    grammar_ok: bool | None = Field(
+        default=None,
+        description="The test fits Ido's small test grammar (an extra check for this view; "
+        "JS / TS tests are never posted either way)",
+    )
+    grammar_reason: str | None = Field(default=None, description="Why the grammar refused it")
+    command_withheld: str | None = Field(default=None, description="Why no run command was posted")
     command: str | None = Field(
         default=None, description="One-line command that reproduces the bug (repo root)"
     )
