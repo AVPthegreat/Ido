@@ -74,6 +74,9 @@ def run_static_stage(
             files=files,
             fetch=fetch,
             ctx=ctx,
+            github=github,
+            repo_full_name=repo_full_name,
+            head_sha=head_sha,
         )
     if ctx is not None:
         block = context_block(report)
@@ -142,11 +145,21 @@ def _run_moneyguard(
     files: list[FileDiff],
     fetch: Callable[[str], str],
     ctx: ReviewContext | None,
+    github: GitHubClient | FakeGitHubClient,
+    repo_full_name: str,
+    head_sha: str,
 ) -> None:
     """Money and data-loss guard (ido.moneyguard): adds its findings and the
     per-PR risk to `report`, and marks `ctx` for the focused model pass.
     Never raises: a crash is audited and the review goes on without it."""
     from ido.moneyguard.guard import run_moneyguard
+
+    def list_dir(folder: str) -> list[str]:
+        entries = github.list_directory(repo_full_name, folder, ref=head_sha, timeout=2.0)
+        return [e["path"] for e in entries if e.get("type") == "file"]
+
+    def fetch_repo(path: str) -> str:
+        return github.get_file_contents_fast(repo_full_name, path, ref=head_sha, timeout=2.0)
 
     try:
         result = run_moneyguard(
@@ -154,6 +167,8 @@ def _run_moneyguard(
             fetch,
             time_budget_s=settings.moneyguard_time_budget_s,
             max_file_bytes=settings.static_max_file_bytes,
+            list_dir=list_dir,
+            fetch_repo=fetch_repo,
         )
     except Exception as exc:  # noqa: BLE001 - the guard must not fail the review
         log.exception("money guard crashed")

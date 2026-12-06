@@ -19,6 +19,17 @@
 #   near_unless    {pattern, before, after}: skipped when it appears there
 #   skip_scopes    skipped when the enclosing function name matches
 #                  (e.g. Alembic `downgrade`, knex `down`)
+#   windows also take `scope: function` (the enclosing function plus the
+#                  assignments of variables passed bare to the call), `scope:
+#                  call` (the statement plus those assignments only) and
+#                  `strip_strings: true` (string contents and comments are
+#                  blanked first; a literal that is one key-like token, such
+#                  as "Idempotency-Key", is kept)
+#   demote_unless  list of windows {pattern, reason, call_requires?,
+#                  file_requires?}: when one holds, the finding is KEPT but
+#                  demoted to MEDIUM severity and confidence (it goes through
+#                  the verifier). Ted's rule, review round 3: an exception
+#                  may demote a finding, never suppress it.
 #   once_per_file  report only the first hit of this rule in a file
 #   family         rules of one family on one line collapse to the most severe
 #
@@ -36,8 +47,9 @@ defaults:
   code_paths: '\.(py|js|jsx|ts|tsx|mjs|cjs|rb|php|go)$'
   migration_paths: '(^|/)(alembic/versions|migrations?|migrate|db/migrate|prisma/migrations)/|\.sql$'
   # docs, changelogs and prose: never scanned by any rule (a README that warns
-  # about --accept-data-loss is not a deploy script)
-  doc_paths: '\.(md|mdx|markdown|rst|txt|adoc|asciidoc)$|(^|/)docs?/'
+  # about --accept-data-loss is not a deploy script). By extension only: a
+  # .py or .sh file under docs/ is code and is scanned (review round 3)
+  doc_paths: '\.(md|mdx|markdown|rst|txt|adoc|asciidoc)$'
   test_paths: '(^|/)(tests?|__tests__|spec|specs|fixtures?(?:_\w{1,40})?)/|(^|/)test_[^/]{0,200}$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$|(^|/)conftest\.py$'
 
 rules:
@@ -112,12 +124,29 @@ rules:
       # the key is often set earlier in the function (a headers dict, a
       # Stripe options object) or in a module-level options variable passed
       # to the call: `scope: function` reads the whole enclosing function and
-      # the assignment of every variable passed bare to the call. A Razorpay
-      # order with a receipt id is the provider-side dedupe.
-      pattern: 'idempotency[_-]?key|idempotencyKey|Idempotency-Key|X-Idempotency|PayPal-Request-Id|X-Payout-Idempotency|\breceipt["'']?\s*[:=]'
+      # the assignment of every variable passed bare to the call. Strings and
+      # comments are stripped first: a log line naming idempotency_key is not
+      # a key (a header-name literal such as "Idempotency-Key" is kept).
+      pattern: 'idempotency[_-]?key|idempotencyKey|Idempotency-Key|X-Idempotency|PayPal-Request-Id|X-Payout-Idempotency'
       before: 10
       after: 8
       scope: function
+      strip_strings: true
+    demote_unless:
+      # a receipt id on a Razorpay order: only on the Razorpay order call
+      # itself (or the dict passed to it), never a `receipt =` elsewhere or
+      # on a Stripe call. Razorpay does not reject a second order with the
+      # same receipt, so this is a hint for the verifier, not a fix.
+      - pattern: '\breceipt["'']?\s*[:=]'
+        scope: call
+        strip_strings: true
+        call_requires: '^(?![^\n]{0,2048}?\bstripe\b)[^\n]{0,2048}?\.orders?\.create\s*\('
+        file_requires:
+          - 'razorpay'
+        reason: >-
+          the retried Razorpay order carries a receipt id. Razorpay does not
+          reject a second order with the same receipt, so check that the order
+          id is stored and reused before retrying.
     message: >-
       A charge, payment, payout or transfer is created inside a retry loop
       without an idempotency key. When the first attempt reaches the provider
@@ -209,9 +238,16 @@ rules:
     cwe: ["CWE-681"]
     file_requires: *money_context
     # an amount that is already a Decimal multiplies exactly: int(Decimal("19.99") * 100)
-    # is 1999 (review of PR #41)
-    file_unless:
-      - '\bDecimal\b|DecimalField|\bNumeric\s*\(|\bnumeric\s*\(|decimal\.js|big\.js|bignumber|dinero|currency\.js'
+    # is 1999 (review of PR #41). Round 3: Decimal in the file is not enough
+    # (another function may use it); Decimal in the same function only
+    # demotes the finding to the verifier, it never hides it.
+    demote_unless:
+      - pattern: '\bDecimal\b|DecimalField|\bNumeric\s*\(|decimal\.js|big\.js|bignumber|dinero|currency\.js'
+        scope: function
+        strip_strings: true
+        reason: >-
+          this function works with Decimal values, so the amount may already be
+          a Decimal (exact). Check its type before trusting int(x * 100).
     match: '\b(?:int|Math\.floor|Math\.trunc|parseInt)\s*\(\s*[^()\n]{0,120}?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b)\w*+\s*\*\s*100\s*\)'
     message: >-
       int(19.99 * 100) is 1998, not 1999: the float product is 1998.9999... and
@@ -230,8 +266,15 @@ rules:
     cwe: ["CWE-681"]
     file_requires: *money_context
     match: '\bround\s*\((?>[^\n]{0,160}?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b|(?:\b|_)gst\b|(?:\b|_)vat\b))[^\n]{0,160}?,\s*2\s*\)|\b(?:parseFloat|Number)\s*\((?>[^\n]{0,160}?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b|(?:\b|_)gst\b|(?:\b|_)vat\b))[^\n]{0,160}?\.toFixed\s*\(\s*2\s*\)'
-    file_unless:
-      - 'Decimal|decimal\.js|big\.js|bignumber|dinero|currency\.js'
+    # round 3: Decimal elsewhere in the file no longer hides the finding;
+    # Decimal in the same function only demotes it (it is MEDIUM already)
+    demote_unless:
+      - pattern: 'Decimal|decimal\.js|big\.js|bignumber|dinero|currency\.js'
+        scope: function
+        strip_strings: true
+        reason: >-
+          this function works with Decimal values, so the rounded value may
+          already be a Decimal. Check its type.
     message: >-
       Rounding a float to 2 places gives surprising results: round(2.675, 2)
       is 2.67 and (1.005).toFixed(2) is "1.00", because the stored value is

@@ -14,6 +14,8 @@ Reported numbers:
   false_alarm_rate  negative cases with at least one finding / negative cases
   trusted_false_alarm_cases  of those, cases with a finding from a HIGH-confidence
                     rule, which posts without the verifier
+  demoted_findings  findings an exception kept at MEDIUM (they go through the
+                    verifier; review round 3: exceptions demote, never suppress)
   extra_findings    findings on positive cases that were not expected
   risk_accuracy     cases whose money/data risk level matches the label (the
                     level if the verifier confirmed every candidate finding)
@@ -72,6 +74,7 @@ class CaseResult:
     extra: list[tuple[str, int]]
     risk: str
     trusted: list[tuple[str, int]] = field(default_factory=list)  # skip the verifier
+    demoted: int = 0  # findings an exception demoted to the verifier (never hidden)
 
     @property
     def ok(self) -> bool:
@@ -154,7 +157,13 @@ def run_case(case: Case) -> CaseResult:
     sources = {path: src for path, src in case.also}
     sources[case.path] = case.source
     files = [_added(path, src) for path, src in case.also] + [case_patch(case)]
-    result = run_moneyguard(files, lambda path: sources[path])
+    # the case's files are the whole repository (for the same-migration
+    # demotion's check that no other migration names the object)
+    result = run_moneyguard(
+        files,
+        lambda path: sources[path],
+        list_dir=lambda folder: [p for p in sources if p.rpartition("/")[0] == folder],
+    )
     found = [(f.rule_id, f.line_start) for f in result.findings if f.reportable]
     matched: list[Expect] = []
     missed: list[Expect] = []
@@ -183,6 +192,7 @@ def run_case(case: Case) -> CaseResult:
         extra=extra,
         risk=result.risk.potential_level,
         trusted=trusted,
+        demoted=result.risk.demoted,
     )
 
 
@@ -204,6 +214,8 @@ def summarize(results: list[CaseResult]) -> dict[str, Any]:
         "false_alarm_rate": round(len(false_alarms) / len(neg), 4) if neg else 0.0,
         # clean cases with a finding that would post without the verifier
         "trusted_false_alarm_cases": sum(1 for r in neg if r.trusted),
+        # findings kept at MEDIUM by an exception (Ted's rule: demote, never suppress)
+        "demoted_findings": sum(r.demoted for r in results),
         "extra_findings_on_positives": sum(len(r.extra) for r in pos),
         "risk_accuracy": (
             round(sum(1 for r in results if r.risk == r.case.risk) / len(results), 4)
@@ -249,6 +261,8 @@ def render(summary: dict[str, Any]) -> str:
         f"({summary['false_alarm_cases']}/{summary['negative_cases']} clean cases flagged)",
         f"  of which posted without the verifier (trusted rules): "
         f"{summary['trusted_false_alarm_cases']}/{summary['negative_cases']}",
+        f"  demoted to the verifier by an exception (kept, not hidden): "
+        f"{summary['demoted_findings']}",
         f"  extra findings on positive cases: {summary['extra_findings_on_positives']}",
         f"  risk level accuracy: {summary['risk_accuracy']:.1%}",
     ]

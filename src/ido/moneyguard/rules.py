@@ -31,6 +31,8 @@ import yaml
 
 from ido.db.models import FindingCategory, FindingSeverity
 
+from . import codeview
+
 RULES_FILE = (
     Path(__file__).resolve().parent.parent
     / "static_analysis"
@@ -91,6 +93,28 @@ class Window:
     # top-level block (function, class) the line sits in, and covers the
     # assignment of any variable passed bare to the call (`opts`, `headers`)
     function_scope: bool = False
+    # `scope: call`: only the matched statement plus the assignments of the
+    # variables passed bare to it (no surrounding lines)
+    call_scope: bool = False
+    # `strip_strings: true`: string contents and comments are blanked before
+    # the pattern is searched (a log line naming a key is not a key); a
+    # literal that is one key-like token ("Idempotency-Key") is kept
+    strip_strings: bool = False
+
+
+@dataclass(frozen=True)
+class Demote:
+    """`demote_unless` entry: when it holds, the hit is kept but demoted to
+    MEDIUM severity and confidence, so it goes through the verifier instead
+    of posting on its own (Ted's rule, review round 3 of PR #41: an
+    exception may demote a finding, never suppress it)."""
+
+    window: Window
+    reason: str
+    # the matched statement must match this (e.g. a Razorpay order call)
+    call_requires: re.Pattern[str] | None = None
+    # every regex must appear in the file's code (comments and strings out)
+    file_requires: tuple[re.Pattern[str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -114,6 +138,7 @@ class MoneyRule:
     near_unless: Window | None = None
     skip_scopes: re.Pattern[str] | None = None
     once_per_file: bool = False
+    demote_unless: tuple[Demote, ...] = ()
 
     def applies_to(self, path: str) -> bool:
         if self.exclude_paths is not None and self.exclude_paths.search(path):
@@ -156,14 +181,41 @@ def _window(raw: Any, *, flags: int, where: str) -> Window | None:
     if not isinstance(raw, dict) or "pattern" not in raw:
         raise RuleError(f"{where}: needs a mapping with 'pattern'")
     scope = raw.get("scope")
-    if scope not in (None, "function"):
-        raise RuleError(f"{where}: scope must be 'function'")
+    if scope not in (None, "function", "call"):
+        raise RuleError(f"{where}: scope must be 'function' or 'call'")
     return Window(
         pattern=_compile(str(raw["pattern"]), flags=flags, where=where),
         before=int(raw.get("before", 0)),
         after=int(raw.get("after", 0)),
         function_scope=scope == "function",
+        call_scope=scope == "call",
+        strip_strings=bool(raw.get("strip_strings", False)),
     )
+
+
+def _demotes(raw: Any, *, flags: int, where: str) -> tuple[Demote, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise RuleError(f"{where}: demote_unless must be a list")
+    out: list[Demote] = []
+    for item in raw:
+        window = _window(item, flags=flags, where=where)
+        if window is None or not item.get("reason"):
+            raise RuleError(f"{where}: demote_unless entries need 'pattern' and 'reason'")
+        out.append(
+            Demote(
+                window=window,
+                reason=" ".join(str(item["reason"]).split()),
+                call_requires=(
+                    _compile(str(item["call_requires"]), flags=flags, where=where)
+                    if item.get("call_requires")
+                    else None
+                ),
+                file_requires=_patterns(item.get("file_requires"), flags=flags, where=where),
+            )
+        )
+    return tuple(out)
 
 
 def _patterns(raw: Any, *, flags: int, where: str) -> tuple[re.Pattern[str], ...]:
@@ -245,6 +297,7 @@ def parse_rules(data: dict[str, Any]) -> RuleSet:
                     else None
                 ),
                 once_per_file=bool(item.get("once_per_file", False)),
+                demote_unless=_demotes(item.get("demote_unless"), flags=flags, where=rid),
             )
         )
     return RuleSet(
@@ -358,10 +411,13 @@ def top_level_start(lines: list[str], idx: int) -> int:
     return stop
 
 
-def _assignments(lines: list[str], names: list[str], lo: int, hi: int) -> list[str]:
+def _assignments(
+    lines: list[str], names: list[str], lo: int, hi: int, src: list[str] | None = None
+) -> list[str]:
     """Statements assigning any of `names` (`opts = {...}`, `const headers = ...`)
     in lines[lo:hi] or at module level (indent 0) before `hi`, within the
-    last `5 * MAX_SCOPE_LINES` lines."""
+    last `5 * MAX_SCOPE_LINES` lines. The text comes from `src` (the
+    code-only view) when given."""
     if not names:
         return []
     assign = re.compile(
@@ -375,27 +431,40 @@ def _assignments(lines: list[str], names: list[str], lo: int, hi: int) -> list[s
         if j < lo and _indent(text) != 0:
             continue
         if assign.match(text) and not is_comment(text):
-            out.append(statement(lines, j)[0])
+            stmt, last = statement(lines, j)
+            out.append(stmt if src is None else "\n".join(src[j : last + 1])[:MAX_STATEMENT_CHARS])
             if len(out) >= 20:
                 break
     return out
 
 
-def _window_text(lines: list[str], idx: int, end: int, w: Window) -> str:
+def _window_text(
+    lines: list[str], idx: int, end: int, w: Window, text_lines: list[str] | None = None
+) -> str:
+    """The text a window pattern is searched in. `text_lines` (same length
+    as `lines`): the code-only view used when the window strips strings;
+    the structure (scopes, statements, assignments) is read from `lines`."""
+    src = text_lines if (w.strip_strings and text_lines is not None) else lines
     lo = max(0, idx - w.before)
     hi = min(len(lines), end + w.after + 1)
-    if not w.function_scope:
-        return "\n".join(ln for ln in lines[lo:hi] if not is_comment(ln))[-MAX_WINDOW_CHARS:]
+    if not (w.function_scope or w.call_scope):
+        return "\n".join(src[j] for j in range(lo, hi) if not is_comment(lines[j]))[
+            -MAX_WINDOW_CHARS:
+        ]
     # function scope: from the enclosing function's header (not the code
     # above it, which belongs to another function), plus the assignments of
-    # variables passed bare to the call, in this top-level block or module level
+    # variables passed bare to the call, in this top-level block or module level.
+    # call scope: the statement itself plus those assignments.
+    body = statement(lines, idx)[0]
+    names = list(dict.fromkeys(_BARE_ARG_RE.findall(body)))[:20]
+    assigned = _assignments(lines, names, top_level_start(lines, idx), hi, src)
+    if w.call_scope:
+        own = "\n".join(src[idx : end + 1])[:MAX_STATEMENT_CHARS]
+        return "\n".join([own, *assigned])[: 2 * MAX_WINDOW_CHARS]
     found = _scope_at(lines, idx)
     if found is not None and found[0] >= 0:
         lo = found[0]
-    text = "\n".join(ln for ln in lines[lo:hi] if not is_comment(ln))[-MAX_WINDOW_CHARS:]
-    body = statement(lines, idx)[0]
-    names = list(dict.fromkeys(_BARE_ARG_RE.findall(body)))[:20]
-    assigned = _assignments(lines, names, top_level_start(lines, idx), hi)
+    text = "\n".join(src[j] for j in range(lo, hi) if not is_comment(lines[j]))[-MAX_WINDOW_CHARS:]
     return "\n".join([text, *assigned])[: 2 * MAX_WINDOW_CHARS]
 
 
@@ -425,6 +494,31 @@ def scan_text(
     hits: list[Hit] = []
     reported: set[str] = set()
     depths: dict[int, int] = {}
+    # code-only view (strings and comments blanked), built once when a
+    # window or a demote condition needs it
+    stripped: list[list[str]] = []
+    stripped_file: list[str] = []
+    file_found: dict[tuple[str, int], bool] = {}
+
+    def code_lines() -> list[str]:
+        if not stripped:
+            view = codeview.strip("\n".join(lines), path, keep_keys=True).split("\n")
+            stripped.append(view if len(view) == len(lines) else lines)
+        return stripped[0]
+
+    def in_file_code(p: re.Pattern[str]) -> bool:
+        key = (p.pattern, p.flags)
+        if key not in file_found:
+            if not stripped_file:
+                stripped_file.append(
+                    codeview.strip("\n".join(lines), path)[: max(0, max_file_chars)]
+                )
+            file_found[key] = p.search(stripped_file[0]) is not None
+        return file_found[key]
+
+    def window(w: Window, idx: int, end: int) -> str:
+        return _window_text(lines, idx, end, w, code_lines() if w.strip_strings else None)
+
     for idx, line in enumerate(lines):
         n = idx + 1
         if changed is not None and n not in changed:
@@ -448,18 +542,27 @@ def scan_text(
             if rule.not_match is not None and rule.not_match.search(body):
                 continue
             if rule.near_requires is not None and not rule.near_requires.pattern.search(
-                _window_text(lines, idx, end, rule.near_requires)
+                window(rule.near_requires, idx, end)
             ):
                 continue
             if rule.near_unless is not None and rule.near_unless.pattern.search(
-                _window_text(lines, idx, end, rule.near_unless)
+                window(rule.near_unless, idx, end)
             ):
                 continue
             if rule.skip_scopes is not None and rule.skip_scopes.search(
                 enclosing_scope(lines, idx)
             ):
                 continue
-            hits.append(Hit(rule=rule, line=n, end_line=n, snippet=line.strip()[:200]))
+            hit = Hit(rule=rule, line=n, end_line=n, snippet=line.strip()[:200])
+            for d in rule.demote_unless:
+                if d.call_requires is not None and not d.call_requires.search(body):
+                    continue
+                if not all(in_file_code(p) for p in d.file_requires):
+                    continue
+                if d.window.pattern.search(window(d.window, idx, end)):
+                    hit.extra["demoted"] = d.reason
+                    break
+            hits.append(hit)
             reported.add(rule.id)
     return _collapse_families(hits)
 
@@ -490,12 +593,18 @@ def _active_rules(
     ]
 
 
+def _rank(h: Hit) -> int:
+    """Severity rank of a hit; a demoted hit counts as medium at most."""
+    rank = _SEV_RANK[h.rule.severity.value]
+    return max(rank, _SEV_RANK["medium"]) if h.extra.get("demoted") else rank
+
+
 def _collapse_families(hits: list[Hit]) -> list[Hit]:
     """One hit per (family, line): the most severe rule wins."""
     best: dict[tuple[str, int], Hit] = {}
     for h in hits:
         key = (h.rule.family, h.line)
         cur = best.get(key)
-        if cur is None or _SEV_RANK[h.rule.severity.value] < _SEV_RANK[cur.rule.severity.value]:
+        if cur is None or _rank(h) < _rank(cur):
             best[key] = h
     return sorted(best.values(), key=lambda h: (h.line, h.rule.id))

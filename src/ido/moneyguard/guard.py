@@ -14,10 +14,22 @@ the single pipeline (no verifier) stores it unposted and the reviewer sees it
 as a hint. See `needs_verifier()`.
 
 Risk levels (authoritative findings only; candidates count once posted):
-  high  at least one high or critical authoritative finding on changed lines
-  low   other findings or candidates, or the PR touches money or migration
-        code and the rules found nothing (the model pass still looks at it)
-  none  nothing money- or schema-related changed
+  high        at least one high or critical authoritative finding on changed lines
+  incomplete  not high, and at least one file was not checked (time budget or
+              size limit): never "none" or "low" when the guard did not look
+  low         other findings or candidates, or the PR touches money or
+              migration code and the rules found nothing (the model pass
+              still looks at it)
+  none        nothing money- or schema-related changed
+
+Exceptions demote, never suppress (Ted's rule, review round 3): a hit on a
+table or column the same migration created just before, a retried Razorpay
+order with a receipt, or a minor-unit conversion in a function that uses
+Decimal is kept, at MEDIUM severity and confidence, so it goes through the
+verifier instead of posting on its own.
+
+Order: migration files first, then money files, then the rest, so a big early
+file cannot use up the time budget before the migration is checked.
 
 Cost bounds: files the chunker never reviews (lockfiles, vendored, generated,
 minified) are skipped, as are head files over `max_file_bytes` and changed
@@ -40,13 +52,16 @@ from ido.review.diffmodel import FileDiff
 from ido.static_analysis.analyzer import place_in_diff
 from ido.static_analysis.models import StaticFinding, ToolRun
 
-from .created import CreatedObjects
+from .created import CreatedObjects, DbObject, mentions
 from .rules import Hit, RuleSet, ScanTimeout, load_rules, scan_text
 
 TOOL = "moneyguard"
 DEFAULT_TIME_BUDGET_S = 5.0
 DEFAULT_MAX_FILE_BYTES = 512_000
-RiskLevel = Literal["none", "low", "high"]
+# the repo check for a demotion reads at most this many other migrations of
+# one directory; a bigger directory means "unknown", so no demotion
+MAX_REPO_MIGRATIONS = 200
+RiskLevel = Literal["none", "low", "incomplete", "high"]
 
 # a changed line or path that makes the PR "money relevant" (risk low, and the
 # focused model pass runs) even when no rule fires
@@ -72,6 +87,12 @@ class MoneyRisk:
     timed_out: bool = False  # the time budget stopped the run
     unchecked: int = 0  # files not scanned because of the time budget
     budget_s: float = 0.0
+    demoted: int = 0  # findings an exception demoted to the verifier
+
+    @property
+    def not_checked(self) -> int:
+        """Files the rules did not read (time budget or size limit)."""
+        return self.unchecked + self.too_big
 
     def escalate_with_model(self, high: int, other: int) -> MoneyRisk:
         """Fold the money specialist's posted findings into the level."""
@@ -95,7 +116,10 @@ class MoneyRisk:
         through `code_span()`, so a path with backticks or `@team` in it can
         neither break out of its code span nor ping anyone.
         """
-        head = f"**Money/data risk: {self.level.upper()}**"
+        if self.level == "incomplete":
+            head = f"**Money/data risk: INCOMPLETE ({self.not_checked} file(s) not checked)**"
+        else:
+            head = f"**Money/data risk: {self.level.upper()}**"
         n = self.high + self.other
         if n:
             shown = "; ".join(self.reasons[:3])
@@ -104,6 +128,8 @@ class MoneyRisk:
         elif not self.candidates and not self.model_findings:
             if self.level == "none":
                 head += " · no payment, money or migration code changed."
+            elif self.level == "incomplete":
+                head += " · no rule fired on the files that were checked."
             else:
                 head += " · money or schema code changed; no rule fired."
         else:
@@ -142,6 +168,7 @@ class MoneyRisk:
             "too_big": self.too_big,
             "timed_out": self.timed_out,
             "unchecked": self.unchecked,
+            "demoted": self.demoted,
         }
 
 
@@ -189,23 +216,87 @@ def _hunk_body(patch: str, header: str) -> list[str]:
     return body
 
 
+_DEMOTED_SEVERITY = {
+    FindingSeverity.critical: FindingSeverity.medium,
+    FindingSeverity.high: FindingSeverity.medium,
+}
+
+
 def _to_finding(path: str, hit: Hit, version: str) -> StaticFinding:
+    """The hit as a StaticFinding; a demoted hit (`extra["demoted"]`) is
+    MEDIUM severity and confidence, so it goes through the verifier."""
     r = hit.rule
+    message = f"{r.message}\n\nFix: {r.fix}"
+    severity, confidence = r.severity, r.confidence
+    demoted = hit.extra.get("demoted")
+    if demoted:
+        severity = _DEMOTED_SEVERITY.get(severity, severity)
+        confidence = "MEDIUM" if confidence == "HIGH" else confidence
+        message = f"{message}\n\nDemoted to the verifier: {demoted}"
     return StaticFinding(
         tool=TOOL,
         tool_version=version,
         rule_id=r.id,
         title=r.title,
-        message=f"{r.message}\n\nFix: {r.fix}",
-        severity=r.severity,
+        message=message,
+        severity=severity,
         category=r.category,
         file_path=path,
         line_start=hit.line,
         line_end=hit.end_line,
         cwe=list(r.cwe),
-        confidence=r.confidence,
+        confidence=confidence,
         evidence=[hit.snippet] if hit.snippet else [],
     )
+
+
+def _dirname(path: str) -> str:
+    return path.rsplit("/", 1)[0] if "/" in path else ""
+
+
+def repo_mentions(
+    path: str,
+    obj: DbObject,
+    *,
+    list_dir: Callable[[str], list[str]] | None,
+    fetch: Callable[[str], str] | None,
+    migration_paths: re.Pattern[str],
+    deadline: float,
+    clock: Callable[[], float],
+    listings: dict[str, list[str] | None],
+    texts: dict[str, str | None],
+) -> bool | None:
+    """Whether another migration next to `path` names `obj` (so the object
+    may have existed before this PR). None when that cannot be known (no
+    listing, a failed fetch, too many files, the deadline): no demotion."""
+    if list_dir is None or fetch is None:
+        return None
+    folder = _dirname(path)
+    if folder not in listings:
+        try:
+            listings[folder] = list(list_dir(folder))
+        except Exception:  # noqa: BLE001 - unknown means no demotion
+            listings[folder] = None
+    listing = listings[folder]
+    if listing is None:
+        return None
+    others = [p for p in listing if p != path and migration_paths.search(p)]
+    if len(others) > MAX_REPO_MIGRATIONS:
+        return None
+    for other in others:
+        if clock() > deadline:
+            return None
+        if other not in texts:
+            try:
+                texts[other] = fetch(other)
+            except Exception:  # noqa: BLE001 - unknown means no demotion
+                texts[other] = None
+        text = texts[other]
+        if text is None:
+            return None
+        if mentions(text[:DEFAULT_MAX_FILE_BYTES], obj):
+            return True
+    return False
 
 
 def needs_verifier(f: StaticFinding) -> bool:
@@ -246,6 +337,12 @@ def grade(findings: list[StaticFinding], relevant_files: list[str]) -> MoneyRisk
     )
 
 
+def _is_migration(fdiff: FileDiff, ruleset: RuleSet) -> bool:
+    return bool(ruleset.migration_paths.search(fdiff.new_path)) or fdiff.new_path.endswith(
+        ".prisma"
+    )
+
+
 def is_money_relevant(fdiff: FileDiff, ruleset: RuleSet) -> bool:
     if ruleset.migration_paths.search(fdiff.new_path) or fdiff.new_path.endswith(".prisma"):
         return True
@@ -262,11 +359,17 @@ def run_moneyguard(
     time_budget_s: float = DEFAULT_TIME_BUDGET_S,
     max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
     clock: Callable[[], float] = time.monotonic,
+    list_dir: Callable[[str], list[str]] | None = None,
+    fetch_repo: Callable[[str], str] | None = None,
 ) -> MoneyGuardResult:
     """Run every money rule on the changed lines of the PR's files.
 
-    Stops cleanly at `time_budget_s` (findings so far are kept, the risk line
-    and the tool run say how many files were not checked).
+    Stops cleanly at `time_budget_s` (findings so far are kept, the risk
+    level is "incomplete" and the tool run says how many files were not
+    checked). `list_dir(folder)` lists the file paths of one repo folder at
+    the PR head; without it no same-migration demotion happens (the repo
+    check cannot run, so the hit stays HIGH). `fetch_repo` reads those other
+    migrations (default: `fetch`); the repo check shares the time budget.
     """
     started = clock()
     deadline = started + max(0.0, time_budget_s)
@@ -281,12 +384,15 @@ def run_moneyguard(
         for f in files
         if f.status != "removed" and f.hunks and skip_reason(f.new_path, f.raw) is None
     ]
+    # migrations first, then money files, then the rest (stable within each)
+    money = {id(f): is_money_relevant(f, rs) for f in todo}
+    todo.sort(key=lambda f: 0 if _is_migration(f, rs) else (1 if money[id(f)] else 2))
     done = 0
     for fdiff in todo:
         if clock() > deadline:
             timed_out = True
             break
-        if is_money_relevant(fdiff, rs):
+        if money[id(fdiff)]:
             relevant.append(fdiff.new_path)
         if not any(r.applies_to(fdiff.new_path) for r in rs.rules):
             done += 1
@@ -323,13 +429,37 @@ def run_moneyguard(
         if timed_out:
             break
         done += 1
-    # a table or column this PR creates can be dropped or changed freely
-    raw = [
-        _to_finding(path, h, rs.version)
-        for path, lines, hits in scanned
-        for h in hits
-        if not created.excused(h, lines)
-    ]
+    # a table or column the same migration created just before is DEMOTED
+    # (never dropped) when no other migration in the repo names it
+    listings: dict[str, list[str] | None] = {}
+    texts: dict[str, str | None] = {}
+    for path, lines, hits in scanned:
+        for h in hits:
+            if h.extra.get("demoted"):
+                continue
+            obj = created.candidate(h, path, lines)
+            if obj is None:
+                continue
+            seen = repo_mentions(
+                path,
+                obj,
+                list_dir=list_dir,
+                fetch=fetch_repo or fetch,
+                migration_paths=rs.migration_paths,
+                deadline=deadline,
+                clock=clock,
+                listings=listings,
+                texts=texts,
+            )
+            if seen is False:
+                h.extra["demoted"] = (
+                    "the same migration creates this "
+                    + ("table" if obj.column is None else "column")
+                    + " a few lines earlier and no other migration in the repo names it,"
+                    " so it may hold no production data. Check it is not a drop and re-create"
+                    " of a live object."
+                )
+    raw = [_to_finding(path, h, rs.version) for path, lines, hits in scanned for h in hits]
     placed = place_in_diff(raw, files)
     unchecked = len(todo) - done
     errors = []
@@ -350,4 +480,7 @@ def run_moneyguard(
     risk.timed_out = timed_out
     risk.unchecked = unchecked
     risk.budget_s = time_budget_s
+    risk.demoted = sum(1 for path, _, hits in scanned for h in hits if h.extra.get("demoted"))
+    if risk.not_checked and risk.level != "high":
+        risk.level = "incomplete"
     return MoneyGuardResult(run=run, findings=placed, risk=risk)
