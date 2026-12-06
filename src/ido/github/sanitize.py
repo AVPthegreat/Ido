@@ -17,7 +17,11 @@ Everything outside code blocks gets three passes, per line:
    HTML, bare URLs, control characters.
 2. Inline neutralisation outside real code spans: ``@`` mentions (users and
    ``@org/team``) get a zero-width joiner after the ``@`` so GitHub never
-   pings; ``[`` and ``<`` are backslash-escaped so no link, image, footnote
+   pings; issue/PR cross-references (``#12``, ``owner/repo#12``, ``GH-12``)
+   get one after the ``#`` (or ``GH``) so GitHub links nothing and leaves no
+   backlink on another repository's issue; HTML character references are
+   rendered literally (``&amp;``) so none can spell out a mention or a
+   reference; ``[`` and ``<`` are backslash-escaped so no link, image, footnote
    or HTML can form; a backtick run without a partner on the same line is
    escaped so no code span can open on one line and close on another (this
    keeps our idea of "inside a code span" identical to GitHub's).
@@ -26,7 +30,9 @@ Everything outside code blocks gets three passes, per line:
    text). Anything else is flattened; pipes are escaped so no table forms.
 
 ``code_span()`` and ``one_line()`` are the helpers for PR-derived text (paths,
-titles, keys) placed into trusted layout lines.
+titles, keys) placed into trusted layout lines. ``labelled()`` places a
+sanitized block after a bold label: inline only when it is one plain line,
+otherwise as its own paragraph (a fence that starts mid-line is not a fence).
 """
 
 from __future__ import annotations
@@ -44,6 +50,14 @@ _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 # "@" written as an HTML entity renders as a plain "@" and would still ping
 _AT_ENTITY_RE = re.compile(r"&(?:#0*64|#x0*40|commat);", re.IGNORECASE)
 _MENTION_AT_RE = re.compile(r"@(?=[A-Za-z0-9])")
+# GitHub cross-references (#12, owner/repo#12, GH-12) link to, and leave a
+# backlink on, an issue or PR, possibly in another repository
+_ISSUE_REF_RE = re.compile(r"#(?=[0-9])")
+_GH_REF_RE = re.compile(r"(?<![A-Za-z0-9_])(GH)(?=-[0-9])", re.IGNORECASE)
+# any character reference left after the "@" decode: rendered literally, so no
+# entity can spell out a mention or a reference (&#35;12 renders as "#12")
+# ("&amp;" itself is left alone, so neutralising twice changes nothing)
+_ENTITY_RE = re.compile(r"&(?!amp;)(?=#?[A-Za-z0-9]+;)")
 ZWJ = "‍"
 
 # --- fences (CommonMark 4.5) --------------------------------------------------
@@ -67,7 +81,8 @@ def fence(body: str, info: str = "") -> list[str]:
     clean = _CONTROL_RE.sub("", body).rstrip("\n")
     longest = max((len(m) for m in _BACKTICK_RUN_RE.findall(clean)), default=0)
     ticks = "`" * max(3, longest + 1)
-    return [f"{ticks}{info}", clean, ticks]
+    # the info string is ours to vet too: only a plain language word survives
+    return [f"{ticks}{_safe_info(info)}", clean, ticks]
 
 
 def code_span(text: str, max_chars: int = 200) -> str:
@@ -77,6 +92,20 @@ def code_span(text: str, max_chars: int = 200) -> str:
     ticks = "`" * (longest + 1)
     pad = " " if clean.startswith("`") or clean.endswith("`") else ""
     return f"{ticks}{pad}{clean}{pad}{ticks}"
+
+
+def labelled(label: str, block: str) -> list[str]:
+    """Layout lines for ``**label:** block``, ``block`` being ``sanitize_comment`` output.
+
+    A sanitized block can be several lines (a list, a re-fenced code block).
+    Placed after a label on the same line, a fence opener is no longer at the
+    start of a line: it opens nothing, the code body renders as live markdown
+    and the closing fence opens a new block that swallows the rest of the
+    comment. So anything but one plain line goes on its own paragraph.
+    """
+    if "\n" in block or _match_open(block) is not None:
+        return ["", f"**{label}**", "", block]
+    return ["", f"**{label}:** {block}"]
 
 
 def escape_table_pipes(text: str) -> str:
@@ -210,7 +239,10 @@ def _segments(line: str) -> list[tuple[bool, str]]:
 
 def _neutralise_text(text: str) -> str:
     out = _AT_ENTITY_RE.sub("@", text)
+    out = _ENTITY_RE.sub("&amp;", out)
     out = _MENTION_AT_RE.sub("@" + ZWJ, out)
+    out = _ISSUE_REF_RE.sub("#" + ZWJ, out)
+    out = _GH_REF_RE.sub(lambda m: m.group(1) + ZWJ, out)
     # escape link/image/footnote openers and HTML, unless already escaped
     return re.sub(r"(?<!\\)((?:\\\\)*)([\[<])", r"\1\\\2", out)
 
@@ -290,9 +322,13 @@ def sanitize_comment(text: str, *, max_chars: int = MAX_COMMENT_CHARS) -> str:
 def _truncate(text: str, max_chars: int) -> str:
     """Cut to at most ``max_chars``, ending in "…", with nothing left open.
 
-    A fence the cut went through is closed; outside a fence, a backtick the
-    cut separated from its partner is escaped so it cannot pair with one in
-    whatever text follows this comment.
+    A fence the cut went through is closed. Outside a fence, the cut line is
+    sanitized again: a code span the cut went through loses its closing
+    backticks, so its content is now plain text that was never neutralised
+    (a mention, a reference, an HTML tag inside the span), and its opening
+    backticks would pair with whatever follows this comment. Re-running the
+    text-line passes escapes the backticks and neutralises that content; on
+    text that is already sanitized the passes change nothing.
     """
     budget = max_chars - 1
     while True:
@@ -302,7 +338,7 @@ def _truncate(text: str, max_chars: int) -> str:
             out = f"{cut}…\n{marker}"
         else:
             head, sep, last = cut.rpartition("\n")
-            out = head + sep + "".join(seg for _, seg in _segments(last)) + "…"
+            out = head + sep + _text_line(last) + "…"
         if len(out) <= max_chars or budget <= 0:
             return out
         budget -= len(out) - max_chars
