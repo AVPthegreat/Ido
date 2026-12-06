@@ -23,6 +23,9 @@ P0-3). **Off by default.** Turn it on with `IDO_MONEYGUARD_ENABLED=true`.
 2. **A "Money/data risk" line** on the summary comment:
    - `HIGH`: at least one high-severity trusted finding on the changed lines,
      or a high-severity finding the verifier confirmed
+   - `INCOMPLETE (N file(s) not checked)`: not HIGH, and at least one file was
+     not checked (time budget or size limit). The guard never says `NONE` or
+     `LOW` about a PR it did not fully read (review round 3).
    - `LOW`: other findings or candidates, or the PR touches money or schema
      code and no rule fired
    - `NONE`: no payment, money or migration code changed
@@ -72,9 +75,17 @@ The line rules must stay cheap on any PR, including a 300 KB minified bundle:
 - Head files over `IDO_STATIC_MAX_FILE_BYTES` (512 KB) are not scanned; changed
   lines over 2 KB are skipped and context lines are cut to 2 KB.
 - `IDO_MONEYGUARD_TIME_BUDGET_S` (default 5 s) caps the whole run. When it is
-  reached the guard stops, keeps what it found, and the risk line says
-  "Stopped at the 5 s time budget; N file(s) not checked" (also in the tool
-  run's `error` field).
+  reached the guard stops, keeps what it found, the level becomes
+  `INCOMPLETE (N file(s) not checked)` unless something HIGH was already
+  found, and the line says "Stopped at the 5 s time budget; N file(s) not
+  checked" (also in the tool run's `error` field).
+- Files are scanned in priority order (review round 3): migrations (and
+  `.prisma`) first, then files with money words in the path or changed lines,
+  then the rest. A big early file can no longer use up the budget before the
+  migration is checked.
+- The same-migration repo check (below) shares the budget: it lists the
+  migration's folder and reads at most 200 other migrations, each with a 2 s
+  request timeout; past the deadline it gives up and keeps the finding HIGH.
 
 ## What the rules cover
 
@@ -84,24 +95,36 @@ sub-folder, so the Semgrep runner never loads them). They are run by
 starts on a changed line, plus file-level and nearby-line conditions
 (`file_requires`, `file_unless`, `near_requires`, `near_unless`) and the
 enclosing function (`downgrade` / `down` are ignored). Tests, fixtures and
-docs (`defaults.doc_paths`: `.md`, `.rst`, `.txt`, `docs/`, ...) are excluded.
+prose files are excluded. Prose is matched **by extension only**
+(`defaults.doc_paths`: `.md`, `.mdx`, `.markdown`, `.rst`, `.txt`, `.adoc`,
+`.asciidoc`); a `.py` or `.sh` file under `docs/` is code and is scanned.
 
-Exceptions added in review round 2 of PR #41:
+### Exceptions demote, never suppress
 
-- `charge-retry-no-idempotency-key`: `near_unless` has `scope: function`, so an
-  idempotency key anywhere in the enclosing function counts, and so does the
-  assignment of a variable passed bare to the call (`opts`, `headers`), in the
-  function or at module level. A key in *another* function does not. A
-  Razorpay order with a `receipt` id is deduped by the provider; a
-  `payment.capture` is no longer matched (a second capture is rejected, never
-  charged twice).
-- `float-cents-truncation` is skipped in files that use `Decimal`,
-  `DecimalField`, `Numeric(` or a decimal JS library (`int(Decimal * 100)` is
-  exact).
-- Same-PR objects (`src/ido/moneyguard/created.py`): a drop, rename, type
-  change or NOT NULL on a table or column that a migration of the same PR
-  creates (Alembic, Django, SQL, knex, Rails) is not reported. Creations in a
-  `downgrade` / `down` function or a `*.down.sql` file do not count.
+Ted's rule (review round 3): **an exception may DEMOTE a finding (to MEDIUM,
+through the verifier), never SUPPRESS it.** A hidden data-loss bug is worse
+than a noisy one. A demoted finding has severity and confidence MEDIUM, so the
+multi pipeline sends it to G0, the G2 verifier and the judge, and the single
+pipeline stores it unposted as a hint. Its message ends with "Demoted to the
+verifier: <why>". The rule file expresses this with `demote_unless`; the risk
+object counts them (`demoted`).
+
+A condition that *is* the fix (an idempotency key in code, a signature check)
+still means "no finding": that is the rule not matching, not an exception.
+
+| Exception | Demotes when | Never counts |
+|---|---|---|
+| Same-migration object (`created.py`) | the table/column is created on an added line **before** the hit, in the **same function** of the **same file** (module level for SQL and Django operation lists), with the **same schema**, the statement names **one** object, and **no other migration in the repo** names it (the guard lists the migration's folder at the PR head) | a re-add after the drop; `CREATE TABLE IF NOT EXISTS`, `createTableIfNotExists`, `if_not_exists=True`, `ADD COLUMN IF NOT EXISTS`; a creation in a string or comment (`"op.create_table(...)"`, SQL in `op.execute`); a creation in another migration file, in `downgrade`/`down` or a `*.down.sql`; `staging.payments` vs `public.payments` (or vs bare `payments`); `DROP TABLE tmp, payments`; no repo listing, a failed read, more than 200 migrations or the deadline (unknown means HIGH) |
+| Razorpay receipt (`charge-retry-no-idempotency-key`) | a `receipt` key is in the retried call itself or in the dict passed to it, the call is `.order(s).create(` and not Stripe, and the file's code says `razorpay`. Razorpay does not reject a second order with the same receipt, so this is a hint, not a fix | `receipt =` anywhere else in the function; a receipt on a Stripe call; `razorpay` only in a comment |
+| Decimal (`float-cents-truncation`, `float-rounding`) | `Decimal`, `DecimalField`, `Numeric(` or a decimal JS library appears in the code of the **same function** | Decimal in another function or class of the file; the word in a string or comment |
+
+The idempotency-key search of `charge-retry-no-idempotency-key` reads the whole
+enclosing function and the assignment of every variable passed bare to the
+call (`opts`, `headers`), with **string contents and comments stripped**: a log
+line or comment naming `idempotency_key` is not a key. A string that is one
+key-like token (`"Idempotency-Key"`, `"PayPal-Request-Id"`) is kept: that is a
+header name. A key in *another* function does not count. A `payment.capture`
+is not matched (a second capture is rejected, never charged twice).
 
 Trust: **trusted** = HIGH-confidence rule, posted without the verifier;
 **verifier** = candidate, posted only if G2 and the judge keep it.
@@ -110,12 +133,12 @@ Trust: **trusted** = HIGH-confidence rule, posted without the verifier;
 |---|---|---|---|
 | `webhook-no-signature` | high | verifier | Razorpay / Stripe / PayPal webhook handler with no signature check in the file |
 | `webhook-no-idempotency` | high | verifier | Payment-success webhook that never stores or checks the event id (or paid status) |
-| `charge-retry-no-idempotency-key` | high | trusted | Charge / order / payout / transfer created in a retry loop without an idempotency key |
+| `charge-retry-no-idempotency-key` | high | trusted (demoted with a Razorpay receipt) | Charge / order / payout / transfer created in a retry loop without an idempotency key |
 | `non-atomic-balance-update` | high | verifier | `x.balance -= ...` / `x.seats_left -= 1` style read-modify-write without a row lock or atomic UPDATE (not `points`; `.update(` alone is not a DB write) |
 | `non-atomic-points-update` | high | verifier | the same for `x.points`, only in files about redemption, rewards, loyalty, vouchers, cashback or wallets (a game score is not money) |
 | `float-for-money` | medium | verifier | `float(amount)`, `parseFloat(price)`, `Column(Float)` / `FloatField` / Prisma `Float` / SQL `FLOAT` on money names |
-| `float-cents-truncation` | medium | trusted | `int(total * 100)` / `Math.floor(price * 100)` |
-| `float-rounding` | medium | verifier | `round(subtotal * rate, 2)`, `parseFloat(x.toFixed(2))` with no Decimal library in the file |
+| `float-cents-truncation` | medium | trusted (demoted with Decimal in the function) | `int(total * 100)` / `Math.floor(price * 100)` |
+| `float-rounding` | medium | verifier | `round(subtotal * rate, 2)`, `parseFloat(x.toFixed(2))` |
 | `refund-no-ownership-check` | high | verifier | Refund call in a request handler with no ownership or admin check nearby |
 | `endpoint-no-auth` | high | verifier | Route on a money/admin path (refund, payout, wallet, admin, ...) with no auth decorator, dependency or middleware |
 | `migration-drop-column` / `migration-drop-table` | high | trusted | Alembic, Django, Prisma SQL, raw SQL, knex, Rails: drop column / table, TRUNCATE, `DELETE FROM` without WHERE |
@@ -138,7 +161,7 @@ the captured amount, paise vs rupees, mixed currencies) is left to the model pas
 ## Eval
 
 ```
-uv run python -m ido.moneyguard.eval                      # main set, 70 cases
+uv run python -m ido.moneyguard.eval                      # main set, 80 cases
 uv run python -m ido.moneyguard.eval --dataset eval/datasets/moneyguard_holdout
 uv run python -m ido.moneyguard.eval --json eval/results/moneyguard/latest.json \
     --min-recall 0.9 --max-false-alarm 0.1                # exit 1 below the bar
@@ -148,7 +171,7 @@ Static rules only: no model call, no network.
 
 | Set | Cases | Recall | False-alarm rate | Posted without verifier | Risk level right |
 |---|---|---|---|---|---|
-| `eval/datasets/moneyguard` (35 positive, 35 clean) | 70 | 100% (38/38) | 0% (0/35) | 0/35 | 100% |
+| `eval/datasets/moneyguard` (45 positive, 35 clean) | 80 | 100% (48/48) | 14.3% (5/35) | 2/35 | 98.8% |
 | `eval/datasets/moneyguard_holdout` (6 positive, 4 clean) | 10 | 71% (5/7) | 0% (0/4) | 0/4 | 80% |
 
 "Risk level right" compares the level the guard would give if the verifier
@@ -172,7 +195,25 @@ hide; holdout untouched):
 | main (70 cases) | 97.4% (37/38) | 100% (38/38) | 31.4% (11/35), 10 posted as trusted | 0% (0/35) |
 | holdout (10 cases) | 71.4% (5/7) | 71.4% (5/7) | 0% (0/4) | 0% (0/4) |
 
-One expectation changed: p31 (loyalty points redeemed with read-modify-write)
+**Before / after review round 3** (Ted's rule: exceptions demote, never
+suppress). Ten new positives p36-p45, one per way the round 2 exceptions hid a
+real bug; the old code misses all ten. Holdout untouched.
+
+| Set | Recall before | Recall after | False alarms before | False alarms after |
+|---|---|---|---|---|
+| main (80 cases) | 79.2% (38/48) | 100% (48/48) | 0% (0/35) | 14.3% (5/35), 2 posted as trusted |
+| holdout (10 cases) | 71.4% (5/7) | 71.4% (5/7) | 0% (0/4) | 0% (0/4) |
+
+The false alarms are the price of the rule, on purpose: n29 (Razorpay
+receipt), n35 and n37 (objects created and changed in the same migration) are
+now demoted verifier candidates instead of being hidden; n28 (`int(amount *
+100)` where `amount` is a `DecimalField` declared in the model class, not in
+the function) and n34 (a column added by one migration of the PR and dropped
+by another) are posted as trusted HIGH, because a per-function / same-function
+check cannot prove them safe. The eval gate is now false alarms <= 15% and
+trusted false alarms <= 2 (`tests/unit/test_moneyguard.py`).
+
+One expectation changed in round 2: p31 (loyalty points redeemed with read-modify-write)
 is now found by the new `non-atomic-points-update` rule instead of
 `non-atomic-balance-update`, which no longer matches `points`.
 
@@ -193,7 +234,10 @@ Read these numbers honestly:
 ## Files
 
 - `src/ido/moneyguard/rules.py`: rule loading and the line engine
-- `src/ido/moneyguard/guard.py`: `run_moneyguard()`, `MoneyRisk`, risk grading
+- `src/ido/moneyguard/guard.py`: `run_moneyguard()`, `MoneyRisk`, risk grading,
+  scan order, demotion and the repo check
+- `src/ido/moneyguard/created.py`: same-migration creations and drop targets
+- `src/ido/moneyguard/codeview.py`: code-only view (strings and comments blanked)
 - `src/ido/moneyguard/model.py`: the money specialist focus and reviewer addendum
 - `src/ido/moneyguard/eval.py`: eval runner
 - `src/ido/static_analysis/stage.py`: where the guard runs (`_run_moneyguard`)
