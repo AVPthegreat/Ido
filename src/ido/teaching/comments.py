@@ -19,7 +19,13 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ido.github.sanitize import MAX_COMMENT_CHARS, sanitize_comment
+from ido.github.sanitize import (
+    MAX_COMMENT_CHARS,
+    _closes,
+    _match_open,
+    escape_table_pipes,
+    sanitize_comment,
+)
 from ido.teaching.config import _LINK_RE, TeachingConfig
 from ido.teaching.glossary import Concept, classify, glossary
 
@@ -35,7 +41,14 @@ WITHHELD_NOTE = (
 )
 PROMPT_VERSION = "teach-v2"
 
-_FENCE_RE = re.compile(r"^\s{0,3}(?:>\s?)*\s{0,3}(`{3,}|~{3,})")
+# blockquote markers before a fence ("> ```" opens a fence inside a quote)
+_QUOTE_PREFIX_RE = re.compile(r"^(?: {0,3}>\s?)*")
+
+
+def _unquoted(line: str) -> str:
+    return _QUOTE_PREFIX_RE.sub("", line, count=1)
+
+
 _INDENTED_RE = re.compile(r"^(?: {4,}|\t+)\S")
 
 
@@ -61,17 +74,20 @@ def withhold_code(text: str, *, max_lines: int = MAX_CODE_LINES) -> CheckResult:
     i = 0
     while i < len(lines):
         line = lines[i]
-        m = _FENCE_RE.match(line)
-        if m:
-            marker = m.group(1)
+        # fences matched with the sanitizer's CommonMark rules: a block found
+        # differently here would remove the wrong lines and leave kept code as
+        # live text ("```x``` is the API" opens nothing, "```py" closes nothing)
+        opened = _match_open(_unquoted(line))
+        if opened is not None:
+            marker = opened[0]
             j = i + 1
-            while j < len(lines):
-                close = _FENCE_RE.match(lines[j])
-                if close and close.group(1)[0] == marker[0] and len(close.group(1)) >= len(marker):
-                    break
+            while j < len(lines) and not _closes(_unquoted(lines[j]), marker):
                 j += 1
             inner = lines[i + 1 : j]
-            if len([x for x in inner if x.strip()]) > max_lines:
+            if not any(x.strip() for x in inner):
+                pass  # an empty block shows nothing: dropped, so no bare fence is left
+                # for cap_inline to read as a code span (leaving one opener behind)
+            elif len([x for x in inner if x.strip()]) > max_lines:
                 removed_blocks += 1
                 removed_lines += len(inner)
                 out.append(WITHHELD_NOTE)
@@ -293,7 +309,10 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
     title_prefix = "Possible issue — " if g.soften else ""
     idents = flagged_identifiers(d.evidence)
     description, _ = checked(d.description, 1500, idents=idents)
-    title, _ = checked(d.title, 200, strict=True, idents=idents)
+    # one line before sanitizing (as one_line does): a fence kept verbatim by
+    # the sanitizer and then joined onto the heading line would render live
+    title, _ = checked(" ".join(d.title.split()), 200, strict=True, idents=idents)
+    title = escape_table_pipes(" ".join(title.split()))
     lines = [f"**{icon} {sev.upper()} · {cat}** — {title_prefix}{title}"]
     link = concept_link(concept.id, t)
     concept_line = f"**Concept: {concept.title}.** {concept.summary}"
@@ -302,8 +321,10 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
         concept_line += f" [Learn more]({link})"
     lines += ["", concept_line, "", "**Why this matters**", description]
     if d.evidence:
-        quoted = "\n".join(f"> {sanitize_comment(e, max_chars=300)}" for e in d.evidence[:4])
-        lines += ["", f"> **Where**\n{quoted}"]
+        from ido.review.poster import blockquote
+
+        quotes = [sanitize_comment(e, max_chars=300) for e in d.evidence[:4]]
+        lines += ["", blockquote("> **Where**", quotes)]
     if g.verifier.get("justification"):
         just, _ = checked(str(g.verifier["justification"]), 400, idents=idents)
         lines += ["", f"**Verifier**: {just}"]

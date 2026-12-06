@@ -22,8 +22,19 @@ _HTML_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _IMG_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _MD_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-_AUTOLINK_RE = re.compile(r"https?://\S+")
-_MENTION_RE = re.compile(r"(?<![\w`])@[A-Za-z0-9_-]+")
+_AUTOLINK_RE = re.compile(r"(?:https?://|www\.)\S*", re.IGNORECASE)
+# stripped after a backtick too: a backtick with no partner is plain text
+_MENTION_RE = re.compile(r"(?<!\w)@[A-Za-z0-9_-]+")
+# "@" written as an HTML entity renders as a plain "@" and would still ping
+_AT_ENTITY_RE = re.compile(r"&(?:#0*64|#x0*40|commat);", re.IGNORECASE)
+# GitHub cross-references (#12, owner/repo#12, GH-12) link to, and leave a
+# backlink on, an issue or PR, possibly in another repository (same rules as #40)
+_ISSUE_REF_RE = re.compile(r"#(?=[0-9])")
+_GH_REF_RE = re.compile(r"(?<![A-Za-z0-9_])(GH)(?=-[0-9])", re.IGNORECASE)
+# any character reference left after the "@" decode is rendered literally, so
+# no entity can spell out a mention or a reference (&#35;12 renders as "#12")
+_ENTITY_RE = re.compile(r"&(?!amp;)(?=#?[A-Za-z0-9]+;)")
+ZWJ = "\u200d"
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _EXCESS_NEWLINES_RE = re.compile(r"\n{3,}")
 
@@ -107,7 +118,11 @@ def _denylist(text: str) -> str:
     out = _MD_LINK_RE.sub(r"\1", out)  # [label](url) -> label
     out = _HTML_RE.sub("", out)
     out = _AUTOLINK_RE.sub("", out)
+    out = _AT_ENTITY_RE.sub("@", out)
+    out = _ENTITY_RE.sub("&amp;", out)
     out = _MENTION_RE.sub("", out)
+    out = _ISSUE_REF_RE.sub("#" + ZWJ, out)
+    out = _GH_REF_RE.sub(lambda m: m.group(1) + ZWJ, out)
     out = _CONTROL_RE.sub("", out)
     return _EXCESS_NEWLINES_RE.sub("\n\n", out)
 
@@ -143,3 +158,34 @@ def sanitize_comment(text: str, *, max_chars: int = MAX_COMMENT_CHARS) -> str:
         if open_marker is not None:  # the cut went through a kept fence: close it
             result += "\n" + open_marker
     return result
+
+
+# --- layout helpers (same names and signatures as #40) ------------------------
+
+
+def escape_table_pipes(text: str) -> str:
+    """Make every ``|`` an escaped pipe (a pipe after an even number of
+    backslashes, zero included, gets one more), so no table cell can end."""
+    return re.sub(r"(?<!\\)((?:\\\\)*)\|", r"\1\\|", text)
+
+
+def one_line(text: str, max_chars: int) -> str:
+    """Untrusted text (a title) for a trusted layout line: sanitized, and one line.
+
+    Newlines collapse to spaces before sanitizing, so no fence or other block
+    construct can form, and no HTML, mention, reference or link survives.
+    """
+    out = sanitize_comment(" ".join(str(text).split()), max_chars=max_chars)
+    return escape_table_pipes(" ".join(out.split()))
+
+
+def labelled(label: str, block: str) -> list[str]:
+    """Layout lines for ``**label:** block``, ``block`` being ``sanitize_comment`` output.
+
+    A fence that starts mid-line opens nothing: placed after a label, a
+    re-kept code block's body would render as live markdown. So anything but
+    one plain line goes on its own paragraph, its fences at column 0.
+    """
+    if "\n" in block or _match_open(block) is not None:
+        return ["", f"**{label}**", "", block]
+    return ["", f"**{label}:** {block}"]
