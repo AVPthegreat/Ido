@@ -1,0 +1,307 @@
+"""Render guard: the last check on every comment body before it is posted to GitHub.
+
+The sanitizer rewrites untrusted text with string rules. Rules can disagree with
+the renderer, and five rounds of fixes showed that they do. This module does
+not rewrite anything: it parses the *final* body the way GitHub will
+(CommonMark, plus linkify, tables and strikethrough) and looks at what would
+actually render. Outside code, a body is rejected when it contains:
+
+- raw HTML (``html_inline`` / ``html_block``), except the exact layout tags
+  ``<details>``, ``</details>``, ``<summary>`` and ``</summary>``, with no attributes;
+- a link or an image whose target is not one the layout built (``trusted_links``);
+- text with an ``@mention`` (or an e-mail address), a ``#N`` / ``owner/repo#N`` /
+  ``GH-N`` reference, or a bare URL (``http://``, ``https://``, ``ftp://``, ``www.``,
+  ``mailto:``, ``xmpp:``).
+
+A rejected body is never raised and never skipped: ``guard`` returns a safe
+fallback instead (the caller's own fallback with every untrusted field fenced,
+or, failing that, the whole body inside one code block), counts it in
+``ido_comment_guard_fallback_total`` and logs a warning.
+
+API (shared with PR #40, which takes this file as is)::
+
+    guard(body, trusted_links) -> body          # what the clients and formatters call
+    check(body, trusted_links) -> [Violation]   # the pure check, for tests and the sanitizer
+    fence_untrusted(text) -> str                # a code block nothing in ``text`` can close
+"""
+
+from __future__ import annotations
+
+import html
+import logging
+import re
+import threading
+import unicodedata
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+
+from markdown_it import MarkdownIt
+from markdown_it.token import Token
+
+logger = logging.getLogger(__name__)
+
+METRIC = "ido_comment_guard_fallback_total"
+# the only HTML the layout itself writes (PR #40's collapsed blocks)
+LAYOUT_TAGS = frozenset({"<details>", "</details>", "<summary>", "</summary>"})
+# GitHub refuses comment bodies above 65536 characters; the plain fallback stays under it
+MAX_BODY_CHARS = 65_000
+PLAIN_NOTE = (
+    "*Ido could not confirm that this comment renders safely, so it is shown as plain text.*"
+)
+
+# --- the parser ----------------------------------------------------------------
+
+_local = threading.local()
+
+
+def _parser() -> MarkdownIt:
+    """One parser per thread (linkify-it keeps match state on the instance)."""
+    md: MarkdownIt | None = getattr(_local, "md", None)
+    if md is None:
+        md = MarkdownIt("commonmark", {"linkify": True}).enable(
+            ["linkify", "table", "strikethrough"]
+        )
+        # GitHub autolinks only scheme://, www. and e-mail addresses; "utils.py" and
+        # "//host" stay text there, so they must stay text here too (www. and
+        # e-mail are caught by the text rules below)
+        linkify = md.linkify
+        assert linkify is not None  # linkify-it-py is a pinned dependency
+        linkify.set({"fuzzy_link": False, "fuzzy_email": False})
+        linkify.add("//", None)
+        _local.md = md
+    return md
+
+
+# --- text rules (applied to rendered text outside code) --------------------------
+
+# "@" before a letter or digit pings a user or team (whatever precedes it: GitHub's
+# own rule treats "é" as a boundary) or forms an e-mail autolink
+_MENTION = re.compile(r"@[A-Za-z0-9]")
+# #12, owner/repo#12 and GH-12 link to (and leave a backlink on) an issue or PR
+_REFERENCE = re.compile(r"#[0-9]|(?<![A-Za-z0-9_])GH-[0-9]", re.IGNORECASE)
+_BARE_URL = re.compile(
+    r"(?:https?|ftp)://|(?<![A-Za-z0-9_.-])www\.|(?<![A-Za-z0-9_])(?:mailto|xmpp):",
+    re.IGNORECASE,
+)
+_TAG = re.compile(r"<[^<>]*>")
+
+
+@dataclass(frozen=True)
+class Violation:
+    kind: str  # html | link | image | mention | reference | url | size | parse
+    detail: str
+
+
+def _text_violations(text: str) -> list[Violation]:
+    out = []
+    for kind, pattern in (("mention", _MENTION), ("reference", _REFERENCE), ("url", _BARE_URL)):
+        m = pattern.search(text)
+        if m:
+            out.append(Violation(kind, text[max(0, m.start() - 20) : m.end() + 20]))
+    return out
+
+
+def _html_violations(content: str) -> list[Violation]:
+    """Raw HTML: every tag must be a bare layout tag, and the text between tags
+    (GitHub renders it, entities decoded) must pass the text rules."""
+    out = [Violation("html", tag[:80]) for tag in _TAG.findall(content) if tag not in LAYOUT_TAGS]
+    rest = _TAG.sub(" ", content)
+    if "<" in rest:  # an unterminated tag or comment: not something the layout writes
+        out.append(Violation("html", rest[rest.index("<") :][:80]))
+    return out + _text_violations(html.unescape(rest))
+
+
+def _inline_violations(children: Sequence[Token], trusted: frozenset[str]) -> list[Violation]:
+    out: list[Violation] = []
+    run: list[str] = []  # adjacent text tokens render as one text node
+
+    def flush() -> None:
+        if run:
+            out.extend(_text_violations("".join(run)))
+            run.clear()
+
+    for tok in children:
+        if tok.type == "text":
+            run.append(tok.content)
+            continue
+        flush()
+        if tok.type == "html_inline":
+            if tok.content not in LAYOUT_TAGS:
+                out.append(Violation("html", tok.content[:80]))
+        elif tok.type == "link_open":
+            href = str(tok.attrs.get("href", ""))
+            if href not in trusted:
+                out.append(Violation("link", href[:120]))
+        elif tok.type == "image":
+            src = str(tok.attrs.get("src", ""))
+            if src not in trusted:
+                out.append(Violation("image", src[:120]))
+            if tok.children:  # the alt text renders too
+                out.extend(_inline_violations(tok.children, trusted))
+        # code_inline is code; softbreak / hardbreak / emphasis tokens end a text node
+    flush()
+    return out
+
+
+def check(body: str, trusted_links: Iterable[str] = ()) -> list[Violation]:
+    """What would render live in ``body`` outside code and is not the layout's own."""
+    if len(body) > MAX_BODY_CHARS:
+        return [Violation("size", str(len(body)))]
+    md = _parser()
+    trusted = frozenset(md.normalizeLink(u) for u in trusted_links) | frozenset(trusted_links)
+    out: list[Violation] = []
+    for tok in md.parse(body):
+        if tok.type == "html_block":
+            out.extend(_html_violations(tok.content))
+        elif tok.type == "inline" and tok.children:
+            out.extend(_inline_violations(tok.children, trusted))
+        # fence and code_block tokens are code: nothing in them renders live
+    return out
+
+
+# --- the safe fallback -------------------------------------------------------------
+
+_INVISIBLE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn"})
+
+
+def _plain(text: str) -> str:
+    """Text for a code block: NFC, one kind of newline, no control or format characters."""
+    text = unicodedata.normalize("NFC", str(text)).replace("\r\n", "\n").replace("\r", "\n")
+    text = text.expandtabs(4)
+    return "".join(
+        c for c in text if c == "\n" or unicodedata.category(c) not in _INVISIBLE_CATEGORIES
+    )
+
+
+def _longest_backtick_run(text: str) -> int:
+    best = run = 0
+    for c in text:
+        run = run + 1 if c == "`" else 0
+        best = max(best, run)
+    return best
+
+
+def fence_untrusted(text: str, max_chars: int | None = None) -> str:
+    """``text`` as a code block that no line of it can close.
+
+    The fence is one backtick longer than the longest backtick run in the text
+    (at least three), so no line inside is a closing fence, and nothing inside a
+    code block renders: no HTML, link, mention or reference. Callers place the
+    result on its own lines, at column 0, after a blank line.
+    """
+    body = _plain(text)
+    if max_chars is not None and len(body) > max_chars:
+        body = body[: max(0, max_chars - 1)] + "…"
+    ticks = "`" * max(3, _longest_backtick_run(body) + 1)
+    return f"{ticks}\n{body}\n{ticks}"
+
+
+def plain_fallback(body: str) -> str:
+    """The whole body as plain text under a fixed note: always safe to post."""
+    return f"{PLAIN_NOTE}\n\n{fence_untrusted(body, MAX_BODY_CHARS - 1000)}"
+
+
+# --- the guard ---------------------------------------------------------------------
+
+
+class Guarded(str):
+    """A body that passed ``guard``, carrying the trusted links it was checked with,
+    so a re-check at the client (the last step before the network) accepts them."""
+
+    trusted_links: frozenset[str]
+
+    def __new__(cls, value: str, trusted_links: Iterable[str] = ()) -> Guarded:
+        obj = super().__new__(cls, value)
+        obj.trusted_links = frozenset(trusted_links)
+        return obj
+
+
+_lock = threading.Lock()
+_fallbacks: dict[str, int] = {}
+
+
+def fallback_counts() -> dict[str, int]:
+    """Fallbacks by posting place since process start (``ido_comment_guard_fallback_total``)."""
+    with _lock:
+        return dict(_fallbacks)
+
+
+def metric_lines() -> list[str]:
+    """Prometheus exposition lines for this process's fallback counter."""
+    lines = [
+        f"# HELP {METRIC} Comment bodies the render guard replaced with a safe fallback "
+        "(this process).",
+        f"# TYPE {METRIC} counter",
+    ]
+    for where, n in sorted(fallback_counts().items()):
+        lines.append(f'{METRIC}{{where="{where}"}} {n}')
+    return lines
+
+
+def _count(where: str, problems: list[Violation]) -> None:
+    with _lock:
+        _fallbacks[where] = _fallbacks.get(where, 0) + 1
+    logger.warning(
+        "%s where=%s violations=%s",
+        METRIC,
+        where,
+        ", ".join(f"{v.kind}:{v.detail!r}" for v in problems[:5]),
+    )
+
+
+def _safe_check(body: str, trusted: frozenset[str]) -> list[Violation] | None:
+    """``check``, or None when the check itself failed (treated as a reject)."""
+    try:
+        return check(body, trusted)
+    except Exception:  # noqa: BLE001 - the guard must never raise
+        logger.exception("render guard: check failed")
+        return None
+
+
+def guard(
+    body: str,
+    trusted_links: Iterable[str] = (),
+    *,
+    fallback: Callable[[], str] | str | None = None,
+    where: str = "comment",
+) -> str:
+    """``body`` if it renders nothing live but the layout's own, else a safe fallback.
+
+    ``trusted_links``: exact link and image targets the layout built (a body that
+    already went through ``guard`` brings its own along). ``fallback``: the same
+    comment with every untrusted field fenced (a string, or a function building
+    it); it is used only if it passes the check itself, and the whole body in one
+    code block is used otherwise. Never raises, never returns an empty post.
+    """
+    trusted = frozenset(trusted_links) | getattr(body, "trusted_links", frozenset())
+    text = str(body)
+    problems = _safe_check(text, trusted)
+    if problems == []:
+        return Guarded(text, trusted) if trusted else text
+    problems = problems or [Violation("parse", "check failed")]
+    _count(where, problems)
+    if fallback is not None:
+        try:
+            alt = fallback() if callable(fallback) else fallback
+        except Exception:  # noqa: BLE001 - a broken fallback falls through to plain text
+            logger.exception("render guard: fallback for %s failed", where)
+            alt = None
+        if alt is not None and _safe_check(str(alt), trusted) == []:
+            return Guarded(str(alt), trusted) if trusted else str(alt)
+    return plain_fallback(text)
+
+
+_TITLE_BREAKS = (("@", "@\u200d"), ("#", "#\u200d"), ("://", ":\u200d//"), ("www.", "www\u200d."))
+
+
+def guard_title(title: str, *, where: str = "title") -> str:
+    """A pull request title: one plain line. GitHub links #N, @mentions and URLs
+    in titles too; any of them is broken with a zero-width joiner."""
+    text = " ".join(_plain(title).split())
+    problems = _text_violations(text)
+    if not problems:
+        return text
+    _count(where, problems)
+    for old, new in _TITLE_BREAKS:
+        text = text.replace(old, new)
+    return re.sub(r"(?<![A-Za-z0-9_])(GH)(?=-[0-9])", "\\1\u200d", text, flags=re.IGNORECASE)
