@@ -68,7 +68,7 @@ tells you why."*
 
 - **No PR after 60 s**: the webhook answer tells you why. Replay it by hand:
   ```
-  BODY='{"error_type":"ZeroDivisionError","message":"division by zero","release":"'$GIT_SHA'","frames":[{"file":"shop/pricing.py","line":6,"function":"average_order_value"}]}'
+  BODY='{"error_type":"ZeroDivisionError","message":"division by zero","release":"'$GIT_SHA'","platform":"python","frames":[{"file":"shop/pricing.py","line":6,"function":"average_order_value"}]}'
   TS=$(date +%s)
   SIG=$(printf %s "$TS.$BODY" | openssl dgst -sha256 -hmac "$IDO_ERRORS_SECRET" | sed 's/^.* //')
   curl -s -X POST "$IDO_ERRORS_URL" -H "Content-Type: application/json" \

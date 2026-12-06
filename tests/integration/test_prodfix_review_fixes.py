@@ -402,7 +402,7 @@ class TestHardPathGates:
         assert status == IncidentStatus.needs_human.value and prodfix_env == []
 
     def test_test_file_in_a_tooling_dir_blocks(self, db_session, prodfix_env) -> None:
-        fix = {**FIX_OUTPUT, "test_path": "scripts/test_prodfix_pricing.py"}
+        fix = {**FIX_OUTPUT, "test_path": "scripts/tests/test_prodfix_pricing.py"}
         repo, incident, gh, status = _opened(db_session, fix=fix)
         assert _gates(incident)["source_files_only"] is False
         assert status == IncidentStatus.needs_human.value
@@ -500,7 +500,7 @@ class TestMergeChecks:
     def test_skipped_required_check_never_merges(self, db_session) -> None:
         repo, incident, gh, _ = _opened(db_session)
         gh.check_runs_by_sha[FIX_COMMIT] = [
-            {"name": "ci", "status": "completed", "conclusion": "skipped"}
+            {"name": "ci", "status": "completed", "conclusion": "skipped", "app": flow.GHA}
         ]
         assert merge_check(db_session, incident, repo, gh) == IncidentStatus.needs_human.value
         assert not _ops(gh, "merge_pull")

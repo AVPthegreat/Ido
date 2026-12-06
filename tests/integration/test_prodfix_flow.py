@@ -87,12 +87,16 @@ GENERIC_ERROR = {
     "message": "division by zero",
     "release": DEPLOYED,
     "environment": "production",
+    "platform": "python",
     "frames": [
         {"file": "/srv/app/shop/pricing.py", "line": 3, "function": "average_order_value"},
         {"file": "/srv/app/app.py", "line": 9, "function": "report"},
         {"file": "/usr/lib/python3.12/site-packages/flask/app.py", "line": 1, "function": "x"},
     ],
 }
+
+# the GitHub App that runs the repository's required checks (Actions)
+GHA = {"id": 15368, "slug": "github-actions"}
 
 # FakeGitHubClient's deterministic commit sha for a branch created from BASE
 FIX_COMMIT = f"commit-for-tree-for-tree-{BASE[:8]}"
@@ -152,13 +156,26 @@ def _github(*, ido_yml: str = AUTO_YML, extra: dict | None = None) -> FakeGitHub
         SUSPECT: [{"number": 7, "title": "Add AOV report", "merged_at": "2026-12-01"}]
     }
     gh.check_runs_by_sha = {
-        FIX_COMMIT: [{"name": "ci", "status": "completed", "conclusion": "success"}]
+        FIX_COMMIT: [{"name": "ci", "status": "completed", "conclusion": "success", "app": GHA}]
     }
     return gh
 
 
-def _incident(db_session, body: dict | None = None) -> ProductionIncident:
+def on_main(gh: FakeGitHubClient, release: str) -> None:
+    """Script GitHub's compare so `release` is an ancestor of main (BASE)."""
+    gh._compares[f"{release}...{BASE}"] = {  # noqa: SLF001
+        "status": "ahead",
+        "base_commit": {"sha": release},
+        "merge_base_commit": {"sha": release},
+    }
+
+
+def _incident(
+    db_session, body: dict | None = None, *, authenticated: bool = True
+) -> ProductionIncident:
+    """An incident as the signed intake endpoint records it (authenticated)."""
     err = parse_event(body or GENERIC_ERROR, repository=REPO)
+    err.authenticated = authenticated
     return record_error(db_session, err, max_per_repo_day=5).incident
 
 
@@ -367,7 +384,7 @@ class TestEachConditionBlocks:
     def test_ci_red_blocks(self, db_session) -> None:
         repo, incident, gh, _ = self._opened(db_session)
         gh.check_runs_by_sha[FIX_COMMIT] = [
-            {"name": "ci", "status": "completed", "conclusion": "failure"}
+            {"name": "ci", "status": "completed", "conclusion": "failure", "app": GHA}
         ]
         assert merge_check(db_session, incident, repo, gh) == IncidentStatus.needs_human.value
         assert not _ops(gh, "merge_pull")
@@ -375,7 +392,7 @@ class TestEachConditionBlocks:
 
     def test_ci_pending_waits_then_hands_over(self, db_session, prodfix_env) -> None:
         repo, incident, gh, _ = self._opened(db_session)
-        gh.check_runs_by_sha[FIX_COMMIT] = [{"name": "ci", "status": "in_progress"}]
+        gh.check_runs_by_sha[FIX_COMMIT] = [{"name": "ci", "status": "in_progress", "app": GHA}]
         prodfix_env.clear()
         assert merge_check(db_session, incident, repo, gh) == IncidentStatus.pr_open.value
         assert len(prodfix_env) == 1  # rescheduled
@@ -386,7 +403,7 @@ class TestEachConditionBlocks:
     def test_required_check_missing_is_not_green(self, db_session) -> None:
         repo, incident, gh, _ = self._opened(db_session)
         gh.check_runs_by_sha[FIX_COMMIT] = [
-            {"name": "lint", "status": "completed", "conclusion": "success"}
+            {"name": "lint", "status": "completed", "conclusion": "success", "app": GHA}
         ]  # "ci" is required by .ido.yml and never reported
         assert merge_check(db_session, incident, repo, gh) == IncidentStatus.pr_open.value
         assert not _ops(gh, "merge_pull")
@@ -424,6 +441,7 @@ class TestEachConditionBlocks:
     def test_file_changed_since_deploy_blocks(self, db_session) -> None:
         drifted = PRICING.replace("orders", "orders ", 1)
         gh = _github(extra={f"shop/pricing.py@{'d' * 40}": drifted})
+        on_main(gh, "d" * 40)
         body = {**GENERIC_ERROR, "release": "d" * 40}
         repo = _repo(db_session)
         incident = _incident(db_session, body)
@@ -534,17 +552,18 @@ def client(monkeypatch: pytest.MonkeyPatch, db_session):
     enqueued: list[str] = []
     monkeypatch.setattr("ido.queue.enqueue.enqueue_prodfix", lambda i: enqueued.append(i) or "j")
     from ido.api.app import app
-    from ido.api.routers.prodfix import limiter, replays
+    from ido.api.routers.prodfix import limiter, set_replay_store
+    from ido.prodfix.keys import ReplayCache
 
     limiter.reset()
-    replays.reset()
+    set_replay_store(ReplayCache())
     _repo(db_session)
     row, secret = create_key(db_session, REPO, master_key=MASTER, actor="test")
     db_session.commit()
     with TestClient(app) as c:
         yield Intake(c, enqueued, row.key_id, secret)
     limiter.reset()
-    replays.reset()
+    set_replay_store(None)
 
 
 class TestIntakeApi:

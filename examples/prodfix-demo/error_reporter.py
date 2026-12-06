@@ -31,6 +31,9 @@ def report_error(exc, stacktrace):
             "stacktrace": stacktrace,
             "release": os.environ.get("GIT_SHA", ""),
             "environment": "production",
+            # a server-side sender says so: errors without a server-side
+            # platform are never auto-merged (docs/prodfix.md "Origin")
+            "platform": "python",
         }
     ).encode()
     ts = str(int(time.time()))

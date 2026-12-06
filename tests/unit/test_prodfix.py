@@ -259,6 +259,8 @@ class TestConfidence:
 
 # --- policy ---------------------------------------------------------------------------
 
+GHA = {"id": 15368, "slug": "github-actions"}
+
 
 def _facts(**kw) -> StaticFacts:
     base = dict(
@@ -274,6 +276,10 @@ def _facts(**kw) -> StaticFacts:
         max_diff_lines=30,
         base_matches_deploy=True,
         required_checks=("ci",),
+        trusted_origin=True,
+        release_verified=True,
+        frames_verified=True,
+        test_vetted=True,
     )
     base.update(kw)
     return StaticFacts(**base)  # type: ignore[arg-type]
@@ -295,6 +301,10 @@ class TestPolicy:
             ({"frames_only": False}, "fix_in_stack_frames"),
             ({"path_problems": ("Makefile is not source",)}, "source_files_only"),
             ({"required_checks": ()}, "required_checks"),
+            ({"trusted_origin": False}, "trusted_origin"),
+            ({"release_verified": False}, "release_verified"),
+            ({"frames_verified": False}, "frames_verified"),
+            ({"test_vetted": False}, "test_vetted"),
         ],
     )
     def test_each_gate_blocks_alone(self, change, gate) -> None:
@@ -302,28 +312,30 @@ class TestPolicy:
         assert failed == [gate]
 
     def test_no_required_names_is_never_green(self) -> None:
-        ok = {"name": "ci", "status": "completed", "conclusion": "success"}
+        ok = {"name": "ci", "status": "completed", "conclusion": "success", "app": GHA}
         assert ci_state([ok], [], []).state == "none"  # reported, but nothing is required
 
     @pytest.mark.parametrize("conclusion", ["skipped", "neutral", "cancelled", "stale"])
     def test_skipped_or_neutral_required_check_is_not_a_pass(self, conclusion) -> None:
-        run = {"name": "ci", "status": "completed", "conclusion": conclusion}
+        run = {"name": "ci", "status": "completed", "conclusion": conclusion, "app": GHA}
         state = ci_state([run], [], ["ci"])
         assert state.state == "red" and conclusion in state.detail
 
     def test_ci_state(self) -> None:
-        ok = {"name": "ci", "status": "completed", "conclusion": "success"}
-        bad = {"name": "ci", "status": "completed", "conclusion": "failure"}
-        running = {"name": "ci", "status": "in_progress"}
+        ok = {"name": "ci", "status": "completed", "conclusion": "success", "app": GHA}
+        bad = {"name": "ci", "status": "completed", "conclusion": "failure", "app": GHA}
+        running = {"name": "ci", "status": "in_progress", "app": GHA}
         assert ci_state([ok], [], ["ci"]).state == "green"
         assert ci_state([ok, bad], [], ["ci"]).state == "red"  # a failed re-run counts
         assert ci_state([running], [], ["ci"]).state == "pending"
         assert ci_state([], [], []).state == "none"
         assert ci_state([ok], [], ["ci", "deploy-preview"]).state == "pending"
-        assert ci_state([], [{"context": "legacy", "state": "error"}], ["legacy"]).state == "red"
-        assert (
-            ci_state([], [{"context": "legacy", "state": "success"}], ["legacy"]).state == "green"
-        )
+        bot = {"login": "ci-bot"}
+        apps = {"github-actions", "ci-bot"}
+        err = {"context": "legacy", "state": "error", "creator": bot}
+        good = {"context": "legacy", "state": "success", "creator": bot}
+        assert ci_state([], [err], ["legacy"], apps).state == "red"
+        assert ci_state([], [good], ["legacy"], apps).state == "green"
 
 
 # --- config -------------------------------------------------------------------------
@@ -420,6 +432,19 @@ class TestWorkerHelpers:
         [
             ("tests/test_prodfix_x.py", True),
             ("test/x.test.js", True),
+            ("tests/x.test.js", True),
+            ("app/__tests__/cart.test.ts", True),
+            ("tests/unit/foo_test.py", True),
+            ("tests/pytest.py", False),
+            ("pytest.py", False),
+            ("tests/test.py", False),
+            ("test_x.py", False),  # not under a tests directory
+            ("src/test_x.py", False),
+            ("tests/test_x.py\n", False),
+            ("tests/test_x.pth", False),
+            ("tests/x.spec.js", False),
+            ("tests/my.helper.test.js", False),
+            ("tests/x_tests.py", False),
             ("../tests/test_x.py", False),
             ("/tmp/test_x.py", False),
             ("tests/helper.py", False),

@@ -62,7 +62,8 @@ Checks, in order:
 | body over `IDO_PRODFIX_MAX_BODY_BYTES` (256 KB; declared or streamed) | 413 |
 | unknown / expired key, missing or stale timestamp, bad HMAC | 401 (all look the same) |
 | more than `IDO_PRODFIX_RATE_LIMIT_PER_MINUTE` (60) signed requests for this key, or `IDO_PRODFIX_RATE_LIMIT_PER_INSTALLATION_MINUTE` (120) for all keys of the installation | 429 + `Retry-After` |
-| the same signature again inside the window (replay) | 409 |
+| the same signature, or the same delivery id (`Request-ID` from Sentry, optional `X-Ido-Delivery`), again within 10 minutes (replay) | 409 |
+| the shared replay cache (Redis) unreachable | 503 (never accepted unchecked) |
 | not JSON, no app frame with file + line, body names another repository | 400 |
 | same fingerprint already known | 200 `duplicate` (occurrences +1, no new job) |
 | over `IDO_PRODFIX_MAX_FIXES_PER_REPO_DAY` (5) new errors today | 200 `rate_limited` (kept, not worked on) |
@@ -84,11 +85,14 @@ compared in constant time):
   `Sentry-Hook-Signature: <hex HMAC(secret, body)>`. Sentry does not sign
   its timestamp, so for Sentry the window is weaker.
 
-For both, an accepted signature is remembered for the window, so the same
-delivery is accepted once (the cache is per API process; a replay that hits
-another replica only bumps the incident's counter, by the fingerprint
-dedupe). A 503 or 429 answer does not consume the signature, so the
-sender's retry goes through.
+For both, an accepted signature **and** the delivery id are remembered in
+Redis (`SET NX`, TTL `IDO_PRODFIX_REPLAY_TTL_SECONDS`, 600), shared by every
+API worker, so one delivery is accepted once whichever replica it hits.
+Keys are hashed. Because Sentry's timestamp is not signed, a captured Sentry
+delivery can be re-dated: inside 10 minutes the cache refuses it; after
+that it can at most bump the existing incident's counter (fingerprint
+dedupe), never start a second fix job. A 503 or 429 answer does not consume
+the claims, so the sender's retry goes through.
 
 **Fingerprint** = sha256(repository, error type, top 3 app frames as
 `path:function`). Line numbers and the message are left out: lines move
@@ -105,18 +109,53 @@ Accepted bodies:
   ```
   `frames` are crash-site first; instead of `frames` you can send a raw
   Python traceback or JavaScript stack in `stacktrace`. A `repository`
-  field is optional and must match the key's repository.
+  field is optional and must match the key's repository. Add
+  `"platform": "python"` (or `node`, `go`, `java`, `ruby`, `php`, ...):
+  without a server-side platform the fix is a PR only (see "Origin").
 - **Sentry** event / issue-alert webhooks (`data.event`, `data.error` or a
   top-level `event`). The repository is the key's (the key id is in the
   webhook URL you give Sentry). The release is read from
   `event.release` (or the `sentry:release` tag); a commit sha inside it
-  (`shop@3f2a1bc`) is the deployed commit.
+  (`shop@3f2a1bc`) is the deployed commit. `event.platform` and
+  `event.sdk.name` are recorded for the origin check.
+
+### Origin: what Ido trusts in a payload
+
+The frames, release and message come from the payload. A Sentry **browser
+or mobile DSN is public** (it ships in the page or the app): anyone can
+send an event with any frames through it, and Sentry forwards it to Ido
+signed with the real integration secret. So the signature alone does not
+make the content trustworthy. Ido records the origin of every error
+(`evidence.origin`) and auto-merges only when (`trusted_origin` gate):
+
+- the delivery came through this endpoint and its signature checked out
+  with the repository's own key (`authenticated`, set only by the endpoint);
+- the event is from a **server-side SDK**: `platform` in python, node, go,
+  ruby, php, elixir, java, csharp, rust, perl; and the SDK name is not a
+  browser / mobile / desktop one (`sentry.javascript.browser`, `react`,
+  `vue`, `angular`, `nextjs`, `android`, `cocoa`, `react-native`,
+  `flutter`, `electron`, ...). JavaScript-family SDKs count only as
+  `sentry.javascript.node|bun|deno|*serverless|nestjs`. No platform =
+  untrusted.
+
+Everything else still gets a fix **PR**, never an auto-merge. On top of
+that, for every error:
+
+- the **release** must be a commit that exists and is an ancestor of (or
+  equal to) the default branch head (GitHub compare release...head:
+  `ahead`/`identical`, merge base = release). A release Ido cannot find on
+  the default branch is refused outright (no PR, nothing read at that sha);
+  no release at all = the base is used and the fix is a PR only
+  (`release_verified`);
+- every application frame Ido examines must be a **file:line that exists**
+  at that release; one that does not = PR only (`frames_verified`).
 
 ## 2. Diagnose
 
 - The repository must be installed in Ido and active. The fix base is the
-  head of its default branch; the deployed commit is the error's release sha
-  (or the base when unknown).
+  head of its default branch; the deployed commit is the error's release sha,
+  verified to be on the default branch (see "Origin"; the base when the
+  error names no release).
 - **Frames → files**: each app frame's path is tried as repo-relative
   suffixes, longest first (`srv/app/shop/pricing.py`, `app/shop/...`,
   `shop/pricing.py`), at most 6 reads per frame and 6 frames. Library frames
@@ -132,7 +171,20 @@ Accepted bodies:
   real `git apply`, syntax check) against the fix base, and is applied with
   `ido.fixes.service.apply_preview`, so the pushed bytes are the validated
   bytes. The test path must be a new, plain relative test file (never an
-  existing file, never `conftest.py` or another risky path, at most 300 lines).
+  existing file, never a risky path, at most 300 lines), named
+  `test_*.py` / `*_test.py` or `*.test.js|mjs|cjs|ts`, under a `tests/`,
+  `test/` or `__tests__/` directory.
+- **No shadowing names** (`ido.prodfix.testpaths`). Python puts the test's
+  directory and the repository root on `sys.path` ahead of site-packages,
+  so `tests/pytest.py` would replace pytest itself: it could fake "fails
+  before, passes after" and, once merged, make every CI `python -m pytest`
+  exit 0. Refused for the test (no PR) and never auto-merged for the fix
+  file: any file whose module name is a standard-library module or a
+  top-level package installed in Ido's environment, plus `pytest`, `test`,
+  `conftest`, `sitecustomize`, `usercustomize`, `setup`, `manage`,
+  `settings`, `__init__`, `__main__` and any `*.pth`. (The fix file
+  already exists at the base, so it cannot introduce a new shadow; a human
+  still decides on it.)
 - **Every model-chosen path** (the fix target and the test file) must be a
   plain relative path (no leading `/`, no `..`, no empty or `.` parts, not
   under `.git`, ordinary characters only) before Ido reads, patches or
@@ -158,6 +210,19 @@ run writes is visible to the next, so a test cannot leave a marker on its
 first run and pass on the second to fake "fails before, passes after".
 
 Runner: `python -m pytest -q <test>` for `.py`, `node --test <test>` for JS.
+
+**Vetting** (`ido.prodfix.testvet`, before the first run). The regression
+test goes through dd-proof's allowlist (`ido.proof.vet.vet_test_code`:
+allowlisted imports, names and attributes only; no `open`, `eval`,
+`getattr`, dunders such as `__file__`, process / file / environment
+access), and it must test **behaviour, not source**: refused are string
+literals naming the fixed file (outside a JS import), `getsource*`,
+`linecache`, `tokenize`, `importlib`, `.read*`, `co_filename`, ... in
+Python, and `toString`, `String(...)`, `.join`, `${...}`, `+` with a
+string and loose `==` in JavaScript (each turns a function into its source
+text). JS `../` imports are allowed when they stay inside the repository.
+A test that fails vetting still runs (the PR shows its output) but the
+`test_vetted` gate blocks the auto-merge.
 
 **The jail.** Every prodfix execution goes through the same locked jail as
 proof-carrying findings (`ido.proof.sandbox.run_jail`, `ido/proof/_jail.py`);
@@ -241,6 +306,10 @@ score can make up for one that fails.
 |---|---|
 | `kill_switch_off` | the live kill switch (database, global or this repository) is off and `IDO_PRODFIX_KILL_SWITCH` is false; see "Kill switch" |
 | `repo_opted_in` | `.ido.yml` on the default branch has `prodfix: {auto_merge: true}` (default false; re-read at merge time, so opting out stops pending merges; a fix branch can not opt itself in) |
+| `trusted_origin` | signed with the repository's key **and** from a server-side SDK / platform (see "Origin"); browser / mobile Sentry DSNs are public, so their fixes are PR only |
+| `release_verified` | the release is a commit on the default branch (ancestor of or equal to its head) |
+| `frames_verified` | every examined application frame is a file:line at that release |
+| `test_vetted` | the regression test passed the allowlist and does not read the fixed file's source |
 | `confidence` | ≥ `IDO_PRODFIX_AUTO_MERGE_THRESHOLD` (default 0.90) |
 | `fix_in_stack_frames` | the fixed file is one of the files the production stack trace mapped to |
 | `source_files_only` | every touched path (fix **and** test) is application source: extension in `.py .js .mjs .cjs .ts .tsx .jsx .go .java .rb .php .rs`, and not a dotfile or under a dot-directory (`.github/`, `.husky/`, `.eslintrc.js`, ...), not under a tooling directory (`scripts/`, `bin/`, `ci/`, `hooks/`, `build/`, `deploy/`, `infra/`, `docker/`, `tools/`, `vendor/`, `node_modules/`, `third_party/`), not a build / packaging / test-runner file (`setup.py`, `conftest.py`, `noxfile.py`, `manage.py`, `sitecustomize.py`, `build.rs`, `gulpfile.js`, `*.config.*`, `*.conf.*`, `*rc.js`, ...). Shell scripts, Makefiles, Dockerfiles, YAML/JSON/TOML, lockfiles and package manifests are never auto-merged (`policy.auto_merge_path_problem`) |
@@ -248,7 +317,7 @@ score can make up for one that fails.
 | `diff_small` | fix changed lines **plus the regression test's lines** ≤ `IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES` (default 60) |
 | `base_matches_deploy` | the fixed file is identical at the deployed commit and at the fix base (otherwise the proof ran on other code) |
 | `required_checks` | the repository names its required CI checks: `.ido.yml` `prodfix.required_checks` and/or branch protection's required checks (both count, all must pass). None named = never auto-merged |
-| `ci_green` | every required check on the PR head concluded `success`. `skipped`, `neutral`, `cancelled` and anything else is **not** a pass; a required check not reported yet is pending |
+| `ci_green` | every required check on the PR head concluded `success`. `skipped`, `neutral`, `cancelled` and anything else is **not** a pass; a required check not reported yet is pending. A check run counts only when it comes from an expected GitHub App (`IDO_PRODFIX_REQUIRED_CHECK_APPS` or `.ido.yml` `prodfix.required_check_apps`: app slugs or numeric app ids, default `github-actions`); a commit status only when its creator login is listed. Same-name checks from any other app are ignored (any app with `checks:write` could post a green "ci") |
 | `pr_untouched` | the PR is still open and its head is still Ido's proven commit |
 
 The merge check runs on the worker's scheduler every
@@ -308,6 +377,8 @@ restart, and the database cannot turn it back on). Every change is audited
 | `IDO_PRODFIX_IP_RATE_LIMIT_PER_MINUTE` | 120 | that pre-auth limit |
 | `IDO_PRODFIX_MAX_FIXES_PER_REPO_DAY` | 5 | new errors per repo per UTC day that start a fix job |
 | `IDO_PRODFIX_CI_WAIT_MINUTES` / `_CI_POLL_SECONDS` | 30 / 60 | merge check |
+| `IDO_PRODFIX_REQUIRED_CHECK_APPS` | `github-actions` | comma list of app slugs / app ids (check runs) and creator logins (statuses) whose results count |
+| `IDO_PRODFIX_REPLAY_TTL_SECONDS` | 600 | replay cache TTL (Redis, `IDO_REDIS_URL`) |
 | `IDO_PRODFIX_SANDBOX_TIMEOUT_SECONDS` | 120 | per test run (wall clock and CPU) |
 | `IDO_PRODFIX_SANDBOX_MEMORY_MB` | 1024 | address-space limit |
 | `IDO_PRODFIX_TARBALL_MAX_BYTES` | 50 MB | repository download cap |
@@ -323,6 +394,7 @@ prodfix:
   auto_merge: true                                     # opt in (default false)
   test_command: "python -m pytest -q -p no:cacheprovider tests"
   required_checks: ["test"]                            # CI checks that must pass
+  required_check_apps: ["github-actions"]              # who may produce them
   risky_paths: ["src/ledger/*"]                        # adds to the built-in list
 ```
 
@@ -341,7 +413,11 @@ Who can attack, and what stops them:
 |---|---|---|
 | anyone on the internet | file fake errors, start fix jobs (model spend), DoS | per-repository HMAC key; the repo comes from the key; body size cap; rate limits after the signature (per key, per installation); per-repo daily cap; dedupe by fingerprint; feature off by default |
 | a sender holding repo A's secret | file errors for repo B | the key decides the repository; a body naming B gets 400; B's key id with A's secret gets 401 |
-| a captured, valid delivery | replay it | signed timestamp, 5-minute window, replay cache (Sentry: unsigned timestamp, window + replay cache) |
+| a captured, valid delivery | replay it | signed timestamp, 5-minute window, Redis replay cache shared by all workers on signature and delivery id (Sentry: unsigned timestamp, so window + replay cache + fingerprint dedupe) |
+| anyone with a public browser / mobile Sentry DSN | point frames at any file to get a "fix" merged | `trusted_origin`: client-side or platform-less errors are PR only; release must be on the default branch; every frame file:line must exist there |
+| a test named like a module (`tests/pytest.py`, `json.py`, `conftest.py`, `*.pth`) | fake the proof, make CI pass without running tests | test naming + no shadowing names (`ido.prodfix.testpaths`) |
+| a test that reads the fixed file's text | "prove" a fix without exercising it | dd-proof allowlist + no source reading (`test_vetted` gate) |
+| another GitHub App posting a green "ci" check | satisfy the required checks | only runs from the expected app ids / slugs count |
 | a database dump | read webhook secrets | secrets Fernet-encrypted under `IDO_PRODFIX_SECRETS_KEY`, which is only in the server environment |
 | unauthenticated flood behind the proxy | lock out real senders via the per-IP limit | no limit on the socket peer; per-IP only from a trusted proxy header |
 | end-user text in the error message | prompt-inject the fix model | message cut to 500 characters, all inputs wrapped as untrusted data; whatever the model writes still has to pass the gates below |
@@ -366,7 +442,11 @@ Residual risks (accepted, documented):
 - The jail shares the host kernel; a kernel exploit escapes it. For hostile
   multi-tenant use, run the worker in a VM or add the Docker backend of
   docs/proof.md around it.
-- The replay cache and rate limits are per API process.
+- The rate limits are per API process (the replay cache is shared in Redis).
+- JavaScript source coercion has more forms than the vetting refuses
+  (e.g. passing a function where a string is expected); the verifier and
+  the human reading the PR are the last line. A repository module that
+  itself hands out its own source is reachable from the test.
 - Ido only ever creates new refs under the fix prefix, and merges only with
   the head sha pinned to the commit it proved.
 
@@ -385,4 +465,5 @@ Residual risks (accepted, documented):
 
 Demo: `docs/PRODFIX_DEMO.md`. Tests: `tests/unit/test_prodfix.py`,
 `tests/integration/test_prodfix_flow.py`, and one regression test per
-security-review finding in `tests/integration/test_prodfix_review_fixes.py`.
+security-review finding in `tests/integration/test_prodfix_review_fixes.py`
+(first review) and `tests/integration/test_prodfix_fix2.py` (second review).
