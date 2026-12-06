@@ -22,14 +22,48 @@ root, then run it in a throwaway container (no network, the repository mounted r
 It passes once the bug is fixed.
 ```
 
+## Proofs never slow the review
+
+The review comment is posted **first**, exactly as without proof (plus one summary line: "Proof
+tests for N serious finding(s) are running in a sandbox; each comment is updated when its proof
+finishes."). The proofs then run as **their own queued job** (`ido.proof.jobs.run_proof_job`,
+RQ, only the review id on the queue, no retry):
+
+- One job per review, within a time budget (`IDO_PROOF_JOB_BUDGET_SECONDS`, default 300 s; the
+  RQ job timeout is the budget + 120 s). A finding is attempted only when the budget still fits
+  two test runs (head + control); otherwise it is `skipped` ("the proof time budget ran out").
+- As each proof finishes, its posted inline comment is **edited** in place (found by the
+  finding key in the comment footer): `PROVEN` adds the `✅ PROVEN` badge and the proof block,
+  `not_proven` adds one line. If the edit fails, a **reply** with the proof is added under the
+  comment instead. Errors, skips, a budget that runs out, a GitHub problem or a job that dies
+  leave the comment **exactly as posted**: a proof never removes or delays a finding.
+- The head tree is indexed **once per review** (`HeadIndex`, cached by head sha): the module
+  table and the whole-tree patch scan, which takes about 7 s at 20k files on the dev server
+  (45 s was measured on the final check when it ran once per finding), are built before the
+  first test is written and reused for every finding.
+- A review that posts nothing (`ido review-local`, `ido bench`) has no comment to wait on: there
+  the proofs still run inline, straight after the findings are stored.
+- State: `reviews.models.proof.state` = `queued` / `running` / `done` / `cancelled` (proof was
+  switched off before the job ran) / `failed` / `enqueue_failed` (the review stands; audited).
+  Audit events: `proof_job_queued`, `proof_comment_updated` / `_replied` / `_missing` /
+  `_failed`, `proof_job_failed`.
+
+Timings (6 Dec 2026, dev server, jail sandbox, fake LLM and GitHub, 3 serious findings;
+`uv run python scripts/proof_timing.py --files N --findings 3`):
+
+| Head tree | Proof OFF: comment posted | Before: proof ON, comment posted | After: proof ON, comment posted | After: all proofs done (background) |
+|---|---|---|---|---|
+| 21 files | 0.17 s | 1.2-1.7 s | 0.13 s | 1.9 s |
+| 19,940 files | 0.14 s | 20.5-27.5 s | 0.13 s | 17.6 s |
+
 ## How it works
 
-For each finding a review is about to post with severity **high or critical** (after the gate,
-the verifier and the judge), up to the per-review caps:
+For each finding a review posted with severity **high or critical** (after the gate, the
+verifier and the judge), up to the per-review caps:
 
 1. Ido downloads the repository at the PR head (GitHub tarball, at most 50 MB) into a temp dir.
    Extraction keeps regular files only (no symlinks, devices, `..` paths or `.git`), then the copy
-   is made read-only.
+   is made read-only and its Python tree is indexed once for the posting rules.
 2. The **ProofAgent** (`src/ido/llm/prompts/proof.md`, model `IDO_LLM_MODEL_PROOF`) gets the
    finding, the file at the head and the repository layout, and returns one small test in the
    project's normal framework: pytest for Python, `node:test` for JavaScript, `node:test` with
@@ -88,11 +122,14 @@ Two switches, both off by default:
 | `IDO_PROOF_NODE` | `node` | Node.js 22+ for JS/TS proofs |
 | `IDO_PROOF_DOCKER_IMAGE_PYTHON` / `_NODE` | empty | docker backend: images to run in (e.g. `node:22-alpine`; the Python image needs pytest) |
 | `IDO_LLM_MODEL_PROOF` | `anthropic/claude-sonnet-5-5` | ProofAgent model |
+| `IDO_PROOF_JOB_BUDGET_SECONDS` | `300` | time budget of the proof job that runs after the review is posted (minimum 30) |
+| `IDO_PROOF_QUEUE` | empty | RQ queue of the proof job; empty = the first `IDO_WORKER_QUEUES` entry |
 
 The proof calls go through the review's budget guard like every other agent (role `proof` in
 `/api/v1/stats/spend`), so the review, day and month caps still apply on top of the proof cap.
-The proof stage also skips a finding when the review's own deadline (both pipelines) is closer
-than two test runs (head + control).
+The proof job continues the review job's budget (a retried job keeps what it spent). It skips a
+finding when its own time budget is closer than two test runs (head + control); in
+review-local / bench mode the review's deadline plays that role.
 
 ## The sandbox
 
@@ -189,6 +226,11 @@ the default Compose deployment, which has no docker socket and should not get on
 uv sync
 # the planted-bug fixtures: FAIL on the PR head (PROVEN), PASS after the fix, Python and JS
 uv run pytest -q tests/integration/test_proof_stage.py tests/integration/test_proof_pipeline.py
+# proofs never slow the review: posted first with the proof job held, index built once for N
+# findings, a timeout / error / GitHub problem leaves the comment as posted
+uv run pytest -q tests/integration/test_proof_deferred.py
+# timings: proof OFF vs ON, small repo and a ~20k-file repo (fake LLM, real sandbox)
+timeout 600 uv run python scripts/proof_timing.py --files 19900 --findings 3
 # the sandbox: no network, no secrets from env or /proc, read-only repo, limits
 uv run pytest -q tests/unit/test_proof_sandbox.py
 # the security review's findings: metadata syscalls, ABI 6, signals, vetting, control run,
