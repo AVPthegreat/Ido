@@ -86,13 +86,17 @@ compared in constant time):
   its timestamp, so for Sentry the window is weaker.
 
 For both, an accepted signature **and** the delivery id are remembered in
-Redis (`SET NX`, TTL `IDO_PRODFIX_REPLAY_TTL_SECONDS`, 600), shared by every
-API worker, so one delivery is accepted once whichever replica it hits.
+Redis (`SET NX`, TTL `IDO_PRODFIX_REPLAY_TTL_SECONDS`, 600, but never less
+than twice `IDO_PRODFIX_SIGNATURE_MAX_AGE_SECONDS`: a timestamp is accepted
+while it is within the window on either side of the server clock, so the
+cache entry must outlive that whole span), shared by every API worker, so one delivery is accepted once whichever replica it hits.
 Keys are hashed. Because Sentry's timestamp is not signed, a captured Sentry
 delivery can be re-dated: inside 10 minutes the cache refuses it; after
 that it can at most bump the existing incident's counter (fingerprint
 dedupe), never start a second fix job. A 503 or 429 answer does not consume
-the claims, so the sender's retry goes through.
+the claims, so the sender's retry goes through; when Redis fails part-way
+through one delivery's claims, the claims already made are released before
+the 503.
 
 **Fingerprint** = sha256(repository, error type, top 3 app frames as
 `path:function`). Line numbers and the message are left out: lines move
@@ -116,27 +120,50 @@ Accepted bodies:
   top-level `event`). The repository is the key's (the key id is in the
   webhook URL you give Sentry). The release is read from
   `event.release` (or the `sentry:release` tag); a commit sha inside it
-  (`shop@3f2a1bc`) is the deployed commit. `event.platform` and
-  `event.sdk.name` are recorded for the origin check.
+  (`shop@3f2a1bc`) is the deployed commit. `event.platform`,
+  `event.sdk.name` and `event.project` are recorded with the incident.
+  **A Sentry delivery never auto-merges** (see "Origin").
 
 ### Origin: what Ido trusts in a payload
 
 The frames, release and message come from the payload. A Sentry **browser
 or mobile DSN is public** (it ships in the page or the app): anyone can
-send an event with any frames through it, and Sentry forwards it to Ido
-signed with the real integration secret. So the signature alone does not
-make the content trustworthy. Ido records the origin of every error
-(`evidence.origin`) and auto-merges only when (`trusted_origin` gate):
+send an event with any frames, release, message, **`platform` and
+`sdk.name`** through it, and Sentry forwards it to Ido signed with the real
+integration secret. Nothing in a Sentry event proves it came from a
+server. So the signature alone does not make the content trustworthy.
+
+**Errors that arrive through the Sentry integration never auto-merge**:
+they open a fix PR only (decision, 6 Dec 2026). Auto-merge is possible only
+for the **generic webhook signed with the per-repository key** in the Ido
+scheme (`X-Ido-Signature`), i.e. the customer's own server. Ido records the
+origin of every error (`evidence.origin`: `source`, `scheme`, `key_id`,
+`platform`, `sdk`, `server_side`, `sentry_project`) and auto-merges only
+when (`trusted_origin` gate):
 
 - the delivery came through this endpoint and its signature checked out
   with the repository's own key (`authenticated`, set only by the endpoint);
-- the event is from a **server-side SDK**: `platform` in python, node, go,
+- the body is the generic shape **and** it was signed in the Ido scheme (a
+  Sentry-shaped body, or any body signed with `Sentry-Hook-Signature`, is
+  PR only);
+- the event names a **server-side platform**: `platform` in python, node, go,
   ruby, php, elixir, java, csharp, rust, perl; and the SDK name is not a
   browser / mobile / desktop one (`sentry.javascript.browser`, `react`,
   `vue`, `angular`, `nextjs`, `android`, `cocoa`, `react-native`,
   `flutter`, `electron`, ...). JavaScript-family SDKs count only as
   `sentry.javascript.node|bun|deno|*serverless|nestjs`. No platform =
   untrusted.
+
+**Optional, off by default: server-only Sentry projects.**
+`IDO_PRODFIX_SENTRY_SERVER_PROJECTS` lists `<key id>:<sentry project id>`
+pairs (comma-separated, e.g. `pfk_abc123def456:4501234`). Add a pair only
+after checking that the Sentry project has no browser / mobile DSN (no
+client SDK sends to it), because the project id is the one thing in the
+event that Sentry, not the sender, sets (from the DSN used). A Sentry event
+from a listed project, through that key, whose platform / SDK also classify
+as server-side passes `trusted_origin`. The list is re-read at merge time:
+removing a pair stops merges already waiting for CI. Empty = no Sentry
+error ever auto-merges.
 
 Everything else still gets a fix **PR**, never an auto-merge. On top of
 that, for every error:
@@ -148,7 +175,12 @@ that, for every error:
   no release at all = the base is used and the fix is a PR only
   (`release_verified`);
 - every application frame Ido examines must be a **file:line that exists**
-  at that release; one that does not = PR only (`frames_verified`).
+  at that release; one that does not = PR only (`frames_verified`);
+- the release must be **recent**: at most `IDO_PRODFIX_RELEASE_MAX_BEHIND`
+  (50) commits behind the default branch head (GitHub compare `ahead_by`;
+  unknown = not recent), and **every mapped frame file must be identical at
+  the release and at the head**. An old ancestor release can describe code
+  that has since changed; such fixes are PR only (`release_fresh`).
 
 ## 2. Diagnose
 
@@ -306,14 +338,17 @@ score can make up for one that fails.
 |---|---|
 | `kill_switch_off` | the live kill switch (database, global or this repository) is off and `IDO_PRODFIX_KILL_SWITCH` is false; see "Kill switch" |
 | `repo_opted_in` | `.ido.yml` on the default branch has `prodfix: {auto_merge: true}` (default false; re-read at merge time, so opting out stops pending merges; a fix branch can not opt itself in) |
-| `trusted_origin` | signed with the repository's key **and** from a server-side SDK / platform (see "Origin"); browser / mobile Sentry DSNs are public, so their fixes are PR only |
+| `trusted_origin` | the **generic** webhook, signed in the Ido scheme with the repository's key, naming a server-side platform (see "Origin"). Sentry deliveries are PR only (their platform / SDK are written by the sender), unless the Sentry project is on the off-by-default `IDO_PRODFIX_SENTRY_SERVER_PROJECTS` list |
 | `release_verified` | the release is a commit on the default branch (ancestor of or equal to its head) |
 | `frames_verified` | every examined application frame is a file:line at that release |
+| `release_fresh` | the release is at most `IDO_PRODFIX_RELEASE_MAX_BEHIND` (50) commits behind the head, and every mapped frame file is identical at the release and at the head |
 | `test_vetted` | the regression test passed the allowlist and does not read the fixed file's source |
 | `confidence` | ≥ `IDO_PRODFIX_AUTO_MERGE_THRESHOLD` (default 0.90) |
 | `fix_in_stack_frames` | the fixed file is one of the files the production stack trace mapped to |
 | `source_files_only` | every touched path (fix **and** test) is application source: extension in `.py .js .mjs .cjs .ts .tsx .jsx .go .java .rb .php .rs`, and not a dotfile or under a dot-directory (`.github/`, `.husky/`, `.eslintrc.js`, ...), not under a tooling directory (`scripts/`, `bin/`, `ci/`, `hooks/`, `build/`, `deploy/`, `infra/`, `docker/`, `tools/`, `vendor/`, `node_modules/`, `third_party/`), not a build / packaging / test-runner file (`setup.py`, `conftest.py`, `noxfile.py`, `manage.py`, `sitecustomize.py`, `build.rs`, `gulpfile.js`, `*.config.*`, `*.conf.*`, `*rc.js`, ...). Shell scripts, Makefiles, Dockerfiles, YAML/JSON/TOML, lockfiles and package manifests are never auto-merged (`policy.auto_merge_path_problem`) |
-| `no_risky_paths` | no touched path matches the risky globs: migrations (`*migrations/*`, `alembic/*`, `*.sql`), auth (`*auth*`, `*login*`, `*session*`, `*permission*`, `*password*`, `*token*`, ...), payments (`*payment*`, `*billing*`, `*checkout*`, `*invoice*`, `*stripe*`, `*razorpay*`, ...), config/deploy (`*.yml`, `*.toml`, `*.json`, `*.env*`, `*config*`, `*settings*.py`, `.github/*`, `Dockerfile`, requirements, lockfiles, `conftest.py`), plus the repo's `prodfix.risky_paths`. Deliberately broad: a false block costs one human click |
+| `fix_not_in_tests` | the **fixed** file is not under `tests/`, `test/`, `spec/`, `specs/`, `__tests__/`, `__mocks__/`, `fixtures/`, `testdata/`, `e2e/` (and similar) and is not named like a test (`test_*.py`, `*_test.py`, `*.test.js`, `*.spec.ts`, ...): a "fix" there changes what CI checks, not the code that crashed |
+| `no_sensitive_constructs` | the fix patch changes **no import line, no decorator and no module-level `UPPER_CASE` assignment**. Checked on the patch's changed lines (any language: `import`, `from x import`, `require(`, `export ... from`, `use`, lines starting with `@`, unindented `NAME = ...` / `const NAME =`), and for Python also by comparing the syntax trees before and after (catches a changed line inside a multi-line import, constant or decorator). Each can change behaviour far from the crash site |
+| `no_risky_paths` | no touched path matches the risky globs: migrations (`*migrations/*`, `alembic/*`, `*.sql`), auth (`*auth*`, `*login*`, `*session*`, `*permission*`, `*password*`, `*token*`, ...), payments (`*payment*`, `*billing*`, `*checkout*`, `*invoice*`, `*stripe*`, `*razorpay*`, ...), config/deploy (`*.yml`, `*.toml`, `*.json`, `*.env*`, `*config*`, `*settings*.py`, `settings/*`, `.github/*`, `Dockerfile`, requirements, lockfiles, `conftest.py`), configuration modules in any directory and with any extension (`conf.*`, `urls.*`, `routes.*`, `constants.*`, `const.*`, `wsgi.*`, `asgi.*`, `middleware.*`, `*middleware*`, `*cors*`, `env.*`, `environment.*`, `flags.*`, `*feature_flag*`, `features.*`), plus the repo's `prodfix.risky_paths`. Deliberately broad: a false block costs one human click |
 | `diff_small` | fix changed lines **plus the regression test's lines** ≤ `IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES` (default 60) |
 | `base_matches_deploy` | the fixed file is identical at the deployed commit and at the fix base (otherwise the proof ran on other code) |
 | `required_checks` | the repository names its required CI checks: `.ido.yml` `prodfix.required_checks` and/or branch protection's required checks (both count, all must pass). None named = never auto-merged |
@@ -378,7 +413,9 @@ restart, and the database cannot turn it back on). Every change is audited
 | `IDO_PRODFIX_MAX_FIXES_PER_REPO_DAY` | 5 | new errors per repo per UTC day that start a fix job |
 | `IDO_PRODFIX_CI_WAIT_MINUTES` / `_CI_POLL_SECONDS` | 30 / 60 | merge check |
 | `IDO_PRODFIX_REQUIRED_CHECK_APPS` | `github-actions` | comma list of app slugs / app ids (check runs) and creator logins (statuses) whose results count |
-| `IDO_PRODFIX_REPLAY_TTL_SECONDS` | 600 | replay cache TTL (Redis, `IDO_REDIS_URL`) |
+| `IDO_PRODFIX_REPLAY_TTL_SECONDS` | 600 | replay cache TTL (Redis, `IDO_REDIS_URL`); the TTL used is never less than 2 × `IDO_PRODFIX_SIGNATURE_MAX_AGE_SECONDS` |
+| `IDO_PRODFIX_SENTRY_SERVER_PROJECTS` | "" | `<key id>:<sentry project id>` pairs whose Sentry errors may auto-merge (see "Origin"); empty = Sentry errors are always PR only |
+| `IDO_PRODFIX_RELEASE_MAX_BEHIND` | 50 | max commits the error's release may be behind the default branch head for auto-merge |
 | `IDO_PRODFIX_SANDBOX_TIMEOUT_SECONDS` | 120 | per test run (wall clock and CPU) |
 | `IDO_PRODFIX_SANDBOX_MEMORY_MB` | 1024 | address-space limit |
 | `IDO_PRODFIX_TARBALL_MAX_BYTES` | 50 MB | repository download cap |
@@ -414,7 +451,9 @@ Who can attack, and what stops them:
 | anyone on the internet | file fake errors, start fix jobs (model spend), DoS | per-repository HMAC key; the repo comes from the key; body size cap; rate limits after the signature (per key, per installation); per-repo daily cap; dedupe by fingerprint; feature off by default |
 | a sender holding repo A's secret | file errors for repo B | the key decides the repository; a body naming B gets 400; B's key id with A's secret gets 401 |
 | a captured, valid delivery | replay it | signed timestamp, 5-minute window, Redis replay cache shared by all workers on signature and delivery id (Sentry: unsigned timestamp, so window + replay cache + fingerprint dedupe) |
-| anyone with a public browser / mobile Sentry DSN | point frames at any file to get a "fix" merged | `trusted_origin`: client-side or platform-less errors are PR only; release must be on the default branch; every frame file:line must exist there |
+| anyone with a public browser / mobile Sentry DSN | point frames at any file (and claim `platform: "python"`) to get a "fix" merged | `trusted_origin`: every Sentry delivery is PR only (opt-in per-project exception, off by default); release must be on the default branch, recent, with unchanged frame files; every frame file:line must exist there |
+| a fix that edits tests, fixtures, config modules, imports, decorators or constants | weaken what CI checks, or change behaviour app-wide with a one-line diff | `fix_not_in_tests`, `no_risky_paths` (config modules), `no_sensitive_constructs` |
+| an error naming an old ancestor release | have Ido "fix" code that has since changed | `release_fresh`: at most 50 commits behind, frame files unchanged since |
 | a test named like a module (`tests/pytest.py`, `json.py`, `conftest.py`, `*.pth`) | fake the proof, make CI pass without running tests | test naming + no shadowing names (`ido.prodfix.testpaths`) |
 | a test that reads the fixed file's text | "prove" a fix without exercising it | dd-proof allowlist + no source reading (`test_vetted` gate) |
 | another GitHub App posting a green "ci" check | satisfy the required checks | only runs from the expected app ids / slugs count |
