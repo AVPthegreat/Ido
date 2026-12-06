@@ -111,7 +111,7 @@ def check_draft(draft: ProofDraft, language: str) -> str:
     return ""
 
 
-# Which tests may be POSTED is decided by ido.proof.vet (an allowlist over
+# Which tests may be POSTED is decided by ido.proof.vet (a small grammar over
 # the parsed test); a refused test still runs, its code is just never posted.
 __all__ = [
     "FindingBrief",

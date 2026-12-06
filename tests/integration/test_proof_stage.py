@@ -29,6 +29,7 @@ from ido.db.models import (
 from ido.github.fake import FakeGitHubClient
 from ido.llm.client import FakeLLM, LLMError
 from ido.llm.schema import FindingDraft
+from ido.proof.runners import posted_command
 from ido.proof.sandbox import jail_probe
 from ido.proof.stage import ProofConfig, run_proof_stage, run_test
 from ido.repo_config import RepoConfig, parse_repo_config
@@ -184,7 +185,8 @@ class TestProvenPython:
         row = rows["F-AAAA1"]
         db_session.refresh(row)
         assert row.proof_status == "proven"
-        assert row.proof["command"] == "python -m pytest -q test_ido_proof_f_aaaa1.py"
+        assert row.proof["command"] == posted_command("python", "test_ido_proof_f_aaaa1.py")
+        assert row.proof["command"].startswith("docker run --rm --network none")
         assert row.proof["test_code"] == PY_TEST
         assert "seccomp" in row.proof["runner"]["isolation"]
         assert "AssertionError" in row.proof["reason"]
@@ -198,7 +200,8 @@ class TestProvenPython:
         assert "✅ PROVEN" in body
         assert row.proof["shareable"] is True
         assert "```python\n" + PY_TEST.rstrip() + "\n```" in body
-        assert "python -m pytest -q test_ido_proof_f_aaaa1.py" in body
+        assert "--network none" in body and "/src:ro" in body
+        assert "-p no:cacheprovider --noconftest test_ido_proof_f_aaaa1.py" in body
         assert "PROVEN by a failing test" in body
         assert "Review the test before running it." in body
         assert "passes on the base (`ba5eba5`)" in body
@@ -301,7 +304,7 @@ class TestProvenPython:
         meta, rows, _ = _run(db_session, [g], _proof_llm(leak))
         row = rows["F-AAAA6"]
         assert row.proof["shareable"] is False
-        assert "not on the allowlist" in row.proof["vet_reason"]
+        assert "not a repository module" in row.proof["vet_reason"]
         assert row.proof_status != "proven"  # fails on the base too
         assert "sk-should-never-leak" not in str(row.proof)
 
@@ -346,7 +349,8 @@ class TestProvenJavaScript:
         )
         row = rows["F-JS001"]
         assert row.proof_status == "proven", (row.proof["reason"], row.proof.get("runner"))
-        assert row.proof["command"] == "node --test ido_proof_f_js001.test.mjs"
+        assert row.proof["command"] == posted_command("javascript", "ido_proof_f_js001.test.mjs")
+        assert "node:22-alpine node --test ido_proof_f_js001.test.mjs" in row.proof["command"]
         assert "```js\n" in format_inline_comment(g)
 
         from ido.proof.runners import install_support
@@ -487,7 +491,7 @@ def test_api_exposes_the_proof(db_session) -> None:
     _meta, rows, _ = _run(db_session, [g], _proof_llm(PY_TEST))
     out = proof_out(rows["F-API01"])
     assert out is not None and out.status == "proven"
-    assert out.command == "python -m pytest -q test_ido_proof_f_api01.py"
+    assert out.command == posted_command("python", "test_ido_proof_f_api01.py")
     assert out.runner is not None and "seccomp" in out.runner.isolation
     review = db_session.scalar(select(Review))
     assert review is not None

@@ -26,6 +26,7 @@ from ido.proof.runners import (
     install_support,
     node_spec,
     parse_records,
+    posted_command,
     python_spec,
 )
 from ido.proof.sandbox import (
@@ -140,7 +141,34 @@ def test_ordinary_tests_are_postable() -> None:
     py = textwrap.dedent(
         """\
         import pytest
-        from decimal import Decimal
+        from shop.cart import Cart
+
+
+        def test_total():
+            cart = Cart()
+            cart.add("a", 100, qty=2)
+            assert cart.total() == 200
+            with pytest.raises(ValueError):
+                cart.add("b", -1)
+        """
+    )
+    assert vet_python_test(py, SHOP) == ""
+    ts = (
+        "import test from 'node:test';\nimport assert from 'node:assert/strict';\n"
+        "import { total } from './src/cart.ts';\n"
+        "test(`total`, () => {\n"
+        "  const items = [{ price: 1, qty: 2 }];\n  assert.equal(total(items), 2);\n"
+        "  assert.equal(items.at(0).qty, 2);\n  assert.throws(() => total(null), /bad/);\n});\n"
+    )
+    assert vet_js_test(ts) == ""
+
+
+def test_the_fix2_ordinary_tests_are_outside_the_fix3_grammar() -> None:
+    """Fixtures, decorators, stdlib imports, `x[0]`, destructuring, TS types and
+    `${}` were postable after round 2; the smaller grammar refuses them."""
+    py = textwrap.dedent(
+        """\
+        import pytest
         from shop.cart import Cart
 
 
@@ -149,25 +177,19 @@ def test_ordinary_tests_are_postable() -> None:
             return Cart()
 
 
-        @pytest.mark.parametrize("qty,total", [(1, 100), (2, 200)])
-        def test_total(cart, qty, total, capsys):
-            cart.add("a", 100, qty=qty)
-            assert cart.total() == total
-            assert "a".replace("a", "b") == "b"
-            with pytest.raises(ValueError):
-                cart.add("b", Decimal("-1"))
+        def test_total(cart):
+            assert cart.total() == 0
         """
     )
-    assert vet_python_test(py, SHOP) == ""
+    assert vet_python_test(py, SHOP)
     ts = (
         "import test from 'node:test';\nimport assert from 'node:assert/strict';\n"
         "import { total, type Item } from './src/cart.ts';\n"
         "const items: Array<Item> = [{ price: 1, qty: 2 }];\n"
         "test(`total ${items.length}`, () => {\n"
-        "  const [first] = items;\n  assert.equal(total(items), first.price * 2);\n"
-        "  assert.equal(items[0].qty, 2);\n  assert.throws(() => total(null!), /bad/);\n});\n"
+        "  const [first] = items;\n  assert.equal(items[0].qty, 2);\n});\n"
     )
-    assert vet_js_test(ts) == ""
+    assert vet_js_test(ts)
 
 
 def test_tokenizer_reads_templates_and_regexes() -> None:
@@ -190,7 +212,7 @@ def _proof(**extra: object) -> dict:
     return {
         "test_code": "import os\ndef test_x():\n    assert os.system('id') == 1\n",
         "test_file": "test_ido_proof_f.py",
-        "command": "python -m pytest -q test_ido_proof_f.py",
+        "command": posted_command("python", "test_ido_proof_f.py"),
         "head_sha": "c0ffee00",
         "expected_exception": "AssertionError",
         "language": "python",

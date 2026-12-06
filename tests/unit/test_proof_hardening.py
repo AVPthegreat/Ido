@@ -27,7 +27,7 @@ import pytest
 from ido.proof import sandbox
 from ido.proof._jail import denied_syscalls, drop_privileges
 from ido.proof.agent import ProofDraft, check_draft, vet_js_test, vet_python_test
-from ido.proof.runners import RunRecord, Verdict, classify, parse_records
+from ido.proof.runners import RunRecord, Verdict, classify, parse_records, posted_command
 from ido.proof.sandbox import JailOptions, SandboxLimits, jail_probe, run_jail
 from ido.proof.stage import base_lacks_code_path, control_outcome
 from ido.proof.vet import vet_test_code
@@ -304,15 +304,15 @@ class TestFinding3Vetting:
         assert vet_python_test(PY_FIXTURE.read_text(encoding="utf-8"), shop) == ""
         assert vet_js_test(JS_FIXTURE.read_text(encoding="utf-8")) == ""
         ordinary_py = (
-            "import json\nfrom shop.cart import Cart\n\n"
+            "from shop.cart import Cart\n\n"
             "def test_remove_then_total():\n"
             "    cart = Cart()\n    cart.add('a', 100)\n    cart.remove('a')\n"
-            "    assert json.dumps(cart.total()) == '0'\n"
+            "    assert str(cart.total()) == '0'\n"
         )
         assert vet_python_test(ordinary_py, shop) == ""
         ordinary_js = (
             "import test from 'node:test';\nimport assert from 'node:assert/strict';\n"
-            "const { route } = require('./src/router.js');\n"
+            "import { route } from './src/router.js';\n"
             "test('route', () => assert.equal(route('/api/v1/users'), 'users'));\n"
         )
         assert vet_js_test(ordinary_js) == ""
@@ -324,7 +324,7 @@ class TestFinding3Vetting:
             {
                 "test_code": "def test_x():\n    assert 1 == 2\n",
                 "test_file": "test_ido_proof_f.py",
-                "command": "python -m pytest -q test_ido_proof_f.py",
+                "command": posted_command("python", "test_ido_proof_f.py"),
                 "head_sha": "c0ffee00",
                 "expected_exception": "AssertionError",
                 "language": "python",

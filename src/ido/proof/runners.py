@@ -1,15 +1,18 @@
 """Per-language test runners: where the test goes, how it runs, what it means.
 
-A proof test always sits at the repository root of the head copy, so the
-command Ido runs and the one-line command it posts are the same:
+A proof test always sits at the repository root of the head copy. The test
+command is the same everywhere:
 
     python:      python -m pytest -q test_ido_proof_f_3k7qd.py
     javascript:  node --test ido_proof_f_3k7qd.test.mjs
     typescript:  node --experimental-strip-types --test ido_proof_f_3k7qd.test.mts
 
-(that is the command a developer runs; inside the sandbox Python goes
-through Ido's own wrapper, support/ido_proof_pytest_run.py, in isolated
-mode with the PR's conftest.py and pytest config switched off).
+Inside Ido's sandbox Python goes through Ido's own wrapper,
+support/ido_proof_pytest_run.py, in isolated mode with the PR's conftest.py
+and pytest config switched off. The command POSTED for maintainers
+(posted_command) never runs the test bare on their machine: it wraps the
+same test command in a throwaway container with no network, no capabilities
+and the repository mounted read-only.
 
 A run is classified from the machine-readable records our pytest wrapper /
 node reporter write to an Ido-owned result channel (support/), never from
@@ -111,6 +114,74 @@ def repro_command(language: str, filename: str) -> str:
     if language == "typescript":
         return f"node --experimental-strip-types --test {filename}"
     return f"node --test {filename}"
+
+
+# images for the posted command (config: IDO_PROOF_POSTED_IMAGE_PYTHON / _NODE).
+# No public image ships pytest, so the Python default is a local tag the
+# maintainer builds once with PYTHON_IMAGE_BUILD (shown in the comment).
+DEFAULT_POSTED_IMAGE_PYTHON = "ido-proof-python:3.12"
+DEFAULT_POSTED_IMAGE_NODE = "node:22-alpine"
+PYTHON_IMAGE_BUILD = (
+    "printf 'FROM python:3.12-slim\\nRUN pip install --no-cache-dir pytest\\n' "
+    f"| docker build -t {DEFAULT_POSTED_IMAGE_PYTHON} -"
+)
+POSTED_COMMAND_PREFIX = (
+    "docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges "
+    '-v "$PWD":/src:ro -w /src '
+)
+_IMAGE_RE = re.compile(r"[a-z0-9][a-z0-9._/:@-]{0,199}")
+_FILENAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,120}")
+
+
+def _image_or(image: str, default: str) -> str:
+    image = image.strip()
+    return image if _IMAGE_RE.fullmatch(image) and ".." not in image else default
+
+
+def posted_command(
+    language: str,
+    filename: str,
+    *,
+    image_python: str = DEFAULT_POSTED_IMAGE_PYTHON,
+    image_node: str = DEFAULT_POSTED_IMAGE_NODE,
+) -> str:
+    """The one line posted for maintainers: the test in a throwaway container
+    (--rm, --network none, all capabilities dropped, no-new-privileges, the
+    repository mounted read-only, no .pyc / pytest cache written), never the
+    bare test command. An image name that is not a plain reference falls back
+    to the default; a file name that is not plain is refused."""
+    if not _FILENAME_RE.fullmatch(filename) or filename.startswith("-"):
+        raise ValueError(f"not a plain proof file name: {filename!r}")
+    if language == "python":
+        image = _image_or(image_python, DEFAULT_POSTED_IMAGE_PYTHON)
+        # `python -m` puts /src (the repository root) on sys.path; src/ is added
+        # too, as Ido's own runner does (support/ido_proof_pytest_run.py)
+        return (
+            f"{POSTED_COMMAND_PREFIX}-e PYTHONPATH=/src/src {image} "
+            f"python -B -m pytest -q -p no:cacheprovider --noconftest {filename}"
+        )
+    image = _image_or(image_node, DEFAULT_POSTED_IMAGE_NODE)
+    return f"{POSTED_COMMAND_PREFIX}{image} {repro_command(language, filename)}"
+
+
+def is_contained_command(command: str) -> bool:
+    """True for a command posted_command could have made (the poster shows
+    nothing else, so a stale or edited bare command is never posted)."""
+    if not command.startswith(POSTED_COMMAND_PREFIX):
+        return False
+    rest = command[len(POSTED_COMMAND_PREFIX) :].split(" ")
+    python = rest[:2] == ["-e", "PYTHONPATH=/src/src"]
+    if python:
+        rest = rest[2:]
+    if not rest or not _IMAGE_RE.fullmatch(rest[0]):
+        return False
+    tail = " ".join(rest[1:])
+    runner = (
+        r"python -B -m pytest -q -p no:cacheprovider --noconftest"
+        if python
+        else r"node --test|node --experimental-strip-types --test"
+    )
+    return bool(re.fullmatch(rf"(?:{runner}) [A-Za-z0-9_.-]{{1,120}}", tail))
 
 
 @dataclass
