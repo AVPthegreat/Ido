@@ -90,6 +90,26 @@ would still open a fence is escaped; a length cut through a kept fence closes
 it. So the sanitizer's idea of "code" matches GitHub's, and model text can
 never be kept verbatim yet rendered live.
 
+*References and links:* `#12`, `owner/repo#12` and `GH-12` get a zero-width
+joiner after the `#` (or `GH`), so GitHub links nothing and leaves no backlink
+on another repository's issue; bare `www.` links and `<https://…>` autolinks
+are stripped; `&#64;` / `&#35;`-style entities are decoded or rendered
+literally, so none can spell out a mention or a reference; a mention after a
+backtick is stripped too (an unpaired backtick is plain text). Same rules as
+#40's sanitizer.
+
+*Layout:* the inline comment title passes `one_line()` (newlines collapse
+before sanitizing, so no fence can form on the heading line). A multi-line
+suggested fix or verifier note goes on its own paragraph after its label
+(`labelled()`): a fence that starts mid-line opens nothing. Evidence quotes
+prefix every line with `> ` (`blockquote()`), not only the first. Teaching
+mode's `withhold_code` finds fences with the same CommonMark rules, so it
+never removes a different block from the one the sanitizer kept.
+`tests/unit/test_sanitize_fence_hotfix.py` fuzzes every posted field
+(title, description, suggested fix / hint, evidence, verifier note, model
+summary, still-open title, file paths) in both modes and renders the result
+with markdown-it; `IDO_FUZZ_SEEDS=3000` runs more seeds.
+
 ### T4 — Stale anchors / comment mispositioning
 
 *Attack is the race, not malice:* a push between fetch and post makes
