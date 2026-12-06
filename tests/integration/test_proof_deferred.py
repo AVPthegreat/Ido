@@ -41,6 +41,7 @@ from ido.review.poster import (
     PROOF_MARKER,
     format_inline_comment,
     proof_result_section,
+    proofs_pending_line,
     with_proof_result,
 )
 from ido.verify.gate import GatedFinding
@@ -82,7 +83,7 @@ def _github(extra_files: int = 0) -> FakeGitHubClient:
         contents[f"src/pkg/mod{k}.py@{HEAD}"] = f"def f{k}(a):\n    return a * {k}\n"
     if extra_files:
         contents[f"src/pkg/__init__.py@{HEAD}"] = ""
-    return FakeGitHubClient(file_contents=contents)
+    return FakeGitHubClient(file_contents=contents, pull={"number": 3, "head": {"sha": HEAD}})
 
 
 def _proof_llm() -> FakeLLM:
@@ -158,10 +159,11 @@ def _posted_review(session, gh: FakeGitHubClient, gated: list[GatedFinding]) -> 
                 gate_status="passed",
             )
         )
+    summary = "## Ido review\n\n" + proofs_pending_line(len(gated))
     resp = gh.post_review(
         "org/calc",
         3,
-        body="## Ido review",
+        body=summary,
         comments=[
             {
                 "path": g.draft.file_path,
@@ -172,6 +174,7 @@ def _posted_review(session, gh: FakeGitHubClient, gated: list[GatedFinding]) -> 
         ],
     )
     review.comment_id = resp["id"]
+    review.summary = summary
     review.status = "posted"
     session.commit()
     jobs.schedule_proofs(
@@ -299,14 +302,17 @@ class TestDeferredJob:
             settings=_settings(),
             clock=lambda: next(ticks),
         )
-        assert meta["state"] == "done" and meta["skipped"] == 2 and meta["proven"] == 0
+        assert meta["state"] == "done" and meta["skipped"] == 0 and meta["proven"] == 0
+        assert meta["budget_stopped"] == 2
+        assert meta["budget_stopped_keys"] == ["F-TEST0", "F-TEST1"]
         assert _bodies(gh) == before
         assert not [c for c in gh.calls if c["op"] in ("update_review_comment", "reply_to_comment")]
         assert runs == [] and llm.calls == []
+        # stopped cleanly: the remaining findings are untouched (no proof record at all)
         rows = list(db_session.scalars(select(Finding)))
-        assert {r.proof_status for r in rows} == {"skipped"}
-        assert all("budget" in r.proof["reason"] for r in rows)
+        assert {r.proof_status for r in rows} == {None}
         assert all(r.gate_status == "passed" for r in rows)
+        assert "0 of 2 proven. 2 not run" in gh.review_bodies[int(review.comment_id)]
 
     def test_sandbox_timeout_finding_untouched(self, db_session, monkeypatch, proof_queue) -> None:
         _scripted_sandbox(monkeypatch, head="timeout")
