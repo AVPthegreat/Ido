@@ -1,9 +1,17 @@
-"""Line-rule engine for the money and data-loss guard (APPROVAL.md P0-3).
+r"""Line-rule engine for the money and data-loss guard (APPROVAL.md P0-3).
 
 Rules are data (`static_analysis/rules/money/moneyguard.yml`); this module
 loads and validates them once and runs them over one file at a time. It is
 pure Python on purpose: no Semgrep binary, no network, deterministic, and fast
 enough to run on every PR (one regex pass per changed line).
+
+Every rule regex is written to run in linear time (bounded gaps, possessive
+or atomic groups: no `[^\n]*\w*(kw)\w*[^\n]*` shapes that backtrack
+quadratically on a long line), and the engine only ever hands a regex short
+text: a changed line over `MAX_LINE_CHARS` is skipped (minified or generated
+code, not a hand-written money change), context lines are cut to that length
+and a statement to `MAX_STATEMENT_CHARS`. A `deadline` stops a scan cleanly
+(`ScanTimeout` carries the hits found so far).
 
 Only lines the PR added or changed are matched (the guard reports what this
 PR introduces), but the window and file-level conditions read the whole head
@@ -13,6 +21,7 @@ file, so a signature check elsewhere in the handler file still counts.
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -33,6 +42,10 @@ RULES_FILE = (
 _SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 # a statement may continue over this many extra lines (open brackets)
 MAX_STATEMENT_LINES = 12
+# a changed line longer than this is not scanned (minified/generated code);
+# longer context lines are cut to it
+MAX_LINE_CHARS = 2048
+MAX_STATEMENT_CHARS = 4 * MAX_LINE_CHARS
 _COMMENT_PREFIXES = ("#", "//", "--", "/*", "* ", "*/")
 _SCOPE_RE = re.compile(
     r"^\s*(?:"
@@ -50,6 +63,14 @@ _JS_KEYWORDS = {"if", "for", "while", "switch", "catch", "return", "with", "func
 
 class RuleError(ValueError):
     """The rule file is malformed (caught by the unit tests, never at runtime)."""
+
+
+class ScanTimeout(Exception):
+    """The scan reached its deadline; `hits` are the ones found before it."""
+
+    def __init__(self, hits: list[Hit]) -> None:
+        super().__init__("money guard scan deadline reached")
+        self.hits = hits
 
 
 @dataclass(frozen=True)
@@ -254,7 +275,7 @@ def statement(lines: list[str], idx: int) -> tuple[str, int]:
     while depth > 0 and end + 1 < len(lines) and end - idx < MAX_STATEMENT_LINES:
         end += 1
         depth += _depth_change(lines[end])
-    return "\n".join(lines[idx : end + 1]), end
+    return "\n".join(lines[idx : end + 1])[:MAX_STATEMENT_CHARS], end
 
 
 def _indent(line: str) -> int:
@@ -266,7 +287,7 @@ def enclosing_scope(lines: list[str], idx: int) -> str:
     cur = _indent(lines[idx])
     for j in range(idx - 1, -1, -1):
         text = lines[j]
-        if not text.strip() or _indent(text) >= cur:
+        if not text.strip() or _indent(text) >= cur or len(text) > MAX_LINE_CHARS:
             continue
         m = _SCOPE_RE.match(text)
         if m:
@@ -289,12 +310,20 @@ def scan_text(
     text: str,
     changed: set[int] | None,
     ruleset: RuleSet,
+    *,
+    deadline: float | None = None,
 ) -> list[Hit]:
-    """All rule hits on the changed lines of one file (`changed=None`: every line)."""
+    """All rule hits on the changed lines of one file (`changed=None`: every line).
+
+    `deadline` (a `time.monotonic()` value): past it, `ScanTimeout` is raised
+    with the hits found so far.
+    """
     rules = [r for r in ruleset.rules if r.applies_to(path)]
     if not rules:
         return []
-    lines = text.splitlines()
+    # long lines are cut for context; a long *changed* line is skipped below
+    raw_lines = text.splitlines()
+    lines = [ln[:MAX_LINE_CHARS] for ln in raw_lines]
     code_only = "\n".join(ln for ln in lines if not is_comment(ln))
     active = [
         r
@@ -308,8 +337,10 @@ def scan_text(
         n = idx + 1
         if changed is not None and n not in changed:
             continue
-        if not line.strip() or is_comment(line):
+        if len(raw_lines[idx]) > MAX_LINE_CHARS or not line.strip() or is_comment(line):
             continue
+        if deadline is not None and time.monotonic() > deadline:
+            raise ScanTimeout(_collapse_families(hits))
         stmt: tuple[str, int] | None = None
         for rule in active:
             if rule.once_per_file and rule.id in reported:

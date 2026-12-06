@@ -25,9 +25,14 @@
 # Only patterns that are reliable live here. Everything that needs judgement
 # (a missing transaction around two writes, a refund amount above the paid
 # amount, ...) is left to the focused model pass (specialist role "money").
-version: rules-v1
+version: rules-v2
 
 defaults:
+  # money words that must appear somewhere in the file (code, not comments)
+  # before a float/rounding rule may fire: a float named total_time or a
+  # rounded mean is not money (review of PR #41)
+  money_context: &money_context
+    - 'price|amount|paise|\bcents?\b|balance|\bcharges?\b|\bcharged\b|refund|invoice|payment|wallet|currency|checkout|billing|payout|subtotal|salary|\b(gst|vat)\b|razorpay|stripe|paypal|\bfees?\b|\btax(es)?\b|\bfares?\b'
   code_paths: '\.(py|js|jsx|ts|tsx|mjs|cjs|rb|php|go)$'
   migration_paths: '(^|/)(alembic/versions|migrations?|migrate|db/migrate|prisma/migrations)/|\.sql$'
   test_paths: '(^|/)(tests?|__tests__|spec|specs|fixtures)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$|(^|/)conftest\.py$'
@@ -42,7 +47,7 @@ rules:
     confidence: MEDIUM
     cwe: ["CWE-345"]
     once_per_file: true
-    match: '(@\w+(\.\w+)*\.(post|route|api_route)\s*\(|\b(app|router|server|api)\.(post|all)\s*\(|\b(async\s+)?def\s+|\bfunction\s+|\bconst\s+|\bexport\s+)[^\n]*webhook'
+    match: '^(?>[^\n]*?(?:@\w+(?:\.\w+)*?\.(?:post|route|api_route)\s*\(|\b(?:app|router|server|api)\.(?:post|all)\s*\(|\b(?:async\s+)?def\s+|\bfunction\s+|\bconst\s+|\bexport\s+))[^\n]*?webhook'
     file_requires:
       - 'razorpay|stripe|paypal'
     file_unless:
@@ -66,7 +71,7 @@ rules:
     confidence: MEDIUM
     cwe: ["CWE-837"]
     once_per_file: true
-    match: '(@\w+(\.\w+)*\.(post|route|api_route)\s*\(|\b(app|router|server|api)\.(post|all)\s*\(|\b(async\s+)?def\s+|\bfunction\s+|\bconst\s+|\bexport\s+)[^\n]*webhook'
+    match: '^(?>[^\n]*?(?:@\w+(?:\.\w+)*?\.(?:post|route|api_route)\s*\(|\b(?:app|router|server|api)\.(?:post|all)\s*\(|\b(?:async\s+)?def\s+|\bfunction\s+|\bconst\s+|\bexport\s+))[^\n]*?webhook'
     file_requires:
       - 'razorpay|stripe|paypal'
       - 'payment[._]captured|payment_intent\.succeeded|checkout\.session\.completed|invoice\.(paid|payment_succeeded)|charge\.succeeded|order\.paid|subscription\.charged|PAYMENT\.CAPTURE\.COMPLETED|PAYMENT\.SALE\.COMPLETED|CHECKOUT\.ORDER\.(APPROVED|COMPLETED)'
@@ -91,7 +96,7 @@ rules:
     category: correctness
     confidence: HIGH
     cwe: ["CWE-837"]
-    match: '(stripe\.(PaymentIntent|Charge|Payout|Transfer|Refund)\.create|\.(paymentIntents|charges|payouts|transfers|refunds)\.create|\.(orders?|payments?|payouts?|transfers?)\.(create|capture)|(requests|httpx|axios|session|client)\.post\s*\([^\n]*(payment|charge|orders|capture|payout))\s*\('
+    match: '(?:stripe\.(?:PaymentIntent|Charge|Payout|Transfer|Refund)\.create|\.(?:paymentIntents|charges|payouts|transfers|refunds)\.create|\.(?:orders?|payments?|payouts?|transfers?)\.(?:create|capture))\s*\(|\b(?:requests|httpx|axios|session|client)\.post\s*\([^\n]{0,200}?(?:payment|charge|orders|capture|payout)'
     file_requires:
       - 'stripe|razorpay|paypal|payment|charge|payout'
     near_requires:
@@ -119,9 +124,9 @@ rules:
     category: concurrency
     confidence: MEDIUM
     cwe: ["CWE-362"]
-    match: '\b(\w+)\.(balance|\w+_balance|credits?|points|stock|inventory|quantity_available|seats(_\w+)?|capacity|remaining\w*|slots(_\w+)?|booked\w*|available\w*)\s*(-=|\+=|=\s*\1\.\2\s*[-+])'
+    match: '\b(\w+)\.(balance|\w+_balance|credits?|stock|inventory|quantity_available|seats(?:_\w+)?|capacity|remaining\w*|slots(?:_\w+)?|booked\w*|available\w*)\s*(?:-=|\+=|=\s*\1\.\2\s*[-+])'
     file_requires:
-      - '\.save\(|session\.|commit\(|objects\.|prisma\.|\.update\(|\bdb\.|repository|sqlalchemy|knex|sequelize|mongoose|ActiveRecord|cursor\.'
+      - '\.save\(|session\.|commit\(|objects\.|prisma\.|\bdb\.|repository|sqlalchemy|knex|sequelize|mongoose|ActiveRecord|cursor\.'
     near_unless:
       pattern: 'select_for_update|with_for_update|FOR\s+UPDATE|\bF\(|\$inc\b|\.increment\(|\.decrement\(|forUpdate|lockForUpdate|\.lock\(|LOCK\s+TABLE|with_lockmode|isolation_level\s*=\s*["'']SERIALIZABLE'
       before: 25
@@ -138,15 +143,42 @@ rules:
       (F("balance") - amount, UPDATE ... SET balance = balance - %s WHERE
       balance >= %s, $inc) and check the affected row count.
 
+  - id: ido.money.non-atomic-points-update
+    family: double-charge
+    title: Loyalty points updated with read-modify-write, no row lock
+    severity: high
+    category: concurrency
+    confidence: MEDIUM
+    cwe: ["CWE-362"]
+    # points are only money when they can be redeemed: a game score is not
+    # (review of PR #41), so the file must talk about redemption or rewards
+    match: '\b(\w+)\.(\w*points)\s*(?:-=|\+=|=\s*\1\.\2\s*[-+])'
+    file_requires:
+      - '\.save\(|session\.|commit\(|objects\.|prisma\.|\bdb\.|repository|sqlalchemy|knex|sequelize|mongoose|ActiveRecord|cursor\.'
+      - 'redeem|redemption|loyalty|reward|voucher|cashback|wallet'
+    near_unless:
+      pattern: 'select_for_update|with_for_update|FOR\s+UPDATE|\bF\(|\$inc\b|\.increment\(|\.decrement\(|forUpdate|lockForUpdate|\.lock\(|LOCK\s+TABLE|with_lockmode|isolation_level\s*=\s*["'']SERIALIZABLE'
+      before: 25
+      after: 5
+    message: >-
+      Redeemable points are read, changed in application code and written
+      back. Two redemptions at the same time both read the old value: the
+      member spends the same points twice.
+    fix: >-
+      Lock the member row first (select_for_update() / with_for_update())
+      inside a transaction, or update in one statement (UPDATE ... SET points
+      = points - %s WHERE points >= %s) and check the affected row count.
+
   # ----------------------------------------------------------- float money
   - id: ido.money.float-for-money
     family: float-money
     title: Money stored or parsed as a binary float
     severity: medium
     category: correctness
-    confidence: HIGH
+    confidence: MEDIUM
     cwe: ["CWE-681"]
-    match: '\bfloat\s*\(\s*[^()\n]*\w*(amount|price|total|cost|fees?\b|balance|tax(es)?\b|discount|refund|payout|salary|fare\b|paise|cents)\w*|\bparseFloat\s*\(\s*[^()\n]*\w*(amount|price|total|cost|fees?\b|balance|tax(es)?\b|discount|refund|payout|salary|fare\b|paise|cents)|\b\w*(amount|price|total|cost|fees?\b|balance|tax(es)?\b|discount|refund|payout|salary|fare\b)\w*\s*(:\s*Mapped\[\s*float\s*\]|=\s*(models\.FloatField|(sa\.|db\.)?Column\(\s*(sa\.|db\.)?Float\b|mapped_column\(\s*(sa\.)?Float\b|FloatField\b))|^\s*\w*(amount|price|total|cost|fees?\b|balance|tax(es)?\b|discount|refund|payout|salary|fare)\w*\s+Float\b|\b\w*(amount|price|total|cost|fees?\b|balance|tax(es)?\b|discount|refund|payout|salary|fare)\w*\s+(FLOAT|REAL|DOUBLE(\s+PRECISION)?)\b|^\s*\w*(amount|price|total|cost|fees?\b|balance|tax(es)?\b|discount|refund|payout|salary|fare)\w*\s*:\s*float\s*(=|$)'
+    file_requires: *money_context
+    match: '\bfloat\s*\(\s*[^()\n]{0,120}?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b)|\bparseFloat\s*\(\s*[^()\n]{0,120}?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b)|\b(?=\w*?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b))\w++\s*(?::\s*Mapped\[\s*float\s*\]|=\s*(?:models\.FloatField|(?:sa\.|db\.)?Column\(\s*(?:sa\.|db\.)?Float\b|mapped_column\(\s*(?:sa\.)?Float\b|FloatField\b))|^\s*(?=\w*?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b))\w++\s+Float\b|\b(?=\w*?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b))\w++\s+(?:FLOAT|REAL|DOUBLE(?:\s+PRECISION)?)\b|^\s*(?=\w*?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b))\w++\s*:\s*float\s*(?:=|$)'
     not_match: 'Decimal\(|percent|ratio|_pct\b|weight|score'
     paths: '\.(py|js|jsx|ts|tsx|mjs|cjs|rb|php|go|prisma|sql)$'
     message: >-
@@ -164,7 +196,8 @@ rules:
     category: correctness
     confidence: HIGH
     cwe: ["CWE-681"]
-    match: '\b(int|Math\.floor|Math\.trunc|parseInt)\s*\(\s*[^()\n]*\w*(amount|price|total|cost|fee|balance|tax|discount|refund)\w*\s*\*\s*100\s*\)'
+    file_requires: *money_context
+    match: '\b(?:int|Math\.floor|Math\.trunc|parseInt)\s*\(\s*[^()\n]{0,120}?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b)\w*+\s*\*\s*100\s*\)'
     message: >-
       int(19.99 * 100) is 1998, not 1999: the float product is 1998.9999... and
       int() / Math.floor() cut it down. Customers are charged or refunded one
@@ -180,7 +213,8 @@ rules:
     category: correctness
     confidence: MEDIUM
     cwe: ["CWE-681"]
-    match: '\bround\s*\(\s*[^\n]*\w*(amount|price|total|subtotal|cost|fee|balance|tax|discount|gst|vat)\w*[^\n]*,\s*2\s*\)|\b(parseFloat|Number)\s*\(\s*[^\n]*\w*(amount|price|total|subtotal|cost|fee|balance|tax|discount|gst|vat)\w*[^\n]*\.toFixed\s*\(\s*2\s*\)'
+    file_requires: *money_context
+    match: '\bround\s*\((?>[^\n]{0,160}?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b|(?:\b|_)gst\b|(?:\b|_)vat\b))[^\n]{0,160}?,\s*2\s*\)|\b(?:parseFloat|Number)\s*\((?>[^\n]{0,160}?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b|(?:\b|_)gst\b|(?:\b|_)vat\b))[^\n]{0,160}?\.toFixed\s*\(\s*2\s*\)'
     file_unless:
       - 'Decimal|decimal\.js|big\.js|bignumber|dinero|currency\.js'
     message: >-
@@ -225,7 +259,7 @@ rules:
     category: security
     confidence: MEDIUM
     cwe: ["CWE-306"]
-    match: '(@\w+(\.\w+)*\.(post|put|delete|patch|get|route|api_route)|\b(app|router|api|server)\.(post|put|delete|patch|get|all))\s*\(\s*["''`][^"''`]*(refund|payout|withdraw|transfer|admin|wallet|credit|charge|balance|payment|billing|subscription|invoice|coupon|discount)'
+    match: '(?:@\w+(?:\.\w+)*?\.(?:post|put|delete|patch|get|route|api_route)|\b(?:app|router|api|server)\.(?:post|put|delete|patch|get|all))\s*\(\s*[\"''`][^\"''`\n]{0,200}?(?:refund|payout|withdraw|transfer|admin|wallet|credit|charge|balance|payment|billing|subscription|invoice|coupon|discount)'
     not_match: 'webhook|callback|/public|/pricing|/health'
     file_unless:
       - '\b(router|app)\.use\(\s*["''`/\w]*,?\s*(requireAuth|requireAdmin|authenticate|auth\w*|protect|verifyToken|ensureAuth\w*|isAuthenticated|passport)'
@@ -289,7 +323,7 @@ rules:
     cwe: ["CWE-404"]
     paths: migration
     skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
-    match: '\bop\.alter_column\s*\([\s\S]*?new_column_name\s*=|\bop\.rename_table\s*\(|migrations\.Rename(Field|Model)\s*\(|\bRENAME\s+(COLUMN|TO)\b|\.renameColumn\s*\(|\brename_column[\s(]|\brename_table[\s(]|\.renameTable\s*\('
+    match: '\bop\.alter_column\s*\([\s\S]{0,2000}?new_column_name\s*=|\bop\.rename_table\s*\(|migrations\.Rename(?:Field|Model)\s*\(|\bRENAME\s+(?:COLUMN|TO)\b|\.renameColumn\s*\(|\brename_column[\s(]|\brename_table[\s(]|\.renameTable\s*\('
     message: >-
       A rename is a drop plus an add for the code that is still running: the
       old release keeps querying the old name and fails (or writes are lost)
@@ -307,7 +341,7 @@ rules:
     cwe: ["CWE-197"]
     paths: migration
     skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
-    match: '\bop\.alter_column\s*\([\s\S]*?\btype_\s*=\s*(sa\.)?(String\s*\(\s*\d+|VARCHAR\s*\(\s*\d+|Integer\b|SmallInteger\b|Boolean\b|Float\b|Date\b)|\bALTER\s+COLUMN\s+["`\w]+\s+(SET\s+DATA\s+)?TYPE\s+(VARCHAR\s*\(\s*\d+|CHAR\s*\(|INT(EGER)?\b|SMALLINT\b|BOOLEAN\b|REAL\b|FLOAT\b|DATE\b)|\bMODIFY\s+(COLUMN\s+)?["`\w]+\s+(VARCHAR\s*\(\s*\d+|INT\b|SMALLINT\b|TINYINT\b|FLOAT\b)'
+    match: '\bop\.alter_column\s*\([\s\S]{0,2000}?\btype_\s*=\s*(sa\.)?(String\s*\(\s*\d+|VARCHAR\s*\(\s*\d+|Integer\b|SmallInteger\b|Boolean\b|Float\b|Date\b)|\bALTER\s+COLUMN\s+["`\w]+\s+(SET\s+DATA\s+)?TYPE\s+(VARCHAR\s*\(\s*\d+|CHAR\s*\(|INT(EGER)?\b|SMALLINT\b|BOOLEAN\b|REAL\b|FLOAT\b|DATE\b)|\bMODIFY\s+(COLUMN\s+)?["`\w]+\s+(VARCHAR\s*\(\s*\d+|INT\b|SMALLINT\b|TINYINT\b|FLOAT\b)'
     message: >-
       The column is changed to a smaller or less precise type. Existing values
       that do not fit are cut (long strings, money with decimals cast to
@@ -326,7 +360,7 @@ rules:
     cwe: ["CWE-197"]
     paths: migration
     skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
-    match: '\bop\.alter_column\s*\([\s\S]*?\btype_\s*=|\bALTER\s+COLUMN\s+["`\w]+\s+(SET\s+DATA\s+)?TYPE\b|\bMODIFY\s+(COLUMN\s+)?["`\w]+\s+\w+|\bchange_column[\s(]'
+    match: '\bop\.alter_column\s*\([\s\S]{0,2000}?\btype_\s*=|\bALTER\s+COLUMN\s+["`\w]+\s+(SET\s+DATA\s+)?TYPE\b|\bMODIFY\s+(COLUMN\s+)?["`\w]+\s+\w+|\bchange_column[\s(]'
     message: >-
       A column type change rewrites every row and can fail or lose precision
       on existing values; on a big table it also locks writes while it runs.
@@ -343,7 +377,7 @@ rules:
     cwe: ["CWE-1287"]
     paths: migration
     skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
-    match: '\b(op|batch_op)\.add_column\s*\([\s\S]*nullable\s*=\s*False|\bADD\s+(COLUMN\s+)?(IF\s+NOT\s+EXISTS\s+)?["`]?\w+["`]?\s+[\w()]+[^;\n]*\bNOT\s+NULL\b|\badd_column\s+:\w+,\s*:\w+,\s*:\w+[^\n]*null:\s*false'
+    match: '\b(op|batch_op)\.add_column\s*\([\s\S]{0,2000}?nullable\s*=\s*False|\bADD\s+(COLUMN\s+)?(IF\s+NOT\s+EXISTS\s+)?["`]?\w+["`]?\s+[\w()]++[^;\n]{0,300}?\bNOT\s+NULL\b|\badd_column\s+:\w+,\s*:\w+,\s*:\w++[^\n]{0,300}?null:\s*false'
     not_match: 'server_default|\bDEFAULT\b|default:'
     message: >-
       Adding a NOT NULL column with no server default fails on any table that
@@ -362,7 +396,7 @@ rules:
     cwe: ["CWE-1287"]
     paths: migration
     skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
-    match: '\bop\.alter_column\s*\([\s\S]*nullable\s*=\s*False|\bALTER\s+COLUMN\s+["`\w]+\s+SET\s+NOT\s+NULL\b'
+    match: '\bop\.alter_column\s*\([\s\S]{0,2000}?nullable\s*=\s*False|\bALTER\s+COLUMN\s+["`\w]+\s+SET\s+NOT\s+NULL\b'
     not_match: 'server_default'
     near_unless:
       pattern: '\bUPDATE\s+\w+|op\.execute\s*\(|bulk_update|\.update\('
