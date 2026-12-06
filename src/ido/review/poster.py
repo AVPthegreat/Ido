@@ -12,6 +12,11 @@ from dataclasses import dataclass, field
 from ido.github.client import GitHubClient
 from ido.github.fake import FakeGitHubClient
 from ido.github.sanitize import MAX_COMMENT_CHARS, sanitize_comment
+from ido.proof.runners import (
+    DEFAULT_POSTED_IMAGE_PYTHON,
+    PYTHON_IMAGE_BUILD,
+    is_contained_command,
+)
 from ido.static_analysis.fusion import provenance_label
 from ido.teaching.config import TeachingConfig
 from ido.verify.gate import GatedFinding
@@ -96,13 +101,13 @@ def proof_block(proof: dict) -> str:
 
     The test is model-written: it is shown in a code fence only (never as
     markdown) and a test that would break out of the fence is not shown.
-    Only a test that passed the allowlist (ido.proof.vet, proof["shareable"]
+    Only a test inside the postable grammar (ido.proof.vet, proof["shareable"]
     is True) is shown at all; for any other the comment carries the failure
     output only and points to the dashboard, where the test is stored.
     """
     code = str(proof.get("test_code", "")).rstrip()
     filename = sanitize_comment(str(proof.get("test_file", "")), max_chars=80)
-    command = sanitize_comment(str(proof.get("command", "")), max_chars=160)
+    command = str(proof.get("command", "")).strip()  # shown only if is_contained_command
     head = sanitize_comment(str(proof.get("head_sha", ""))[:7], max_chars=10)
     exc = sanitize_comment(str(proof.get("expected_exception", "")), max_chars=60)
     control = proof.get("control") or {}
@@ -118,9 +123,16 @@ def proof_block(proof: dict) -> str:
         lines.append("Failure output:")
         lines += ["```text", *failure_lines(proof), "```"]
         lines.append(
-            "*The test is not shown here: it uses code outside Ido's allowlist for posted "
+            "*The test is not shown here: it is outside the small grammar Ido allows for posted "
             "tests. It is stored with the finding and available on request in the Ido "
             "dashboard.*"
+        )
+        return "\n".join(lines)
+    if not is_contained_command(command):
+        # only the containerised command is ever posted (never a bare test run)
+        lines.append(
+            "*(the test is stored with the finding on the Ido dashboard; no run command "
+            "is available for it)*"
         )
         return "\n".join(lines)
     if code and "```" not in code and len(code) <= MAX_PROOF_TEST_CHARS:
@@ -130,9 +142,16 @@ def proof_block(proof: dict) -> str:
         lines.append("*(test too long to show here: see the finding on the Ido dashboard)*")
     lines.append(
         "**Review the test before running it.** "
-        f"Reproduce: save it as `{filename}` at the repository root, then run `{command}`. "
-        "It passes once the bug is fixed."
+        f"Save it as `{filename}` at the repository root, then run it in a throwaway "
+        "container (no network, the repository mounted read-only):"
     )
+    lines += ["```sh", command, "```"]
+    if proof.get("language") == "python" and f" {DEFAULT_POSTED_IMAGE_PYTHON} " in command:
+        lines.append(
+            "The image needs Python with pytest; build it once (this step uses the network):"
+        )
+        lines += ["```sh", PYTHON_IMAGE_BUILD, "```"]
+    lines.append("It passes once the bug is fixed.")
     return "\n".join(lines)
 
 

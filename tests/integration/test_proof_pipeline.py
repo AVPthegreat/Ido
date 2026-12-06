@@ -2,7 +2,9 @@
 
 The fixture PR (test_pipeline_flow) adds a retry loop that runs
 MAX_RETRIES + 1 times. With proof switched on, the high finding is posted
-as PROVEN with the test and the command; with proof off nothing changes.
+as PROVEN (the fixture test defines a nested function, so it is outside the
+postable grammar and only its failure output is shown); with proof off
+nothing changes.
 """
 
 from __future__ import annotations
@@ -123,10 +125,13 @@ class TestProofInPipelines:
         inline, summary = bodies[:-1], bodies[-1]
         proven = [b for b in inline if "✅ PROVEN" in b]
         assert len(proven) == 1
-        assert "python -m pytest -q test_ido_proof_" in proven[0]
-        assert "def test_run_makes_at_most_max_retries_attempts" in proven[0]
+        # the test defines a nested function: outside the postable grammar, so
+        # it is proven (it ran in the jail) but only its failure output is shown
+        assert "def test_run_makes_at_most_max_retries_attempts" not in proven[0]
+        assert "Failure output:" in proven[0]
+        assert "test_run_makes_at_most_max_retries_attempts: AssertionError" in proven[0]
+        assert "docker run" not in proven[0]
         assert "1 PROVEN by a failing test" in summary
-        assert "Review the test before running it." in proven[0]
         # control run: the base commit was fetched and the test passed there
         assert [c["ref"] for c in gh.calls if c["op"] == "get_tarball"] == [HEAD, BASE]
 

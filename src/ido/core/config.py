@@ -261,6 +261,10 @@ class Settings(BaseSettings):
     proof_docker_bin: str = "docker"
     proof_docker_image_python: str = ""  # docker backend: an image with python + pytest
     proof_docker_image_node: str = ""  # docker backend: e.g. node:22-alpine
+    # the image named in the POSTED "run it" command (a maintainer runs the test
+    # in a throwaway container: no network, read-only repository mount)
+    proof_posted_image_python: str = "ido-proof-python:3.12"  # env: IDO_PROOF_POSTED_IMAGE_PYTHON
+    proof_posted_image_node: str = "node:22-alpine"  # env: IDO_PROOF_POSTED_IMAGE_NODE
 
     # Ops
     admin_token: str = ""

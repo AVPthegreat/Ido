@@ -2,7 +2,7 @@
 
 Every other AI reviewer posts opinions. With proof switched on, Ido posts a **failing test** with
 each serious bug it can prove: it fails on the PR head and passes on the base commit. Run one
-command, watch it fail; fix the bug, watch it pass.
+command (in a throwaway offline container), watch it fail; fix the bug, watch it pass.
 
 ```
 ⚠️ HIGH · correctness · ✅ PROVEN — Refund can exceed what is left of the charge
@@ -14,9 +14,10 @@ Proof: this test fails on the PR head (c0ffee0) with AssertionError and passes o
 
     def test_refund_never_exceeds_what_is_left_of_the_charge():
         assert refundable(1000, 400, 900) == 600
-Review the test before running it. Reproduce: save it as `test_ido_proof_f_3k7qd.py` at the
-repository root, then run `python -m pytest -q test_ido_proof_f_3k7qd.py`. It passes once the bug
-is fixed.
+Review the test before running it. Save it as `test_ido_proof_f_3k7qd.py` at the repository
+root, then run it in a throwaway container (no network, the repository mounted read-only):
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges -v "$PWD":/src:ro -w /src -e PYTHONPATH=/src/src ido-proof-python:3.12 python -B -m pytest -q -p no:cacheprovider --noconftest test_ido_proof_f_3k7qd.py
+It passes once the bug is fixed.
 ```
 
 ## How it works
@@ -33,9 +34,9 @@ the verifier and the judge), up to the per-review caps:
    `--experimental-strip-types` for TypeScript. It may also answer "cannot prove" (needs a
    database, the network, a third-party package...).
 3. The draft is checked for being runnable (`check_draft`: not empty, the right language, no
-   markdown fence), then **vetted for posting** against an allowlist (`ido.proof.vet`, see the
+   markdown fence), then **vetted for posting** against a small grammar (`ido.proof.vet`, see the
    threat model). The vetting decides only whether the test's **code** may appear in the PR
-   comment; a test that is off the allowlist still runs (the sandbox is the security boundary).
+   comment; a test outside the grammar still runs (the sandbox is the security boundary).
 4. The test is written at the root of the read-only copy and run in the **sandbox** (below).
    Python runs through Ido's own wrapper (`support/ido_proof_pytest_run.py`) in isolated mode with
    the PR's `conftest.py` and pytest settings switched off; JavaScript through Ido's node runner
@@ -50,7 +51,7 @@ the verifier and the judge), up to the per-review caps:
 
 | Status | When | Effect |
 |---|---|---|
-| `proven` | on the head a test failed **in its body** with the exception the model named (normally `AssertionError`; any other exception must come from the finding's file), the runner exited 1, no failure is an import / syntax / name error, a missing file, a blocked socket or a fixture/setup error, **and** the same test passes on the base commit (or the code is new, see step 5) | the comment gets `✅ PROVEN`; the summary counts it. An allowlist-clean test is shown with the command and "Review the test before running it."; any other test is **never posted**: the comment shows the failure output only and says the test is stored and available on request in the dashboard (API: `proof.shareable`, `proof.vet_reason`) |
+| `proven` | on the head a test failed **in its body** with the exception the model named (normally `AssertionError`; any other exception must come from the finding's file), the runner exited 1, no failure is an import / syntax / name error, a missing file, a blocked socket or a fixture/setup error, **and** the same test passes on the base commit (or the code is new, see step 5) | the comment gets `✅ PROVEN`; the summary counts it. A test inside the postable grammar is shown with the containerised command and "Review the test before running it."; any other test is **never posted**: the comment shows the failure output only and says the test is stored and available on request in the dashboard (API: `proof.shareable`, `proof.vet_reason`) |
 | `not_proven` | every test passed on the head (the bug was not reproduced), or the test fails on the base commit too (the bug is not new in this PR) | the finding is posted exactly as before |
 | `error` | timeout, scratch quota, collection or import error, the wrong exception, records that disagree with the exit code, no test, the model declined or failed, a snapshot failed, no base commit, an inconclusive control run | the finding is posted exactly as before |
 | `skipped` | not attempted: caps reached, language without a runner, sandbox unavailable | the finding is posted exactly as before |
@@ -193,6 +194,9 @@ uv run pytest -q tests/unit/test_proof_sandbox.py
 uv run pytest -q tests/unit/test_proof_hardening.py
 # second round: allowlist bypasses, open-and-deleted files, memfd, forged records / nonce
 uv run pytest -q tests/unit/test_proof_fix2.py
+# third round: the small postable grammar (every confirmed bypass refused) and the
+# containerised posted command
+uv run pytest -q tests/unit/test_proof_fix3.py
 # by hand: the fixture test fails on the buggy code and passes on the fixed code
 cd tests/fixtures/proof/py_shop/head && cp ../proof_case.py test_ido_proof_demo.py \
   && PYTHONPATH=src python -m pytest -q test_ido_proof_demo.py; rm test_ido_proof_demo.py
@@ -212,45 +216,93 @@ Who can attack a proof run, and what stops them:
 | Attacker | Controls | Wants | Stopped by |
 |---|---|---|---|
 | PR author | the head code, its `conftest.py`, `sitecustomize.py`, `pytest.py`, `*.pth`, pytest ini / pyproject settings, PR text the model reads | reach the worker (secrets, other repos, network), or make Ido post a false `PROVEN` | the jail (all layers above); PR config files switched off (`-I`, repo appended after the stdlib, `--noconftest -c /dev/null -p no:cacheprovider`, plugin autoload off); the control run on the base, which the PR does not control |
-| Prompt injection via the PR | what the ProofAgent writes | a test that runs a payload on a **maintainer's machine** once posted (`curl ... \| sh`, env exfiltration) while still failing on an assert | only allowlist-clean tests are posted (below), with **"Review the test before running it."**; any other test runs in the jail but its code is never posted |
+| Prompt injection via the PR | what the ProofAgent writes | a test that runs a payload on a **maintainer's machine** once posted (`curl ... \| sh`, env exfiltration) while still failing on an assert | only tests in the small postable grammar are posted, and only with a command that runs them in an offline, read-only throwaway container (below), with **"Review the test before running it."**; any other test runs in the jail but its code is never posted |
 | Test code inside the jail | everything a process can do | chmod/chown/touch files it cannot open, signal the worker or other groups, new user namespaces, fill the disk or memory, fork bombs, forge the result | seccomp metadata / signal / userns rules, Landlock ABI 6 scoping, the scratch quota, rlimits or cgroup, the Ido-owned result channel + exit-code cross-check |
 
-**What may be posted** (`src/ido/proof/vet.py`) is an **allowlist**, because a denylist of
-dangerous calls is never complete:
+**What may be posted** is decided by **two layers, both required** (decision of 6 Dec 2026,
+after a third review round found that pytest evaluates string `skipif` / `xfail` conditions,
+that `parametrize(..., indirect=True)` unlocks the real `tmp_path` fixture, and that quoted JS
+object keys were never checked: an allowlist over the full language keeps losing that race).
 
-- **Python**, over the parsed syntax tree: imports only of the repository's own modules (top-level
-  names in the snapshot root and `src/`, minus anything that shadows the standard library or the
-  runner's packages) and `pytest`, `unittest`, `math`, `decimal`, `fractions`, `datetime`, `json`,
-  `re`, `collections`, `itertools`, `functools`, `dataclasses`, `typing`, `enum`, `string`.
-  `pytest.*` and `unittest.*` attributes are allowlisted one by one (`raises`, `mark`, `approx`,
-  `fixture`, `param`, ... / `TestCase`, `skip*`, ...). Refused: coding cookies, a BOM, non-ASCII
-  identifiers, star and relative imports, any dunder name or attribute, attributes starting with
-  `_`, strings naming a dunder (`"{0.__class__}"`), `getattr` / `setattr` / `delattr` /
-  `globals` / `locals` / `vars` / `eval` / `exec` / `compile` / `open` / `breakpoint` / `input` /
-  `help`, a module used as a value (`u = unittest`), test fixtures other than the file's own,
-  its `parametrize` names, `capsys`, `caplog` and `recwarn` (so no `request`, `monkeypatch`,
-  `tmp_path`), and attribute names that reach processes, files, the environment or a lookup by
-  string (`importorskip`, `mock`, `patch`, `system`, `environ`, `read_text`, `home`, ... and the
-  names of risky modules such as `os`, `subprocess`, `pathlib`, so `mypkg.os.system` is refused).
-- **JavaScript / TypeScript**, with a strict tokenizer (no JS parser is a dependency): imports
-  only `node:test`, `node:assert`, `node:assert/strict`, `assert`, `assert/strict` and plain
-  relative paths (`./...`, no `..`); `require` only as `require('<one of those>')`. Refused:
-  dynamic `import()`, `import.meta`, escapes in identifiers or module names, `process`,
-  `globalThis`, `Function`, `constructor`, `eval`, `Reflect`, `module` / `exports`,
-  `createRequire`, `getBuiltinModule`, `fs` and file APIs, `localStorage`, computed member access
-  with anything but a plain literal (`o[k]`, `o['con' + 'structor']`), and anything the tokenizer
-  could read differently from node (a `/` after `)` or `}`, nested regex classes, HTML-like
-  comments, U+2028/U+2029, a BOM, a hashbang).
+**Layer 1: a small grammar** (`src/ido/proof/vet.py`). A test is postable only if it fits it;
+anything else is not postable (it still runs in the jail and can still be `PROVEN`).
 
-A test that fails the allowlist still runs in the jail and can still be `PROVEN`; its code stays
+- **Python**, over the parsed syntax tree:
+  - top level: a docstring, `import pytest` (no alias), imports from the repository's own modules
+    (top-level names in the snapshot root and `src/`, minus anything that shadows the standard
+    library or the runner's packages; no stdlib imports at all), and **zero-argument
+    `def test_*():` functions**;
+  - **no decorators at all**, no classes, no fixtures (no arguments), no helper or nested
+    functions, no `async`, `global` / `nonlocal`, lambdas, f-strings, `:=`, `*args` / `**kwargs`;
+  - statements in a test: assignment to plain names (or a subscript), augmented assignment,
+    expressions, `assert`, `pass`, `if` / `else`, `for` over plain names, and
+    `with pytest.raises(...) [as e]` (`e` usable only as `e.value` / `e.type`);
+  - `pytest` only as `pytest.raises(...)` / `pytest.approx(...)`;
+  - names read: repository imports, the test's own locals (which may not rebind a builtin),
+    `len int str float bool list dict set tuple sorted sum min max abs round range isinstance
+    repr`, and builtin exception classes;
+  - attributes only on repository names and on local result values (calls, subscripts, chains),
+    never on a literal, a builtin or `pytest`; never dunders or `_private`; never `open`, `write`,
+    `format`, `format_map`, `touch`, `rename`, `replace`, `unlink`, `system`, `exec`, nor
+    evaluation / lookup / frame names (`eval`, `traceback`, `tb_*`, `f_*`, `gi_*`, ...) or the
+    names of risky modules (`os`, `subprocess`, `pathlib`, ..., so `mypkg.os.system` is refused);
+  - also refused: coding cookies, a BOM, non-ASCII identifiers, strings naming a dunder.
+- **JavaScript / TypeScript**, with a strict tokenizer (no JS parser is a dependency) and a token
+  grammar:
+  - top level: only `import { a, b } from './relative'` (no `..`, no aliases, no default or
+    namespace imports), `import test from 'node:test'` / `import { test, it } from 'node:test'`,
+    `import assert from 'node:assert'` / `'node:assert/strict'`, and `test('name', () => ...)` /
+    `it(...)` calls with exactly a plain string name and a **zero-parameter** arrow (optionally
+    `async`);
+  - inside: `const` / `let name = ...` (block scoped), calls, `assert.*`, `.` / `?.` member access,
+    object literals with plain identifier keys, array literals, plain template literals, inner
+    `() => ...` arrows;
+  - every free name must be imported, declared in an enclosing block, or one of `undefined NaN
+    Infinity Number String Boolean BigInt Array Math JSON Map Set Date Error TypeError RangeError
+    parseInt parseFloat isNaN`;
+  - refused: object and array **destructuring**, **quoted**, numeric or computed keys, computed
+    member access (`x[k]`, also `x[0]`: use `.at(0)`), methods / getters in literals, arrow
+    parameters, `constructor`, `prototype`, `Function`, any `__dunder`, `${...}` in templates,
+    `function`, `class`, `this`, `if` / `for` / `try` blocks, `require`, `import()`, `import.meta`,
+    TypeScript type syntax, decorators, and anything the tokenizer could read differently from
+    node (a `/` after `)` or `}`, nested regex classes, HTML-like comments, U+2028/U+2029, a BOM,
+    a hashbang).
+
+**Layer 2: the posted command never runs the test bare.** The comment shows the test, then:
+
+```
+Review the test before running it. Save it as `test_ido_proof_f_3k7qd.py` at the repository
+root, then run it in a throwaway container (no network, the repository mounted read-only):
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+  -v "$PWD":/src:ro -w /src -e PYTHONPATH=/src/src ido-proof-python:3.12 \
+  python -B -m pytest -q -p no:cacheprovider --noconftest test_ido_proof_f_3k7qd.py
+```
+
+(one line in the comment). For JavaScript / TypeScript the image is `node:22-alpine` and the
+runner `node --test` / `node --experimental-strip-types --test`. The images come from config:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `IDO_PROOF_POSTED_IMAGE_PYTHON` | `ido-proof-python:3.12` | image in the posted Python command; it must have pytest. No public image ships pytest, so with the default the comment also shows the one-time build: `printf 'FROM python:3.12-slim\nRUN pip install --no-cache-dir pytest\n' \| docker build -t ido-proof-python:3.12 -` |
+| `IDO_PROOF_POSTED_IMAGE_NODE` | `node:22-alpine` | image in the posted JavaScript / TypeScript command |
+
+An image name that is not a plain image reference falls back to the default. The poster shows a
+test only next to a command that `is_contained_command` recognises (exactly this shape), so a
+stored bare command or an edited one is never posted; then neither test nor command is shown.
+Checked by hand on 6 Dec 2026 with both fixtures: the posted command fails on the buggy head,
+passes on the fix, and inside the container a write to the repository gets `EROFS` and a
+connection gets `ENETUNREACH`.
+
+A test that is not postable still runs in the jail and can still be `PROVEN`; its code stays
 in the database (dashboard, API `proof.test_code` with `shareable: false` and `vet_reason`) and
 the comment shows only the failure output (first line of each failing test's message, in a text
 fence) plus "available on request in the Ido dashboard".
 
-**Residual risk of the allowlist**: the repository's own modules are importable, and a module the
-PR adds can itself re-export a dangerous callable (`from mypkg import run_shell`) under an
-innocent name. The allowlist cannot see through that, which is why a posted test still says
-"Review the test before running it."
+**Residual risk**: the repository's own modules are importable, and a module the PR adds can do
+anything when it is imported or called (`from mypkg import run_shell`). The grammar cannot see
+through that. That is what the container is for, and why a posted test still says "Review the
+test before running it." The container shares the host kernel and the maintainer's docker
+daemon; it is a throwaway, offline, read-only box, not a VM.
 
 What the control run does and does not give: on the base the code under test is the reviewed,
 merged code, so "passes on the base" is not PR-controlled. On the head, the PR's own code runs
@@ -282,13 +334,18 @@ counts.
   precision on the benchmark measures how often `PROVEN` is right.
 - The control run needs a second archive download and a second test run per proven finding.
 - One model call per attempt, no retries: a broken test is `error`, not a second try.
-- The PR's `conftest.py` and pytest settings are **not** applied inside the sandbox (the posted
-  command, plain `python -m pytest`, does apply them on a developer's machine). A test that needs
-  a fixture from `conftest.py` therefore errors instead of proving.
+- The PR's `conftest.py` is **not** applied inside the sandbox nor by the posted command
+  (`--noconftest`); pytest ini settings are off in the sandbox but read by the posted command.
+  A test that needs a fixture from `conftest.py` errors instead of proving (and fixtures are
+  outside the postable grammar anyway).
+- The posted command needs Docker on the maintainer's machine, and the default Python image has
+  to be built once (the comment shows the one-liner).
 - Without a tmpfs (an unprivileged worker), the scratch quota is a watchdog, not a file system
   limit: a fast writer can overshoot by what it writes in one check interval (20 ms for visible
   files, 100 ms for open-and-deleted ones; worst case above) before the run is killed. A cgroup
   (`IDO_PROOF_CGROUP_PARENT`) caps memory for the whole process tree; without one, memory is
   capped per process (`RLIMIT_AS`) and by the process count.
-- The posting allowlist is strict on purpose: some ordinary tests (`arr[i]`, `(a + b) / 2`, the
-  `tmp_path` fixture) are not shown in the comment. They still run and can still be `PROVEN`.
+- The postable grammar is strict on purpose: many ordinary tests (fixtures, parametrize,
+  helper functions, stdlib imports, `arr[i]`, destructuring, TypeScript types) are not shown in
+  the comment. They still run and can still be `PROVEN`; the ProofAgent prompt (`proof-v3`)
+  asks the model to write inside the grammar.

@@ -38,6 +38,8 @@ from ido.llm.budget import BudgetExceeded
 from ido.llm.client import LLMClient, LLMError
 from ido.proof.agent import FindingBrief, check_draft, write_proof
 from ido.proof.runners import (
+    DEFAULT_POSTED_IMAGE_NODE,
+    DEFAULT_POSTED_IMAGE_PYTHON,
     RunRecord,
     RunSpec,
     Verdict,
@@ -47,9 +49,9 @@ from ido.proof.runners import (
     language_for,
     node_spec,
     parse_records,
+    posted_command,
     proof_filename,
     python_spec,
-    repro_command,
 )
 from ido.proof.sandbox import (
     DOCKER_RESULT_NAME,
@@ -93,6 +95,8 @@ class ProofConfig:
     docker_bin: str = "docker"
     docker_image_python: str = ""
     docker_image_node: str = ""
+    posted_image_python: str = DEFAULT_POSTED_IMAGE_PYTHON
+    posted_image_node: str = DEFAULT_POSTED_IMAGE_NODE
 
     @classmethod
     def from_settings(cls, s: Settings) -> ProofConfig:
@@ -116,6 +120,8 @@ class ProofConfig:
             docker_bin=s.proof_docker_bin or "docker",
             docker_image_python=s.proof_docker_image_python,
             docker_image_node=s.proof_docker_image_node,
+            posted_image_python=s.proof_posted_image_python,
+            posted_image_node=s.proof_posted_image_node,
         )
 
     def limits(self) -> SandboxLimits:
@@ -563,7 +569,12 @@ def run_proof_stage(
                 "language": language,
                 "test_file": filename,
                 "test_code": draft.test_code,
-                "command": repro_command(language, filename),
+                "command": posted_command(
+                    language,
+                    filename,
+                    image_python=pc.posted_image_python,
+                    image_node=pc.posted_image_node,
+                ),
                 "expected_exception": draft.expected_exception or "AssertionError",
                 "explanation": draft.explanation[:500],
                 "model": usage.model,
