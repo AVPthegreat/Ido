@@ -23,7 +23,7 @@ from collections import defaultdict
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ido.core.config import get_settings
+from ido.core.config import Settings, get_settings
 from ido.db.models import AuditEvent, Finding, LlmSpend, ReviewJob
 
 _LATENCY_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0)
@@ -214,4 +214,27 @@ def _queue_lines() -> list[str]:
             )
     except Exception:  # noqa: BLE001 - metrics must never fail the scrape
         out += [f'ido_queue_depth{{queue="{_esc(name)}"}} -1' for name in queues]
+    if s.proof_enabled:
+        out += _proof_worker_lines(s)
     return out
+
+
+def _proof_worker_lines(s: Settings) -> list[str]:
+    """Workers on the proof queue (alert on 0: queued proofs would only be
+    swept as "did not finish")."""
+    from ido.proof.jobs import proof_queue_name, proof_workers
+
+    name = proof_queue_name(s)
+    try:
+        import redis as redis_lib
+
+        conn = redis_lib.Redis.from_url(s.redis_url, socket_connect_timeout=1, socket_timeout=1)
+        n = proof_workers(s, conn)
+    except Exception:  # noqa: BLE001 - metrics must never fail the scrape
+        n = -1
+    return [
+        "# HELP ido_proof_queue_workers Workers listening on the proof queue "
+        "(-1 = Redis unreachable).",
+        "# TYPE ido_proof_queue_workers gauge",
+        f'ido_proof_queue_workers{{queue="{_esc(name)}"}} {n}',
+    ]

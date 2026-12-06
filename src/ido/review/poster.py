@@ -276,6 +276,13 @@ def proofs_failed_line() -> str:
     return "*Proof tests did not finish; every finding stays exactly as posted.*"
 
 
+def proofs_cancelled_line(why: str) -> str:
+    """The summary line of a proof job cancelled before it ran (`why` is a
+    fixed server-side reason such as "the server is paused")."""
+    reason = sanitize_comment(why, max_chars=120)
+    return f"*Proof tests were cancelled ({reason}); every finding stays exactly as posted.*"
+
+
 def with_proofs_final(summary: str, final_line: str) -> str:
     """`summary` with its "proofs are running" line replaced by `final_line`;
     '' when the summary has no such line (nothing to edit)."""

@@ -272,6 +272,11 @@ class Settings(BaseSettings):
     # stays exactly as posted.
     proof_queue: str = "proof"  # env: IDO_PROOF_QUEUE (empty also means "proof")
     proof_job_budget_seconds: float = 300.0  # env: IDO_PROOF_JOB_BUDGET_SECONDS
+    # Every Ido worker (review or proof) sweeps proof jobs that cannot finish
+    # any more (a killed worker's "running" row, a "queued" row no worker took)
+    # when it starts and then about this often (min 60 s; RQ runs it between
+    # jobs, so an idle worker sweeps at least every ~7 minutes).
+    proof_sweep_seconds: int = 300  # env: IDO_PROOF_SWEEP_SECONDS
 
     # Ops
     admin_token: str = ""

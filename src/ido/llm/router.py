@@ -125,6 +125,37 @@ class ModelRouter:
         return cls(default=llm, clients=clients)
 
 
+# The proof role's client makes no transport retries and has no fallback
+# model, so one structured() call is at most PROOF_MODEL_CALLS provider calls
+# (the first and the one repair re-ask on a contract violation), each capped
+# at IDO_LLM_TIMEOUT. The proof job budget reserves exactly that
+# (ido.proof.stage.ProofConfig.model_timeout_s): a slow or failing model can
+# never push the job past its budget. A failed proof call leaves the finding
+# as posted, so a retry is not worth minutes of the budget.
+PROOF_MODEL_CALLS = 2
+
+
+def proof_client(
+    model: str,
+    *,
+    cache: bool | None = None,
+    completion: Callable[..., object] | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> LiteLLMClient:
+    """The proof role's client: max_retries=0, no fallback model."""
+    extra: dict = {"completion": completion}
+    if sleep is not None:
+        extra["sleep"] = sleep
+    return LiteLLMClient(
+        model=model,
+        cache=cache,
+        reasoning_effort=_EFFORT["proof"],
+        max_retries=0,
+        fallback_model="",
+        **extra,
+    )
+
+
 def build_router(*, cache: bool | None = None, settings: Settings | None = None) -> ModelRouter:
     """Real clients per role from settings. Fails fast on missing credentials."""
     s = settings or get_settings()
@@ -137,6 +168,9 @@ def build_router(*, cache: bool | None = None, settings: Settings | None = None)
     clients: dict[str, LLMClient] = {}
     for role in ROLES:
         model = model_for_role(role, s)
+        if role == "proof":
+            clients[role] = proof_client(model, cache=cache)  # never shared: no retries
+            continue
         effort = _EFFORT.get(role, "low")
         key = (model, effort)
         if key not in built:

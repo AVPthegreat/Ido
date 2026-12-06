@@ -42,6 +42,7 @@ from ido.core.config import Settings, get_settings
 from ido.db.models import CheckResult, Finding, GateCheck
 from ido.llm.budget import BudgetExceeded
 from ido.llm.client import LLMClient, LLMError
+from ido.llm.router import PROOF_MODEL_CALLS
 from ido.proof.agent import FindingBrief, check_draft, write_proof
 from ido.proof.runners import (
     DEFAULT_POSTED_IMAGE_NODE,
@@ -88,7 +89,9 @@ class ProofConfig:
     require_landlock: bool = True
     min_landlock_abi: int = 6
     timeout_s: float = 60.0
-    model_timeout_s: float = 90.0  # worst case of one ProofAgent call (llm_timeout)
+    # worst case of one ProofAgent call: PROOF_MODEL_CALLS x IDO_LLM_TIMEOUT
+    # (the proof client never retries and has no fallback, ido.llm.router)
+    model_timeout_s: float = 180.0
     memory_mb: int = 1024
     disk_mb: int = 64
     max_processes: int = 16
@@ -114,7 +117,7 @@ class ProofConfig:
             require_landlock=s.proof_require_landlock,
             min_landlock_abi=max(1, int(s.proof_min_landlock_abi)),
             timeout_s=max(5.0, float(s.proof_timeout_seconds)),
-            model_timeout_s=max(1.0, float(s.llm_timeout)),
+            model_timeout_s=PROOF_MODEL_CALLS * max(1.0, float(s.llm_timeout)),
             memory_mb=max(128, int(s.proof_memory_mb)),
             disk_mb=max(4, int(s.proof_disk_mb)),
             max_processes=max(4, int(s.proof_max_processes)),
