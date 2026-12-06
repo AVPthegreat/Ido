@@ -212,7 +212,7 @@ Two switches, both off by default:
 | `IDO_PROOF_OUTPUT_BYTES` | `8000` | runner output kept on the finding |
 | `IDO_PROOF_SNAPSHOT_MAX_MB` | `50` | repository archive cap |
 | `IDO_PROOF_PYTHON` | the worker's Python | interpreter with pytest for Python proofs (the image ships `/opt/proof/bin/python`) |
-| `IDO_PROOF_NODE` | `node` | Node.js 22+ for JS/TS proofs |
+| `IDO_PROOF_NODE` | `node` | Node.js 22+ for JS/TS proofs (Node 24+ needs `IDO_PROOF_MEMORY_MB` of at least 1536: see "Node version and IDO_PROOF_MEMORY_MB") |
 | `IDO_PROOF_DOCKER_IMAGE_PYTHON` / `_NODE` | empty | docker backend: images to run in (e.g. `node:22-alpine`; the Python image needs pytest) |
 | `IDO_LLM_MODEL_PROOF` | `anthropic/claude-sonnet-5-5` | ProofAgent model |
 | `IDO_PROOF_JOB_BUDGET_SECONDS` | `300` | time budget of the proof job that runs after the review is posted (minimum 30) |
@@ -268,7 +268,8 @@ then `exec`s the test command, so every process the test starts inherits all of 
   (`clone3` gets `ENOSYS`, so libc falls back to `clone`, whose flags seccomp can read). Other
   syscall ABIs (i386, x32) are killed.
 - **Limits**: wall clock and CPU seconds (`IDO_PROOF_TIMEOUT_SECONDS`), address space per process
-  (`IDO_PROOF_MEMORY_MB`), files up to min(8 MB, the disk cap) (`RLIMIT_FSIZE`), 64 open
+  (`IDO_PROOF_MEMORY_MB`), an 8 MB stack per thread (`RLIMIT_STACK`, whatever the host's
+  `ulimit -s`), files up to min(8 MB, the disk cap) (`RLIMIT_FSIZE`), 64 open
   descriptors per process (`RLIMIT_NOFILE`), 16 new processes/threads (`IDO_PROOF_MAX_PROCESSES`),
   no core dumps, `no_new_privs`. With `IDO_PROOF_CGROUP_PARENT` (preferred where available) the
   run also gets its own cgroup (`memory.max` for the whole tree, `pids.max`). The whole process
@@ -311,6 +312,25 @@ capabilities dropped, `no-new-privileges`, user `nobody`, memory / CPU / pids li
 repository mounted read-only, `/tmp` and the scratch dir on tmpfs of `IDO_PROOF_DISK_MB`, the
 result channel a separate Ido-owned mount. Use it where the worker may run containers (not inside
 the default Compose deployment, which has no docker socket and should not get one).
+
+### Node version and IDO_PROOF_MEMORY_MB
+
+`IDO_PROOF_MEMORY_MB` is an address-space limit (`RLIMIT_AS`), and V8 reserves address space
+(not memory) at start-up: its heap cage and its code range. When a reservation fails, V8 stops on
+purpose with SIGTRAP (exit -5) before any test runs. Measured with `node -e 0`:
+
+| Node | V8 | smallest `RLIMIT_AS` that starts |
+| --- | --- | --- |
+| 22.23 (production, CI) | 12.4 | 512 MB (8 MB stacks), 640 MB (16 MB stacks) |
+| 24.22 (GitHub's `ubuntu-latest` image) | 13.6 | between 1024 and 1536 MB (16 MB stacks; it asks for a 512 MB code range on top of 256 + 128 + 128 MB) |
+
+So the default 1024 MB runs Node 22. With Node 24+ set `IDO_PROOF_MEMORY_MB=1536` or more. If
+Node cannot start, the proof is `error` with "node ran out of address space (V8's reason) under
+IDO_PROOF_MEMORY_MB=N: no test ran". The finding is posted as before, with no PROVEN badge and no test, and
+nothing is loosened. The jail caps `RLIMIT_STACK` at 8 MB because glibc reserves one stack per
+thread: a host with a 16 MB `ulimit -s` would otherwise leave each run less address space. CI pins
+Node 22.23.4 (`actions/setup-node`) so the Node-in-jail tests run the version production runs.
+The seccomp filter was not the cause, and it is unchanged.
 
 ## Where the result goes
 
