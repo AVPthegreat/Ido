@@ -184,6 +184,39 @@ class TestFixFlow:
         for expected in ("fix_requested", "fix_enqueued", "fix_preview_ready", "fix_applied"):
             assert expected in actions
 
+    def test_preview_title_with_a_fence_stays_inert(
+        self, db_session, review_seeded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A multi-line title must not put a fence mid-line in the preview comment."""
+        from ido.fixes.service import handle_fix_command
+
+        _, pr, repo, finding = review_seeded
+        finding.title = "Bug\n```\n<img src=x> @victim owner/repo#3\n```"
+        db_session.commit()
+        gh = _fake_gh()
+        handle_fix_command(
+            db_session,
+            gh,
+            command=IdoCommand(name="fix", target=finding.external_key),
+            repository=repo,
+            pr=pr,
+            commenter="test-author",
+        )
+        _run_worker(db_session, monkeypatch, db_session.scalar(select(FixRequest)).id, gh)
+        body = next(c for c in gh.calls if c["op"] == "post_issue_comment")["body"]
+        from markdown_it import MarkdownIt
+
+        from tests.unit.test_render_properties import assert_safe
+
+        head = body.split("\n", 1)[0]
+        assert head.startswith("**Ido fix preview")
+        assert_safe(head, details=0, link_ok=lambda href: False)
+        # the diff is still one fenced block, not swallowed by a fence the title opened
+        fences = [t for t in MarkdownIt("commonmark").parse(body) if t.type == "fence"]
+        assert [(t.info, t.content.rstrip("\n")) for t in fences] == [
+            ("diff", GOOD_PREVIEW_PATCH.rstrip("\n"))
+        ]
+
     def test_unauthorized_user_refused_and_audited(self, db_session, review_seeded) -> None:
         _, pr, repo, finding = review_seeded
         gh = _fake_gh()  # "random-user" has no permission entry -> none
