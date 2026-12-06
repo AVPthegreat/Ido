@@ -302,7 +302,13 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
         concept_line += f" [Learn more]({link})"
     lines += ["", concept_line, "", "**Why this matters**", description]
     if d.evidence:
-        quoted = "\n".join(f"> {sanitize_comment(e, max_chars=300)}" for e in d.evidence[:4])
+        # every line quoted: the sanitizer may return several lines (a re-fenced
+        # code block), and an unquoted fence line would escape the blockquote
+        quoted = "\n".join(
+            f"> {ln}"
+            for e in d.evidence[:4]
+            for ln in sanitize_comment(e, max_chars=300).splitlines()
+        )
         lines += ["", f"> **Where**\n{quoted}"]
     if g.verifier.get("justification"):
         just, _ = checked(str(g.verifier["justification"]), 400, idents=idents)
