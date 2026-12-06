@@ -328,13 +328,15 @@ apply to self-serve teams). Plan limits live in the `plans` table, not in env.
 
 ## `prodfix`: production errors (fix PRs and guarded auto-merge)
 
-Off unless the server sets `IDO_PRODFIX_ENABLED=true`. Per repository:
+Off unless the server sets `IDO_PRODFIX_ENABLED=true` and
+`IDO_PRODFIX_SECRETS_KEY`; each repository then needs its own webhook key
+(`ido prodfix keys create owner/name`). Per repository:
 
 ```yaml
 prodfix:
   auto_merge: true                                  # default false
   test_command: "python -m pytest -q -p no:cacheprovider tests"
-  required_checks: ["test"]
+  required_checks: ["test"]                         # required: none named = no auto-merge
   risky_paths: ["src/ledger/*"]                     # adds to the built-in list
 ```
 

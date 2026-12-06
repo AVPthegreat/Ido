@@ -13,8 +13,9 @@ repository's own tests and CI are green, it is small, it stays inside the
 stack trace, and it touches nothing risky.
 
 **Everything is off by default.** Code: `src/ido/prodfix/`, endpoint
-`src/ido/api/routers/prodfix.py`, table `production_incidents`
-(migration `prodfix_0001`).
+`src/ido/api/routers/prodfix.py`, tables `production_incidents`,
+`prodfix_webhook_keys`, `prodfix_kill_switches` (migrations `prodfix_0001`,
+`prodfix_0002`).
 
 ## Flow
 
@@ -29,24 +30,65 @@ error webhook ─▶ intake ─▶ diagnose ─▶ fix ─▶ prove ─▶ verif
                                                                        ─▶ revert branch + 1-click link
 ```
 
-## 1. Intake: `POST /api/webhooks/errors`
+## 1. Intake: `POST /api/webhooks/errors/<key id>`
 
-Checks, in order (cheapest first):
+**One key per repository.** `ido prodfix keys create owner/name` (the
+repository must be installed in Ido and active) prints a key id
+(`pfk_` + 12 characters, goes in the URL) and a secret (shown once). The
+key row binds the secret to that repository and its installation. The
+intake takes the repository **from the key**: a body (or `?repo=`) cannot
+choose it, and a body that names another repository is refused with 400.
+So a leaked secret can at most file errors against its own repository.
+
+Secrets at rest: HMAC needs the raw secret on both sides, so it cannot be a
+one-way hash like Ido's API keys. It is encrypted with Fernet under a key
+derived from `IDO_PRODFIX_SECRETS_KEY` (server environment only); a database
+dump alone reveals no secret. No master key = the endpoint does not exist.
+
+Keys: `ido prodfix keys create|rotate|revoke|list` (CLI), or
+`POST /api/admin/prodfix/keys/rotate {"repository": ..., "grace_minutes": 0}`
+(admin bearer token; the new secret is in that answer only). Rotation
+expires the old key now, or after a grace period of up to a day so the
+sender can switch without losing errors. `--import-secret-stdin` stores a
+secret the sender chose (a Sentry integration's client secret).
+Every key change is audited (`prodfix_key_created|rotated|revoked`).
+
+Checks, in order:
 
 | Check | Answer |
 |---|---|
-| `IDO_PRODFIX_ENABLED` false, or no `IDO_PRODFIX_WEBHOOK_SECRET` | 404 |
-| more than `IDO_PRODFIX_RATE_LIMIT_PER_MINUTE` (60) requests per IP | 429 + `Retry-After` |
+| `IDO_PRODFIX_ENABLED` false, or no usable `IDO_PRODFIX_SECRETS_KEY` (32+ chars) | 404 |
+| only when `IDO_PRODFIX_TRUSTED_IP_HEADER` is set: more than `IDO_PRODFIX_IP_RATE_LIMIT_PER_MINUTE` (120) requests from the real client IP in that header | 429 |
 | body over `IDO_PRODFIX_MAX_BODY_BYTES` (256 KB; declared or streamed) | 413 |
-| HMAC-SHA256 of the raw body does not match | 401 |
-| not JSON, no `owner/name` repository, no app frame with file + line | 400 |
+| unknown / expired key, missing or stale timestamp, bad HMAC | 401 (all look the same) |
+| more than `IDO_PRODFIX_RATE_LIMIT_PER_MINUTE` (60) signed requests for this key, or `IDO_PRODFIX_RATE_LIMIT_PER_INSTALLATION_MINUTE` (120) for all keys of the installation | 429 + `Retry-After` |
+| the same signature again inside the window (replay) | 409 |
+| not JSON, no app frame with file + line, body names another repository | 400 |
 | same fingerprint already known | 200 `duplicate` (occurrences +1, no new job) |
 | over `IDO_PRODFIX_MAX_FIXES_PER_REPO_DAY` (5) new errors today | 200 `rate_limited` (kept, not worked on) |
 | new error | 202 `accepted`, fix job enqueued |
 
-Signatures: `X-Ido-Signature: sha256=<hex>` or Sentry's
-`Sentry-Hook-Signature: <hex>`, both HMAC-SHA256 with the shared secret,
-compared in constant time. The secret is read from settings and never logged.
+Rate limits count only requests whose signature checked out. The socket
+peer behind a reverse proxy is the proxy, so a per-IP limit on it would let
+any unauthenticated sender lock out every real one; the optional pre-auth
+limit therefore uses only the proxy's header for the real client address.
+
+Signatures (HMAC-SHA256 with the key's secret over the **raw** body bytes,
+compared in constant time):
+
+- generic senders: `X-Ido-Timestamp: <unix seconds>` and
+  `X-Ido-Signature: sha256=<hex HMAC(secret, "<timestamp>." + body)>`. The
+  timestamp is inside the MAC and must be within
+  `IDO_PRODFIX_SIGNATURE_MAX_AGE_SECONDS` (300) of the server clock.
+- Sentry: `Sentry-Hook-Timestamp` (must be within the window) and
+  `Sentry-Hook-Signature: <hex HMAC(secret, body)>`. Sentry does not sign
+  its timestamp, so for Sentry the window is weaker.
+
+For both, an accepted signature is remembered for the window, so the same
+delivery is accepted once (the cache is per API process; a replay that hits
+another replica only bumps the incident's counter, by the fingerprint
+dedupe). A 503 or 429 answer does not consume the signature, so the
+sender's retry goes through.
 
 **Fingerprint** = sha256(repository, error type, top 3 app frames as
 `path:function`). Line numbers and the message are left out: lines move
@@ -56,16 +98,17 @@ Accepted bodies:
 
 - **Generic** (any app, see `examples/prodfix-demo/error_reporter.py`):
   ```json
-  {"repository": "acme/shop", "error_type": "ZeroDivisionError",
+  {"error_type": "ZeroDivisionError",
    "message": "division by zero", "release": "<deployed commit sha>",
    "environment": "production",
    "frames": [{"file": "/srv/app/shop/pricing.py", "line": 6, "function": "average_order_value"}]}
   ```
   `frames` are crash-site first; instead of `frames` you can send a raw
-  Python traceback or JavaScript stack in `stacktrace`.
+  Python traceback or JavaScript stack in `stacktrace`. A `repository`
+  field is optional and must match the key's repository.
 - **Sentry** event / issue-alert webhooks (`data.event`, `data.error` or a
-  top-level `event`). Sentry does not know the GitHub repository: put it in
-  the URL, `.../api/webhooks/errors?repo=acme/shop`. The release is read from
+  top-level `event`). The repository is the key's (the key id is in the
+  webhook URL you give Sentry). The release is read from
   `event.release` (or the `sentry:release` tag); a commit sha inside it
   (`shop@3f2a1bc`) is the deployed commit.
 
@@ -90,47 +133,84 @@ Accepted bodies:
   `ido.fixes.service.apply_preview`, so the pushed bytes are the validated
   bytes. The test path must be a new, plain relative test file (never an
   existing file, never `conftest.py` or another risky path, at most 300 lines).
+- **Every model-chosen path** (the fix target and the test file) must be a
+  plain relative path (no leading `/`, no `..`, no empty or `.` parts, not
+  under `.git`, ordinary characters only) before Ido reads, patches or
+  writes it, and on disk it is joined with `safe_join`: it must resolve
+  inside the repository copy with no symlink on the way
+  (`src/ido/fixes/paths.py`). The same check guards the existing `/ido fix`
+  validation (`validate_patch`).
 
 ## 3. Prove (sandbox)
 
-On the repository at the fix base (GitHub tarball, safely extracted):
+On the repository at the fix base (GitHub tarball, safely extracted:
+regular files and directories only, no links, no absolute or `..` paths,
+nothing under `.git`, size and file-count caps):
 
 1. add the test, run it on the unfixed code: it must **fail**, and its output
    must contain the production error type (it reproduces *that* error);
 2. apply the fix, run it again: it must **pass**;
 3. run the repo's own tests (`.ido.yml` `prodfix.test_command`) on the fixed code.
 
-Runner: `python -m pytest -q <test>` for `.py`, `node --test <test>` for JS.
-Sandbox (`src/ido/prodfix/sandbox.py`): empty environment (no `IDO_*`, no
-tokens), HOME in the temp dir, CPU / memory / file-size rlimits, wall-clock
-timeout that kills the process group, no stdin. Network: a kernel network +
-PID namespace (`unshare -rn --pid --mount-proc`) when the host allows
-unprivileged user namespaces. If it does not, the default
-(`IDO_PRODFIX_SANDBOX_REQUIRE_NETNS=true`) **refuses to run**: no proof, so
-no auto-merge, but the PR still opens for a human. On a demo host you can set
-it to `false`: tests then run with "process" isolation (a Python socket guard
-that blocks inet connections, the worker made non-dumpable so its
-`/proc/<pid>/environ` is unreadable). That fallback is best effort: native
-code can bypass the socket guard, and files the worker user can read stay
-readable. The isolation used is printed on the PR.
+**Each of the three runs gets its own freshly extracted copy** of the
+repository, made read-only, and its own empty scratch directory. Nothing a
+run writes is visible to the next, so a test cannot leave a marker on its
+first run and pass on the second to fake "fails before, passes after".
 
-When the proof job's container sandbox (demo-day P0-1) lands on main, swap it
-in `sandbox.run_sandboxed`; nothing else changes.
+Runner: `python -m pytest -q <test>` for `.py`, `node --test <test>` for JS.
+
+**The jail.** Every prodfix execution goes through the same locked jail as
+proof-carrying findings (`ido.proof.sandbox.run_jail`, `ido/proof/_jail.py`);
+there is no second sandbox. It needs no user or network namespaces (many
+hosts forbid them):
+
+- **Landlock** (ABI ≥ `IDO_PROOF_MIN_LANDLOCK_ABI`, default 6 = Linux 6.12+):
+  the repository copy, the interpreter and system libraries are read-only;
+  the run's scratch directory (HOME and TMPDIR) is the only writable place.
+  `/proc` is limited to the jail's own `/proc/self`: the worker's
+  `/proc/<pid>/environ` (API keys, tokens) and every other process's `/proc`
+  cannot be opened; neither can `.env` files or keys anywhere on the host.
+- **seccomp**: `socket(2)` fails for every address family, so there is no
+  network for Python, node, native code, `subprocess` children or `ctypes`
+  alike; `ptrace`, `process_vm_*`, `setsid`, `setpgid`, `kill(-1)` /
+  `kill(-pgid)`, new user namespaces and file-metadata changes fail too.
+- **rlimits**: CPU seconds, address space, file size, open files, no core
+  dumps, and `RLIMIT_NPROC` = what the uid already runs + a small margin
+  (`IDO_PROOF_MAX_PROCESSES`, 16): a fork bomb stops there. Optional cgroup
+  v2 leaf with `memory.max` / `pids.max` (`IDO_PROOF_CGROUP_PARENT`), and an
+  optional separate uid (`IDO_PROOF_JAIL_UID`) when the worker runs as root.
+- **environment**: only PATH, HOME/TMPDIR (scratch), LANG, PYTHONPATH (the
+  repository), PYTHONDONTWRITEBYTECODE, CI. No `IDO_*`, no token, no key.
+- **kill**: the run is its own session; `setsid`/`setpgid` are denied, so
+  nothing can leave the process group, and at the deadline
+  (`IDO_PRODFIX_SANDBOX_TIMEOUT_SECONDS`) the whole group is killed (and the
+  cgroup, when configured). A CPU-rlimit kill counts as a timeout.
+- **programs**: `python`/`pytest` = the worker's interpreter (or
+  `IDO_PROOF_PYTHON`), `node` = `IDO_PROOF_NODE`; anything else in a
+  `test_command` must resolve under `/usr` or `/bin`.
+
+**Fail closed.** If the jail cannot be set up (not Linux, no Landlock, ABI
+below the minimum, cgroup or uid setup failing), nothing runs: the proof
+records why, the score stays at most 0.60, so no auto-merge, and the PR
+still opens for a human. Landlock is always required for prodfix, whatever
+`IDO_PROOF_REQUIRE_LANDLOCK` says. The layers actually applied are printed
+on the PR ("isolation: rlimits,landlock-abi7,landlock-net,landlock-scope,seccomp").
 
 ## 4. Confidence
 
 A weighted sum of measured signals (`src/ido/prodfix/confidence.py`). The
-model's own rating is 5%.
+fix model's own rating is **recorded but weighted 0**: a model saying
+"I'm sure" can never lift a fix over the threshold.
 
 | Signal | Weight | Value |
 |---|---|---|
-| `regression_proven` | 0.40 | 1 if the test failed before (with the production error type in its output) and passed after |
+| `regression_proven` | 0.40 | 1 if the test failed before (with the production error type in its output) and passed after, each on a fresh copy |
 | `existing_tests` | 0.15 | 1 if the repo's test command passed after the fix; 0 if it failed or is not configured |
 | `verifier_agrees` | 0.15 | 1 if an independent verifier call (role `verifier`, prompt `prodfix-verify.md`) agrees the fix removes the root cause |
-| `small_fix` | 0.10 | 1 at ≤ 10 changed lines, linear down to 0 at 60 |
-| `frames_only` | 0.10 | 1 if the fix touches only a file in the stack trace |
-| `no_risky_paths` | 0.05 | 1 if no touched path is risky |
-| `model_self_rating` | 0.05 | the fix model's confidence (0..1) |
+| `small_fix` | 0.10 | 1 at ≤ 20 changed lines (fix **plus** regression test), linear down to 0 at 80 |
+| `frames_only` | 0.10 | 1 if the fix touches only a file in the stack trace (also a hard gate) |
+| `no_risky_paths` | 0.10 | 1 if no touched path is risky (also a hard gate) |
+| `model_self_rating` | 0.00 | the fix model's confidence: shown in the PR table, not counted |
 
 `confidence = Σ weight × value`, rounded to 4 places.
 
@@ -154,47 +234,84 @@ default branch head, into the default branch; Ido never writes to an
 existing branch: `push_files_branch` only creates a new ref under
 `IDO_FIX_BRANCH_PREFIX` and refuses anything else).
 
-Auto-merge happens only when **all** of these hold:
+Auto-merge happens only when **all** of these hold. Each is a hard gate: no
+score can make up for one that fails.
 
 | Gate | Rule |
 |---|---|
-| `kill_switch_off` | `IDO_PRODFIX_KILL_SWITCH` is false. Read **live** at merge time: flipping it stops merges already waiting for CI |
+| `kill_switch_off` | the live kill switch (database, global or this repository) is off and `IDO_PRODFIX_KILL_SWITCH` is false; see "Kill switch" |
 | `repo_opted_in` | `.ido.yml` on the default branch has `prodfix: {auto_merge: true}` (default false; re-read at merge time, so opting out stops pending merges; a fix branch can not opt itself in) |
 | `confidence` | ≥ `IDO_PRODFIX_AUTO_MERGE_THRESHOLD` (default 0.90) |
+| `fix_in_stack_frames` | the fixed file is one of the files the production stack trace mapped to |
+| `source_files_only` | every touched path (fix **and** test) is application source: extension in `.py .js .mjs .cjs .ts .tsx .jsx .go .java .rb .php .rs`, and not a dotfile or under a dot-directory (`.github/`, `.husky/`, `.eslintrc.js`, ...), not under a tooling directory (`scripts/`, `bin/`, `ci/`, `hooks/`, `build/`, `deploy/`, `infra/`, `docker/`, `tools/`, `vendor/`, `node_modules/`, `third_party/`), not a build / packaging / test-runner file (`setup.py`, `conftest.py`, `noxfile.py`, `manage.py`, `sitecustomize.py`, `build.rs`, `gulpfile.js`, `*.config.*`, `*.conf.*`, `*rc.js`, ...). Shell scripts, Makefiles, Dockerfiles, YAML/JSON/TOML, lockfiles and package manifests are never auto-merged (`policy.auto_merge_path_problem`) |
 | `no_risky_paths` | no touched path matches the risky globs: migrations (`*migrations/*`, `alembic/*`, `*.sql`), auth (`*auth*`, `*login*`, `*session*`, `*permission*`, `*password*`, `*token*`, ...), payments (`*payment*`, `*billing*`, `*checkout*`, `*invoice*`, `*stripe*`, `*razorpay*`, ...), config/deploy (`*.yml`, `*.toml`, `*.json`, `*.env*`, `*config*`, `*settings*.py`, `.github/*`, `Dockerfile`, requirements, lockfiles, `conftest.py`), plus the repo's `prodfix.risky_paths`. Deliberately broad: a false block costs one human click |
-| `diff_small` | fix changed lines ≤ `IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES` (default 30; the added test is not counted) |
+| `diff_small` | fix changed lines **plus the regression test's lines** ≤ `IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES` (default 60) |
 | `base_matches_deploy` | the fixed file is identical at the deployed commit and at the fix base (otherwise the proof ran on other code) |
-| `ci_green` | the required checks on the PR head all passed: `prodfix.required_checks` from `.ido.yml`, else branch protection's required checks, else every reported check. No checks at all is never green |
-| `pr_untouched` | the PR is still open and its head is still Ido's proven commit; the merge call pins `sha`, so GitHub refuses if anyone pushed meanwhile |
+| `required_checks` | the repository names its required CI checks: `.ido.yml` `prodfix.required_checks` and/or branch protection's required checks (both count, all must pass). None named = never auto-merged |
+| `ci_green` | every required check on the PR head concluded `success`. `skipped`, `neutral`, `cancelled` and anything else is **not** a pass; a required check not reported yet is pending |
+| `pr_untouched` | the PR is still open and its head is still Ido's proven commit |
 
 The merge check runs on the worker's scheduler every
 `IDO_PRODFIX_CI_POLL_SECONDS` (60) for up to `IDO_PRODFIX_CI_WAIT_MINUTES`
-(30). If any gate fails, the incident becomes `needs_human` and Ido comments
-the reason and every gate's state on the PR. On merge (squash):
+(30). When everything is green it reads the kill switch, the static gates,
+the PR head and the required checks **once more, immediately before the
+merge call**, and the merge call pins `sha` to Ido's proven commit, so
+GitHub itself refuses if anyone pushed in between. If any gate fails, the
+incident becomes `needs_human` and Ido comments the reason and every gate's
+state on the PR. On merge (squash):
 
-- audit event `prodfix_auto_merged` with signals, gates, CI, head and merge sha;
+- audit event `prodfix_auto_merged` with signals, gates, required checks,
+  CI, head and merge sha;
 - a PR comment with the evidence;
-- a revert branch `ido/fix/revert-<incident>` (fix file restored, test
-  removed) and a one-click **open the revert PR** link. Ido never merges the
-  revert by itself.
+- a revert branch `ido/fix/revert-<incident>` and a one-click **open the
+  revert PR** link. The revert **reverse-applies the merged patch** to the
+  file as it is in the merge commit (`git apply -R`), so edits others made
+  to that file since Ido's fix base are kept; the regression test is
+  removed only if it is still exactly Ido's. If the patch no longer
+  reverses cleanly, no branch is pushed and the comment says to revert the
+  merge commit by hand. Ido never merges the revert by itself.
+
+## Kill switch
+
+Live, in the database (`prodfix_kill_switches`), read on **every** merge
+decision: when the PR is opened, at every merge check, and right before the
+merge call. No restart, no settings cache:
+
+```
+ido prodfix kill-switch on --reason "incident 42"      # every repository
+ido prodfix kill-switch on --repo acme/shop             # one repository
+ido prodfix kill-switch off [--repo acme/shop]
+ido prodfix kill-switch status
+curl -X POST -H "Authorization: Bearer $IDO_ADMIN_TOKEN" \
+     -d '{"engaged": true, "reason": "incident 42"}' https://<ido>/api/admin/prodfix/kill-switch
+```
+
+If the switch cannot be read (database error), it counts as engaged. The env
+var `IDO_PRODFIX_KILL_SWITCH=true` is an additional hard off (it needs a
+restart, and the database cannot turn it back on). Every change is audited
+(`prodfix_kill_switch_on|off`).
 
 ## Settings (server)
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `IDO_PRODFIX_ENABLED` | false | the endpoint exists |
-| `IDO_PRODFIX_WEBHOOK_SECRET` | "" | HMAC secret (required) |
-| `IDO_PRODFIX_KILL_SWITCH` | false | true = never auto-merge |
+| `IDO_PRODFIX_SECRETS_KEY` | "" | master key (32+ chars) that encrypts the per-repo secrets; required |
+| `IDO_PRODFIX_SIGNATURE_MAX_AGE_SECONDS` | 300 | replay window for the signed timestamp |
+| `IDO_PRODFIX_KILL_SWITCH` | false | hard off (the live switch is in the database) |
 | `IDO_PRODFIX_AUTO_MERGE_THRESHOLD` | 0.90 | confidence needed |
-| `IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES` | 30 | max changed lines of the fix |
+| `IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES` | 60 | max changed lines of the fix plus the test |
 | `IDO_PRODFIX_MAX_BODY_BYTES` | 262144 | webhook body cap |
-| `IDO_PRODFIX_RATE_LIMIT_PER_MINUTE` | 60 | per client IP |
+| `IDO_PRODFIX_RATE_LIMIT_PER_MINUTE` | 60 | signed requests per key |
+| `IDO_PRODFIX_RATE_LIMIT_PER_INSTALLATION_MINUTE` | 120 | signed requests for all keys of one installation |
+| `IDO_PRODFIX_TRUSTED_IP_HEADER` | "" | e.g. `x-real-ip`; enables the pre-auth per-IP limit |
+| `IDO_PRODFIX_IP_RATE_LIMIT_PER_MINUTE` | 120 | that pre-auth limit |
 | `IDO_PRODFIX_MAX_FIXES_PER_REPO_DAY` | 5 | new errors per repo per UTC day that start a fix job |
 | `IDO_PRODFIX_CI_WAIT_MINUTES` / `_CI_POLL_SECONDS` | 30 / 60 | merge check |
-| `IDO_PRODFIX_SANDBOX_TIMEOUT_SECONDS` | 120 | per test run |
+| `IDO_PRODFIX_SANDBOX_TIMEOUT_SECONDS` | 120 | per test run (wall clock and CPU) |
 | `IDO_PRODFIX_SANDBOX_MEMORY_MB` | 1024 | address-space limit |
-| `IDO_PRODFIX_SANDBOX_REQUIRE_NETNS` | true | refuse to run tests without a network namespace |
 | `IDO_PRODFIX_TARBALL_MAX_BYTES` | 50 MB | repository download cap |
+| `IDO_PROOF_MIN_LANDLOCK_ABI`, `IDO_PROOF_MAX_PROCESSES`, `IDO_PROOF_DISK_MB`, `IDO_PROOF_CGROUP_PARENT`, `IDO_PROOF_JAIL_UID`/`_GID`, `IDO_PROOF_PYTHON`, `IDO_PROOF_NODE` | see docs/proof.md | the shared jail's host settings |
 
 Model calls go through the normal budget guard (`IDO_MAX_USD_*`) and the
 team plan check, with roles `fix` and `verifier`.
@@ -216,25 +333,47 @@ prodfix:
 PR: no frame mapped, no safe fix, validation failed). `rate_limited`: over the
 daily cap.
 
-## Security notes
+## Threat model
 
-- The webhook is authenticated (HMAC), size-capped, rate-limited and
-  deduplicated before any work starts; the secret never appears in logs,
-  responses or the audit log.
-- Model inputs (error message, frames, file contents) are wrapped as
-  untrusted data, and the message is cut to 500 characters, because an error
-  message often contains end-user input (a prompt-injection channel).
-- The generated test runs (a) in Ido's sandbox and (b) in the repository's
-  own CI on the `ido/fix/prod-*` branch, before any human has looked at it.
-  For (b), keep deploy and other sensitive CI secrets in GitHub environments
-  restricted to protected branches, so a fix branch's CI run never receives
-  them. This is the same exposure as any bot-opened branch; the verifier and
-  the size caps reduce it, they do not remove it.
+Who can attack, and what stops them:
+
+| Attacker / input | Goal | Defence |
+|---|---|---|
+| anyone on the internet | file fake errors, start fix jobs (model spend), DoS | per-repository HMAC key; the repo comes from the key; body size cap; rate limits after the signature (per key, per installation); per-repo daily cap; dedupe by fingerprint; feature off by default |
+| a sender holding repo A's secret | file errors for repo B | the key decides the repository; a body naming B gets 400; B's key id with A's secret gets 401 |
+| a captured, valid delivery | replay it | signed timestamp, 5-minute window, replay cache (Sentry: unsigned timestamp, window + replay cache) |
+| a database dump | read webhook secrets | secrets Fernet-encrypted under `IDO_PRODFIX_SECRETS_KEY`, which is only in the server environment |
+| unauthenticated flood behind the proxy | lock out real senders via the per-IP limit | no limit on the socket peer; per-IP only from a trusted proxy header |
+| end-user text in the error message | prompt-inject the fix model | message cut to 500 characters, all inputs wrapped as untrusted data; whatever the model writes still has to pass the gates below |
+| a malicious generated test (or repo test) | steal keys, reach the network, escape, fork-bomb, outlive the run | the shared jail (Landlock: read-only repo, scratch only, own `/proc/self` only; seccomp: no sockets, no setsid/ptrace; NPROC/CPU/memory/file limits; scrubbed env; group kill); fail closed without the jail |
+| a test that games the proof | fail once, then pass (marker file) | a fresh read-only copy and scratch per run |
+| a model-chosen path | write outside the repo (`../`, `/etc`, symlink) | `repo_path_problem` + `safe_join` before every read, patch or write |
+| a fix that edits tooling | run code in CI / on developer machines (scripts, hooks, Makefile, CI, manifests, lockfiles, `conftest.py`, `setup.py`) | `source_files_only` hard gate, plus `fix_in_stack_frames` and `no_risky_paths` |
+| an overconfident model | push a weak fix over the threshold | self-rating weight 0; proof, repo tests and verifier are required to reach 0.90 |
+| a large change hidden in the test | slip past `diff_small` | the test's lines count |
+| CI that "passes" by not running | `skipped`/`neutral` required checks, or no checks | named required checks are mandatory; only `success` passes |
+| someone pushing to the fix branch | get unproven code merged | head must equal Ido's commit; re-checked right before merge; merge pinned with `sha=` |
+| an operator emergency | stop merges now | live database kill switch on every decision; env var as hard off |
+| a bad merge | undo it without losing others' work | revert branch reverse-applies the merged patch |
+
+Residual risks (accepted, documented):
+
+- The generated test also runs in the repository's **own CI** on the
+  `ido/fix/prod-*` branch, before any human has looked at it. Keep deploy and
+  other sensitive CI secrets in GitHub environments restricted to protected
+  branches, so a fix branch's CI run never receives them. This is the same
+  exposure as any bot-opened branch.
+- The jail shares the host kernel; a kernel exploit escapes it. For hostile
+  multi-tenant use, run the worker in a VM or add the Docker backend of
+  docs/proof.md around it.
+- The replay cache and rate limits are per API process.
 - Ido only ever creates new refs under the fix prefix, and merges only with
   the head sha pinned to the commit it proved.
 
 ## Limits (not done yet)
 
+- The jail needs Linux 6.12+ with Landlock (ABI 6) by default; elsewhere
+  proofs never run (fail closed) and nothing is auto-merged.
 - Python and JavaScript regression tests only; the test runs with the
   worker's interpreter (the worker image needs `pytest`; `node` for JS), not
   the repo's own dependency set. A repo whose tests need extra packages gets
@@ -245,4 +384,5 @@ daily cap.
 - No dashboard page yet; incidents are in the table and the audit log.
 
 Demo: `docs/PRODFIX_DEMO.md`. Tests: `tests/unit/test_prodfix.py`,
-`tests/integration/test_prodfix_flow.py`.
+`tests/integration/test_prodfix_flow.py`, and one regression test per
+security-review finding in `tests/integration/test_prodfix_review_fixes.py`.
