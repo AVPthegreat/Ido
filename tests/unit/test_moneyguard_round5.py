@@ -75,11 +75,13 @@ def _high_drops(res: guard_mod.MoneyGuardResult) -> list[object]:
 FORWARD_RUNS_REVERSE = {
     "alembic_rebind_upgrade": (
         "alembic/versions/0009_x.py",
-        AL + "def upgrade():\n    pass\n\ndef downgrade():\n    op.drop_table('payments')\n\nupgrade = downgrade\n",
+        AL
+        + "def upgrade():\n    pass\n\ndef downgrade():\n    op.drop_table('payments')\n\nupgrade = downgrade\n",
     ),
     "alembic_loop": (
         "alembic/versions/0009_x.py",
-        AL + "def upgrade():\n    for f in (downgrade,):\n        f()\n\ndef downgrade():\n    op.drop_table('payments')\n",
+        AL
+        + "def upgrade():\n    for f in (downgrade,):\n        f()\n\ndef downgrade():\n    op.drop_table('payments')\n",
     ),
     "alembic_call": (
         "alembic/versions/0009_x.py",
@@ -87,15 +89,18 @@ FORWARD_RUNS_REVERSE = {
     ),
     "alembic_module_attr": (
         "alembic/versions/0009_x.py",
-        AL + "import sys\ndef upgrade():\n    sys.modules[__name__].downgrade()\n\ndef downgrade():\n    op.drop_table('payments')\n",
+        AL
+        + "import sys\ndef upgrade():\n    sys.modules[__name__].downgrade()\n\ndef downgrade():\n    op.drop_table('payments')\n",
     ),
     "alembic_getattr_string": (
         "alembic/versions/0009_x.py",
-        AL + "def upgrade():\n    globals()['downgrade']()\n\ndef downgrade():\n    op.drop_table('payments')\n",
+        AL
+        + "def upgrade():\n    globals()['downgrade']()\n\ndef downgrade():\n    op.drop_table('payments')\n",
     ),
     "alembic_import_as_upgrade": (
         "alembic/versions/0009_x.py",
-        AL + "from helpers import drop as upgrade\ndef upgrade():\n    pass\n\ndef downgrade():\n    op.drop_table('payments')\n",
+        AL
+        + "from helpers import drop as upgrade\ndef upgrade():\n    pass\n\ndef downgrade():\n    op.drop_table('payments')\n",
     ),
     "django_partial": (
         "app/migrations/0009_x.py",
@@ -171,7 +176,8 @@ class TestRealReverseStepsStillSkipped:
             ),
             (
                 "alembic/versions/0003.py",
-                AL + '"""down-grade notes: the word downgrade in a docstring is fine."""\ndef upgrade():\n    op.create_table("payments")\n\ndef downgrade():\n    op.drop_table("payments")\n',
+                AL
+                + '"""down-grade notes: the word downgrade in a docstring is fine."""\ndef upgrade():\n    op.create_table("payments")\n\ndef downgrade():\n    op.drop_table("payments")\n',
             ),
             (
                 "app/migrations/0003.py",
@@ -182,7 +188,13 @@ class TestRealReverseStepsStillSkipped:
                 "class AddPayments < ActiveRecord::Migration[7.1]\n  # up / down\n  def up\n    create_table :payments\n  end\n\n  def down\n    drop_table :payments\n  end\nend\n",
             ),
         ],
-        ids=["knex-named-fn-expr", "knex-comment", "alembic-docstring", "django-two-slots", "rails-comment"],
+        ids=[
+            "knex-named-fn-expr",
+            "knex-comment",
+            "alembic-docstring",
+            "django-two-slots",
+            "rails-comment",
+        ],
     )
     def test_skipped(self, path: str, text: str) -> None:
         res = _run((path, text))
@@ -202,7 +214,10 @@ def test_codeview_comments_only_keeps_strings() -> None:
 # -- 2. migrations by content -----------------------------------------------------------
 
 MARKED = {
-    "alembic_import": ("db/changes/0009_x.py", AL + "def upgrade():\n    op.drop_table('payments')\n"),
+    "alembic_import": (
+        "db/changes/0009_x.py",
+        AL + "def upgrade():\n    op.drop_table('payments')\n",
+    ),
     "alembic_import_list": (
         "db/changes/0009_x.py",
         "from alembic import context, op\ndef upgrade():\n    op.drop_table('payments')\n",
@@ -212,7 +227,10 @@ MARKED = {
         "src/schema_changes/0009_x.py",
         "from django.db import migrations\n\nclass Migration(migrations.Migration):\n    operations = [migrations.DeleteModel('Payment')]\n",
     ),
-    "knex": ("db/schema_changes/0009.js", "exports.up = (knex) => knex.schema.dropTable('payments');\n"),
+    "knex": (
+        "db/schema_changes/0009.js",
+        "exports.up = (knex) => knex.schema.dropTable('payments');\n",
+    ),
     "rails": (
         "db/changes/0009_x.rb",
         "class X < ActiveRecord::Migration[7.0]\n  def change\n    drop_table :payments\n  end\nend\n",
@@ -270,7 +288,11 @@ class TestMigrationByContent:
         # a changelog edited far below its header: the patch has no marker,
         # the head file does
         path = "db/changelog/master.xml"
-        head = "<databaseChangeLog>\n" + "<!-- x -->\n" * 20 + "<changeSet id='9' author='a'>\n  <dropTable tableName='payments'/>\n</changeSet>\n</databaseChangeLog>\n"
+        head = (
+            "<databaseChangeLog>\n"
+            + "<!-- x -->\n" * 20
+            + "<changeSet id='9' author='a'>\n  <dropTable tableName='payments'/>\n</changeSet>\n</databaseChangeLog>\n"
+        )
         patch = parse_patch(
             f"--- a/{path}\n+++ b/{path}\n@@ -21,2 +21,4 @@\n <!-- x -->\n+<changeSet id='9' author='a'>\n+  <dropTable tableName='payments'/>\n+</changeSet>\n </databaseChangeLog>\n",
             status="modified",
@@ -334,7 +356,9 @@ class TestRepoCheckForContentMigrations:
         assert seen is False
 
     def test_end_to_end_create_then_drop_stays_high(self) -> None:
-        new = AL + "def upgrade():\n    op.create_table('payments')\n    op.drop_table('payments')\n"
+        new = (
+            AL + "def upgrade():\n    op.create_table('payments')\n    op.drop_table('payments')\n"
+        )
         old = AL + "def upgrade():\n    op.create_table('payments')\n"
         res = _run(("db/changes/0002_x.py", new), repo=(("db/changes/0001_init.py", old),))
         assert _high_drops(res), res.findings
