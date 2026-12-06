@@ -121,7 +121,7 @@ class TestNoRepeatAcrossPushes:
         assert "No new findings on this commit." in post["body"]
         assert "Still open from earlier commits (1)" in post["body"]
         assert first.external_key in post["body"]
-        assert "No verified findings" not in post["body"]
+        assert "Ido found nothing worth your time" not in post["body"]
         # not counted as a "rejected candidate" in the PR summary
         assert "rejected or uncertain" not in post["body"]
 

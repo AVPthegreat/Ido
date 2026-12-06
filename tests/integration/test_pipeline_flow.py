@@ -174,7 +174,7 @@ class TestPipelineFlow:
         assert post["comments"][0]["path"] == "src/retry.py"
         assert post["comments"][0]["line"] == 3
         assert "MAX_RETRIES" in post["comments"][0]["body"]
-        assert "HIGH · correctness" in post["comments"][0]["body"]
+        assert "🟠 **High** · `correctness`" in post["comments"][0]["body"]
 
         # audit trail: every step of Section 3 present, in order
         actions = [a.action for a in db_session.scalars(select(AuditEvent).order_by(AuditEvent.id))]

@@ -22,6 +22,18 @@ LLM output is untrusted; posted comments are the only text that leaves Ido.
    or fence matched differently from the renderer), the text is sanitized
    again with code spans, then fences, treated as plain text.
 
+Merged from PR #40 on top of v3 (each stricter than, or absent from, v3):
+
+- every kept code block is re-fenced with our own backtick fence, longer than
+  any backtick run inside it (``fence()``), with only a plain language word as
+  info string and the opener's indent removed from the content (CommonMark);
+- runs of more than ``MAX_BACKTICK_RUN`` backticks in text are shortened
+  (``shorten_backtick_runs``), so no hostile run inflates a fence or a span;
+- a line of only ``=`` or ``-`` under a text line is escaped: no setext heading;
+- a cut that ends on a fence's closing line keeps that line as it is;
+- layout helpers: ``code_span``, ``fence``, ``open_fence``, ``first_code_block``,
+  ``layout_details_open`` (only the layout's own ``<details>`` lines count).
+
 Every pattern is linear; input is capped at ``MAX_INPUT_FACTOR`` times the
 output limit before any of them runs.
 """
@@ -91,7 +103,7 @@ def _closes(line: str, marker: str) -> bool:
 def _open_fence(text: str) -> str | None:
     """The fence still open at the end of ``text`` (CommonMark rules), or None."""
     marker: str | None = None
-    for line in text.splitlines():
+    for line in text.split("\n"):
         if marker is None:
             opened = _match_open(line)
             marker = opened[0] if opened is not None else None
@@ -100,10 +112,88 @@ def _open_fence(text: str) -> str | None:
     return marker
 
 
-def _opener_line(marker: str, info: str) -> str:
-    """A kept fence's opener at column 0 with a plain info word (the language)."""
-    m = _INFO_RE.match(info)
-    return marker + (m.group(0) if m else "")
+def open_fence(text: str) -> str | None:
+    """Public name of ``_open_fence`` (PR #40's layout uses it)."""
+    return _open_fence(text)
+
+
+def _safe_info(info: str) -> str:
+    """The info string's language word, if it is a plain identifier ("python", "suggestion")."""
+    words = info.split()
+    word = words[0] if words else ""
+    return word if _INFO_RE.fullmatch(word) else ""
+
+
+_BACKTICK_RUN_RE = re.compile(r"`+")
+MAX_BACKTICK_RUN = 16
+
+
+def longest_backtick_run(text: str) -> int:
+    return max((len(m) for m in _BACKTICK_RUN_RE.findall(text)), default=0)
+
+
+def shorten_backtick_runs(text: str, limit: int = MAX_BACKTICK_RUN) -> str:
+    """Replace every run of more than ``limit`` backticks with a short note (`` `×262``).
+
+    Quoted code and paths go into inline code spans and fences whose backtick
+    run must be longer than any run inside; one hostile quote of 300 backticks
+    would otherwise make a 301-character fence and eat the comment's budget.
+    """
+    return _BACKTICK_RUN_RE.sub(
+        lambda m: m.group(0) if len(m.group(0)) <= limit else f"`×{len(m.group(0))}", text
+    )
+
+
+def fence(body: str, info: str = "", *, min_ticks: int = 3) -> list[str]:
+    """A fenced block whose backtick fence is longer than any backtick run inside
+    it, and at least ``min_ticks`` long; only a plain language word as info."""
+    clean = normalize(body).rstrip("\n")
+    ticks = "`" * max(3, min_ticks, longest_backtick_run(clean) + 1)
+    return [f"{ticks}{_safe_info(info)}", clean, ticks]
+
+
+def first_code_block(text: str) -> tuple[str, str | None, str]:
+    """(the text without its first fenced block, that block's code or None, its info word).
+
+    Fences are matched with CommonMark's rules; an unterminated fence runs to
+    the end of the text. The code is raw: re-fence it with ``fence()``.
+    """
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        opened = _match_open(line)
+        if opened is None:
+            continue
+        marker, info = opened
+        j = i + 1
+        while j < len(lines) and not _closes(lines[j], marker):
+            j += 1
+        prose = "\n".join(lines[:i] + lines[j + 1 :]).strip()
+        return prose, "\n".join(lines[i + 1 : j]), _safe_info(info)
+    return text.strip(), None, ""
+
+
+def layout_details_open(text: str) -> int:
+    """How many ``<details>`` blocks our own layout left open at the end of ``text``.
+
+    Only a whole ``<details>`` / ``</details>`` line outside a fenced block
+    counts (that is how the layout writes them); the same text inside a quoted
+    line or a code block is content, not layout.
+    """
+    depth = 0
+    marker: str | None = None
+    for line in text.split("\n"):
+        if marker is not None:
+            if _closes(line, marker):
+                marker = None
+            continue
+        opened = _match_open(line)
+        if opened is not None:
+            marker = opened[0]
+        elif line == "<details>":
+            depth += 1
+        elif line == "</details>" and depth:
+            depth -= 1
+    return depth
 
 
 # --- code spans (CommonMark 6.1), linear ---------------------------------------------
@@ -257,6 +347,9 @@ _FENCE_RE = re.compile(r"^```")
 _LIST_RE = re.compile(r"^\s*(?:[-*+] |\d{1,2}\. )")
 _QUOTE_RE = re.compile(r"^>\s?")
 _HR_RE = re.compile(r"^(?:---+|\*\*\*+|___+)\s*$")
+# CommonMark 4.3: a line of only "=" or only "-" (up to 3 spaces of indent,
+# trailing spaces) under a paragraph line turns that line into a heading
+_SETEXT_RE = re.compile(r"^ {0,3}(?:=+|-+) *$")
 
 
 def _allowed_line(line: str) -> str:
@@ -285,14 +378,30 @@ def _no_opener(line: str) -> str:
     return line
 
 
+def _no_setext(line: str, prev: str | None) -> str:
+    """Escape a setext underline so the text line above it stays a paragraph.
+
+    Applied under any non-blank line, and to the first line of the output too
+    (a caller may place the block right under its own text line). An escaped
+    "\\---" renders as the literal dashes, never as a heading (PR #40).
+    """
+    if _SETEXT_RE.match(line) and (prev is None or prev.strip()):
+        body = line.lstrip(" ")
+        return "\\" + body
+    return line
+
+
 def _text_line(line: str) -> str:
-    return _no_opener(_allowed_line(_denylist(line)))
+    return _no_opener(_allowed_line(_denylist(shorten_backtick_runs(line))))
 
 
 def _prose(lines: list[str], keep_spans: bool) -> list[str]:
     """Text lines (no kept fence among them), neutralised as one text."""
     if not lines:
         return []
+    # long backtick runs shortened first (PR #40), so the spans matched below
+    # are the ones that are posted
+    lines = [shorten_backtick_runs(line) for line in lines]
     slots: list[str] = []
     spans = paragraph_spans(lines) if keep_spans else [[] for _ in lines]
     protected = []
@@ -321,37 +430,78 @@ _KEEP_SPANS, _KEEP_FENCES, _NO_CODE = "spans", "fences", "none"
 def _sanitize(text: str, mode: str) -> str:
     out_lines: list[str] = []
     prose: list[str] = []
-    fence: list[str] | None = None
-    marker = ""
+    body: list[str] | None = None
+    marker = info = ""
+    indent = 0
     for line in text.split("\n"):
-        if fence is None:
+        if body is None:
             opened = _match_open(line) if mode != _NO_CODE else None
             if opened is None:
                 prose.append(line)
                 continue
             out_lines += _prose(prose, mode == _KEEP_SPANS)
             prose = []
-            marker = opened[0]
-            # kept at column 0: an indented opener under a list item would
-            # open inside that item, and the item's end would end the fence
-            fence = [_opener_line(marker, opened[1])]
+            marker, info = opened
+            indent = len(line) - len(line.lstrip(" "))
+            body = []
         elif _closes(line, marker):
-            out_lines += [*fence, marker]
-            fence = None
+            # re-fenced (PR #40): our own backtick fence, at column 0 (an
+            # indented opener under a list item would open inside that item),
+            # longer than any run inside, so no line of the body can close it
+            out_lines += fence("\n".join(body), info)
+            body = None
         else:
-            fence.append(line.rstrip())
-    if fence is not None:  # unterminated fence: sanitized as text after all
-        prose += fence
+            # CommonMark removes up to the opening fence's indent from content
+            strip = min(indent, len(line) - len(line.lstrip(" ")))
+            body.append(line[strip:].rstrip())
     out_lines += _prose(prose, mode == _KEEP_SPANS)
+    if body is not None:
+        # unterminated: runs to the end of the text, as in CommonMark (PR #40),
+        # and is closed by our own fence
+        out_lines += fence("\n".join(body), info)
+    out_lines = _no_setext_lines(out_lines)
     return _EXCESS_NEWLINES_RE.sub("\n\n", "\n".join(out_lines)).strip()
 
 
+def _no_setext_lines(lines: list[str]) -> list[str]:
+    """``_no_setext`` over the text lines of sanitized output (fenced code untouched)."""
+    out: list[str] = []
+    marker: str | None = None
+    for line in lines:
+        for row in line.split("\n"):  # a re-fenced body is one element
+            if marker is not None:
+                if _closes(row, marker):
+                    marker = None
+            elif (opened := _match_open(row)) is not None:
+                marker = opened[0]
+            else:
+                row = _no_setext(row, out[-1] if out else None)
+            out.append(row)
+    return out
+
+
 def _cut(text: str, max_chars: int) -> str:
-    cut = text[: max_chars - 1].rstrip() + "…"
-    open_marker = _open_fence(cut)
-    if open_marker is not None:  # the cut went through a kept fence: close it
-        cut += "\n" + open_marker
-    return cut
+    """Cut to at most ``max_chars`` (when possible), ending in "…", no fence left open.
+
+    A cut that ends exactly on a fence's closing line keeps that line as it is
+    and puts the "…" on its own line (PR #40): glued to the closer, "```…" is
+    no closer, and the fence would run on. The caller re-sanitizes the result.
+    """
+    budget = max_chars - 1
+    while True:
+        cut = text[: max(0, budget)].rstrip()
+        head = cut.rpartition("\n")[0]
+        open_marker = _open_fence(cut)
+        if open_marker is None and _open_fence(head) is not None:
+            out = f"{cut}\n…"
+        else:
+            out = cut + "…"
+            open_marker = _open_fence(out)
+            if open_marker is not None:  # the cut went through a kept fence: close it
+                out += "\n" + open_marker
+        if len(out) <= max_chars or budget <= 0:
+            return out
+        budget -= len(out) - max_chars
 
 
 def sanitize_comment(text: str, *, max_chars: int = MAX_COMMENT_CHARS) -> str:
@@ -383,10 +533,21 @@ def one_line(text: str, max_chars: int) -> str:
     """Untrusted text (a title) for a trusted layout line: sanitized, and one line.
 
     Newlines collapse to spaces before sanitizing, so no fence or other block
-    construct can form, and no HTML, mention, reference or link survives.
+    construct can form, and no HTML, mention, reference or link survives. Runs
+    of more than 16 backticks are shortened (PR #40), and no pipe can end a
+    table cell, whatever backslashes precede it.
     """
-    out = sanitize_comment(" ".join(normalize(str(text)).split()), max_chars=max_chars)
+    flat = shorten_backtick_runs(" ".join(normalize(str(text)).split()))
+    out = sanitize_comment(flat, max_chars=max_chars)
     return escape_table_pipes(" ".join(out.split()))
+
+
+def code_span(text: str, max_chars: int = 200) -> str:
+    """Untrusted text (a path, a key) as one inline code span nothing can break out of."""
+    clean = " ".join(normalize(str(text)).split())[:max_chars]
+    ticks = "`" * (longest_backtick_run(clean) + 1)
+    pad = " " if clean.startswith("`") or clean.endswith("`") else ""
+    return f"{ticks}{pad}{clean}{pad}{ticks}"
 
 
 def labelled(label: str, block: str) -> list[str]:

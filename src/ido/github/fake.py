@@ -5,7 +5,12 @@ Scripted data + recorded calls, same interface as GitHubClient.
 
 from __future__ import annotations
 
-from ido.github.render_guard import guard, guard_commit_message, guard_title
+from ido.github.render_guard import (
+    guard,
+    guard_check_output,
+    guard_commit_message,
+    guard_title,
+)
 
 
 class FakeGitHubClient:
@@ -23,7 +28,9 @@ class FakeGitHubClient:
         search_results: dict[str, list[str]] | None = None,
         search_error: Exception | None = None,  # raised by every search_code call
         file_modes: dict[str, str] | None = None,  # path -> git mode (default 100644)
+        check_run_error: Exception | None = None,  # raised by every create_check_run call
     ) -> None:
+        self._check_run_error = check_run_error
         self._search_results = search_results or {}
         self._search_error = search_error
         self._file_modes = file_modes or {}
@@ -85,6 +92,32 @@ class FakeGitHubClient:
         if self._post_review_errors:
             raise self._post_review_errors.pop(0)
         return {"id": 42424242}
+
+    def create_check_run(
+        self,
+        repo_full_name: str,
+        *,
+        name: str,
+        head_sha: str,
+        conclusion: str,
+        output: dict,
+        external_id: str = "",
+    ) -> dict:
+        self.calls.append(
+            {
+                "op": "create_check_run",
+                "repo": repo_full_name,
+                "name": name,
+                "head_sha": head_sha,
+                "conclusion": conclusion,
+                # the same render guard as GitHubClient
+                "output": guard_check_output(output),
+                "external_id": external_id,
+            }
+        )
+        if self._check_run_error is not None:
+            raise self._check_run_error
+        return {"id": 77777777}
 
     def post_issue_comment(self, repo_full_name: str, number: int, body: str) -> dict:
         self.calls.append(

@@ -94,8 +94,11 @@ relies on regexes agreeing with the renderer:
    Inline code spans (6.1) by a linear scanner (`code_spans`) that handles
    backslash escapes; it is tested against markdown-it on random strings.
    Spans are matched per paragraph, and a paragraph whose span crosses a line
-   end keeps none. Kept fences and spans are verbatim: `` `@property` ``,
+   end keeps none. Kept spans are verbatim: `` `@property` ``,
    `` `p = &buf;` ``, `` `#123` ``, `` `www.example.com` `` are untouched.
+   A kept fence's content is verbatim too, but the block is re-fenced with
+   Ido's own backtick fence, longer than any backtick run inside it, with
+   only a plain language word as info string (from PR #40).
 3. *Everything else is neutralised over the whole text*, not line by line
    (HTML and link definitions can span lines): HTML tags dropped and every
    other `<` escaped (no tag, comment or autolink can form); `[label](url)`
@@ -115,6 +118,18 @@ relies on regexes agreeing with the renderer:
 Every pattern is linear and input is capped at 16× the output limit before
 any of them runs (100 KB of `<!--`, `![` or `[` used to take over 8 s; now
 under 0.2 s).
+
+*Added from PR #40 on top of v3 (integration, December 2026):* runs of more
+than 16 backticks in text are shortened (`` `×262 ``), so a hostile run
+cannot inflate a fence or span; a line of only `=` or `-` under a text line
+is escaped (no setext heading); a cut that ends on a fence's closing line
+keeps it; every layout fence of a review comment (evidence, fix code, proof
+test, command, output) is one backtick longer than any run anywhere else in
+the comment; `_cap` cuts at a line and closes only the `<details>` blocks
+the layout opened (`layout_details_open`: a quoted `<details>` is content).
+Where #40 and #43 did the same thing, the stricter rule was kept (mentions
+removed rather than joined, any `GH-N` neutralised, `&lt;`/`&gt;` kept
+because `<` is escaped to `&lt;`).
 
 **Render guard (the safety net).** `render_guard.guard(body, trusted_links)`
 parses the *final* body with markdown-it-py (CommonMark + linkify, tables,
@@ -153,9 +168,9 @@ new client method sending a body calls the guard. There is no flag: a safety
 net that is off by default protects nobody.
 
 *Layout:* titles pass `one_line()`; a multi-line block goes on its own
-paragraph after its label (`labelled()`); evidence quotes prefix every line
-with `> ` and are separated by a blank `>` line (adjacent, two quotes are
-one paragraph and their backticks pair across). Teaching mode's
+paragraph after its label (`labelled()`); review evidence is one layout
+fence (`docs/comments.md`), teaching evidence one list item per quote in an
+inline code span. Teaching mode's
 `withhold_code` reads each line's blockquote depth (a fence opened at depth
 0 is not closed by `> ```` `) and keeps the text around a removed block in
 separate paragraphs; `cap_inline` matches spans per paragraph with the same

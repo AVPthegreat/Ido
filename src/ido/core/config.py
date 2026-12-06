@@ -7,6 +7,7 @@ or to a key in a local .env file. Secrets are never hardcoded; see .env.example.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -89,6 +90,12 @@ class Settings(BaseSettings):
     # real_v2 tuning split), 0.55 for the original ones. A set value wins.
     review_min_confidence: float | None = None  # env: IDO_REVIEW_MIN_CONFIDENCE
     review_max_inline_comments: int = 8
+    # GitHub check run per review (review/check_run.py, docs/comments.md).
+    # Off by default: the GitHub App needs the "Checks: read and write"
+    # permission. fail_on = lowest severity that makes the check "failure"
+    # (critical | high | medium | low | never); below it the check is "neutral".
+    check_run_enabled: bool = False  # env: IDO_CHECK_RUN_ENABLED
+    check_run_fail_on: Literal["critical", "high", "medium", "low", "never"] = "critical"
     # G0: reject findings whose quoted evidence is not in the changed hunks
     review_require_evidence: bool = True
     # G0 policy: "v1" original; "v2" clamps an anchor that spills outside its

@@ -16,7 +16,12 @@ import httpx
 
 from ido.github.auth import GITHUB_API, get_token_source
 from ido.github.backoff import request_with_backoff
-from ido.github.render_guard import guard, guard_commit_message, guard_title
+from ido.github.render_guard import (
+    guard,
+    guard_check_output,
+    guard_commit_message,
+    guard_title,
+)
 
 # bounded one-shot reads (repository context): a few threads shared by the
 # worker; an abandoned call keeps its thread only until httpx's own timeout
@@ -257,6 +262,30 @@ class GitHubClient:
                 "event": event,
             },
             is_write=True,
+        )
+
+    def create_check_run(
+        self,
+        repo_full_name: str,
+        *,
+        name: str,
+        head_sha: str,
+        conclusion: str,
+        output: dict,
+        external_id: str = "",
+    ) -> dict:
+        """A completed check run on `head_sha` (GitHub App only: needs checks:write)."""
+        body: dict = {
+            "name": name,
+            "head_sha": head_sha,
+            "status": "completed",
+            "conclusion": conclusion,
+            "output": guard_check_output(output),
+        }
+        if external_id:
+            body["external_id"] = external_id
+        return self._request_json(
+            "POST", f"/repos/{repo_full_name}/check-runs", json_body=body, is_write=True
         )
 
     def post_issue_comment(self, repo_full_name: str, number: int, body: str) -> dict:

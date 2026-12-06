@@ -21,6 +21,7 @@ or, failing that, the whole body inside one code block), counts it in
 API (shared with PR #40, which takes this file as is)::
 
     guard(body, trusted_links) -> body          # what the clients and formatters call
+    guard_title / guard_commit_message / guard_check_output   # titles, commits, check runs
     check(body, trusted_links) -> [Violation]   # the pure check, for tests and the sanitizer
     fence_untrusted(text) -> str                # a code block nothing in ``text`` can close
 """
@@ -327,6 +328,35 @@ def guard_title(title: str, *, where: str = "title") -> str:
     for old, new in _TITLE_BREAKS:
         text = text.replace(old, new)
     return re.sub(r"(?<![A-Za-z0-9_])(GH)(?=-[0-9])", "\\1\u200d", text, flags=re.IGNORECASE)
+
+
+def guard_check_output(output: dict, *, where: str = "check_run") -> dict:
+    """A check run's ``output`` (PR #40's check run): ``title`` and every
+    annotation's ``title`` are plain titles, ``summary`` and ``text`` are
+    markdown bodies through ``guard``, every annotation ``message`` and
+    ``raw_details`` plain line by line. The check run page renders ``summary``
+    and ``text`` as markdown, so they get the same check as a comment."""
+    out = dict(output)
+    if "title" in out:
+        out["title"] = guard_title(str(out["title"]), where=f"{where}_title")
+    for key in ("summary", "text"):
+        if key in out:
+            out[key] = guard(out[key], where=f"{where}_{key}")
+    if "annotations" in out:
+        annotations = []
+        for a in out["annotations"]:
+            a = dict(a)
+            if "title" in a:
+                a["title"] = guard_title(str(a["title"]), where=f"{where}_annotation")
+            for key in ("message", "raw_details"):
+                if key in a:
+                    a[key] = "\n".join(
+                        guard_title(line, where=f"{where}_annotation")
+                        for line in _plain(str(a[key])).split("\n")
+                    )
+            annotations.append(a)
+        out["annotations"] = annotations
+    return out
 
 
 _CLOSING_WORD = re.compile(r"\b(c)(?=los)|\b(f)(?=ix)|\b(r)(?=esolv)", re.IGNORECASE)
