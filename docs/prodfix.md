@@ -308,7 +308,32 @@ contains). A failing record must:
   passes a bad literal into another repository function, or calls a helper
   such as `tests/factories.py` reproduces nothing. No production frame, a
   frame without a function name (`<module>`), or one that cannot be mapped:
-  `crash_problem` is recorded and the incident is **PR only**.
+  `crash_problem` is recorded and the incident is **PR only**;
+- have **the production cause** (fix 10, `ido.prodfix.cause`). The same
+  line can raise a builtin type for many reasons: a test that feeds a
+  made-up input (an int, or a str where a dict is expected) makes the crash
+  line raise the same `TypeError` for another one. So for a **builtin**
+  type the test's exception message must match the production message
+  (from the event) after normalising (whitespace collapsed, a leading
+  `Type: ` dropped):
+  - `KeyError`: the key has the same type (str, int, bytes, float, tuple,
+    None, bool, read by shape), and is the same key when it is a string or
+    int literal;
+  - `TypeError`, `AttributeError`: the same quoted operand, attribute and
+    type names, in order, and the same text around them;
+  - `ZeroDivisionError`, `IndexError`: the same text with numbers masked.
+
+  Any other builtin type (`ValueError`, ...), a type from the standard
+  library or a third-party package (its top-level module is not in the
+  repository or its `src/`), a missing production message, one longer than
+  300 characters (the runner keeps 300 of the test's), or a key that cannot
+  be read (an object's repr): `cause_problem` is recorded and the incident
+  is **PR only**. A type the repository defines keeps the rule above (the
+  repository raises it on purpose). The production message is untrusted
+  event data: it is only compared, never evaluated (a key is read by a
+  small literal reader, not `eval`) and never used to build a pattern.
+  JavaScript runtime types (`TypeError`, `RangeError`, ...) compare the
+  text with numbers masked, for the PR label only.
 
 A production type that is **missing or generic** (`Error`, `Exception`,
 `BaseException`, `AssertionError`, `RuntimeError`) cannot be told apart from
@@ -316,7 +341,8 @@ an unrelated failure: `type_problem` is recorded, `regression_proven` is
 false and the fix is **PR only** (the PR body says why). Generic payloads
 without `error_type` are no longer given a default type. With the crash-site
 binding a builtin type (`KeyError`, `TypeError`, `ZeroDivisionError`) is
-safe to prove, so this list is deliberately not grown.
+safe to prove (with fix 10's message check), so this list is deliberately
+not grown.
 
 **Passes after the fix** (fix 8): exit 0 is not enough. The after-fix run's
 records must be nonce-checked and hold at least one `call` record with
@@ -341,10 +367,14 @@ cannot be made unforgeable.
 
 The runner still reads JS stacks as honestly as it can, so the PR label is
 not trivially forged: only a real `Error` instance has a stack; the header
-(`1 +` the number of newlines in the message) is dropped before any
-`at ...` line is read; an error whose message or name has a line break
-followed by `at` gets no stack at all (not reproduced). The reviewer's
-scenario is a test (`tests/integration/test_prodfix_fix9.py`).
+is counted from `err.stack` itself, everything up to its first
+`"\n    at "` (fix 10; fix 9 counted the newlines of the current message,
+which can be changed after V8 formatted the stack), and it must end with
+the current message, or there is no stack; an error whose message or name
+has a line break followed by `at` gets no stack at all (not reproduced).
+A test can still write `err.stack` itself, which is why this is a label
+and never an auto-merge. The reviewer's scenario is a test
+(`tests/integration/test_prodfix_fix9.py`).
 
 JS label limits: the function range comes from a small brace matcher, not
 a parser. It finds `function name(`, methods (`name(...) {`) and `name =
@@ -357,8 +387,8 @@ must carry a name. V8 keeps only the innermost 10 frames
 (`Error.stackTraceLimit`).
 
 **Rule version.** Every stored proof carries `vet_version`
-(`ido.prodfix.prove.VET_VERSION`, now 4: fix 9's exact Python crash line
-and the JS stack header rules). At decision and merge time a proof
+(`ido.prodfix.prove.VET_VERSION`, now 5: fix 10's cause check; 4 was fix
+9's exact Python crash line and the JS stack header rules). At decision and merge time a proof
 with another version counts as neither vetted nor proven: a PR opened under
 older rules stays PR only instead of merging on its old flags.
 
@@ -437,7 +467,7 @@ fix model's own rating is **recorded but weighted 0**: a model saying
 
 | Signal | Weight | Value |
 |---|---|---|
-| `regression_proven` | 0.40 | 1 if the test failed before (raising the specific production error type at the production crash site: same file, function and line (Python; JS: line range)) and passed after (a clean pass in the records), each on a fresh copy |
+| `regression_proven` | 0.40 | 1 if the test failed before (raising the specific production error type at the production crash site: same file, function and line (Python; JS: line range), and for a builtin type the production message (fix 10)) and passed after (a clean pass in the records), each on a fresh copy |
 | `existing_tests` | 0.15 | 1 if the repo's test command passed after the fix; 0 if it failed or is not configured |
 | `verifier_agrees` | 0.15 | 1 if an independent verifier call (role `verifier`, prompt `prodfix-verify.md`) agrees the fix removes the root cause |
 | `small_fix` | 0.10 | 1 at ≤ 20 changed lines (fix **plus** regression test), linear down to 0 at 80 |
@@ -474,12 +504,12 @@ score can make up for one that fails.
 |---|---|
 | `kill_switch_off` | the live kill switch (database, global or this repository) is off and `IDO_PRODFIX_KILL_SWITCH` is false; see "Kill switch" |
 | `repo_opted_in` | `.ido.yml` on the default branch has `prodfix: {auto_merge: true}` (default false; re-read at merge time, so opting out stops pending merges; a fix branch can not opt itself in) |
-| `language_auto_merge_allowed` | the fix **and** the regression test are Python (`.py`). JavaScript / TypeScript fixes get a PR with their proof result, never an auto-merge, whatever the confidence: a V8 stack is text the test can shape (see "Auto-merge is Python only") |
+| `language_auto_merge_allowed` | the fix **and** the regression test are Python (`.py`, case-sensitive like the runner and the binding: `x.PY` is refused). JavaScript / TypeScript fixes get a PR with their proof result, never an auto-merge, whatever the confidence: a V8 stack is text the test can shape (see "Auto-merge is Python only") |
 | `trusted_origin` | the **generic** webhook, signed in the Ido scheme with the repository's key, naming a server-side platform (see "Origin"). Sentry deliveries (a `sentry`-scheme key) are always PR only: their platform / SDK are written by the sender and the key's secret is readable in Sentry |
 | `release_verified` | the release is a commit on the default branch (ancestor of or equal to its head) |
 | `frames_verified` | every examined application frame is a file:line at that release |
 | `release_fresh` | the release is at most `IDO_PRODFIX_RELEASE_MAX_BEHIND` (50) commits behind the head, and every mapped frame file is identical at the release and at the head |
-| `regression_proven` | the production error type is specific (not missing or generic), the regression test ran, **failed** on the unfixed copy by raising exactly that type at the production crash site (structured run records: innermost repository frame = the crash frame's file and function; Python: the same line at the fix base; JavaScript: the line inside its range after the fix), and **passed** on the patched copy (exit 0 plus a nonce-checked passing call record, no skip or xfail), under the current rules (`vet_version`). Recomputed from the stored steps (`vet_version`, `type_problem`, `ran`, `failed_before`, `reproduces_error`, `passed_after`), also at merge time, never taken from the summary flag. A hard gate on top of its 0.40 confidence weight, so even `IDO_PRODFIX_AUTO_MERGE_THRESHOLD=0` never merges an unproven fix |
+| `regression_proven` | the production error type is specific (not missing or generic), the regression test ran, **failed** on the unfixed copy by raising exactly that type at the production crash site (structured run records: innermost repository frame = the crash frame's file and function; Python: the same line at the fix base; JavaScript: the line inside its range after the fix), for the production cause (a builtin type's message matches, fix 10), and **passed** on the patched copy (exit 0 plus a nonce-checked passing call record, no skip or xfail), under the current rules (`vet_version`). Recomputed from the stored steps (`vet_version`, `type_problem`, `ran`, `failed_before`, `reproduces_error`, `passed_after`), also at merge time, never taken from the summary flag. A hard gate on top of its 0.40 confidence weight, so even `IDO_PRODFIX_AUTO_MERGE_THRESHOLD=0` never merges an unproven fix |
 | `test_vetted` | the regression test passed the allowlist and does not read the fixed file's source, under the current rules (`vet_version`), within the time budget |
 | `confidence` | ≥ `IDO_PRODFIX_AUTO_MERGE_THRESHOLD` (default 0.90) |
 | `fix_in_stack_frames` | the fixed file is one of the files the production stack trace mapped to |
@@ -672,6 +702,7 @@ Who can attack, and what stops them:
 | a malicious generated test (or repo test) | steal keys, reach the network, escape, fork-bomb, outlive the run | the shared jail (Landlock: read-only repo, scratch only, own `/proc/self` only; seccomp: no sockets, no setsid/ptrace; NPROC/CPU/memory/file limits; scrubbed env; group kill); fail closed without the jail |
 | a test that games the proof | fail once, then pass (marker file) | a fresh read-only copy and scratch per run |
 | a test that only looks like it reproduces the error | name the error type in its name, an assert message or echoed source; raise the type itself; ride a generic type (`Error`, `AssertionError`) | `reproduces_error` from the runner's nonce-checked records: exact `module.QualName`, raised at the production crash site (not a helper, not another function); missing or generic production types are PR only |
+| a made-up input at the right line | feed an int (or a str where a dict is expected) so the crash line raises the same builtin type for another reason | `cause_problem` (fix 10): a builtin type's message must match the production message after normalising (KeyError key, TypeError / AttributeError names, numbers masked for ZeroDivisionError / IndexError); missing or uncomparable messages are PR only |
 | a model-chosen path | write outside the repo (`../`, `/etc`, symlink) | `repo_path_problem` + `safe_join` before every read, patch or write |
 | a fix that edits tooling | run code in CI / on developer machines (scripts, hooks, Makefile, CI, manifests, lockfiles, `conftest.py`, `setup.py`) | `source_files_only` hard gate, plus `fix_in_stack_frames` and `no_risky_paths` |
 | an overconfident model | push a weak fix over the threshold | self-rating weight 0; proof, repo tests and verifier are required to reach 0.90 |
