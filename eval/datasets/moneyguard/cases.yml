@@ -292,7 +292,7 @@ cases:
   - 11-19
   risk: high
   expect:
-  - rule: ido.money.non-atomic-balance-update
+  - rule: ido.money.non-atomic-points-update
     line: 15
   note: 'Modified file: the PR adds a points read-modify-write; old lines untouched'
 - id: n01_rzp_webhook_good
@@ -409,3 +409,33 @@ cases:
   file: files/n22_refund_admin_express.js
   risk: low
   note: Refund route behind requireAdmin
+- id: n23_timing_total_time
+  label: negative
+  path: app/profiling/timer.py
+  file: files/n23_timing_total_time.py
+  risk: none
+  note: 'total_time: float on a profiling timer (review of PR #41: float rule needs money context)'
+- id: n24_training_total_loss
+  label: negative
+  path: ml/train.py
+  file: files/n24_training_total_loss.py
+  risk: none
+  note: float(total_loss) in a training loop, not money
+- id: n25_layout_total_height
+  label: negative
+  path: web/src/layout/pin.js
+  file: files/n25_layout_total_height.js
+  risk: none
+  note: parseFloat(style.totalHeight) for CSS layout, not money
+- id: n26_stats_mean
+  label: negative
+  path: app/status/latency.py
+  file: files/n26_stats_mean.py
+  risk: none
+  note: round(total / count, 2) for a latency mean, not money
+- id: n27_game_points
+  label: negative
+  path: game/player.py
+  file: files/n27_game_points.py
+  risk: none
+  note: a game's self.points += 10 in a file that calls .update(); not a balance
