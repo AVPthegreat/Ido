@@ -295,9 +295,13 @@ contains). A failing record must:
   `site-packages/`), and the test file must be further out on the stack.
   Then it must match the **production crash frame** (the first mapped app
   frame, at the deployed sha): same file, same function (bare name:
-  `Cart.total`, `Object.total`, `async total` all mean `total`), and its
-  line, after the fix, inside that function's range, the same range that
-  holds the production crash line. Lines are mapped deployed sha -> fix
+  `Cart.total`, `Object.total`, `async total` all mean `total`), and:
+  **Python** (fix 9): the **same line**, the test's raise line equal to
+  the production crash line mapped to the fix base (the test runs on the
+  fix base). A raise elsewhere in the same function, even of the same type,
+  is another failure: PR only. **JavaScript**: its line, after the fix,
+  inside that function's range, the same range that holds the production
+  crash line (a label for the PR only: JS never auto-merges). Lines are mapped deployed sha -> fix
   base (a crash line changed since the deploy does not map) -> fixed file
   (a line the fix rewrote maps to the start of its replacement). A test that
   raises the type itself, hands repository code a callback that raises it,
@@ -319,21 +323,42 @@ records must be nonce-checked and hold at least one `call` record with
 outcome `passed`, and no failed, skipped (also a skip in a fixture) or
 xfail / xpass / node:test `todo` record (`after_problem` says which).
 
-**JavaScript auto-merge works** (fix 8; before it, JS stacks were read
-outermost first and JS never reproduced, so JS auto-merge was silently
-off). Limits: the function range comes from a small brace matcher, not a
-parser. It finds `function name(`, methods (`name(...) {`) and `name =
-function / (...) => {`; an expression-bodied arrow (`const f = (x) =>
-x.a`), a function built at runtime, or a crash in top-level code cannot be
-bound and stays PR only. The production frame's function must carry a name
-(an anonymous callback crash is PR only). V8 keeps only the innermost 10
-frames (`Error.stackTraceLimit`): a crash more than ~9 calls below the test
-does not show the test frame and stays PR only. Covered by real-jail tests
-(`tests/integration/test_prodfix_fix8.py`: the crash site reproduces, the
-same `TypeError` from another function does not).
+**Auto-merge is Python only** (fix 9, Ted's decision, 6 Dec 2026; gate
+`language_auto_merge_allowed`). A JavaScript / TypeScript fix is still
+generated, proven and opened as a PR that shows its proof result, but it
+**never auto-merges, whatever the confidence**. Why: a Python traceback is
+read from the interpreter's own frame objects, which the test cannot
+rewrite. A V8 stack is **text** (`err.stack`) and the test shapes part of
+it: V8 writes the error's message at the top, so a message containing
+`"\n    at Cart.total (/abs/src/cart.js:12:5)"` looks exactly like an
+innermost frame. The reviewer built one from allowed steps (an absolute
+path from a repository helper such as `path.resolve`, `'ca' + 'rt.js'`
+string concatenation, a conditional `assert.ok(cond, new TypeError(msg))`),
+and fix 8 labelled an unrelated `+ 1` change "proven". Closing that one
+hole is not enough: `err.stack` is writable, `Error.prepareStackTrace` and
+`Error.captureStackTrace` reshape it, so the binding of a JS reproduction
+cannot be made unforgeable.
+
+The runner still reads JS stacks as honestly as it can, so the PR label is
+not trivially forged: only a real `Error` instance has a stack; the header
+(`1 +` the number of newlines in the message) is dropped before any
+`at ...` line is read; an error whose message or name has a line break
+followed by `at` gets no stack at all (not reproduced). The reviewer's
+scenario is a test (`tests/integration/test_prodfix_fix9.py`).
+
+JS label limits: the function range comes from a small brace matcher, not
+a parser. It finds `function name(`, methods (`name(...) {`) and `name =
+function / (...) => {`; an expression-bodied arrow, a function built at
+runtime, a crash in top-level code, any `/` outside strings and comments
+(a regex literal or a division: they cannot be told apart without a
+parser), JSX, nested template literals and `{}` in parameters cannot be
+bound and are labelled not reproduced. The production frame's function
+must carry a name. V8 keeps only the innermost 10 frames
+(`Error.stackTraceLimit`).
 
 **Rule version.** Every stored proof carries `vet_version`
-(`ido.prodfix.prove.VET_VERSION`, now 3: fix 8's crash-site binding). At decision and merge time a proof
+(`ido.prodfix.prove.VET_VERSION`, now 4: fix 9's exact Python crash line
+and the JS stack header rules). At decision and merge time a proof
 with another version counts as neither vetted nor proven: a PR opened under
 older rules stays PR only instead of merging on its old flags.
 
@@ -412,7 +437,7 @@ fix model's own rating is **recorded but weighted 0**: a model saying
 
 | Signal | Weight | Value |
 |---|---|---|
-| `regression_proven` | 0.40 | 1 if the test failed before (raising the specific production error type at the production crash site: same file, function and line range) and passed after (a clean pass in the records), each on a fresh copy |
+| `regression_proven` | 0.40 | 1 if the test failed before (raising the specific production error type at the production crash site: same file, function and line (Python; JS: line range)) and passed after (a clean pass in the records), each on a fresh copy |
 | `existing_tests` | 0.15 | 1 if the repo's test command passed after the fix; 0 if it failed or is not configured |
 | `verifier_agrees` | 0.15 | 1 if an independent verifier call (role `verifier`, prompt `prodfix-verify.md`) agrees the fix removes the root cause |
 | `small_fix` | 0.10 | 1 at ≤ 20 changed lines (fix **plus** regression test), linear down to 0 at 80 |
@@ -449,11 +474,12 @@ score can make up for one that fails.
 |---|---|
 | `kill_switch_off` | the live kill switch (database, global or this repository) is off and `IDO_PRODFIX_KILL_SWITCH` is false; see "Kill switch" |
 | `repo_opted_in` | `.ido.yml` on the default branch has `prodfix: {auto_merge: true}` (default false; re-read at merge time, so opting out stops pending merges; a fix branch can not opt itself in) |
+| `language_auto_merge_allowed` | the fix **and** the regression test are Python (`.py`). JavaScript / TypeScript fixes get a PR with their proof result, never an auto-merge, whatever the confidence: a V8 stack is text the test can shape (see "Auto-merge is Python only") |
 | `trusted_origin` | the **generic** webhook, signed in the Ido scheme with the repository's key, naming a server-side platform (see "Origin"). Sentry deliveries (a `sentry`-scheme key) are always PR only: their platform / SDK are written by the sender and the key's secret is readable in Sentry |
 | `release_verified` | the release is a commit on the default branch (ancestor of or equal to its head) |
 | `frames_verified` | every examined application frame is a file:line at that release |
 | `release_fresh` | the release is at most `IDO_PRODFIX_RELEASE_MAX_BEHIND` (50) commits behind the head, and every mapped frame file is identical at the release and at the head |
-| `regression_proven` | the production error type is specific (not missing or generic), the regression test ran, **failed** on the unfixed copy by raising exactly that type at the production crash site (structured run records: innermost repository frame = the crash frame's file and function, line inside its range after the fix), and **passed** on the patched copy (exit 0 plus a nonce-checked passing call record, no skip or xfail), under the current rules (`vet_version`). Recomputed from the stored steps (`vet_version`, `type_problem`, `ran`, `failed_before`, `reproduces_error`, `passed_after`), also at merge time, never taken from the summary flag. A hard gate on top of its 0.40 confidence weight, so even `IDO_PRODFIX_AUTO_MERGE_THRESHOLD=0` never merges an unproven fix |
+| `regression_proven` | the production error type is specific (not missing or generic), the regression test ran, **failed** on the unfixed copy by raising exactly that type at the production crash site (structured run records: innermost repository frame = the crash frame's file and function; Python: the same line at the fix base; JavaScript: the line inside its range after the fix), and **passed** on the patched copy (exit 0 plus a nonce-checked passing call record, no skip or xfail), under the current rules (`vet_version`). Recomputed from the stored steps (`vet_version`, `type_problem`, `ran`, `failed_before`, `reproduces_error`, `passed_after`), also at merge time, never taken from the summary flag. A hard gate on top of its 0.40 confidence weight, so even `IDO_PRODFIX_AUTO_MERGE_THRESHOLD=0` never merges an unproven fix |
 | `test_vetted` | the regression test passed the allowlist and does not read the fixed file's source, under the current rules (`vet_version`), within the time budget |
 | `confidence` | ≥ `IDO_PRODFIX_AUTO_MERGE_THRESHOLD` (default 0.90) |
 | `fix_in_stack_frames` | the fixed file is one of the files the production stack trace mapped to |
