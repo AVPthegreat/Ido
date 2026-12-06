@@ -34,6 +34,7 @@ from ido.prodfix.testpaths import regression_test_path_problem, shadowing_proble
 from ido.prodfix.testvet import vet_regression_test
 from ido.prodfix.trust import release_check
 from ido.prodfix.worker import merge_check, process_incident
+from ido.proof.vet import RepoIndex
 from tests.integration import test_prodfix_flow as flow
 from tests.integration.test_prodfix_flow import (
     BASE,
@@ -41,6 +42,7 @@ from tests.integration.test_prodfix_flow import (
     FIX_OUTPUT,
     GENERIC_ERROR,
     GHA,
+    PRICING,
     REGRESSION_TEST,
     REPO,
     _deps,
@@ -350,7 +352,8 @@ class TestReleaseAndFrames:
 
 
 class TestRegressionTestVetting:
-    REPO_MODULES = frozenset({"shop"})
+    # the head tree the test resolves against (a bare module-name set fails closed)
+    REPO_MODULES = RepoIndex.from_files({"shop/__init__.py": "", "shop/pricing.py": PRICING})
 
     def _vet(self, code: str, test_path: str = "tests/test_p.py", fix: str = "shop/pricing.py"):
         return vet_regression_test(
@@ -419,7 +422,8 @@ class TestRegressionTestVetting:
 
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-            for name, data in {"shop/__init__.py": b"", "shop/pricing.py": b"x = 1\n"}.items():
+            files = {"shop/__init__.py": b"", "shop/pricing.py": PRICING.encode()}
+            for name, data in files.items():
                 info = tarfile.TarInfo(f"top/{name}")
                 info.size = len(data)
                 tar.addfile(info, io.BytesIO(data))
@@ -432,7 +436,7 @@ class TestRegressionTestVetting:
             proof = prove_fix(
                 buf.getvalue(),
                 fix_path="shop/pricing.py",
-                fixed_content="x = 2\n",
+                fixed_content="def average_order_value(orders):\n    return 0.0\n",
                 test_path="tests/test_p.py",
                 test_code=code,
                 error_type="ZeroDivisionError",
