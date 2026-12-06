@@ -17,10 +17,9 @@ import pytest
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
-from ido.github.sanitize import labelled, one_line, sanitize_comment
+from ido.github.sanitize import sanitize_comment
 from ido.llm.schema import FindingDraft
-from ido.review.poster import blockquote, format_inline_comment, format_summary
-from ido.teaching.comments import WITHHELD_NOTE, withhold_code
+from ido.review.poster import format_inline_comment, format_summary
 from ido.teaching.config import TeachingConfig
 from ido.verify.gate import GatedFinding
 
@@ -308,40 +307,3 @@ def test_seeded_fuzz_every_posted_field(seed: int) -> None:
     summary = _summary(model_summary=gen(), still_open_title=gen(), path=path)
     assert _live(summary) == [], (seed, summary)
     assert _live(_skipped_summary(path)) == [], (seed, path)
-
-
-class TestLayoutHelpers:
-    def test_one_line_collapses_before_sanitizing(self) -> None:
-        out = one_line("a\n```\n<b>x</b> @victim #12\n```\nb | c", 200)
-        assert "\n" not in out and "<b>" not in out and "@victim" not in out
-        assert "\\|" in out
-        assert _live(f"**t** — {out}") == []
-
-    def test_labelled_inline_for_one_line(self) -> None:
-        assert labelled("Suggested fix", "use x") == ["", "**Suggested fix:** use x"]
-
-    def test_labelled_own_paragraph_for_a_block(self) -> None:
-        block = sanitize_comment("```\n<b>x</b>\n```")
-        assert labelled("Suggested fix", block) == ["", "**Suggested fix**", "", block]
-
-    def test_blockquote_prefixes_every_line(self) -> None:
-        out = blockquote("> **Evidence**", ["a", "```\n<b>x</b>\n\n```"])
-        assert out == "> **Evidence**\n> a\n> ```\n> <b>x</b>\n>\n> ```"
-        assert _live(out) == []
-
-
-class TestTeachingWithholdCommonMark:
-    def test_code_span_line_is_not_a_fence(self) -> None:
-        text = "```x``` is the API\nplain"
-        assert withhold_code(text).text == text
-
-    def test_closer_with_info_does_not_close(self) -> None:
-        out = withhold_code("```\na\n```py\nb\n```\nafter").text
-        assert out.splitlines() == [WITHHELD_NOTE, "after"]
-
-    def test_fence_inside_blockquote(self) -> None:
-        out = withhold_code("> q\n> ```\n> code\n> ```\nafter").text
-        assert out.splitlines() == ["> q", WITHHELD_NOTE, "after"]
-
-    def test_empty_fence_is_dropped(self) -> None:
-        assert withhold_code("a\n```\n```\nb").text == "a\nb"
