@@ -19,7 +19,14 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ido.github.sanitize import MAX_COMMENT_CHARS, code_span, sanitize_comment
+from ido.github.sanitize import (
+    MAX_COMMENT_CHARS,
+    _closes,
+    _match_open,
+    _segments,
+    code_span,
+    sanitize_comment,
+)
 from ido.teaching.config import _LINK_RE, TeachingConfig
 from ido.teaching.glossary import Concept, classify, glossary
 
@@ -98,9 +105,6 @@ def withhold_code(text: str, *, max_lines: int = MAX_CODE_LINES) -> CheckResult:
     return CheckResult("\n".join(out), removed_blocks, removed_lines)
 
 
-_SPAN_RE = re.compile(r"(`+)(.+?)\1")
-
-
 STRICT_SPAN_CHARS = 20
 _STRICT_SPAN_BAD = re.compile(r"[(=;{]")
 _IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -131,9 +135,10 @@ def cap_inline(
     containing ( = ; {. Every other span is removed. Returns (text, removed)."""
     kept = removed = 0
 
-    def one(m: re.Match[str]) -> str:
+    def one(span: str) -> str:
         nonlocal kept, removed
-        body = m.group(2).strip()
+        run = len(span) - len(span.lstrip("`"))
+        body = span[run:-run].strip()
         ok = (
             kept < MAX_INLINE_SPANS
             and len(body) <= MAX_INLINE_CHARS
@@ -142,11 +147,26 @@ def cap_inline(
         )
         if ok:
             kept += 1
-            return m.group(0)
+            return span
         removed += 1
         return INLINE_NOTE
 
-    return _SPAN_RE.sub(one, text or ""), removed
+    # spans found exactly as CommonMark finds them (sanitize._segments): a
+    # regex pairing that differs from the renderer's would remove the wrong
+    # backticks and turn text that was inside a span into live markdown.
+    # A fenced block (here always an empty one: withhold_code removed the
+    # others) is left as it is, fence lines included.
+    lines: list[str] = []
+    marker: str | None = None
+    for line in (text or "").split("\n"):
+        if marker is not None:
+            marker = None if _closes(line, marker) else marker
+        elif (opened := _match_open(line)) is not None:
+            marker = opened[0]
+        else:
+            line = "".join(one(seg) if code else seg for code, seg in _segments(line))
+        lines.append(line)
+    return "\n".join(lines), removed
 
 
 def teaching_text(
@@ -305,52 +325,94 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
     description, _ = checked(d.description, 1500, idents=idents)
     title, _ = checked(d.title, 200, strict=True, idents=idents)
     title = " ".join(title.split())  # the heading line: a newline must not split it
-    from ido.review.poster import (
-        MAX_EVIDENCE_CHARS,
-        _location,
-        _verdict_label,
-        confidence_label,
-        evidence_quotes,
-    )
+    from ido.review.poster import _cap, _verdict_label, confidence_label
 
-    lines = [
+    head = [
         f"**{icon} {sev.upper()} · {cat}** — {title_prefix}{title} · "
         f"{confidence_label(d.confidence)}"
     ]
-    # the proof first, open, as in review mode: path and line, then the quoted
-    # lines. Teaching mode removes every code block, so each quote is its own
-    # list item in an inline code span: it keeps its own line (plain quote lines
-    # would join into one paragraph), nothing in it renders as markdown, and the
-    # "- " in front means no quoted line can ever start a fence.
-    where = code_span(_location(g))
-    quotes = evidence_quotes(d.evidence)
-    if quotes:
-        items = "\n".join(f"> - {code_span(q, MAX_EVIDENCE_CHARS)}" for q in quotes)
-        lines += ["", f"> **Where** · {where}\n>\n{items}"]
-    else:
-        lines += ["", f"**Where:** {where}"]
+    rest: list[str] = []
     link = concept_link(concept.id, t)
     concept_line = f"**Concept: {concept.title}.** {concept.summary}"
     if link:
         # trusted text built by Ido from a validated https base and a glossary id
         concept_line += f" [Learn more]({link})"
-    lines += ["", concept_line, "", "**Why this matters**", "", description]
+    rest += ["", concept_line, "", "**Why this matters**", "", description]
     if g.verifier.get("justification"):
         just, _ = checked(str(g.verifier["justification"]), 400, idents=idents)
-        lines += _labelled("Verifier", just)
+        rest += _labelled("Verifier", just)
     hint, _ = checked(d.suggested_fix, 600, strict=True, idents=idents)
     if hint.replace(WITHHELD_NOTE, "").replace(INLINE_NOTE, "").strip(" .\n*"):
-        lines += _labelled("Hint", hint)
+        rest += _labelled("Hint", hint)
     else:  # no hint, or the "hint" was the fix and was withheld: ask the concept's question
-        lines += ["", f"**Think about it**: {concept.question}"]
+        rest += ["", f"**Think about it**: {concept.question}"]
 
-    lines += [
+    rest += [
         "",
         f"*Teaching mode: Ido explains and hints; it does not write the fix. {reveal_note(t)}*",
     ]
-    lines += ["", f"*{g.external_key} · {_verdict_label(g)}*"]
-    body = withhold_code("\n".join(lines)).text
-    return body[:MAX_COMMENT_CHARS]
+    rest += ["", f"*{g.external_key} · {_verdict_label(g)}*"]
+
+    # the proof goes between the title and the rest, in whatever room is left:
+    # the comment is built to fit, so it never has to be cut
+    fixed = len("\n".join(head + rest)) + 1
+    evidence = teaching_evidence(g, MAX_COMMENT_CHARS - fixed)
+    body = withhold_code("\n".join(head + evidence + rest)).text
+    return _cap(body, MAX_COMMENT_CHARS)  # a safety net only: cuts at a line, closes fences
+
+
+MIN_QUOTE_CHARS = 24
+
+
+def teaching_evidence(g: GatedFinding, budget: int) -> list[str]:
+    """The evidence lines of a teaching comment, at most ``budget`` characters
+    (joined with newlines, the leading newline included).
+
+    The proof first, open, as in review mode: path and line, then the quoted
+    lines. Teaching mode removes every code block, so each quote is its own
+    list item in an inline code span: it keeps its own line (plain quote lines
+    would join into one paragraph), nothing in it renders as markdown, and the
+    "- " in front means no quoted line can ever start a fence. Quotes that do
+    not fit are shortened (ending in "…"), then dropped; the file label is
+    shortened from the start when even that does not fit.
+    """
+    from ido.review.poster import MAX_PATH_CHARS, _location, evidence_quotes
+
+    budget = max(0, budget)
+    max_path = max(8, min(MAX_PATH_CHARS, budget // 3))
+    quotes = evidence_quotes(g.draft.evidence)
+    where = code_span(_location(g, max_path), max_path + 24)
+    plain = ["", f"**Where:** {where}"]
+    block = f"> **Where** · {where}\n>"
+    used = 1 + len(block)  # the "\n" before it
+    items: list[str] = []
+    for q in quotes:
+        room = budget - used - 1  # this item's own "\n"
+        item = _quote_item(q, room)
+        if item is None:
+            break
+        items.append(item)
+        used += 1 + len(item)
+    if not items:
+        return plain
+    return ["", "\n".join([block, *items])]
+
+
+def _quote_item(quote: str, room: int) -> str | None:
+    """``> - `quote` `` in at most ``room`` characters (the quote shortened with
+    "…" if needed), or None when not even MIN_QUOTE_CHARS of it fit."""
+    text = " ".join(quote.split())
+    item = f"> - {code_span(text, len(text))}"
+    if len(item) <= room:
+        return item
+    keep = len(text) - (len(item) - room)
+    while keep >= MIN_QUOTE_CHARS:
+        shown = text[: keep - 1] + "…"
+        item = f"> - {code_span(shown, len(shown))}"
+        if len(item) <= room:
+            return item
+        keep -= max(1, len(item) - room)
+    return None
 
 
 def teaching_summary_note(t: TeachingConfig, concepts: list[str]) -> str:
