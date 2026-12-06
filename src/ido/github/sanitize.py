@@ -28,6 +28,8 @@ Everything outside code blocks gets three passes, per line:
 3. Allowlist: each line must be one of the constructs we emit (headings,
    bold/italic, inline code, lists, blockquotes, horizontal rules, plain
    text). Anything else is flattened; pipes are escaped so no table forms.
+   A line of only ``=`` or only ``-`` under a text line (or first in the
+   block) is escaped, so no setext heading forms.
 
 ``code_span()`` and ``one_line()`` are the helpers for PR-derived text (paths,
 titles, keys) placed into trusted layout lines. ``labelled()`` places a
@@ -70,6 +72,9 @@ _HEADING_RE = re.compile(r"^#{1,4} \S")
 _LIST_RE = re.compile(r"^\s*(?:[-*+] |\d{1,2}\. )")
 _QUOTE_RE = re.compile(r"^>\s?")
 _HR_RE = re.compile(r"^(?:---+|\*\*\*+|___+)\s*$")
+# CommonMark 4.3: a line of only "=" or only "-" (up to 3 spaces of indent,
+# trailing spaces) under a paragraph line turns that line into a heading
+_SETEXT_RE = re.compile(r"^ {0,3}(?:=+|-+) *$")
 _ASCII_PUNCT = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 
 
@@ -283,6 +288,17 @@ def _allowed_line(line: str) -> str:
     return escape_table_pipes(out)
 
 
+def _no_setext(line: str) -> str:
+    """Escape a setext underline so the text line above it stays a paragraph.
+
+    Applied when the line follows a non-blank line, and to the block's first
+    line too: the caller may place the block right under its own text line.
+    An escaped "\\---" renders as the literal dashes, never as a heading.
+    """
+    body = line.lstrip(" ")
+    return line[: len(line) - len(body)] + "\\" + body
+
+
 def _text_line(line: str) -> str:
     return _allowed_line(_inline(_denylist(line)))
 
@@ -295,7 +311,10 @@ def sanitize_comment(text: str, *, max_chars: int = MAX_COMMENT_CHARS) -> str:
     while i < len(lines):
         opened = _match_open(lines[i])
         if opened is None:
-            out_lines.append(_text_line(lines[i]))
+            line = _text_line(lines[i])
+            if _SETEXT_RE.match(line) and (not out_lines or out_lines[-1]):
+                line = _no_setext(line)
+            out_lines.append(line)
             i += 1
             continue
         marker, info = opened

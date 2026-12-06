@@ -81,17 +81,27 @@ code) is sanitized on its own before it is placed (`src/ido/github/sanitize.py`)
   would render as live markdown and its closing line would open a new block that swallows
   `</details>`. The same rule holds for the verifier line, teaching-mode hints and the fix
   preview's title (which is collapsed to one line).
+- **No setext headings.** A line of only `=` or only `-` under a text line (or first in a
+  block, since the caller may place the block under its own line) is backslash-escaped, so a
+  model line followed by `===` or `---` stays a paragraph. A `---` after a blank line is still
+  a rule.
 - **Fence info strings** are vetted: `fence()` keeps only a plain language word.
 - **PR-derived text in our own lines** goes through `code_span()` (paths, keys) or `one_line()`
-  (titles); in table cells every `|` is escaped whatever backslashes precede it
+  (titles, reasons); in table cells every `|` is escaped whatever backslashes precede it
   (`escape_table_pipes()`), and newlines collapse to spaces.
+- **Fix worker comments** (`src/ido/fixes/worker.py`): the "failed validation" reason is built
+  from check details that carry model-chosen paths (`+++ b/<path>`), git stderr and parser
+  messages, so it goes through `one_line(reason, 400)`; keys go through `code_span()`, the
+  title through `one_line()`, and the patch sits in a backtick fence longer than any run in it.
 - An over-long body is cut at a line boundary with open fences and `<details>` closed. Limits:
   inline comment 4,000 characters, summary 12,000. A field cut through a code span is
   sanitized again, so what was inside the span (a mention, a tag) cannot turn live.
 - `tests/unit/test_render_properties.py` checks all of this structurally: every untrusted field
-  of the inline comment, the summary, the proof block and the teaching comment is filled with
+  of the inline comment, the summary, the proof block, the teaching comment and the fix
+  worker's comments (preview: keys, title, patch, check names and details; "no fix" and
+  "failed validation": key and reason) is filled with
   hostile shapes (fence first, fence only, tilde, long, indented and unterminated fences,
-  multi-line markdown, entities) and the body is parsed with markdown-it-py; the test fails on
+  multi-line markdown, entities, setext underlines) and the body is parsed with markdown-it-py; the test fails on
   any live HTML other than our `<details>`/`<summary>`, any image or foreign link, any live
   mention, cross-reference or bare URL, and any unbalanced `<details>`.
 
