@@ -58,6 +58,9 @@ MAX_STATEMENT_CHARS = 4 * MAX_LINE_CHARS
 # whole-file conditions (file_requires / file_unless) read at most this much
 # code; the guard already skips bigger files (`static_max_file_bytes`)
 MAX_FILE_CHARS = 512_000
+# migration content markers are searched in this much of the file (all of
+# any file the guard scans)
+MAX_MARKER_CHARS = MAX_FILE_CHARS
 # a function-scope window looks back at most this many lines
 MAX_SCOPE_LINES = 400
 # a window's text (lines, plus followed assignments) is cut to this length;
@@ -149,10 +152,17 @@ class MoneyRule:
     skip_reverse: bool = False
     once_per_file: bool = False
     demote_unless: tuple[Demote, ...] = ()
+    # `paths: migration`: also applies to a file that is a migration by its
+    # content (`RuleSet.is_migration`), whatever its path
+    migration_only: bool = False
 
-    def applies_to(self, path: str) -> bool:
+    def applies_to(self, path: str, *, is_migration: bool = False) -> bool:
+        """The rule runs on `path`. `is_migration`: the file is a migration
+        by its content (see `RuleSet.is_migration`)."""
         if self.exclude_paths is not None and self.exclude_paths.search(path):
             return False
+        if self.migration_only and is_migration:
+            return True
         return self.paths is None or bool(self.paths.search(path))
 
 
@@ -161,6 +171,17 @@ class RuleSet:
     version: str
     rules: tuple[MoneyRule, ...]
     migration_paths: re.Pattern[str]
+    # `defaults.migration_markers`: a file whose text matches every regex of
+    # one group is a migration whatever its path (review round 5)
+    migration_markers: tuple[tuple[re.Pattern[str], ...], ...] = ()
+
+    def is_migration(self, path: str, text: str = "") -> bool:
+        """`path` is a migration: by its path (`migration_paths`, `.prisma`)
+        or by a content marker in the first `MAX_MARKER_CHARS` of `text`."""
+        if self.migration_paths.search(path) or path.endswith(".prisma"):
+            return True
+        head = text[:MAX_MARKER_CHARS]
+        return any(all(p.search(head) for p in group) for group in self.migration_markers)
 
     def by_id(self, rule_id: str) -> MoneyRule:
         for r in self.rules:
@@ -258,6 +279,7 @@ def parse_rules(data: dict[str, Any]) -> RuleSet:
     migration = _compile(
         str(defaults.get("migration_paths", r"migrations?/")), flags=re.I, where="defaults"
     )
+    markers = _markers(defaults.get("migration_markers"))
     tests = _compile(str(defaults.get("test_paths", r"(^|/)tests?/")), flags=re.I, where="defaults")
     # docs never run (a README that warns about --accept-data-loss is not a deploy script)
     docs_raw = defaults.get("doc_paths")
@@ -279,6 +301,7 @@ def parse_rules(data: dict[str, Any]) -> RuleSet:
             raise RuleError(f"{rid}: unknown severity {sev}")
         paths_raw = item.get("paths")
         paths: re.Pattern[str] | None
+        migration_only = paths_raw == "migration"
         if paths_raw in (None, "code"):
             paths = code
         elif paths_raw == "migration":
@@ -318,13 +341,31 @@ def parse_rules(data: dict[str, Any]) -> RuleSet:
                 skip_reverse=_skip_reverse(item.get("skip_scopes"), where=rid),
                 once_per_file=bool(item.get("once_per_file", False)),
                 demote_unless=_demotes(item.get("demote_unless"), flags=flags, where=rid),
+                migration_only=migration_only,
             )
         )
     return RuleSet(
         version=str(data.get("version", "moneyguard-rules")),
         rules=tuple(rules),
         migration_paths=migration,
+        migration_markers=markers,
     )
+
+
+def _markers(raw: Any) -> tuple[tuple[re.Pattern[str], ...], ...]:
+    """`migration_markers`: a list whose items are one regex or a list of
+    regexes that must all match (case-sensitive, multi-line)."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise RuleError("defaults: migration_markers must be a list")
+    groups: list[tuple[re.Pattern[str], ...]] = []
+    for item in raw:
+        parts = item if isinstance(item, list) else [item]
+        if not parts or not all(isinstance(x, str) and x for x in parts):
+            raise RuleError("defaults: each migration marker is a regex or a list of regexes")
+        groups.append(tuple(_compile(x, flags=re.M, where="migration_markers") for x in parts))
+    return tuple(groups)
 
 
 @lru_cache(maxsize=4)
@@ -497,6 +538,7 @@ def scan_text(
     deadline: float | None = None,
     max_file_chars: int = MAX_FILE_CHARS,
     long_lines: list[int] | None = None,
+    is_migration: bool | None = None,
 ) -> list[Hit]:
     """All rule hits on the changed lines of one file (`changed=None`: every line).
 
@@ -508,8 +550,12 @@ def scan_text(
     `deadline` (a `time.monotonic()` value): past it, `ScanTimeout` is raised
     with the hits found so far. It is checked before and between the
     whole-file conditions too, which read at most `max_file_chars` of code.
+
+    `is_migration` (default: `ruleset.is_migration(path, text)`): the file
+    is a migration, by path or by a content marker.
     """
-    rules = [r for r in ruleset.rules if r.applies_to(path)]
+    path_is_migration = ruleset.is_migration(path, text) if is_migration is None else is_migration
+    rules = [r for r in ruleset.rules if r.applies_to(path, is_migration=path_is_migration)]
     if not rules:
         return []
     # long lines are cut for context; a long *changed* line is scanned in
@@ -553,8 +599,6 @@ def scan_text(
         found = _scope_at(lines, idx)
         header = lines[found[0]] if found is not None and found[0] >= 0 else None
         return reverse[0].covers(idx + 1, header)
-
-    path_is_migration = bool(ruleset.migration_paths.search(path)) or path.endswith(".prisma")
 
     def check(
         rule: MoneyRule,

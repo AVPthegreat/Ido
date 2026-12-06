@@ -49,7 +49,24 @@ defaults:
   money_context: &money_context
     - 'price|amount|paise|\bcents?\b|balance|\bcharges?\b|\bcharged\b|refund|invoice|payment|wallet|currency|checkout|billing|payout|subtotal|salary|\b(gst|vat)\b|razorpay|stripe|paypal|\bfees?\b|\btax(es)?\b|\bfares?\b'
   code_paths: '\.(py|js|jsx|ts|tsx|mjs|cjs|rb|php|go)$'
-  migration_paths: '(^|/)(alembic/versions|migrations?|migrate|db/migrate|prisma/migrations)/|\.sql$'
+  migration_paths: '(^|/)(alembic/versions|migrations?|migrate|db/migrate|prisma/migrations)/|\.sql$|(^|/)V\d+(?:[._]\d+)*__[^/]+\.sql$'
+  # a file is ALSO a migration, whatever its path, when its text matches every
+  # regex of one item below (case-sensitive; an item that is a list needs all
+  # of its regexes). Review round 5: detection was by path only, so a
+  # migration in db/changes/ or schema/ was never checked as one.
+  # Not supported (no marker, documented in docs/moneyguard.md): raw SQL run
+  # from plain code outside a migration folder, Flyway Java/Kotlin
+  # migrations, Sequelize/TypeORM/Prisma outside their folders, golang-migrate
+  # .go files, Ecto, Doctrine, EF Core, Laravel.
+  migration_markers:
+    - '^[ \t]{0,40}from\s+alembic\s+import\s+(?:\(?\s{0,40})?(?:\w{1,64}\s{0,8},\s{0,40}){0,32}op\b'
+    - '\bop\.drop_\w+\s*\('
+    - '\bmigrations\.Migration\b'
+    - ['\b(?:module\.)?exports\.(?:up|down)\s*=', '\bknex\.schema\b']
+    - '\bActiveRecord::Migration\b'
+    - '\bdatabaseChangeLog\b'
+    - '^--[ \t]{0,8}\+goose\s+Up\b'
+    - '\bgoose\.Add(?:Named)?Migration\w*\s*\('
   # docs, changelogs and prose: never scanned by any rule (a README that warns
   # about --accept-data-loss is not a deploy script). By extension only: a
   # .py or .sh file under docs/ is code and is scanned (review round 3)
@@ -349,7 +366,7 @@ rules:
     cwe: ["CWE-404"]
     paths: migration
     skip_scopes: migration_reverse
-    match: '\b(op|batch_op)\.drop_column\s*\(|migrations\.RemoveField\s*\(|\bDROP\s+COLUMN\b|\.dropColumns?\s*\(|\bremove_column[\s(]|\.removeColumn\s*\('
+    match: '\b(op|batch_op)\.drop_column\s*\(|migrations\.RemoveField\s*\(|\bDROP\s+COLUMN\b|\.dropColumns?\s*\(|\bremove_column[\s(]|\.removeColumn\s*\(|<\s*dropColumn\b|["'']dropColumn["'']\s*:|^[ \t]{0,40}(?:-[ \t]{0,8})?dropColumn\s*:'
     message: >-
       Dropping a column deletes its data for every row, and the code still
       running during the deploy may read or write it. There is no undo once
@@ -368,7 +385,7 @@ rules:
     cwe: ["CWE-404"]
     paths: migration
     skip_scopes: migration_reverse
-    match: '\bop\.drop_table\s*\(|migrations\.DeleteModel\s*\(|\bDROP\s+TABLE\b|\.dropTable(IfExists)?\s*\(|\bdrop_table[\s(]|\bTRUNCATE\s+(TABLE\s+)?["`\w]|\bDELETE\s+FROM\s+["`\w.]+\s*(;|["'']|\)|$)'
+    match: '\bop\.drop_table\s*\(|migrations\.DeleteModel\s*\(|\bDROP\s+TABLE\b|\.dropTable(IfExists)?\s*\(|\bdrop_table[\s(]|\bTRUNCATE\s+(TABLE\s+)?["`\w]|\bDELETE\s+FROM\s+["`\w.]+\s*(;|["'']|\)|$)|<\s*dropTable\b|["'']dropTable["'']\s*:|^[ \t]{0,40}(?:-[ \t]{0,8})?dropTable\s*:'
     message: >-
       This migration drops or empties a table. Every row is gone the moment it
       runs, and code still deployed may query the table.
@@ -385,7 +402,7 @@ rules:
     cwe: ["CWE-404"]
     paths: migration
     skip_scopes: migration_reverse
-    match: '\bop\.alter_column\s*\((?:(?!alter_column)[\s\S]){0,2000}?new_column_name\s*=|\bop\.rename_table\s*\(|migrations\.Rename(?:Field|Model)\s*\(|\bRENAME\s+(?:COLUMN|TO)\b|\.renameColumn\s*\(|\brename_column[\s(]|\brename_table[\s(]|\.renameTable\s*\('
+    match: '\bop\.alter_column\s*\((?:(?!alter_column)[\s\S]){0,2000}?new_column_name\s*=|\bop\.rename_table\s*\(|migrations\.Rename(?:Field|Model)\s*\(|\bRENAME\s+(?:COLUMN|TO)\b|\.renameColumn\s*\(|\brename_column[\s(]|\brename_table[\s(]|\.renameTable\s*\(|<\s*rename(?:Column|Table)\b|["'']rename(?:Column|Table)["'']\s*:|^[ \t]{0,40}(?:-[ \t]{0,8})?rename(?:Column|Table)\s*:'
     message: >-
       A rename is a drop plus an add for the code that is still running: the
       old release keeps querying the old name and fails (or writes are lost)

@@ -292,6 +292,10 @@ def repo_mentions(
     listing, a failed fetch, too many files or folders, the deadline, a
     folder-per-migration layout such as Prisma): no demotion.
 
+    When `path` itself is a migration by content only (its path does not
+    match `migration_paths`), its siblings cannot be told apart by path, so
+    EVERY other file of the folder is read (review round 5).
+
     The clock is checked before every listing and every read, so at most one
     call (2 s in production) runs past the deadline."""
     if list_dir is None or fetch is None:
@@ -309,7 +313,8 @@ def repo_mentions(
     listing = listings[folder]
     if listing is None:
         return None
-    others = [p for p in listing if p != path and migration_paths.search(p)]
+    by_path = bool(migration_paths.search(path))
+    others = [p for p in listing if p != path and (migration_paths.search(p) or not by_path)]
     if len(others) > MAX_REPO_MIGRATIONS:
         return None
     for other in others:
@@ -366,14 +371,21 @@ def grade(findings: list[StaticFinding], relevant_files: list[str]) -> MoneyRisk
     )
 
 
+# a file with no rule by path whose head text is read anyway, because it may be
+# a migration by content (Liquibase changelogs); other files are judged on
+# the patch text alone
+_MARKER_ONLY_EXT = re.compile(r"\.(xml|ya?ml|json)$", re.I)
+
+
 def _is_migration(fdiff: FileDiff, ruleset: RuleSet) -> bool:
-    return bool(ruleset.migration_paths.search(fdiff.new_path)) or fdiff.new_path.endswith(
-        ".prisma"
-    )
+    """A migration by path, or by a content marker in the patch's new side
+    (the head file is not fetched yet; `run_moneyguard` checks it again on
+    the full text)."""
+    return ruleset.is_migration(fdiff.new_path, new_side_text(fdiff))
 
 
 def is_money_relevant(fdiff: FileDiff, ruleset: RuleSet) -> bool:
-    if ruleset.migration_paths.search(fdiff.new_path) or fdiff.new_path.endswith(".prisma"):
+    if _is_migration(fdiff, ruleset):
         return True
     if _MONEY_WORDS.search(fdiff.new_path):
         return True
@@ -387,13 +399,20 @@ def _should_scan(fdiff: FileDiff, ruleset: RuleSet) -> bool:
     money bug. A lockfile, or a skipped file no rule applies to, is left out:
     nothing could fire there."""
     reason = skip_reason(fdiff.new_path, fdiff.raw)
-    if reason is None or _is_migration(fdiff, ruleset):
+    if reason is None or ruleset.is_migration(fdiff.new_path):
         return True
+    # a lockfile is never a migration, whatever text it holds
     if reason == "lockfile":
         return False
+    if _is_migration(fdiff, ruleset):
+        return True
     return any(r.applies_to(fdiff.new_path) for r in ruleset.rules) and is_money_relevant(
         fdiff, ruleset
     )
+
+
+def _rules_apply(path: str, ruleset: RuleSet, is_migration: bool) -> bool:
+    return any(r.applies_to(path, is_migration=is_migration) for r in ruleset.rules)
 
 
 def run_moneyguard(
@@ -430,16 +449,19 @@ def run_moneyguard(
     timed_out = False
     todo = [f for f in files if f.status != "removed" and f.hunks and _should_scan(f, rs)]
     # migrations first, then money files, then the rest (stable within each)
-    money = {id(f): is_money_relevant(f, rs) for f in todo}
-    todo.sort(key=lambda f: 0 if _is_migration(f, rs) else (1 if money[id(f)] else 2))
+    migration = {id(f): _is_migration(f, rs) for f in todo}
+    money = {id(f): migration[id(f)] or is_money_relevant(f, rs) for f in todo}
+    todo.sort(key=lambda f: 0 if migration[id(f)] else (1 if money[id(f)] else 2))
     done = 0
     for fdiff in todo:
         if clock() > deadline:
             timed_out = True
             break
-        if money[id(fdiff)]:
-            relevant.append(fdiff.new_path)
-        if not any(r.applies_to(fdiff.new_path) for r in rs.rules):
+        is_mig = migration[id(fdiff)]
+        may_be_marked = fetch is not None and bool(_MARKER_ONLY_EXT.search(fdiff.new_path))
+        if not _rules_apply(fdiff.new_path, rs, is_mig) and not may_be_marked:
+            if money[id(fdiff)]:
+                relevant.append(fdiff.new_path)
             done += 1
             continue
         text = ""
@@ -450,12 +472,19 @@ def run_moneyguard(
                 text = ""
         if not text:
             text = new_side_text(fdiff)
+        # a marker outside the patch's hunks still makes the file a migration
+        is_mig = is_mig or rs.is_migration(fdiff.new_path, text)
+        if money[id(fdiff)] or is_mig:
+            relevant.append(fdiff.new_path)
+        if not _rules_apply(fdiff.new_path, rs, is_mig):
+            done += 1
+            continue
         if len(text.encode("utf-8", "ignore")) > max_file_bytes:
             too_big += 1
             done += 1
             continue
         changed = fdiff.all_changed_new_lines()
-        if rs.migration_paths.search(fdiff.new_path):
+        if is_mig:
             created.add_from(fdiff.new_path, text, changed, deadline=deadline)
         long_lines: list[int] = []
         try:
@@ -467,6 +496,7 @@ def run_moneyguard(
                 deadline=deadline,
                 max_file_chars=max_file_bytes,
                 long_lines=long_lines,
+                is_migration=is_mig,
             )
         except ScanTimeout as stop:
             hits = stop.hits
