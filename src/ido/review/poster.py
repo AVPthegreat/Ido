@@ -29,9 +29,11 @@ from ido.github.sanitize import (
     fence,
     first_code_block,
     labelled,
+    layout_details_open,
     one_line,
     open_fence,
     sanitize_comment,
+    shorten_backtick_runs,
 )
 from ido.static_analysis.fusion import provenance_label
 from ido.teaching.config import TeachingConfig
@@ -140,33 +142,66 @@ def _balanced(text: str) -> str:
     return text if marker is None else f"{text}\n{marker}"
 
 
+TRUNCATED_NOTE = "*(truncated)*"
+
+
+def _closing(head: str) -> str:
+    """What to append to a cut ``head``: close its open fence, say it was
+    truncated, close the ``<details>`` blocks the layout opened."""
+    marker = open_fence(head)
+    tail = f"\n{marker}" if marker is not None else ""
+    tail += f"\n\n{TRUNCATED_NOTE}"
+    return tail + "\n\n</details>" * layout_details_open(head)
+
+
 def _cap(text: str, limit: int) -> str:
-    """Cut at a line boundary and close whatever we cut through (fence, details)."""
+    """At most ``limit`` characters, cut at a line boundary: the partial line is
+    dropped, then whatever the cut went through (a fence, ``<details>``) is
+    closed. Never a hard slice: a slice can leave a code span or fence open,
+    and the quoted text after it would render as live markdown."""
     if len(text) <= limit:
         return text
-    cut = text[: limit - 40]
-    cut = cut[: cut.rfind("\n")] if "\n" in cut else cut
-    cut = _balanced(cut) + "\n\n*(truncated)*"
-    opened = cut.count("<details>") - cut.count("</details>")
-    if opened > 0:
-        cut += "\n\n</details>" * opened
-    return cut
+    lines = text[: limit + 1].split("\n")[:-1]  # the last piece is partial (or empty)
+    while lines:
+        head = "\n".join(lines).rstrip()
+        tail = _closing(head)
+        if len(head) + len(tail) <= limit:
+            return head + tail
+        lines.pop()
+    return TRUNCATED_NOTE
 
 
 def _lang(path: str) -> str:
     return _LANG_BY_EXT.get(path.rsplit(".", 1)[-1].lower(), "") if "." in path else ""
 
 
-def _location(g: GatedFinding) -> str:
+MAX_PATH_CHARS = 160
+
+
+def short_path(path: str, max_chars: int = MAX_PATH_CHARS) -> str:
+    """A path for a label: long backtick runs shortened (shorten_backtick_runs),
+    then, if still too long, its start replaced by "…" (the file name is the
+    useful end)."""
+    path = shorten_backtick_runs(_CONTROL_RE.sub("", path))
+    if len(path) <= max_chars:
+        return path
+    return "…" + path[-max(1, max_chars - 1) :]
+
+
+def _location(g: GatedFinding, max_path: int = MAX_PATH_CHARS) -> str:
     d = g.draft
     lines = f"{d.line_start}" if d.line_end == d.line_start else f"{d.line_start}-{d.line_end}"
-    return f"{d.file_path}:{lines}"
+    return f"{short_path(d.file_path, max_path)}:{lines}"
 
 
 def evidence_quotes(evidence: list[str]) -> list[str]:
     """The quoted diff lines shown on a finding: at most MAX_EVIDENCE_QUOTES
-    quotes, each cut to MAX_EVIDENCE_CHARS, control characters removed."""
-    return [_CONTROL_RE.sub("", e)[:MAX_EVIDENCE_CHARS] for e in evidence[:MAX_EVIDENCE_QUOTES]]
+    quotes, each cut to MAX_EVIDENCE_CHARS, control characters removed, runs
+    of more than 16 backticks shortened (shorten_backtick_runs)."""
+    return [
+        shorten_backtick_runs(_CONTROL_RE.sub("", e)[:MAX_EVIDENCE_CHARS])
+        for e in evidence[:MAX_EVIDENCE_QUOTES]
+    ]
 
 
 def _evidence_lines(g: GatedFinding) -> list[str]:
@@ -182,7 +217,8 @@ def _evidence_lines(g: GatedFinding) -> list[str]:
 
 def blob_link(repo_full_name: str, head_sha: str, path: str, start: int, end: int) -> str:
     """Markdown link to file:line(s) at the reviewed commit; plain code when no repo/sha."""
-    label = f"{path}:{start}" if end == start else f"{path}:{start}-{end}"
+    shown = short_path(path)
+    label = f"{shown}:{start}" if end == start else f"{shown}:{start}-{end}"
     span = code_span(label)
     if not repo_full_name or not head_sha:
         return span

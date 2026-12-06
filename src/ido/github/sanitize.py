@@ -47,7 +47,7 @@ _HTML_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _IMG_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _MD_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-_AUTOLINK_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+_AUTOLINK_RE = re.compile(r"(?:https?://|www\.)\S*", re.IGNORECASE)
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 # "@" written as an HTML entity renders as a plain "@" and would still ping
 _AT_ENTITY_RE = re.compile(r"&(?:#0*64|#x0*40|commat);", re.IGNORECASE)
@@ -88,6 +88,45 @@ def fence(body: str, info: str = "") -> list[str]:
     ticks = "`" * max(3, longest + 1)
     # the info string is ours to vet too: only a plain language word survives
     return [f"{ticks}{_safe_info(info)}", clean, ticks]
+
+
+MAX_BACKTICK_RUN = 16
+
+
+def shorten_backtick_runs(text: str, limit: int = MAX_BACKTICK_RUN) -> str:
+    """Replace every run of more than ``limit`` backticks with a short note (`` `×262``).
+
+    Quoted code and paths go into inline code spans and fences whose backtick
+    run must be longer than any run inside; one hostile quote of 300 backticks
+    would otherwise make a 301-character fence and eat the comment's budget.
+    """
+    return _BACKTICK_RUN_RE.sub(
+        lambda m: m.group(0) if len(m.group(0)) <= limit else f"`×{len(m.group(0))}", text
+    )
+
+
+def layout_details_open(text: str) -> int:
+    """How many ``<details>`` blocks our own layout left open at the end of ``text``.
+
+    Only a whole ``<details>`` / ``</details>`` line outside a fenced block
+    counts (that is how the layout writes them); the same text inside a quoted
+    line or a code block is content, not layout.
+    """
+    depth = 0
+    marker: str | None = None
+    for line in text.splitlines():
+        if marker is not None:
+            if _closes(line, marker):
+                marker = None
+            continue
+        opened = _match_open(line)
+        if opened is not None:
+            marker = opened[0]
+        elif line == "<details>":
+            depth += 1
+        elif line == "</details>" and depth:
+            depth -= 1
+    return depth
 
 
 def code_span(text: str, max_chars: int = 200) -> str:
@@ -281,8 +320,10 @@ def _allowed_line(line: str) -> str:
         # unwanted construct get flattened
         out = stripped.lstrip("#>|")
     # a text line must never become a fence opener (code-span escaping already
-    # covers backticks; tildes need it here)
-    if _OPEN_FENCE_RE.match(out):
+    # covers backticks; tildes need it here), not even once its indent is gone:
+    # "    ~~~" opens nothing, but the block is stripped (and may be re-indented
+    # or joined) after this, and "~~~" then opens a fence that swallows the rest
+    if _OPEN_FENCE_RE.match(out.lstrip()):
         out = out.replace("~", "\\~", 1)
     # pipes are escaped so GitHub never interprets the line as a table row
     return escape_table_pipes(out)
