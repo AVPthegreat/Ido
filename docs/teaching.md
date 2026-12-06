@@ -80,7 +80,10 @@ On each problem, one inline comment:
 - **Where**, directly under the title, before anything else: `file:line` (or `file:start-end`) and
   the exact lines of their code it is about, each quote on its own line as inline code (at most 4
   quotes of 300 characters; every comment must quote real lines in the diff, and the evidence gate
-  and the verifier are exactly as strict as in review mode);
+  and the verifier are exactly as strict as in review mode). The comment is built to fit
+  GitHub's 4,000-character limit: when the other parts are long, quotes are shortened (ending in
+  `…`), then dropped, and a long path is shortened from its start (`…/module.py:12`). A run of
+  more than 16 backticks in a quote or path is shown as `` `×N ``;
 - **Concept**: the concept's name and one-line summary, with a "Learn more" link to its page;
 - **Why this matters**: what can go wrong, who could trigger it, the consequence, written for the
   configured level;
@@ -96,7 +99,9 @@ the dashboard, replacing it with a short note (indented code at any depth counts
 included). Inline code is allowed only to name an API or idea (`parameterised queries`): at most 2
 spans per field, 40 characters each, and never a span that assigns to or calls a name from the
 flagged line (`MAX_RETRIES = 2`, `range(0, n)`); in the title and the hint a span may not contain
-`(`, `=`, `;` or `{` or be longer than 20 characters. Longer or extra spans are removed. The prompt
+`(`, `=`, `;` or `{` or be longer than 20 characters. Longer or extra spans are removed. Spans are
+found with CommonMark's pairing rules (the sanitizer's own scanner), so removing one can never
+turn text that was inside another span into live markdown. The prompt
 also forbids line-specific edits in words ("replace X with Y on line 4"). The API never returns a finding's suggested fix in teaching mode until `reveal_fix_after`
 has passed (never with `never`). The summary of the review lists the concepts it covered.
 

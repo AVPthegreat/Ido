@@ -138,9 +138,19 @@ code) is sanitized on its own before it is placed (`src/ido/github/sanitize.py`)
   from check details that carry model-chosen paths (`+++ b/<path>`), git stderr and parser
   messages, so it goes through `one_line(reason, 400)`; keys go through `code_span()`, the
   title through `one_line()`, and the patch sits in a backtick fence longer than any run in it.
-- An over-long body is cut at a line boundary with open fences and `<details>` closed. Limits:
-  inline comment 4,000 characters, summary 12,000. A field cut through a code span is
+- **Long backtick runs are shortened.** In evidence quotes and paths (both modes, summary
+  links included) a run of more than 16 backticks becomes `` `×N `` (`shorten_backtick_runs()`),
+  so a quote can never need a fence or span hundreds of characters long. Long paths are
+  shortened from the start (`…/module.py`).
+- **Never a hard slice.** The teaching comment is built within its 4,000-character budget
+  (quotes shortened, then dropped, to fit). Any over-long body (review comment, summary) is
+  cut by `_cap()`: the partial line is dropped, an open fence is closed, then the `<details>`
+  blocks the layout itself opened are closed. Only a whole `<details>` / `</details>` line
+  outside a fence counts (`layout_details_open()`), so a quoted `</details>` changes nothing.
+  Limits: inline comment 4,000 characters, summary 12,000. A field cut through a code span is
   sanitized again, so what was inside the span (a mention, a tag) cannot turn live.
+- A text line indented 4 spaces that would open a `~~~` fence once unindented gets its tilde
+  escaped too: the block is stripped after sanitizing, which would remove that indent.
 - `tests/unit/test_render_properties.py` checks all of this structurally: every untrusted field
   of the inline comment, the summary, the proof block, the teaching comment and the fix
   worker's comments (preview: keys, title, patch, check names and details; "no fix" and
@@ -149,6 +159,12 @@ code) is sanitized on its own before it is placed (`src/ido/github/sanitize.py`)
   multi-line markdown, entities, setext underlines) and the body is parsed with markdown-it-py; the test fails on
   any live HTML other than our `<details>`/`<summary>`, any image or foreign link, any live
   mention, cross-reference or bare URL, and any unbalanced `<details>`.
+  `tests/unit/test_comment_budget.py` adds a seeded random property test (150 cases, both
+  modes): hostile quotes, paths, titles, explanations, hints, verifier notes and proof tests
+  (backtick runs up to 301, `</details>`, tildes, mentions, references, links, HTML) must
+  render safe and fit 4,000 characters. A 3,000-seed run found three more bugs, now fixed
+  with regression tests: the teaching span cap paired backticks with a regex that disagreed
+  with CommonMark, the indented-tilde fence above, and a bare `www.` left by a cut.
 
 ## Check run (APPROVAL P0-5)
 
