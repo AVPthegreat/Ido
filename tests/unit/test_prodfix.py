@@ -289,6 +289,7 @@ def _facts(**kw) -> StaticFacts:
         fix_target_problem=None,
         constructs_checked=True,
         construct_problems=(),
+        language_problem=None,
     )
     base.update(kw)
     return StaticFacts(**base)  # type: ignore[arg-type]

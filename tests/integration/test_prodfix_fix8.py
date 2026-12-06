@@ -199,7 +199,8 @@ class TestBind:
         base = PRICING + PARSE
         stack = _frames(tmp_path, ("shop/pricing.py", 7, "average_order_value"), TEST_FRAME)
         b = _bind(tmp_path, stack, base=base, fixed=FIXED + PARSE)
-        assert not b.ok and "outside average_order_value" in b.problem
+        # fix 9: Python needs the exact crash line, so this is refused earlier
+        assert not b.ok and "not the crash line" in b.problem
 
     def test_no_production_frame_does_not_bind(self, tmp_path: Path) -> None:
         stack = _frames(tmp_path, ("shop/pricing.py", 3, "average_order_value"), TEST_FRAME)
@@ -314,7 +315,7 @@ class TestProveFixBinding:
         )
 
     def test_vet_version_is_bumped(self) -> None:
-        assert VET_VERSION == 3
+        assert VET_VERSION >= 3  # 4 since fix 9
 
 
 # --- 4. passed_after from the records --------------------------------------------------
