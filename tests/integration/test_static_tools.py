@@ -250,9 +250,18 @@ class TestPipelineWithSemgrep:
         files, contents = _pr_with("clean")
         llm = FakeLLM([{"findings": [], "summary": "Looks fine."}])
         result, post, _ = _run_pipeline(db_session, monkeypatch, llm, files, contents)
+        # what matters: a review is posted, it has no inline comments, the body
+        # is the clean verdict, and Semgrep really ran and found nothing. The
+        # clean layout hides background notes (static line), so check the audit.
         assert result.posted and post["comments"] == []
         assert "Ido found nothing worth your time" in post["body"]
-        assert "0 finding(s) on changed lines" in post["body"]
+        assert "0 findings" in post["body"]  # the receipt line
+        assert "### 🔍 Ido review" not in post["body"]  # no verdict table
+        assert list(db_session.scalars(select(StaticFindingRecord))) == []
+        assert not [f for f in db_session.scalars(select(Finding)) if f.gate_status == "passed"]
+        (event,) = _audit(db_session, "static_analysis_completed")
+        assert event.payload["runs"][0]["status"] == "ok"
+        assert event.payload["reportable"] == 0
 
     def test_multi_pipeline_static_context_and_authority(self, db_session, monkeypatch) -> None:
         files, contents = _pr_with("py_sqli")
