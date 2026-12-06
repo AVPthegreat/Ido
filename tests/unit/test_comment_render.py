@@ -56,8 +56,10 @@ def _g(key: str = "F-7Q2K1", verifier: dict | None = None, **kw) -> GatedFinding
         ),
         evidence=["charge = create_charge(order, amount)"],
         suggested_fix=(
-            "Return early when the event was already handled:\n"
-            "```suggestion\n    if Event.seen(event_id):\n        return ok()\n```"
+            "Make the charge idempotent on the webhook event id:\n"
+            "```suggestion\n"
+            "    charge = create_charge(order, amount, idempotency_key=event_id)\n"
+            "```"
         ),
         confidence=0.91,
     )
@@ -206,8 +208,8 @@ class TestInline:
         assert "```suggestion" not in multi and "```python" in multi
         plain = format_inline_comment(_g(suggested_fix="```python\nx = 1\n```"))
         assert "```suggestion" not in plain and "```python\nx = 1\n```" in plain
-        long_block = "```suggestion\n" + "x = 1\n" * 16 + "```"
-        assert "```suggestion" not in format_inline_comment(_g(suggested_fix=long_block))
+        two_lines = "```suggestion\nx = 1\ny = 2\n```"
+        assert "```suggestion" not in format_inline_comment(_g(suggested_fix=two_lines))
 
     def test_prose_fix_has_no_code_block(self) -> None:
         body = format_inline_comment(_g(suggested_fix="Use a parameterised query."))

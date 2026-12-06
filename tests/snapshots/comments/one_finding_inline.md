@@ -4,11 +4,10 @@
 
 **💡 Suggested fix**
 
-Return early when the event was already handled:
+Make the charge idempotent on the webhook event id:
 
 ```suggestion
-    if Event.seen(event_id):
-        return ok()
+    charge = create_charge(order, amount, idempotency_key=event_id)
 ```
 
 <details>
