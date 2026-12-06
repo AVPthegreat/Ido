@@ -57,6 +57,15 @@ The line rules must stay cheap on any PR, including a 300 KB minified bundle:
   `[^\n]*\w*(kw)\w*[^\n]*` shapes. `tests/unit/test_moneyguard_review_fixes.py`
   runs every rule on ten adversarial 100 KB lines (each under 0.5 s) and a
   300 KB minified line through the whole guard (under 1 s).
+  Review round 2: no negated class is unbounded (`[^)]*` became
+  `[^)\n]{0,200}`, a test fails on any new one), and
+  `tests/unit/test_moneyguard_round2.py` times every regex of every rule
+  against a generated worst-case corpus built from that regex's own literals,
+  and runs the whole guard on a 1 MB hostile PR (it must end within the budget
+  + 0.5 s). The 450 KB `APIRouter(` probe went from 56 s to 1.5 s.
+- Whole-file conditions (`file_requires` / `file_unless`) read at most
+  `static_max_file_bytes` of code, one pattern at a time, with the deadline
+  checked before each.
 - Files the chunker never reviews are skipped (`review.chunking.skip_reason`:
   lockfiles, vendored and build dirs, generated files and markers, minified
   files).
@@ -74,7 +83,25 @@ sub-folder, so the Semgrep runner never loads them). They are run by
 `ido.moneyguard.rules`, a small pure-Python engine: regex on the statement that
 starts on a changed line, plus file-level and nearby-line conditions
 (`file_requires`, `file_unless`, `near_requires`, `near_unless`) and the
-enclosing function (`downgrade` / `down` are ignored). Tests are excluded.
+enclosing function (`downgrade` / `down` are ignored). Tests, fixtures and
+docs (`defaults.doc_paths`: `.md`, `.rst`, `.txt`, `docs/`, ...) are excluded.
+
+Exceptions added in review round 2 of PR #41:
+
+- `charge-retry-no-idempotency-key`: `near_unless` has `scope: function`, so an
+  idempotency key anywhere in the enclosing function counts, and so does the
+  assignment of a variable passed bare to the call (`opts`, `headers`), in the
+  function or at module level. A key in *another* function does not. A
+  Razorpay order with a `receipt` id is deduped by the provider; a
+  `payment.capture` is no longer matched (a second capture is rejected, never
+  charged twice).
+- `float-cents-truncation` is skipped in files that use `Decimal`,
+  `DecimalField`, `Numeric(` or a decimal JS library (`int(Decimal * 100)` is
+  exact).
+- Same-PR objects (`src/ido/moneyguard/created.py`): a drop, rename, type
+  change or NOT NULL on a table or column that a migration of the same PR
+  creates (Alembic, Django, SQL, knex, Rails) is not reported. Creations in a
+  `downgrade` / `down` function or a `*.down.sql` file do not count.
 
 Trust: **trusted** = HIGH-confidence rule, posted without the verifier;
 **verifier** = candidate, posted only if G2 and the judge keep it.
@@ -111,7 +138,7 @@ the captured amount, paise vs rupees, mixed currencies) is left to the model pas
 ## Eval
 
 ```
-uv run python -m ido.moneyguard.eval                      # main set, 55 cases
+uv run python -m ido.moneyguard.eval                      # main set, 70 cases
 uv run python -m ido.moneyguard.eval --dataset eval/datasets/moneyguard_holdout
 uv run python -m ido.moneyguard.eval --json eval/results/moneyguard/latest.json \
     --min-recall 0.9 --max-false-alarm 0.1                # exit 1 below the bar
@@ -121,7 +148,7 @@ Static rules only: no model call, no network.
 
 | Set | Cases | Recall | False-alarm rate | Posted without verifier | Risk level right |
 |---|---|---|---|---|---|
-| `eval/datasets/moneyguard` (31 positive, 24 clean) | 55 | 100% (34/34) | 0% (0/24) | 0/24 | 100% |
+| `eval/datasets/moneyguard` (35 positive, 35 clean) | 70 | 100% (38/38) | 0% (0/35) | 0/35 | 100% |
 | `eval/datasets/moneyguard_holdout` (6 positive, 4 clean) | 10 | 71% (5/7) | 0% (0/4) | 0/4 | 80% |
 
 "Risk level right" compares the level the guard would give if the verifier
@@ -134,6 +161,15 @@ was not touched and was not used to tune anything.
 | Set | Recall before | Recall after | False alarms before | False alarms after |
 |---|---|---|---|---|
 | main (55 cases) | 100% (34/34) | 100% (34/34) | 20.8% (5/24), all posted as trusted | 0% (0/24) |
+| holdout (10 cases) | 71.4% (5/7) | 71.4% (5/7) | 0% (0/4) | 0% (0/4) |
+
+**Before / after review round 2** (the 11 review false positives added as
+clean cases n28-n38, plus positives p32-p35 that the new exceptions must not
+hide; holdout untouched):
+
+| Set | Recall before | Recall after | False alarms before | False alarms after |
+|---|---|---|---|---|
+| main (70 cases) | 97.4% (37/38) | 100% (38/38) | 31.4% (11/35), 10 posted as trusted | 0% (0/35) |
 | holdout (10 cases) | 71.4% (5/7) | 71.4% (5/7) | 0% (0/4) | 0% (0/4) |
 
 One expectation changed: p31 (loyalty points redeemed with read-modify-write)
@@ -163,7 +199,9 @@ Read these numbers honestly:
 - `src/ido/static_analysis/stage.py`: where the guard runs (`_run_moneyguard`)
 - `src/ido/static_analysis/fusion.py`: trusted findings vs verifier candidates
   (`candidate_drafts`, `unverified_candidates`)
+- `src/ido/moneyguard/created.py`: tables and columns the PR creates itself
 - `tests/unit/test_moneyguard.py`, `tests/unit/test_moneyguard_review_fixes.py`,
+  `tests/unit/test_moneyguard_round2.py`,
   `tests/integration/test_moneyguard_pipeline.py`
 
 ## Try it in 5 minutes
@@ -172,6 +210,7 @@ Read these numbers honestly:
 uv sync
 uv run python -m ido.moneyguard.eval
 uv run pytest -q tests/unit/test_moneyguard.py tests/unit/test_moneyguard_review_fixes.py \
+    tests/unit/test_moneyguard_round2.py \
     tests/integration/test_moneyguard_pipeline.py
 ```
 
