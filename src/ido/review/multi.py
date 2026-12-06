@@ -926,6 +926,27 @@ def run_multi_pipeline(
     result.stored_findings = len(gate.gated)
     result.rejected_findings = len(gate.rejected) - len(repeats)
 
+    # -- PROOF: a failing test for each serious posted finding (ido.proof) ---------
+    from ido.proof.stage import run_proof_stage
+
+    proof_meta = run_proof_stage(
+        session,
+        job_id=job.id,
+        repo_full_name=repo_full_name,
+        github=github,
+        head_sha=head_sha,
+        base_sha=pr_data.get("base", {}).get("sha") or pull_request.base_sha or "",
+        findings=posted,
+        rows=rows,
+        client=router.for_role("proof"),
+        cfg=cfg,
+        settings=settings,
+        time_left=time_left,
+    )
+    if proof_meta.get("enabled"):
+        review.models = {**review.models, "proof": proof_meta}
+    checkpoint()
+
     total_usage: dict = {"models": []}
     usage_sources = [triage.usage]
     usage_sources.extend(a.usage for a in specialist_results.values())

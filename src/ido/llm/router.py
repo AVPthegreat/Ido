@@ -28,7 +28,17 @@ from ido.core.config import Settings, get_settings
 from ido.core.errors import ConfigurationError
 from ido.llm.client import LiteLLMClient, LLMClient
 
-ROLES = ("reviewer", "triage", "security", "logic", "quality", "verifier", "judge", "fix")
+ROLES = (
+    "reviewer",
+    "triage",
+    "security",
+    "logic",
+    "quality",
+    "verifier",
+    "judge",
+    "fix",
+    "proof",
+)
 
 SPECIALIST_AGENT = {
     "security": "security",
@@ -45,6 +55,7 @@ _EFFORT = {
     "security": "medium",
     "verifier": "medium",
     "fix": "medium",
+    "proof": "medium",
     "triage": "low",
     "logic": "low",
     "quality": "low",
@@ -63,6 +74,7 @@ def model_for_role(role: str, settings: Settings | None = None) -> str:
         "verifier": s.llm_model_verifier,
         "judge": s.llm_model_judge,
         "fix": s.llm_model_fix,
+        "proof": s.llm_model_proof,
     }
     return per_role.get(role) or s.llm_model
 
