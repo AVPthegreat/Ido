@@ -397,7 +397,8 @@ def _gated(row: Finding) -> GatedFinding | None:
 class CommentEditor:
     """Edits the posted inline comment of a finding with its proof result.
 
-    Comments are found by the finding key in the posted footer. Edit first;
+    Comments are found by the id recorded when the review was posted (the
+    footer's finding key only for older reviews). Edit first;
     if the edit fails, add a reply under the comment. A GitHub problem is
     audited and swallowed: the finding stays as posted."""
 
@@ -450,17 +451,38 @@ class CommentEditor:
         return "" if now == self.reviewed_sha else now
 
     def _by_key(self) -> dict[str, dict]:
+        """Finding key -> its posted inline comment. By the comment id recorded
+        when the review was posted (Finding.inline_comment_id); only a finding
+        without one (an older review) is matched by its comment's footer
+        (``comment_key``), and never to a comment another finding owns."""
         if self._comments is None:
             self._comments = {}
             if self.review.comment_id:
                 listed = self.github.list_review_comments(  # type: ignore[attr-defined]
                     self.repo, self.number, int(self.review.comment_id)
                 )
+                ids: dict[str, int] = {
+                    key: cid
+                    for key, cid in self.session.execute(
+                        select(Finding.external_key, Finding.inline_comment_id).where(
+                            Finding.review_id == self.review.id,
+                            Finding.inline_comment_id.is_not(None),
+                        )
+                    ).all()
+                    if cid is not None
+                }
+                by_id = {c.get("id"): c for c in listed}
+                for key, cid in ids.items():
+                    if cid in by_id:
+                        self._comments[key] = by_id[cid]
+                owned = set(ids.values())
                 for c in listed:
-                    # the footer line of every layout (#40, teaching, guard fallback, older)
-                    key = comment_key(str(c.get("body", "")))
-                    if key is not None:
-                        self._comments.setdefault(key, c)
+                    if c.get("id") in owned:
+                        continue
+                    # the footer of every layout (#40, teaching, guard fallback, older)
+                    footer_key = comment_key(str(c.get("body", "")))
+                    if footer_key is not None and footer_key not in ids:
+                        self._comments.setdefault(footer_key, c)
         return self._comments
 
     def apply(self, g: GatedFinding, proof: dict) -> None:

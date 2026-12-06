@@ -26,7 +26,9 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
-from ido.github.client import GitHubClient
+import httpx
+
+from ido.github.client import GitHubClient, GitHubError
 from ido.github.fake import FakeGitHubClient
 from ido.github.render_guard import check, fence_untrusted, guard
 from ido.github.sanitize import (
@@ -42,6 +44,7 @@ from ido.github.sanitize import (
     open_fence,
     sanitize_comment,
     shorten_backtick_runs,
+    split_fences,
 )
 from ido.proof.runners import (
     DEFAULT_POSTED_IMAGE_PYTHON,
@@ -171,13 +174,19 @@ def _closing(head: str) -> str:
     return tail + "\n\n</details>" * layout_details_open(head)
 
 
-def _cap(text: str, limit: int) -> str:
+def _cap(text: str, limit: int, keep: str = "") -> str:
     """At most ``limit`` characters, cut at a line boundary: the partial line is
     dropped, then whatever the cut went through (a fence, ``<details>``) is
     closed. Never a hard slice: a slice can leave a code span or fence open,
-    and the quoted text after it would render as live markdown."""
+    and the quoted text after it would render as live markdown.
+
+    ``keep`` (the comment's finding-key footer, Ido's own text) is appended as
+    its own last block whenever the text has to be cut, so a cut never removes
+    it: ``comment_key`` reads it from the end of the comment."""
     if len(text) <= limit:
         return text
+    if keep:
+        return _cap(text, max(0, limit - len(keep) - 2)) + "\n\n" + keep
     lines = text[: limit + 1].split("\n")[:-1]  # the last piece is partial (or empty)
     while lines:
         head = "\n".join(lines).rstrip()
@@ -362,7 +371,9 @@ def format_inline_comment(
 
         return format_teaching_comment(g, teaching)
     longest = longest_backtick_run(_inline_layout(g, proof, ticks=0))
-    body = _cap(_inline_layout(g, proof, ticks=max(3, longest + 1)), MAX_COMMENT_CHARS)
+    body = _cap(
+        _inline_layout(g, proof, ticks=max(3, longest + 1)), MAX_COMMENT_CHARS, keep=_key_line(g)
+    )
     return guard(body, fallback=lambda: _safe_inline(g, proof), where="inline_comment")
 
 
@@ -400,7 +411,7 @@ def _inline_layout(g: GatedFinding, proof: Proof | None, *, ticks: int) -> str:
     if g.provenance.get("static"):
         inner += ["", f"*Found by {one_line(provenance_label(g.provenance), 300)}*"]
     inner += proof_inner
-    inner += ["", f"{code_span(g.external_key, 40)} · {_verdict_label(g)}"]
+    inner += ["", _key_line(g)]
     lines += [
         "",
         "<details>",
@@ -410,6 +421,11 @@ def _inline_layout(g: GatedFinding, proof: Proof | None, *, ticks: int) -> str:
         "</details>",
     ]
     return "\n".join(lines)
+
+
+def _key_line(g: GatedFinding) -> str:
+    """The footer ``comment_key`` reads: "`F-1` · verified: G0 + G2 CONFIRMED"."""
+    return f"{code_span(g.external_key, 40)} · {_verdict_label(g)}"
 
 
 def _details_title(proof: Proof | None) -> str:
@@ -467,8 +483,9 @@ def _safe_inline(g: GatedFinding, proof: Proof | None = None) -> str:
         lines += fenced("Corroborated by static scan", ", ".join(g.verifier["corroboration"]), 100)
     if g.provenance.get("static"):
         lines += fenced("Found by", provenance_label(g.provenance), 300)
-    lines += ["", fence_untrusted(f"{g.external_key} · {_verdict_label(g)}", 120)]
-    return _cap("\n".join(lines), MAX_COMMENT_CHARS)
+    key_block = fence_untrusted(f"{g.external_key} · {_verdict_label(g)}", 120)
+    lines += ["", key_block]
+    return _cap("\n".join(lines), MAX_COMMENT_CHARS, keep=key_block)
 
 
 # --- summary -------------------------------------------------------------------
@@ -693,15 +710,45 @@ def with_proof_result(body: str, proof: dict) -> str:
             first = first.replace("** — ", f"{badge}** — ", 1)
     base = first + sep + rest
     tail = f"\n\n{PROOF_MARKER}\n{section}"
-    # cut at a line, closing what the cut went through (never a hard slice)
-    base = _cap(base, max(0, MAX_COMMENT_CHARS - len(tail)))
+    # cut at a line, closing what the cut went through (never a hard slice);
+    # the finding-key footer survives the cut, so a later edit still finds it
+    found = _key_footer(base)
+    keep = found[1] if found else ""
+    base = _cap(base, max(0, MAX_COMMENT_CHARS - len(tail)), keep=keep)
     out = base + tail
     if len(out) > MAX_COMMENT_CHARS:
         out = base + f"\n\n{PROOF_MARKER}\n" + _cap(section, MAX_COMMENT_CHARS - len(base) - 30)
     # the edited body is checked like any comment (the client checks again);
     # anything live falls back to the proof section as plain text
     plain = base + f"\n\n{PROOF_MARKER}\n" + fence_untrusted(section, 1500)
-    return guard(out, fallback=plain, where="proof_comment_edit")
+    # a teaching comment's own concept link stays trusted (the client re-checks with it)
+    return guard(out, own_concept_links(base), fallback=plain, where="proof_comment_edit")
+
+
+_CONCEPT_LINE_RE = re.compile(
+    r"\*\*Concept: (?P<title>[^*\n]+)\.\*\* [^\n]* \[Learn more\]\((?P<url>https://[^\s()<>]+)\)"
+)
+
+
+def own_concept_links(body: str) -> list[str]:
+    """The "[Learn more](...)" link of a teaching comment's concept line, found
+    in a posted comment so an edit keeps it trusted. Only a whole line outside
+    any code block counts, of the exact form ``format_teaching_comment`` writes,
+    naming a glossary concept, with a https link ending in that concept's id
+    (``concept_link``). The sanitizer removes every link from model text, so
+    only the layout can have written it."""
+    from ido.teaching.glossary import glossary
+
+    titles = {c.title: c.id for c in glossary().concepts}
+    out: list[str] = []
+    for is_code, line in split_fences(body):
+        m = None if is_code else _CONCEPT_LINE_RE.fullmatch(line.strip())
+        if m is None:
+            continue
+        cid = titles.get(m.group("title"))
+        if cid is not None and m.group("url").endswith(cid):
+            out.append(m.group("url"))
+    return out
 
 
 def proofs_pending_line(n: int) -> str:
@@ -777,25 +824,50 @@ def own_blob_links(summary: str) -> list[str]:
 
 
 _FOOTER_RE = re.compile(
-    r"^\*?`?(?P<key>[A-Za-z0-9_.:-]{1,40})`? · "
-    r"(?:confidence \d|verified|static analysis|PROVEN)"
+    r"\*?(?P<tick>`?)(?P<key>[A-Za-z0-9_.:-]{1,40})(?P=tick) · "
+    r"(?:confidence \d|\d{1,3}% confident|verified|static analysis|PROVEN)[^`*\[\]<>\n]*\*?"
 )
+# layout lines that may follow the footer (closing the details block, a cut)
+_AFTER_FOOTER = frozenset({"", "</details>", TRUNCATED_NOTE})
+
+
+def _key_footer(body: str) -> tuple[str, str] | None:
+    """(finding key, the footer exactly as the layout writes it) of a posted
+    inline comment, or None when there is no single, unambiguous footer.
+
+    The footer is the comment's last block (``_cap`` keeps it there; only
+    "</details>" may follow it): "`F-1` · verified: ..." (#40), "*F-1 ·
+    verified ...*" (teaching), "*F-1 · confidence 0.90 · ...*" (older), or a
+    code block holding "F-1 · verified ..." (the guard's fallback). A
+    footer-looking line anywhere else outside a code block (model text) with a
+    different key makes the comment ambiguous: None. Inside code blocks only
+    the last block counts."""
+    head = body.split(PROOF_MARKER, 1)[0]
+    chunks = split_fences(head)
+    while chunks and not chunks[-1][0] and chunks[-1][1].strip() in _AFTER_FOOTER:
+        chunks.pop()
+    if not chunks:
+        return None
+    is_code, last = chunks[-1]
+    m = _FOOTER_RE.fullmatch(last.strip())
+    if m is None:
+        return None
+    key = m.group("key")
+    for code, line in chunks[:-1]:
+        other = None if code else _FOOTER_RE.fullmatch(line.strip())
+        if other is not None and other.group("key") != key:
+            return None
+    keep = fence_untrusted(last.strip(), 120) if is_code else last.strip()
+    return key, keep
 
 
 def comment_key(body: str) -> str | None:
-    """The finding key of a posted inline comment, read from its footer line.
-
-    #40's layout ends with "`F-1` · verified: ..." (inside the details block),
-    teaching mode with "*F-1 · verified ...*", the guard's fallback with
-    "F-1 · verified ..." in a code block, older comments with
-    "*F-1 · confidence 0.90 · ...*". Anything after the proof marker is ignored.
-    """
-    head = body.split(PROOF_MARKER, 1)[0]
-    for line in reversed(head.split("\n")):
-        m = _FOOTER_RE.match(line.strip())
-        if m:
-            return m.group("key")
-    return None
+    """The finding key of a posted inline comment, read from its footer (see
+    ``_key_footer``). Only a fallback: the review records each finding's
+    GitHub comment id when it posts (``inline_comment_ids``), and the proof
+    job edits by that id. Anything after the proof marker is ignored."""
+    found = _key_footer(body)
+    return found[0] if found else None
 
 
 def format_summary(
@@ -1047,3 +1119,34 @@ def post_review(
         comments=[{"path": path, "line": line, "body": body} for path, line, body in inline],
     )
     return PostOutcome(posted=True, review_id=int(resp.get("id", 0)))
+
+
+def inline_comment_ids(
+    client: GitHubClient | FakeGitHubClient,
+    *,
+    repo_full_name: str,
+    pr_number: int,
+    review_id: int,
+    posted: list[tuple[str, int, str, str]],  # (path, line, body, finding key), as posted
+) -> dict[str, int]:
+    """Finding key -> GitHub id of its inline comment, read right after posting.
+
+    GitHub lists a review's comments in the order they were sent. The ids are
+    used only when the list matches what was posted one for one (same count,
+    same path at each position); anything else returns {} and the proof job
+    falls back to the comment footer (``comment_key``). Never raises."""
+    if not posted or not review_id:
+        return {}
+    try:
+        listed = client.list_review_comments(repo_full_name, pr_number, review_id)
+    except (GitHubError, httpx.HTTPError):
+        return {}
+    if len(listed) != len(posted):
+        return {}
+    out: dict[str, int] = {}
+    for c, (path, _line, _body, key) in zip(listed, posted, strict=True):
+        cid = c.get("id")
+        if c.get("path") != path or not isinstance(cid, int) or key in out:
+            return {}
+        out[key] = cid
+    return out

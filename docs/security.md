@@ -165,13 +165,15 @@ GitHub clients' write methods, so a new posting path cannot skip it:
 | `create_check_run` (title, summary, text, annotations) | check run (#40) | `guard_check_output` |
 | `create_pull` (title, body) | fix PRs, prodfix PRs (#39) | `guard_title`, `guard` |
 | `create_commit` | fix and prodfix commits | `guard_commit_message` |
-| `merge_pull` (squash commit title) | prodfix auto-merge (#39) | `guard_commit_message` |
+| `merge_pull` (squash commit title **and** message) | prodfix auto-merge (#39) | `guard_commit_message` |
 
 A body that leaves a formatter carries its trusted links (`Guarded`); code
 that edits it later must keep them: teaching mode's summary note re-guards
 with the summary's links, the proof job's summary edit keeps the summary's
-own blob links (`own_blob_links`), prodfix's auto-merge comment trusts its
-revert link. The only HTML the layout writes is `<details>`, `<summary>` and
+own blob links (`own_blob_links`), the proof job's comment edit keeps a
+teaching comment's concept link (`own_concept_links`: only the layout's own
+concept line, a glossary concept, an https link ending in its id), prodfix's
+auto-merge comment trusts its revert link. The only HTML the layout writes is `<details>`, `<summary>` and
 the proof marker `<!-- ido-proof -->`.
 
 **Commit messages and PR bodies cannot close issues.** GitHub closes an issue
@@ -181,6 +183,11 @@ message uses `guard_title(finding.title)` (the title is model-written) and
 names the requester without `@`; `create_commit` in both clients runs
 `guard_commit_message`, which makes every line title-plain and breaks any
 closing keyword still followed by a reference (`render_guard.CLOSING_REF`).
+`merge_pull` always sends `commit_message` (Ido's own fixed text,
+`prodfix.worker.merge_commit_message`) next to `commit_title`: without it
+GitHub fills a squash commit's body from the PR description, which quotes the
+production error, so `fixes #12` in an error message could close issue #12.
+The fake client records the message and refuses an empty one.
 The only other commit Ido writes from untrusted text is the fix benchmark's
 local scratch repository (`bench/pragent.py`), which is never pushed.
 `tests/unit/test_render_guard.py` asserts both, with an AST check that any

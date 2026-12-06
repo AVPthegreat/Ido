@@ -40,6 +40,7 @@ from ido.repo_config import RepoConfig
 from ido.review.poster import (
     PROOF_MARKER,
     format_inline_comment,
+    inline_comment_ids,
     proof_result_section,
     proofs_pending_line,
     with_proof_result,
@@ -351,6 +352,76 @@ class TestDeferredJob:
         assert len(replies) == 1 and "**Proof**" in replies[0]["body"]
         assert _bodies(gh) == before
         assert "proof_comment_replied" in _actions(db_session)
+
+    def _record_ids(self, session, gh: FakeGitHubClient, review: Review, gated) -> dict:
+        """What the pipeline does right after posting (PR #44 review, finding 2)."""
+        posted = [(g.draft.file_path, g.draft.line_start, "", g.external_key) for g in gated]
+        ids = inline_comment_ids(
+            gh, repo_full_name="org/calc", pr_number=3, review_id=review.comment_id, posted=posted
+        )
+        for row in session.scalars(select(Finding)):
+            row.inline_comment_id = ids.get(row.external_key)
+        session.commit()
+        return ids
+
+    def _edits(self, session) -> dict:
+        events = session.scalars(
+            select(AuditEvent).where(AuditEvent.action == "proof_comment_updated")
+        )
+        return {e.entity_id: e.payload["comment_id"] for e in events}
+
+    def test_edits_by_recorded_comment_id_not_by_footer(
+        self, db_session, monkeypatch, proof_queue
+    ) -> None:
+        _scripted_sandbox(monkeypatch)
+        gh = _github()
+        gated = [_gated(0), _gated(1)]
+        review = _posted_review(db_session, gh, gated)
+        listed = gh.review_comments[review.comment_id]
+        ids = self._record_ids(db_session, gh, review, gated)
+        assert ids == {"F-TEST0": listed[0]["id"], "F-TEST1": listed[1]["id"]}
+        # swap the bodies: an editor reading footers would edit the wrong comments
+        listed[0]["body"], listed[1]["body"] = listed[1]["body"], listed[0]["body"]
+        jobs.run_proof_job_with(
+            db_session, review_id=review.id, github=gh, client=_proof_llm(), settings=_settings()
+        )
+        assert self._edits(db_session) == ids
+
+    def test_footer_fallback_never_takes_a_comment_another_finding_owns(
+        self, db_session, monkeypatch, proof_queue
+    ) -> None:
+        _scripted_sandbox(monkeypatch)
+        gh = _github()
+        gated = [_gated(0), _gated(1)]
+        review = _posted_review(db_session, gh, gated)
+        listed = gh.review_comments[review.comment_id]
+        ids = self._record_ids(db_session, gh, review, gated)
+        # F-TEST1 has no recorded id (an older review), and the only comment
+        # whose footer says F-TEST1 is the one F-TEST0 owns
+        db_session.scalar(
+            select(Finding).where(Finding.external_key == "F-TEST1")
+        ).inline_comment_id = None
+        db_session.commit()
+        listed[1]["body"] = "deleted"
+        listed[0]["body"] = format_inline_comment(gated[1])
+        jobs.run_proof_job_with(
+            db_session, review_id=review.id, github=gh, client=_proof_llm(), settings=_settings()
+        )
+        assert self._edits(db_session) == {"F-TEST0": ids["F-TEST0"]}
+        assert "proof_comment_missing" in _actions(db_session)
+
+    def test_older_review_without_ids_still_matches_by_footer(
+        self, db_session, monkeypatch, proof_queue
+    ) -> None:
+        _scripted_sandbox(monkeypatch)
+        gh = _github()
+        gated = [_gated(0), _gated(1)]
+        review = _posted_review(db_session, gh, gated)  # no ids recorded
+        listed = gh.review_comments[review.comment_id]
+        jobs.run_proof_job_with(
+            db_session, review_id=review.id, github=gh, client=_proof_llm(), settings=_settings()
+        )
+        assert self._edits(db_session) == {"F-TEST0": listed[0]["id"], "F-TEST1": listed[1]["id"]}
 
     def test_comment_not_found_nothing_posted(self, db_session, monkeypatch, proof_queue) -> None:
         _scripted_sandbox(monkeypatch)

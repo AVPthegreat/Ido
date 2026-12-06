@@ -46,6 +46,10 @@ finding. It is rounded **down** and capped at 99: 0.999 shows as 99%, and nothin
    `key · verification`.
 
 Because the evidence comes first, a comment cut at the 4,000-character limit still shows it.
+A cut never removes the `key · verification` line either: it is appended as the comment's
+last block after the cut (`_cap(..., keep=...)`), so a proof edit can still find the
+finding (it normally edits by the comment id recorded when the review posted, see
+docs/proof.md).
 
 Example (`tests/snapshots/comments/one_finding_inline.md`):
 

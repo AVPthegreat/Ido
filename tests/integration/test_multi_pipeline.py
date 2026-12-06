@@ -173,6 +173,10 @@ class TestMultiPipeline:
         post = next(c for c in fake_gh.calls if c["op"] == "post_review")
         assert "G2 CONFIRMED" in post["comments"][0]["body"]
         assert "Re-derived the loop bound" in post["comments"][0]["body"]
+        # the posted finding records its own inline comment id (proof edits use it)
+        review_id = next(iter(fake_gh.review_comments))
+        (posted,) = fake_gh.review_comments[review_id]
+        assert good.inline_comment_id == posted["id"] and nit.inline_comment_id is None
 
         # summary comes from the judge
         review = db_session.scalar(select(Review))

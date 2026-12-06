@@ -215,6 +215,9 @@ class Finding(Base):
     gate_status: Mapped[str] = mapped_column(sa.Text, default=GateStatus.pending.value)
     gate_reason: Mapped[dict | None] = mapped_column(JSONVariant, default=None)
     comment_id: Mapped[int | None] = mapped_column(sa.BigInteger, default=None)
+    # the GitHub id of this finding's own inline comment, read right after the
+    # review posted it (migration proof_0003); the proof job edits by this id
+    inline_comment_id: Mapped[int | None] = mapped_column(sa.BigInteger, default=None)
     # proof-carrying findings (ido.proof): None = no proof attempted;
     # proven | not_proven | error | skipped. `proof` holds the test code, the
     # reproduce command and the sandbox runner's output (migration proof_0001).

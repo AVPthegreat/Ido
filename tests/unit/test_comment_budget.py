@@ -208,7 +208,8 @@ def test_truncated_comment_with_a_quoted_details_close_renders_balanced() -> Non
     body = format_inline_comment(g, proof=proof)
     assert TRUNCATED_NOTE in body and len(body) <= MAX_COMMENT_CHARS
     assert_safe(body, details=1, link_ok=lambda h: False)
-    assert body.rstrip().endswith("</details>")
+    # the cut closes the details block; the finding-key footer stays last (#44 review)
+    assert body.rstrip().endswith("</details>\n\n`F-1` · verified: G0 + G2 CONFIRMED")
 
 
 # --- (d) property test: random hostile quotes, paths and titles, both modes ---------------

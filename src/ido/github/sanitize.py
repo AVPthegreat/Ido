@@ -112,6 +112,31 @@ def _open_fence(text: str) -> str | None:
     return marker
 
 
+def split_fences(text: str) -> list[tuple[bool, str]]:
+    """``text`` as (is_code, chunk) pieces in order: every line outside a fenced
+    code block on its own (False, line), every fenced block as one (True, its
+    content lines joined). A block still open at the end runs to the end."""
+    out: list[tuple[bool, str]] = []
+    marker: str | None = None
+    inside: list[str] = []
+    for line in text.split("\n"):
+        if marker is not None:
+            if _closes(line, marker):
+                out.append((True, "\n".join(inside)))
+                marker, inside = None, []
+            else:
+                inside.append(line)
+            continue
+        opened = _match_open(line)
+        if opened is not None:
+            marker = opened[0]
+        else:
+            out.append((False, line))
+    if marker is not None:
+        out.append((True, "\n".join(inside)))
+    return out
+
+
 def open_fence(text: str) -> str | None:
     """Public name of ``_open_fence`` (PR #40's layout uses it)."""
     return _open_fence(text)

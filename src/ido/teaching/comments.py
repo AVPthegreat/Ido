@@ -419,7 +419,8 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
     fixed = len("\n".join(head + rest)) + 1
     evidence = teaching_evidence(g, MAX_COMMENT_CHARS - fixed)
     body = withhold_code("\n".join(head + evidence + rest)).text
-    body = _cap(body, MAX_COMMENT_CHARS)  # a safety net only: cuts at a line, closes fences
+    # a safety net only: cuts at a line, closes fences, keeps the footer
+    body = _cap(body, MAX_COMMENT_CHARS, keep=footer)
 
     def safe() -> str:
         """Every untrusted field in a code block, each still checked (no fix code)."""
@@ -437,7 +438,9 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
             out += fenced("Hint", hint, 600)
         else:
             out += ["", f"**Think about it**: {concept.question}"]
-        return _cap("\n".join([*out, "", teaching_note, "", footer]), MAX_COMMENT_CHARS)
+        return _cap(
+            "\n".join([*out, "", teaching_note, "", footer]), MAX_COMMENT_CHARS, keep=footer
+        )
 
     return guard(body, [link] if link else [], fallback=safe, where="teaching_comment")
 

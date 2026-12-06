@@ -120,8 +120,15 @@ RQ, only the review id on the queue, no retry):
   apply). A job that crashes or is found stale sets "Proof tests did not finish; every finding
   stays exactly as posted." A cancelled (paused / switched off) job says "Proof tests were
   cancelled (...)". A failed summary edit is audited (`proof_summary_update_failed`) and changes nothing else.
-- As each proof finishes, its posted inline comment is **edited** in place (found by the
-  finding key in the comment footer): `PROVEN` adds the `✅ PROVEN` badge and the proof block,
+- As each proof finishes, its posted inline comment is **edited** in place. The comment is
+  found by its GitHub id, recorded per finding right after the review posts
+  (`findings.inline_comment_id`, migration `proof_0003`; `poster.inline_comment_ids` uses
+  the ids only when the listed comments match what was posted, one for one). Only a finding
+  without a recorded id (an older review) falls back to the finding key in the comment
+  footer (`comment_key`): the footer must be the comment's last block (`_cap` keeps it there
+  when it cuts), code blocks are ignored except the guard fallback's final one, a second
+  footer-looking line with another key (model text) means no match, and a comment another
+  finding owns by id is never taken. `PROVEN` adds the `✅ PROVEN` badge and the proof block,
   `not_proven` adds one line. If the edit fails, a **reply** with the proof is added under the
   comment instead. Errors, skips, a budget that runs out, a GitHub problem or a job that dies
   leave the comment **exactly as posted**: a proof never removes or delays a finding.

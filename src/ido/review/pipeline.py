@@ -47,6 +47,7 @@ from ido.review.poster import (
     Receipt,
     format_inline_comment,
     format_summary,
+    inline_comment_ids,
     post_review,
 )
 from ido.security.injection import scan as scan_injection
@@ -834,6 +835,19 @@ def _run_single(
         # The review is on GitHub now: record it before anything else can fail,
         # so an RQ retry finds it (the "already posted" check) and never posts twice.
         job.status = JobStatus.succeeded.value
+        session.commit()
+        # each finding's own comment id, so the proof job edits by id (never
+        # by reading a footer back out of a comment that model text is part of)
+        ids = inline_comment_ids(
+            github,
+            repo_full_name=repo_full_name,
+            pr_number=pull_request.number,
+            review_id=outcome.review_id or 0,
+            posted=posted_inline,
+        )
+        for key, comment_id in ids.items():
+            if key in rows:
+                rows[key].inline_comment_id = comment_id
         session.commit()
         publish_check_run(  # never raises
             session,
