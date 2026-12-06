@@ -23,9 +23,12 @@ blockquote = poster.blockquote
 class TestLayoutHelpers:
     def test_one_line_collapses_before_sanitizing(self) -> None:
         out = one_line("a\n```\n<b>x</b> @victim #12\n```\nb | c", 200)
-        assert "\n" not in out and "<b>" not in out and "@victim" not in out
-        assert "\\|" in out
+        # one line: the fence is gone; what was its body is now one code span
+        # (inert, so kept verbatim), and the pipe outside it is escaped
+        assert "\n" not in out
+        assert out == "a ``` <b>x</b> @victim #12 ``` b \\| c"
         assert _live(f"**t** — {out}") == []
+        assert _live(one_line("a\n<b>x</b> @victim #12\nb", 200)) == []
 
     def test_labelled_inline_for_one_line(self) -> None:
         assert labelled("Suggested fix", "use x") == ["", "**Suggested fix:** use x"]
@@ -36,7 +39,8 @@ class TestLayoutHelpers:
 
     def test_blockquote_prefixes_every_line(self) -> None:
         out = blockquote("> **Evidence**", ["a", "```\n<b>x</b>\n\n```"])
-        assert out == "> **Evidence**\n> a\n> ```\n> <b>x</b>\n>\n> ```"
+        # a blank quote line between blocks keeps them separate paragraphs
+        assert out == "> **Evidence**\n> a\n>\n> ```\n> <b>x</b>\n>\n> ```"
         assert _live(out) == []
 
 
@@ -47,11 +51,13 @@ class TestTeachingWithholdCommonMark:
 
     def test_closer_with_info_does_not_close(self) -> None:
         out = withhold_code("```\na\n```py\nb\n```\nafter").text
-        assert out.splitlines() == [WITHHELD_NOTE, "after"]
+        # the removed block is its own paragraph (blank lines around the note)
+        assert out.splitlines() == [WITHHELD_NOTE, "", "after"]
 
     def test_fence_inside_blockquote(self) -> None:
         out = withhold_code("> q\n> ```\n> code\n> ```\nafter").text
-        assert out.splitlines() == ["> q", WITHHELD_NOTE, "after"]
+        assert out.splitlines() == ["> q", "", WITHHELD_NOTE, "", "after"]
 
     def test_empty_fence_is_dropped(self) -> None:
-        assert withhold_code("a\n```\n```\nb").text == "a\nb"
+        # dropped, but the fence still ended the paragraph: "a" and "b" stay apart
+        assert withhold_code("a\n```\n```\nb").text == "a\n\nb"
