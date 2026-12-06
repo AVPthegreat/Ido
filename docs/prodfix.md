@@ -414,9 +414,34 @@ Decision (Ted, 6 Dec 2026): auto-merge only when the fix changes lines
   scanner that follows strings, template literals, comments and regex
   literals. Every changed line must be indented, and at every character of
   the line the scanner must be inside a brace that opens a function body
-  (`=> {`, `function ...(...) {`, a method `name(...) {`; never `if` /
-  `for` / `while` / `switch` / `catch` / `with`, a class body or an object
-  literal). A file it cannot follow is PR only.
+  (`=> {`, `function ...(...) {`, or a method `name(...) {` **directly
+  inside a class body or an object literal**; never `if` / `for` / `while`
+  / `switch` / `catch` / `with`, a class body or an object literal itself,
+  and never `setup()` followed by `{` at top level, which is a call and a
+  plain block). A file it cannot follow is PR only.
+- **Code that runs at import / load time is PR only, even inside a
+  function body.**
+    - Python: a changed function that has a `global` / `nonlocal`
+      statement anywhere in it; a changed function that is called at
+      module or class level (including `if __name__ == "__main__":`,
+      default arguments, class bodies, or handed to a module-level call
+      such as `atexit.register(f)`), used as a decorator anywhere in the
+      file, or reached from one of those through calls in the same file
+      (by name, so same-named methods count too). A class called or used
+      as a base at module level brings its dunder methods (`__init__`,
+      `__new__`, ...); `__init_subclass__`, `__set_name__`, `__prepare__`
+      always count.
+    - Python: on a changed line, storing or deleting an attribute or item
+      of anything that is not a local variable of the function (or of an
+      enclosing function) or `self` / `cls`: `ssl._create_default_https_context
+      = ...`, `requests.Session.verify = False`, `del json.loads`,
+      `CONFIG["x"] = 1`, `get_client().verify = False`. A local bound only as
+      an alias of another object (`s = requests.Session`) is not local.
+    - JS / TS: an outermost function that top-level code runs: an IIFE
+      (`(() => {...})()`, `!function(){...}()`, `}).call(this)`), or a
+      named function / method called at top level (`setup()`,
+      `o.setup()`, `new Setup()`, `` setup`...` ``) or handed straight to
+      a top-level call (`setTimeout(setup, 0)`). Exports are not calls.
 - **Other languages** (Go, Java, Ruby, PHP, Rust): no scope check, so PR only.
 - **Dangerous constructs**, refused on any added or removed line in any
   language, even inside a function: `__import__`, `importlib`, any
@@ -429,6 +454,17 @@ Decision (Ted, 6 Dec 2026): auto-merge only when the fix changes lines
   `Object.defineProperty` / `Reflect` changes. A call to one of these
   counts on every line of the call, so changing an argument of an
   existing `eval(...)` is refused too.
+- **Python also refuses**, on a changed line: any name bound to `os`,
+  `subprocess`, `socket`, `pickle`, `marshal`, `ctypes`, `shutil` or
+  `importlib` other than plain `os.<attr>` (so `import os as o`,
+  `o = os`, `from os import system`, `from pickle import loads`, and `os`
+  passed as a value; `os.path` and its aliases stay allowed), `getattr(`
+  on any imported module (literal name or not), `pickle` / `marshal`
+  anywhere (any language), `open(...)` / `io.open` / `Path.open` with a
+  write, append, create or `+` mode or a mode it cannot read,
+  `write_text` / `write_bytes`, the file-changing `os.*` calls (`remove`,
+  `unlink`, `rename`, `chmod`, `open`, ...), and `__subclasses__`,
+  `__globals__`, `__builtins__`, `__bases__`, `__mro__`, `__closure__`.
 
 The old line checks still run as well (import lines, decorators,
 unindented `UPPER_CASE = ...`). False blocks only cost a human click.
