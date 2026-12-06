@@ -30,7 +30,7 @@ from ido.proof.agent import ProofDraft, check_draft, vet_js_test, vet_python_tes
 from ido.proof.runners import RunRecord, Verdict, classify, parse_records, posted_command
 from ido.proof.sandbox import JailOptions, SandboxLimits, jail_probe, run_jail
 from ido.proof.stage import base_lacks_code_path, control_outcome
-from ido.proof.vet import vet_test_code
+from ido.proof.vet import RepoIndex, vet_test_code
 
 JAIL_PROBLEM = jail_probe(True)
 requires_jail = pytest.mark.skipif(bool(JAIL_PROBLEM), reason=f"jail unavailable: {JAIL_PROBLEM}")
@@ -239,6 +239,16 @@ JS_FIXTURE = (
 )
 
 
+# the PR head tree the vetter resolves imports against (round 4)
+SHOP = RepoIndex.from_files(
+    {
+        "src/shop/__init__.py": "",
+        "src/shop/cart.py": "class Cart:\n    def total(self):\n        return 0\n",
+        "src/shop/refund.py": "def refundable(a, b, c):\n    return max(c, a - b)\n",
+    }
+)
+
+
 class TestFinding3Vetting:
     @pytest.mark.parametrize(
         "code",
@@ -275,7 +285,7 @@ class TestFinding3Vetting:
     def test_python_payloads_are_refused(self, code: str) -> None:
         # runnable (it still runs in the jail), but never postable
         assert check_draft(_draft(code), "python") == ""
-        assert vet_test_code(code, "python", repo_modules=frozenset({"shop"})), code
+        assert vet_test_code(code, "python", repo_modules=SHOP), code
 
     @pytest.mark.parametrize(
         "code",
@@ -300,7 +310,7 @@ class TestFinding3Vetting:
         assert vet_test_code(code, "javascript"), code
 
     def test_ordinary_tests_pass_the_vetting(self) -> None:
-        shop = frozenset({"shop"})
+        shop = SHOP
         assert vet_python_test(PY_FIXTURE.read_text(encoding="utf-8"), shop) == ""
         assert vet_js_test(JS_FIXTURE.read_text(encoding="utf-8")) == ""
         ordinary_py = (

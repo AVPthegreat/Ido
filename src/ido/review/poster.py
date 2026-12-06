@@ -101,9 +101,10 @@ def proof_block(proof: dict) -> str:
 
     The test is model-written: it is shown in a code fence only (never as
     markdown) and a test that would break out of the fence is not shown.
-    Only a test inside the postable grammar (ido.proof.vet, proof["shareable"]
-    is True) is shown at all; for any other the comment carries the failure
-    output only and points to the dashboard, where the test is stored.
+    Only a Python test inside the postable grammar (ido.proof.vet,
+    proof["shareable"] is True) is shown at all; for any other, and for every
+    JavaScript / TypeScript test, the comment carries the failure output only
+    and points to the dashboard, where the test is stored.
     """
     code = str(proof.get("test_code", "")).rstrip()
     filename = sanitize_comment(str(proof.get("test_file", "")), max_chars=80)
@@ -119,6 +120,12 @@ def proof_block(proof: dict) -> str:
     else:
         where = f"fails on the PR head (`{head}`), with {exc}"
     lines = [f"**Proof**: this test {where}."]
+    if proof.get("language") != "python":
+        # JS / TS proof test code is never posted (6 Dec 2026)
+        lines.append("Failure output:")
+        lines += ["```text", *failure_lines(proof), "```"]
+        lines.append("*Test available in the Ido dashboard.*")
+        return "\n".join(lines)
     if proof.get("shareable") is not True:
         lines.append("Failure output:")
         lines += ["```text", *failure_lines(proof), "```"]
@@ -130,10 +137,15 @@ def proof_block(proof: dict) -> str:
         return "\n".join(lines)
     if not is_contained_command(command):
         # only the containerised command is ever posted (never a bare test run)
-        lines.append(
-            "*(the test is stored with the finding on the Ido dashboard; no run command "
-            "is available for it)*"
+        lines.append("Failure output:")
+        lines += ["```text", *failure_lines(proof), "```"]
+        why = (
+            "the repository ships its own pytest, conftest.py or interpreter start-up "
+            "files, so no run command is posted"
+            if proof.get("command_withheld")
+            else "no run command is available for it"
         )
+        lines.append(f"*(test available in the Ido dashboard; {why})*")
         return "\n".join(lines)
     if code and "```" not in code and len(code) <= MAX_PROOF_TEST_CHARS:
         fence = _PROOF_FENCE_LANG.get(str(proof.get("language")), "")

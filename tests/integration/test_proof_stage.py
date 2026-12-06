@@ -201,7 +201,8 @@ class TestProvenPython:
         assert row.proof["shareable"] is True
         assert "```python\n" + PY_TEST.rstrip() + "\n```" in body
         assert "--network none" in body and "/src:ro" in body
-        assert "-p no:cacheprovider --noconftest test_ido_proof_f_aaaa1.py" in body
+        assert "python -I -B -c " in body and '"test_ido_proof_f_aaaa1.py"]))' in body
+        assert row.proof["grammar_ok"] is True and "command_withheld" not in row.proof
         assert "PROVEN by a failing test" in body
         assert "Review the test before running it." in body
         assert "passes on the base (`ba5eba5`)" in body
@@ -351,7 +352,11 @@ class TestProvenJavaScript:
         assert row.proof_status == "proven", (row.proof["reason"], row.proof.get("runner"))
         assert row.proof["command"] == posted_command("javascript", "ido_proof_f_js001.test.mjs")
         assert "node:22-alpine node --test ido_proof_f_js001.test.mjs" in row.proof["command"]
-        assert "```js\n" in format_inline_comment(g)
+        # JS / TS test code is never posted; the grammar is a dashboard check only
+        body = format_inline_comment(g)
+        assert "```js\n" not in body and "Test available in the Ido dashboard." in body
+        assert row.proof["shareable"] is False and row.proof["grammar_ok"] is True
+        assert row.proof["test_code"] == JS_TEST
 
         from ido.proof.runners import install_support
         from ido.proof.snapshot import make_read_only

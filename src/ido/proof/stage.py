@@ -50,6 +50,7 @@ from ido.proof.runners import (
     node_spec,
     parse_records,
     posted_command,
+    posted_command_blockers,
     proof_filename,
     python_spec,
 )
@@ -63,7 +64,7 @@ from ido.proof.sandbox import (
     run_jail,
 )
 from ido.proof.snapshot import SnapshotError, fetch_snapshot, make_read_only, remove_tree
-from ido.proof.vet import repo_python_modules, vet_test_code
+from ido.proof.vet import RepoIndex, vet_test_code
 from ido.repo_config import RepoConfig
 from ido.static_analysis.workspace import safe_relative
 from ido.verify.gate import GatedFinding
@@ -353,6 +354,48 @@ def control_outcome(
 # --- the stage -------------------------------------------------------------------
 
 
+JS_NOT_POSTED = (
+    "JavaScript / TypeScript proof tests are not posted in PR comments; "
+    "the test is available in the Ido dashboard"
+)
+
+
+def _posting(code: str, language: str, repo: Path) -> dict:
+    """What of a proof may appear in the PR comment (ido.proof.vet).
+
+    Postable or not, the test runs (the sandbox is the boundary); a refused
+    test's code is never posted, only its failure output.
+
+    - JavaScript / TypeScript: the code is never posted (6 Dec 2026: the
+      token grammar was escaped twice). The grammar still runs, as an extra
+      check for the dashboard view (grammar_ok / grammar_reason).
+    - Python: posted only inside the grammar, with every imported name
+      resolved against the head tree; the run command only when the head tree
+      has nothing that could stand in for pytest (posted_command_blockers).
+    """
+    if language != "python":
+        reason = vet_test_code(code, language)
+        return {
+            "shareable": False,
+            "vet_reason": JS_NOT_POSTED,
+            "grammar_ok": not reason,
+            **({"grammar_reason": reason[:300]} if reason else {}),
+        }
+    reason = vet_test_code(code, language, repo_modules=RepoIndex.from_root(repo))
+    out: dict = {"shareable": not reason, "grammar_ok": not reason}
+    if reason:
+        out["vet_reason"] = reason[:300]
+        out["grammar_reason"] = reason[:300]
+    blockers = posted_command_blockers(repo)
+    if blockers:
+        out["command"] = ""
+        out["command_withheld"] = (
+            "the repository has its own " + ", ".join(blockers[:5]) + " on the import path, "
+            "so no run command is posted"
+        )[:300]
+    return out
+
+
 def _layout(root: Path, limit: int = 400) -> list[str]:
     out: list[str] = []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -585,14 +628,7 @@ def run_proof_stage(
             if problem:
                 done(g, {**proof, "status": "error", "reason": problem})
                 continue
-            # postable or not, the test runs (the sandbox is the boundary);
-            # a refused test's code is never posted, only its failure output
-            vet_reason = vet_test_code(
-                draft.test_code, language, repo_modules=repo_python_modules(repo)
-            )
-            proof["shareable"] = not vet_reason
-            if vet_reason:
-                proof["vet_reason"] = vet_reason[:300]
+            proof.update(_posting(draft.test_code, language, repo))
             try:
                 _write_test(repo, filename, draft.test_code)
                 verdict, res = run_test(
