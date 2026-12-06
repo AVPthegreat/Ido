@@ -29,9 +29,39 @@ tests for N serious finding(s) are running in a sandbox; each comment is updated
 finishes."). The proofs then run as **their own queued job** (`ido.proof.jobs.run_proof_job`,
 RQ, only the review id on the queue, no retry):
 
+- **Its own queue and worker.** Proof jobs go to the `proof` queue (`IDO_PROOF_QUEUE`), never a
+  review queue. Run one extra worker for it: `IDO_WORKER_QUEUES=proof python -m ido.queue.worker`
+  (`make proof-worker`; in Compose, `docker compose --profile proof up -d` starts the
+  `proof-worker` service). The review worker (default `review,fix`) never takes a proof job, so
+  a proof job that holds its worker for up to about 7 minutes (budget + RQ grace) never delays
+  another tenant's review. Without a proof worker the proof jobs simply wait on the queue: the
+  reviews are posted and unaffected.
 - One job per review, within a time budget (`IDO_PROOF_JOB_BUDGET_SECONDS`, default 300 s; the
-  RQ job timeout is the budget + 120 s). A finding is attempted only when the budget still fits
-  two test runs (head + control); otherwise it is `skipped` ("the proof time budget ran out").
+  RQ job timeout is the budget + 120 s). The budget counts **everything**: the repository
+  download and the index build (measured), each model call (its timeout, `IDO_LLM_TIMEOUT`, is
+  reserved before it starts) and both test runs (head + control, `IDO_PROOF_TIMEOUT_SECONDS`
+  each). When what is left cannot fit the next finding, the job **stops cleanly**: that finding
+  and every later one are left untouched (no proof record, no edit) and counted as "not run"
+  (`budget_stopped`, `budget_stopped_keys` in `reviews.models.proof`).
+- **One run per review.** The `queued` -> `running` step is a single conditional
+  `UPDATE ... WHERE models.proof.state = 'queued'` with its row count checked, so a second run of
+  the same review (a duplicate enqueue, a manual re-run) does nothing. A `running` row older
+  than the budget + 180 s belongs to a worker that was killed: the next run of that review marks
+  it `failed` (audited `proof_job_failed`) instead of leaving it stuck.
+- **Paused.** With `IDO_PAUSED=true` the job is `cancelled` before it builds a GitHub client or
+  a model router: nothing is spent and nothing is edited (audited `proof_job_skipped_paused`).
+- **The PR moved on.** Right before each comment edit the job reads the PR head. If the PR has
+  new commits since the reviewed sha, the comment is still edited but labelled: the badge reads
+  `✅ PROVEN on commit abc1234` and a line says the PR has newer commits and the proof was not
+  re-run on them. It is never shown as PROVEN on the current code. (Chosen over skipping the
+  edit: the proof is still true for the reviewed commit, and the new push gets its own review
+  and its own proofs.) If the head cannot be read, the label says Ido could not check it.
+- **The summary's final count.** When the job ends, the summary line "Proof tests for N serious
+  finding(s) are running..." is replaced with the result, e.g. "Proof tests finished: 2 of 3
+  proven." (plus "1 not run (the proof time budget ran out)" or the stale-commit note when they
+  apply). A job that crashes or is found stale sets "Proof tests did not finish; every finding
+  stays exactly as posted." A cancelled (paused / switched off) job leaves the summary alone. A
+  failed summary edit is audited (`proof_summary_update_failed`) and changes nothing else.
 - As each proof finishes, its posted inline comment is **edited** in place (found by the
   finding key in the comment footer): `PROVEN` adds the `✅ PROVEN` badge and the proof block,
   `not_proven` adds one line. If the edit fails, a **reply** with the proof is added under the
@@ -43,10 +73,12 @@ RQ, only the review id on the queue, no retry):
   first test is written and reused for every finding.
 - A review that posts nothing (`ido review-local`, `ido bench`) has no comment to wait on: there
   the proofs still run inline, straight after the findings are stored.
-- State: `reviews.models.proof.state` = `queued` / `running` / `done` / `cancelled` (proof was
-  switched off before the job ran) / `failed` / `enqueue_failed` (the review stands; audited).
+- State: `reviews.models.proof.state` = `queued` / `running` (with `started_at`) / `done` /
+  `cancelled` (proof was switched off, or the server paused, before the job ran) / `failed`
+  (crash or stale run) / `enqueue_failed` (the review stands; audited).
   Audit events: `proof_job_queued`, `proof_comment_updated` / `_replied` / `_missing` /
-  `_failed`, `proof_job_failed`.
+  `_failed`, `proof_summary_updated` / `_update_failed`, `proof_job_skipped_paused`,
+  `proof_job_failed`.
 
 Timings (6 Dec 2026, dev server, jail sandbox, fake LLM and GitHub, 3 serious findings;
 `uv run python scripts/proof_timing.py --files N --findings 3`):
@@ -123,13 +155,13 @@ Two switches, both off by default:
 | `IDO_PROOF_DOCKER_IMAGE_PYTHON` / `_NODE` | empty | docker backend: images to run in (e.g. `node:22-alpine`; the Python image needs pytest) |
 | `IDO_LLM_MODEL_PROOF` | `anthropic/claude-sonnet-5-5` | ProofAgent model |
 | `IDO_PROOF_JOB_BUDGET_SECONDS` | `300` | time budget of the proof job that runs after the review is posted (minimum 30) |
-| `IDO_PROOF_QUEUE` | empty | RQ queue of the proof job; empty = the first `IDO_WORKER_QUEUES` entry |
+| `IDO_PROOF_QUEUE` | `proof` | RQ queue of the proof job; served by a separate worker with `IDO_WORKER_QUEUES=proof`. Never put it in the review worker's queues |
 
 The proof calls go through the review's budget guard like every other agent (role `proof` in
 `/api/v1/stats/spend`), so the review, day and month caps still apply on top of the proof cap.
-The proof job continues the review job's budget (a retried job keeps what it spent). It skips a
-finding when its own time budget is closer than two test runs (head + control); in
-review-local / bench mode the review's deadline plays that role.
+The proof job continues the review job's budget (a retried job keeps what it spent). It stops
+when its time budget cannot fit the next finding (model timeout + two test runs, after the
+download and index build); in review-local / bench mode the review's deadline plays that role.
 
 ## The sandbox
 

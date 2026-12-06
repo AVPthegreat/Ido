@@ -80,7 +80,28 @@ services:
     environment:
       IDO_DATABASE_URL: postgresql+psycopg://ido:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/ido
       IDO_REDIS_URL: redis://redis:6379/0
-      IDO_WORKER_QUEUES: review,fix  # every queue: reviews AND /ido fix previews
+      IDO_WORKER_QUEUES: review,fix  # reviews AND /ido fix previews (proofs: proof-worker)
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Proof jobs (docs/proof.md) run on their own `proof` queue so a proof that
+  # holds a worker for minutes never delays a review. Off by default, like
+  # proof itself: `docker compose --profile proof up -d` starts this worker
+  # (set IDO_PROOF_ENABLED=true in the env file too). The review worker above
+  # never takes proof jobs.
+  proof-worker:
+    <<: *app
+    profiles: ["proof"]
+    command: ["python", "-m", "ido.queue.worker"]
+    environment:
+      IDO_DATABASE_URL: postgresql+psycopg://ido:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/ido
+      IDO_REDIS_URL: redis://redis:6379/0
+      IDO_WORKER_QUEUES: proof  # proof jobs only (IDO_PROOF_QUEUE, default "proof")
     healthcheck:
       disable: true
     depends_on:

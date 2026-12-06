@@ -109,12 +109,15 @@ tuning set; build holdouts as separate JSON files in the same schema.
 # API with autoreload
 uv run uvicorn ido.api.app:app --reload --port 8000
 
-# Worker (separate terminal) — consumes the review queue
+# Worker (separate terminal) — consumes the review and fix queues
 uv run python -m ido.queue.worker
+
+# Proof worker (only with IDO_PROOF_ENABLED=true) — proof jobs only, never reviews
+IDO_WORKER_QUEUES=proof uv run python -m ido.queue.worker
 ```
 
 `make` equivalents (if you have make — on Windows without it, run the raw
-commands above): `make dev`, `make worker`, `make test`, `make lint`,
+commands above): `make dev`, `make worker`, `make proof-worker`, `make test`, `make lint`,
 `make fmt`, `make typecheck`, `make migrate`, `make compose-infra`.
 
 ## Reviewing a PR without a webhook: manual trigger
