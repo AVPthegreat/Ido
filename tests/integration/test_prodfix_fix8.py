@@ -387,6 +387,7 @@ class TestPassedAfter:
             test_command=[],
             runner=runner,
             crash=CRASH,
+            error_message="division by zero",
         )
         assert proof.reproduces_error and not proof.passed_after
         assert "nonce" in proof.after_problem and not proof.regression_proven
@@ -517,6 +518,7 @@ class TestRealJailJavaScript:
             test_command=[],
             runner=default_runner(JAIL),
             crash=CrashSite("web/cart.mjs", 2, "total", CART),
+            error_message="Cannot read properties of undefined (reading 'reduce')",
         )
 
     def test_the_crash_site_reproduces(self) -> None:

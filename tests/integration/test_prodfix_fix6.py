@@ -92,6 +92,7 @@ def _prove(*, fixed: str = FIXED, test_code: str = REGRESSION_TEST, runner=None)
         test_command=[],
         runner=runner or record,
         crash=CrashSite("shop/pricing.py", 3, "average_order_value", PRICING),
+        error_message="division by zero",
     )
     return proof, seen
 

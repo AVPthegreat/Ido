@@ -115,6 +115,7 @@ def _prove_with(records_for, *, error_type: str = "ZeroDivisionError", before_rc
         return passed(isolation="jail")
 
     kw.setdefault("crash", CRASH)
+    kw.setdefault("error_message", "division by zero")
     return prove_fix(
         SHOP,
         fix_path="shop/pricing.py",
