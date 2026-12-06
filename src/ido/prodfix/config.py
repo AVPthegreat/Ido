@@ -4,6 +4,8 @@
       auto_merge: true                     # opt in (default false)
       test_command: "python -m pytest -q"  # the repo's existing tests (optional)
       required_checks: ["ci / test"]       # CI checks that must be green
+      required_check_apps: [github-actions] # who may produce them (slug / app id);
+                                           # default IDO_PRODFIX_REQUIRED_CHECK_APPS
       risky_paths: ["src/ledger/*"]        # extra never-auto-merge globs (adds only)
 
 Read from the default branch head, never from a fix branch, so a fix can
@@ -73,6 +75,7 @@ class ProdfixRepoConfig:
     auto_merge: bool = False
     test_command: list[str] = field(default_factory=list)  # argv, never a shell string
     required_checks: list[str] = field(default_factory=list)
+    required_check_apps: list[str] = field(default_factory=list)  # empty = server default
     risky_paths: list[str] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)
 
@@ -83,6 +86,11 @@ class ProdfixRepoConfig:
             if fnmatch.fnmatch(low, glob):
                 return glob
         return None
+
+    def check_apps(self, default: str) -> frozenset[str]:
+        """Expected producers of required checks: the repo's list, else the server's."""
+        raw = self.required_check_apps or default.split(",")
+        return frozenset(a.strip().lower() for a in raw if a and a.strip())
 
 
 def parse_prodfix_config(raw: str | None) -> ProdfixRepoConfig:
@@ -115,7 +123,7 @@ def parse_prodfix_config(raw: str | None) -> ProdfixRepoConfig:
         cfg.test_command = list(cmd)[:50]
     elif cmd is not None:
         cfg.issues.append("prodfix.test_command must be a string or a list of strings")
-    for key in ("required_checks", "risky_paths"):
+    for key in ("required_checks", "required_check_apps", "risky_paths"):
         value = block.get(key)
         if value is None:
             continue

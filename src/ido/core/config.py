@@ -197,6 +197,13 @@ class Settings(BaseSettings):
     # how long the merge check waits for required CI checks before handing to a human
     prodfix_ci_wait_minutes: int = 30  # env: IDO_PRODFIX_CI_WAIT_MINUTES
     prodfix_ci_poll_seconds: int = 60  # env: IDO_PRODFIX_CI_POLL_SECONDS
+    # who may produce a required check: comma-separated GitHub App slugs or
+    # numeric app ids (check runs) and commit-status creator logins. A
+    # same-name check from any other app is ignored. .ido.yml
+    # prodfix.required_check_apps replaces this list for one repository.
+    prodfix_required_check_apps: str = "github-actions"  # env: IDO_PRODFIX_REQUIRED_CHECK_APPS
+    # webhook replay cache (shared by every API worker, in Redis)
+    prodfix_replay_ttl_seconds: int = 600  # env: IDO_PRODFIX_REPLAY_TTL_SECONDS
     # Sandbox for the regression test and the repo's tests: the shared
     # Landlock + seccomp jail (ido.proof.sandbox), fail closed. Host-level jail
     # settings (min Landlock ABI, cgroup parent, separate uid, process and

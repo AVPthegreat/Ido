@@ -71,7 +71,8 @@ def record_error(session: Session, err: ProductionError, *, max_per_repo_day: in
         environment=err.environment,
         frames=[f.to_dict() for f in err.frames],
         status=(IncidentStatus.rate_limited if over_cap else IncidentStatus.received).value,
-        evidence={},
+        # where the error came from: the merge policy's trusted_origin gate
+        evidence={"origin": err.origin()},
         decision={},
     )
     try:
@@ -100,6 +101,7 @@ def record_error(session: Session, err: ProductionError, *, max_per_repo_day: in
             "fingerprint": fp,
             "release_sha": err.release_sha,
             "rate_limited": over_cap,
+            "origin": err.origin(),
         },
     )
     session.commit()

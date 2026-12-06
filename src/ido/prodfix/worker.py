@@ -2,9 +2,12 @@
 
 `run_prodfix(incident_id)` (fix queue) works one new incident:
   1. resolve the repository (must be installed and active) and its default
-     branch head = the fix base; the deployed sha comes from the error's
-     release (or the base when unknown)
-  2. map frames to files at the deployed sha; find the suspect commit + PR
+     branch head = the fix base; the deployed sha is the error's release,
+     which must be a commit on the default branch (an unknown release is
+     refused; no release = the base, and the fix is a PR only)
+  2. map frames to files at the deployed sha (each examined app frame must
+     be a file:line there); find the suspect commit + PR; record how far
+     the error itself is trusted (ido.prodfix.trust)
   3. one model call: root cause + minimal patch + regression test
   4. the existing fix validation chain (size, single file, shape, real
      `git apply`, syntax) on the patch against the fix base
@@ -61,6 +64,8 @@ from ido.prodfix.policy import (
 from ido.prodfix.prove import Proof, Runner, default_runner, prove_fix
 from ido.prodfix.sandbox import SandboxConfig
 from ido.prodfix.schema import FixVerdict, ProdFixOutput
+from ido.prodfix.testpaths import regression_test_path_problem
+from ido.prodfix.trust import TrustCheck, frames_check, origin_check, release_check
 
 logger = logging.getLogger("ido.prodfix.worker")
 
@@ -95,12 +100,12 @@ def test_lines(code: str) -> int:
 
 
 def check_test_path(path: str, cfg: ProdfixRepoConfig) -> str | None:
-    """Why the generated test path is unacceptable, or None."""
-    if repo_path_problem(path):
-        return "the test path is not a plain relative path"
-    name = path.rsplit("/", 1)[-1]
-    if not (path.endswith((".py", ".js", ".mjs", ".cjs")) and "test" in name.lower()):
-        return "the test file must be a python or javascript file named like a test"
+    """Why the generated test path is unacceptable, or None: test naming
+    under a tests directory, and no name that shadows a module
+    (ido.prodfix.testpaths)."""
+    problem = regression_test_path_problem(path)
+    if problem:
+        return problem
     if cfg.risky(path):
         return f"the test path {path!r} is a risky path"
     return None
@@ -134,14 +139,28 @@ def process_incident(
         base_sha = gh.get_branch_head(repo, repository.default_branch)
     except GitHubError as exc:
         return _fail(session, incident, f"could not read {repository.default_branch}: {exc}")
-    deployed = incident.release_sha or base_sha
+    origin = dict((incident.evidence or {}).get("origin") or {})
+    release = release_check(gh, repo, incident.release_sha, base_sha)
+    if incident.release_sha and not release.ok:
+        # a release Ido cannot find on the default branch: forged, or a
+        # branch Ido does not fix. Nothing is read at an unverified sha.
+        return _fail(session, incident, f"refused: {release.detail}", {"origin": origin})
+    deployed = release.sha or base_sha
     cfg = load_prodfix_config(gh, repo, base_sha)
     frames = [Frame(**f) for f in incident.frames or []]
-    mapped = map_frames(gh, repo, deployed, frames)
+    unmapped: list[str] = []
+    mapped = map_frames(gh, repo, deployed, frames, unmapped)
     if not mapped:
         return _fail(session, incident, f"no stack frame maps to a file at {deployed[:12]}")
     suspect = find_suspect(gh, repo, deployed, mapped[0])
+    trust = {
+        "origin": origin_check(origin).to_dict(),
+        "release": release.to_dict(),
+        "frames": frames_check(unmapped).to_dict(),
+    }
     evidence: dict[str, Any] = {
+        "origin": origin,
+        "trust": trust,
         "deployed_sha": deployed,
         "base_sha": base_sha,
         "frames": [m.to_dict() for m in mapped],
@@ -258,6 +277,8 @@ def process_incident(
             base_matches_deploy,
             touched,
             required,
+            trust,
+            evidence["proof"],
         )
     )
     evidence["signals"] = signals.to_dict()
@@ -348,9 +369,18 @@ def _facts(
     base_matches_deploy: bool,
     touched: list[str],
     required: tuple[str, ...],
+    trust: dict[str, Any],
+    proof: dict[str, Any],
 ) -> StaticFacts:
     switch = kill_switch_state(session, settings, repo)
     problems = tuple(p for p in (auto_merge_path_problem(t) for t in touched) if p)
+
+    def check(name: str) -> TrustCheck:
+        raw = trust.get(name) or {}
+        return TrustCheck(raw.get("ok") is True, str(raw.get("detail") or f"no {name} check"))
+
+    origin, release, frames = check("origin"), check("release"), check("frames")
+    vetted = proof.get("test_vetted") is True
     return StaticFacts(
         kill_switch=switch.engaged,
         kill_switch_detail=switch.detail,
@@ -364,6 +394,18 @@ def _facts(
         max_diff_lines=settings.prodfix_auto_merge_max_diff_lines,
         base_matches_deploy=base_matches_deploy,
         required_checks=required,
+        trusted_origin=origin.ok,
+        origin_detail=origin.detail,
+        release_verified=release.ok,
+        release_detail=release.detail,
+        frames_verified=frames.ok,
+        frames_detail=frames.detail,
+        test_vetted=vetted,
+        vet_detail=(
+            "allowlisted, does not read the fixed file"
+            if vetted
+            else str(proof.get("vet_problem") or "the test was not vetted")
+        ),
     )
 
 
@@ -533,6 +575,9 @@ def _pr_body(
         f" (production error type in output: {proof.get('reproduces_error', False)})",
         f"- regression test passes after the fix: {proof.get('passed_after', False)}",
         f"- repository tests: {proof.get('existing_tests', 'not_configured')}",
+        f"- regression test vetted (allowlist, does not read the fixed file): "
+        f"{proof.get('test_vetted', False)}"
+        + (f" ({_inline(proof['vet_problem'], 200)})" if proof.get("vet_problem") else ""),
     ]
     if proof.get("note"):
         lines.append(f"- note: {_inline(proof['note'], 300)}")
@@ -607,14 +652,17 @@ def merge_check(
                 base_matches,
                 touched,
                 required,
+                dict(evidence.get("trust") or {}),
+                dict(evidence.get("proof") or {}),
             )
         )
 
+    apps = cfg.check_apps(settings.prodfix_required_check_apps)
     gates = gates_now()
     if any(not g.ok for g in gates):
         return _to_human(session, incident, github, gates, "a merge gate no longer holds")
 
-    state = _pr_and_ci(github, repo, number, incident.fix_commit_sha, required)
+    state = _pr_and_ci(github, repo, number, incident.fix_commit_sha, required, apps)
     if state.problem:
         return _to_human(session, incident, github, gates, state.problem, comment=state.comment)
     gates.append(Gate("ci_green", state.ci.state == "green", state.ci.detail))
@@ -639,7 +687,7 @@ def merge_check(
     final = gates_now()
     if any(not g.ok for g in final):
         return _to_human(session, incident, github, final, "a merge gate changed just before merge")
-    again = _pr_and_ci(github, repo, number, incident.fix_commit_sha, required)
+    again = _pr_and_ci(github, repo, number, incident.fix_commit_sha, required, apps)
     if again.problem or again.ci.state != "green":
         why = again.problem or f"CI changed just before merge ({again.ci.detail})"
         return _to_human(session, incident, github, gates, why, comment=again.comment)
@@ -694,7 +742,12 @@ class _PrState:
 
 
 def _pr_and_ci(
-    github: Any, repo: str, number: int, expected_head: str, required: tuple[str, ...]
+    github: Any,
+    repo: str,
+    number: int,
+    expected_head: str,
+    required: tuple[str, ...],
+    apps: frozenset[str],
 ) -> _PrState:
     """The PR must be open with Ido's commit as head; then fold the required checks."""
     try:
@@ -708,7 +761,10 @@ def _pr_and_ci(
         return _PrState("the fix branch changed after Ido's proof (new commits are not proven)")
     try:
         ci = ci_state(
-            github.check_runs(repo, head), github.commit_statuses(repo, head), list(required)
+            github.check_runs(repo, head),
+            github.commit_statuses(repo, head),
+            list(required),
+            apps,
         )
     except Exception as exc:  # noqa: BLE001
         return _PrState(f"could not read the CI checks: {exc}")

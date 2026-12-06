@@ -50,14 +50,24 @@ def candidate_paths(file: str) -> list[str]:
     return ["/".join(parts[i:]) for i in range(len(parts))]
 
 
-def map_frames(github: object, repo: str, sha: str, frames: list[Frame]) -> list[MappedFrame]:
-    """The app frames that exist in the repo at `sha`, crash site first."""
+def map_frames(
+    github: object,
+    repo: str,
+    sha: str,
+    frames: list[Frame],
+    unmapped: list[str] | None = None,
+) -> list[MappedFrame]:
+    """The app frames that exist in the repo at `sha`, crash site first.
+
+    `unmapped` (when given) collects every examined app frame that is NOT a
+    file:line at `sha` ("file:line"): a forged or stale frame."""
     mapped: list[MappedFrame] = []
     cache: dict[str, str | None] = {}
     for frame in [f for f in frames if f.in_app][: MAX_FRAMES_MAPPED * 2]:
         if len(mapped) >= MAX_FRAMES_MAPPED:
             break
         candidates = candidate_paths(frame.file)
+        found = False
         # longest first: a short suffix like "utils.py" could name another
         # file; deploy roots ("/usr/src/app/") are only a few levels deep
         for path in candidates[:MAX_TRIES_PER_FRAME]:
@@ -70,7 +80,10 @@ def map_frames(github: object, repo: str, sha: str, frames: list[Frame]) -> list
             if content is not None:
                 if frame.line <= content.count("\n") + 1:
                     mapped.append(MappedFrame(path, frame.line, frame.function, content))
+                    found = True
                 break
+        if not found and unmapped is not None:
+            unmapped.append(f"{frame.file}:{frame.line}")
     return mapped
 
 

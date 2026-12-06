@@ -7,14 +7,28 @@ no score, however high, can make up for one that fails.
                        and the env hard-off IDO_PRODFIX_KILL_SWITCH are off;
                        read on every merge decision
   repo_opted_in        `.ido.yml` prodfix.auto_merge: true on the default branch
+  trusted_origin       the error was delivered through the endpoint and its
+                       signature checked out with the repository's own key,
+                       AND it comes from a known server-side SDK / platform.
+                       A browser or mobile Sentry DSN is public: anyone can
+                       send any frames through it, so such fixes (and
+                       errors with no server-side platform) open a PR only
+  release_verified     the error's release is a commit that exists and is an
+                       ancestor of (or equal to) the default branch head
+  frames_verified      every application frame Ido examined is a file:line
+                       that exists at that release
+  test_vetted          the regression test passed dd-proof's allowlist and
+                       does not read the fixed file's source
+                       (ido.prodfix.testvet)
   confidence           score >= IDO_PRODFIX_AUTO_MERGE_THRESHOLD (default 0.90)
   fix_in_stack_frames  the fixed file is one of the files the production
                        stack trace mapped to
   source_files_only    every touched path (fix AND test) is an application
                        source file: an allowlisted extension, and not a
                        script, build file, CI file, hook, dotfile, package
-                       manifest, lockfile or test-runner config
-                       (auto_merge_path_problem)
+                       manifest, lockfile or test-runner config, and its
+                       module name shadows no standard or installed module
+                       (ido.prodfix.testpaths; auto_merge_path_problem)
   no_risky_paths       no touched path matches the risky globs
   diff_small           fix changed lines + regression test lines
                        <= IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES
@@ -25,7 +39,14 @@ no score, however high, can make up for one that fails.
                        none named = never auto-merged
   ci_green             every required check on the fix PR head concluded
                        "success" (skipped / neutral are NOT a pass); checked
-                       by the merge check, and again right before merging
+                       by the merge check, and again right before merging.
+                       A check run counts only when the GitHub App that made
+                       it is an expected one (IDO_PRODFIX_REQUIRED_CHECK_APPS
+                       or .ido.yml prodfix.required_check_apps: app slugs or
+                       numeric app ids, default github-actions); a commit
+                       status counts only when its creator login is listed.
+                       Any app with checks:write can post a run named "ci":
+                       same-name results from other apps are ignored.
   pr_untouched         the PR is open and its head is still Ido's own commit
                        (checked at merge time; the merge call is pinned to
                        that sha, so GitHub rejects a head that moved)
@@ -35,6 +56,8 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from pathlib import PurePosixPath
+
+from ido.prodfix.testpaths import shadowing_problem
 
 # only "success" counts: a skipped or neutral required check did not run the tests
 SUCCESS_CONCLUSIONS = frozenset({"success"})
@@ -100,7 +123,7 @@ def auto_merge_path_problem(path: str) -> str | None:
         return f"{path} is not an application source file ({suffix or 'no extension'})"
     if name in TOOLING_FILES or any(m in name for m in _CONFIG_MARKERS):
         return f"{path} is a build, packaging or test-runner file"
-    return None
+    return shadowing_problem(path)
 
 
 @dataclass(frozen=True)
@@ -127,6 +150,15 @@ class StaticFacts:
     max_diff_lines: int
     base_matches_deploy: bool
     required_checks: tuple[str, ...]
+    # trust in the error itself (item: client-side sources, forged frames)
+    trusted_origin: bool = False
+    origin_detail: str = ""
+    release_verified: bool = False
+    release_detail: str = ""
+    frames_verified: bool = False
+    frames_detail: str = ""
+    test_vetted: bool = False
+    vet_detail: str = ""
 
 
 def static_gates(f: StaticFacts) -> list[Gate]:
@@ -143,6 +175,26 @@ def static_gates(f: StaticFacts) -> list[Gate]:
             "repo_opted_in",
             f.opted_in,
             "opted in" if f.opted_in else "repository has not set prodfix.auto_merge: true",
+        ),
+        Gate(
+            "trusted_origin",
+            f.trusted_origin,
+            f.origin_detail or ("trusted" if f.trusted_origin else "untrusted origin"),
+        ),
+        Gate(
+            "release_verified",
+            f.release_verified,
+            f.release_detail or ("verified" if f.release_verified else "release not verified"),
+        ),
+        Gate(
+            "frames_verified",
+            f.frames_verified,
+            f.frames_detail or ("verified" if f.frames_verified else "frames not verified"),
+        ),
+        Gate(
+            "test_vetted",
+            f.test_vetted,
+            f.vet_detail or ("vetted" if f.test_vetted else "the test was not vetted"),
         ),
         Gate(
             "confidence",
@@ -195,15 +247,43 @@ class CiState:
     detail: str
 
 
-def ci_state(runs: list[dict], statuses: list[dict], required: list[str]) -> CiState:
+def _run_app_ok(run: dict, apps: frozenset[str]) -> bool:
+    app = run.get("app")
+    if not isinstance(app, dict):
+        return False
+    slug = str(app.get("slug") or "").lower()
+    app_id = str(app.get("id") or "")
+    return bool((slug and slug in apps) or (app_id and app_id in apps))
+
+
+def _status_creator_ok(status: dict, apps: frozenset[str]) -> bool:
+    creator = status.get("creator")
+    login = str(creator.get("login") or "").lower() if isinstance(creator, dict) else ""
+    return bool(login) and login in apps
+
+
+def ci_state(
+    runs: list[dict],
+    statuses: list[dict],
+    required: list[str],
+    apps: frozenset[str] | set[str] = frozenset({"github-actions"}),
+) -> CiState:
     """Fold check runs + commit statuses into one state for the REQUIRED names.
 
     Only the named checks count; one not reported yet is pending. No names =
     `none`, which is never green. A required check that completed with any
     conclusion but "success" (also skipped / neutral) is a failure.
+
+    `apps`: the expected producers (lower-case app slugs, numeric app ids,
+    or commit-status creator logins). A run or status from anyone else is
+    ignored, even when its name matches: it cannot turn a check green, and
+    it cannot turn one red either (the expected app's own result decides).
     """
+    allowed = frozenset(a.strip().lower() for a in apps if a and a.strip())
     results: dict[str, str] = {}
     for run in runs:
+        if not _run_app_ok(run, allowed):
+            continue
         name = str(run.get("name") or "")
         if run.get("status") != "completed":
             res = "pending"
@@ -215,6 +295,8 @@ def ci_state(runs: list[dict], statuses: list[dict], required: list[str]) -> CiS
         prev = results.get(name)
         results[name] = res if prev in (None, "pass") else prev
     for st in statuses:
+        if not _status_creator_ok(st, allowed):
+            continue
         name = str(st.get("context") or "")
         state = st.get("state")
         res = "pass" if state == "success" else "pending" if state == "pending" else f"fail:{state}"
