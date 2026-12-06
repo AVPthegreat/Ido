@@ -17,12 +17,13 @@ import re
 import stat
 from pathlib import Path
 
-_PLAIN = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./@+-]{0,250}$")
+# fullmatch: `$` alone would also accept a trailing newline ("a.py\n")
+_PLAIN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./@+-]{0,250}")
 
 
 def repo_path_problem(path: str) -> str | None:
     """Why `path` is not a plain repository-relative path, or None."""
-    if not path or not _PLAIN.match(path):
+    if not path or not _PLAIN.fullmatch(path):
         return f"{path[:80]!r} is not a plain relative path"
     parts = path.split("/")
     if any(part in ("", ".", "..") for part in parts):

@@ -19,6 +19,15 @@ Two input shapes are accepted (docs/prodfix.md "Intake"):
    crash-site FIRST (the order a person reads a traceback summary in), and a
    raw Python traceback is reversed into that order.
 
+Origin. A Sentry browser / mobile DSN is public (it ships in the page or
+the app), so anyone can send an event with any frames, release and message
+through it, and Sentry forwards it to Ido signed with the real integration
+secret. Ido therefore records WHERE an error came from (`platform`, `sdk`,
+`server_side`; see classify_origin) and never auto-merges a fix for an error
+that is not from a known server-side SDK: such fixes open a PR only. A
+generic sender must name its `platform` ("python", "node", ...); without one
+the error is treated as client-side.
+
 Normalized frames are always crash-site first. Nothing here touches the
 network or the database; every field is length-capped because the body is
 untrusted.
@@ -36,7 +45,7 @@ MAX_MESSAGE = 2000
 MAX_FIELD = 300
 
 _SHA_RE = re.compile(r"\b([0-9a-f]{40}|[0-9a-f]{7,39})\b")
-_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+_REPO_RE = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")  # fullmatch
 _PY_FRAME = re.compile(r'File "([^"]+)", line (\d+)(?:, in (\S+))?')
 _JS_FRAME = re.compile(r"at (?:(\S+) \()?([^\s()]+?):(\d+)(?::\d+)?\)?$")
 # paths that are never the application's own code
@@ -49,6 +58,57 @@ _LIBRARY_MARKERS = (
     "<string>",
     "internal/",
 )
+
+
+# Sentry `platform` values of server-side SDKs. Everything else (javascript =
+# the browser SDKs, cocoa, android, native, dart, unity, ...) or no platform
+# at all is client-side or unknown: never auto-merged.
+SERVER_PLATFORMS = frozenset(
+    {"python", "node", "go", "ruby", "php", "elixir", "java", "csharp", "rust", "perl"}
+)
+# JavaScript-family Sentry SDKs that run on a server (sdk.name
+# "sentry.javascript.<x>"); every other sentry.javascript.* SDK can run in a
+# browser (react, vue, nextjs, sveltekit, remix, ... ship client bundles)
+_SERVER_JS_SDKS = frozenset(
+    {"node", "bun", "deno", "aws-serverless", "google-cloud-serverless", "serverless", "nestjs"}
+)
+# SDK name fragments that mean a browser, mobile or desktop client
+_CLIENT_SDK_MARKERS = (
+    "browser",
+    "android",
+    "cocoa",
+    "react-native",
+    "reactnative",
+    "flutter",
+    "dart",
+    "unity",
+    "electron",
+    "capacitor",
+    "cordova",
+    "ionic",
+    "wasm",
+    "native",
+    "xamarin",
+    "maui",
+    "javascript.react",
+    "javascript.vue",
+    "javascript.angular",
+    "javascript.svelte",
+    "javascript.ember",
+)
+
+
+def classify_origin(platform: str, sdk: str) -> bool:
+    """True only for an error from a known server-side SDK (see module doc)."""
+    plat = platform.strip().lower()
+    name = sdk.strip().lower()
+    if plat not in SERVER_PLATFORMS:
+        return False
+    if any(m in name for m in _CLIENT_SDK_MARKERS):
+        return False
+    if name.startswith("sentry.javascript."):
+        return name.removeprefix("sentry.javascript.") in _SERVER_JS_SDKS
+    return True
 
 
 class EventError(ValueError):
@@ -75,6 +135,25 @@ class ProductionError:
     release_sha: str = ""
     environment: str = ""
     source: str = "generic"
+    platform: str = ""  # sentry event.platform / generic body "platform"
+    sdk: str = ""  # sentry event.sdk.name
+    # set ONLY by the intake endpoint after the per-repo key's signature
+    # checked out; anything else (a direct record_error call) is unauthenticated
+    authenticated: bool = False
+
+    @property
+    def server_side(self) -> bool:
+        return classify_origin(self.platform, self.sdk)
+
+    def origin(self) -> dict[str, Any]:
+        """The intake facts the merge policy reads (stored with the incident)."""
+        return {
+            "source": self.source,
+            "platform": self.platform,
+            "sdk": self.sdk,
+            "server_side": self.server_side,
+            "authenticated": self.authenticated,
+        }
 
     @property
     def app_frames(self) -> list[Frame]:
@@ -189,6 +268,7 @@ def _parse_sentry(event: dict, repository: str) -> ProductionError:
         if f:
             frames.append(f)
     release = _sentry_release(event)
+    sdk = event.get("sdk")
     return ProductionError(
         repository=repository,
         error_type=_s(primary.get("type")) or "Error",
@@ -197,6 +277,8 @@ def _parse_sentry(event: dict, repository: str) -> ProductionError:
         release_sha=extract_sha(release),
         environment=_s(event.get("environment")),
         source="sentry",
+        platform=_s(event.get("platform"), 40),
+        sdk=_s(sdk.get("name"), 100) if isinstance(sdk, dict) else "",
     )
 
 
@@ -225,6 +307,8 @@ def _parse_generic(body: dict, repository: str) -> ProductionError:
         release_sha=extract_sha(release),
         environment=_s(body.get("environment")),
         source="generic",
+        platform=_s(body.get("platform"), 40),
+        sdk=_s(body.get("sdk"), 100),
     )
 
 
@@ -236,7 +320,7 @@ def parse_event(body: Any, *, repository: str) -> ProductionError:
     repository is refused instead of being filed against either one."""
     if not isinstance(body, dict):
         raise EventError("body must be a JSON object")
-    if not _REPO_RE.match(repository):
+    if not _REPO_RE.fullmatch(repository):
         raise EventError("repository must be 'owner/name'")
     named = body.get("repository")
     if isinstance(named, dict):  # {"full_name": ...}
