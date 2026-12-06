@@ -19,7 +19,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ido.github.sanitize import MAX_COMMENT_CHARS, sanitize_comment
+from ido.github.sanitize import MAX_COMMENT_CHARS, code_span, sanitize_comment
 from ido.teaching.config import _LINK_RE, TeachingConfig
 from ido.teaching.glossary import Concept, classify, glossary
 
@@ -289,10 +289,11 @@ def _labelled(label: str, text: str) -> list[str]:
 def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
     """The inline comment for one finding in teaching mode.
 
-    Same severity label, same evidence quotes and verifier line as review mode;
-    the description explains why, the concept is named and linked, and the
-    "suggested fix" is a hint. Every model-written part passes the checker,
-    then the whole body passes it again as a last line of defence.
+    Same severity label, same evidence quotes (open, directly under the title,
+    with file and line) and confidence as review mode; the description explains
+    why, the concept is named and linked, and the "suggested fix" is a hint.
+    Every model-written part passes the checker, then the whole body passes it
+    again as a last line of defence.
     """
     d = g.draft
     sev = d.severity.value if hasattr(d.severity, "value") else str(d.severity)
@@ -304,22 +305,36 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
     description, _ = checked(d.description, 1500, idents=idents)
     title, _ = checked(d.title, 200, strict=True, idents=idents)
     title = " ".join(title.split())  # the heading line: a newline must not split it
-    lines = [f"**{icon} {sev.upper()} · {cat}** — {title_prefix}{title}"]
+    from ido.review.poster import (
+        MAX_EVIDENCE_CHARS,
+        _location,
+        _verdict_label,
+        confidence_label,
+        evidence_quotes,
+    )
+
+    lines = [
+        f"**{icon} {sev.upper()} · {cat}** — {title_prefix}{title} · "
+        f"{confidence_label(d.confidence)}"
+    ]
+    # the proof first, open, as in review mode: path and line, then the quoted
+    # lines. Teaching mode removes every code block, so each quote is its own
+    # list item in an inline code span: it keeps its own line (plain quote lines
+    # would join into one paragraph), nothing in it renders as markdown, and the
+    # "- " in front means no quoted line can ever start a fence.
+    where = code_span(_location(g))
+    quotes = evidence_quotes(d.evidence)
+    if quotes:
+        items = "\n".join(f"> - {code_span(q, MAX_EVIDENCE_CHARS)}" for q in quotes)
+        lines += ["", f"> **Where** · {where}\n>\n{items}"]
+    else:
+        lines += ["", f"**Where:** {where}"]
     link = concept_link(concept.id, t)
     concept_line = f"**Concept: {concept.title}.** {concept.summary}"
     if link:
         # trusted text built by Ido from a validated https base and a glossary id
         concept_line += f" [Learn more]({link})"
     lines += ["", concept_line, "", "**Why this matters**", "", description]
-    if d.evidence:
-        # every line quoted: the sanitizer may return several lines (a re-fenced
-        # code block), and an unquoted fence line would escape the blockquote
-        quoted = "\n".join(
-            f"> {ln}"
-            for e in d.evidence[:4]
-            for ln in sanitize_comment(e, max_chars=300).splitlines()
-        )
-        lines += ["", f"> **Where**\n{quoted}"]
     if g.verifier.get("justification"):
         just, _ = checked(str(g.verifier["justification"]), 400, idents=idents)
         lines += _labelled("Verifier", just)
@@ -328,13 +343,12 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
         lines += _labelled("Hint", hint)
     else:  # no hint, or the "hint" was the fix and was withheld: ask the concept's question
         lines += ["", f"**Think about it**: {concept.question}"]
-    from ido.review.poster import _verdict_label
 
     lines += [
         "",
         f"*Teaching mode: Ido explains and hints; it does not write the fix. {reveal_note(t)}*",
     ]
-    lines += ["", f"*{g.external_key} · confidence {d.confidence:.2f} · {_verdict_label(g)}*"]
+    lines += ["", f"*{g.external_key} · {_verdict_label(g)}*"]
     body = withhold_code("\n".join(lines)).text
     return body[:MAX_COMMENT_CHARS]
 

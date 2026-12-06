@@ -4,12 +4,12 @@
 |:--|:--|:-:|
 | 🔴 Fix before merge | 🔴 1 critical · 🟠 1 high · 🟡 1 medium · 🔵 1 low | 4 |
 
-| | Finding | Where |
-|:-:|:--|:--|
-| 🔴 | Refund endpoint has no auth check | [`app/payments/refunds.py:18-21`](https://github.com/acme/shop/blob/9f1c2ab0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8/app/payments/refunds.py#L18-L21) |
-| 🟠 | Webhook handler charges twice on retry | [`app/payments/webhook.py:42`](https://github.com/acme/shop/blob/9f1c2ab0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8/app/payments/webhook.py#L42) |
-| 🟡 | Migration drops `amount_paise` without a backfill | [`db/migrations/0042_drop_amount.py:7-9`](https://github.com/acme/shop/blob/9f1c2ab0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8/db/migrations/0042_drop_amount.py#L7-L9) |
-| 🔵 | Order lookup runs once per line item | [`app/orders/views.py:88`](https://github.com/acme/shop/blob/9f1c2ab0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8/app/orders/views.py#L88) |
+| | Finding | Where | Confidence |
+|:-:|:--|:--|:-:|
+| 🔴 | Refund endpoint has no auth check | [`app/payments/refunds.py:18-21`](https://github.com/acme/shop/blob/9f1c2ab0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8/app/payments/refunds.py#L18-L21) | 97% confident |
+| 🟠 | Webhook handler charges twice on retry | [`app/payments/webhook.py:42`](https://github.com/acme/shop/blob/9f1c2ab0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8/app/payments/webhook.py#L42) | 91% confident |
+| 🟡 | Migration drops `amount_paise` without a backfill | [`db/migrations/0042_drop_amount.py:7-9`](https://github.com/acme/shop/blob/9f1c2ab0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8/db/migrations/0042_drop_amount.py#L7-L9) | 78% confident |
+| 🔵 | Order lookup runs once per line item | [`app/orders/views.py:87-88`](https://github.com/acme/shop/blob/9f1c2ab0d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8/app/orders/views.py#L87-L88) | 62% confident |
 
 Two money-path issues and a risky migration.
 

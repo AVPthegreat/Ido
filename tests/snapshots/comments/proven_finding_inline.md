@@ -1,4 +1,10 @@
-🟠 **High** · `security` · **Webhook handler charges twice on retry**
+🟠 **High** · `security` · **Webhook handler charges twice on retry** · 91% confident
+
+**Evidence** · `app/payments/webhook.py:42`
+
+```python
+charge = create_charge(order, amount)
+```
 
 ✅ **Proven:** test fails on this PR
 
@@ -13,13 +19,7 @@ Make the charge idempotent on the webhook event id:
 ```
 
 <details>
-<summary>Evidence and details</summary>
-
-**Evidence**
-
-```python
-charge = create_charge(order, amount)
-```
+<summary>Test, verifier and details</summary>
 
 **Verifier:** create_charge runs before the check.
 
@@ -44,6 +44,6 @@ pytest tests/ido_proof/test_webhook_retry.py -q
 E   assert 2 == 1
 ```
 
-`F-7Q2K1` · `app/payments/webhook.py:42` · confidence 0.91 · verified: G0 + G2 CONFIRMED
+`F-7Q2K1` · verified: G0 + G2 CONFIRMED
 
 </details>

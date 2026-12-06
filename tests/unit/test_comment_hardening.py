@@ -305,12 +305,12 @@ class TestTableCells:
     )
     def test_title_stays_in_its_cell(self, title: str) -> None:
         row = self._row(title)
-        assert len(_cells(row)) == 3, row
+        assert len(_cells(row)) == 4, row  # dot, title, where, confidence
 
     @pytest.mark.parametrize("path", ["src/we|ird.py", "src/a\\|b.py"])
     def test_path_stays_in_its_cell(self, path: str) -> None:
         row = self._row("a title", path)
-        assert len(_cells(row)) == 3, row
+        assert len(_cells(row)) == 4, row  # dot, title, where, confidence
 
     def test_escape_table_pipes(self) -> None:
         assert escape_table_pipes("a|b") == "a\\|b"

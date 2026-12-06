@@ -1,4 +1,11 @@
-🔴 **Critical** · `security` · **Refund endpoint has no auth check**
+🔴 **Critical** · `security` · **Refund endpoint has no auth check** · 97% confident
+
+**Evidence** · `app/payments/refunds.py:18-21`
+
+```python
+@router.post('/refunds/{order_id}')
+def refund(order_id: int):
+```
 
 **Why it matters:** Any logged-in user can POST a refund for any order id: money leaves the account with no admin check.
 
@@ -7,17 +14,10 @@
 Add `@require_role('admin')` to `refund()`.
 
 <details>
-<summary>Evidence and details</summary>
+<summary>Verifier and details</summary>
 
-**Evidence**
+**Verifier:** No role check on the route or inside refund().
 
-```python
-@router.post('/refunds/{order_id}')
-def refund(order_id: int):
-```
-
-**Verifier:** create_charge runs before the check.
-
-`F-CRIT1` · `app/payments/refunds.py:18-21` · confidence 0.91 · verified: G0 + G2 CONFIRMED
+`F-CRIT1` · verified: G0 + G2 CONFIRMED
 
 </details>

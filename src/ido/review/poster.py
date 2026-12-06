@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
 from ido.github.client import GitHubClient
@@ -55,6 +56,8 @@ MAX_SUMMARY_CHARS = 12000  # GitHub allows 65536; this keeps a summary phone-siz
 MAX_SUMMARY_ROWS = 10
 _WHY_CHARS = 600
 _FIX_CHARS = 800
+MAX_EVIDENCE_QUOTES = 4
+MAX_EVIDENCE_CHARS = 300  # per quote
 
 _LANG_BY_EXT = {
     "py": "python",
@@ -91,6 +94,27 @@ def severity_of(g: GatedFinding) -> str:
 def _cat(g: GatedFinding) -> str:
     c = g.draft.category
     return c.value if hasattr(c, "value") else str(c)
+
+
+def confidence_percent(confidence: float) -> int:
+    """Confidence as a whole percent, rounded DOWN and capped at 99.
+
+    Floor, never round: 0.999 is 99%, not 100%. No finding is ever shown as
+    100% certain (a model's 1.0 included). ``Decimal(repr(x))`` avoids float
+    noise: ``0.29 * 100`` is ``28.999...`` in binary floating point.
+    """
+    try:
+        pct = int(
+            (Decimal(repr(float(confidence))) * 100).to_integral_value(rounding="ROUND_FLOOR")
+        )
+    except (InvalidOperation, ValueError, TypeError, OverflowError):
+        return 0
+    return max(0, min(99, pct))
+
+
+def confidence_label(confidence: float) -> str:
+    """``95% confident`` (see ``confidence_percent``)."""
+    return f"{confidence_percent(confidence)}% confident"
 
 
 def _verdict_label(g: GatedFinding) -> str:
@@ -137,6 +161,23 @@ def _location(g: GatedFinding) -> str:
     d = g.draft
     lines = f"{d.line_start}" if d.line_end == d.line_start else f"{d.line_start}-{d.line_end}"
     return f"{d.file_path}:{lines}"
+
+
+def evidence_quotes(evidence: list[str]) -> list[str]:
+    """The quoted diff lines shown on a finding: at most MAX_EVIDENCE_QUOTES
+    quotes, each cut to MAX_EVIDENCE_CHARS, control characters removed."""
+    return [_CONTROL_RE.sub("", e)[:MAX_EVIDENCE_CHARS] for e in evidence[:MAX_EVIDENCE_QUOTES]]
+
+
+def _evidence_lines(g: GatedFinding) -> list[str]:
+    """The proof of the finding, shown OPEN under the title: the file path and
+    line (or range), then the exact lines quoted from the diff."""
+    d = g.draft
+    where = code_span(_location(g))
+    quotes = evidence_quotes(d.evidence)
+    if not quotes:
+        return ["", f"**Where:** {where}"]
+    return ["", f"**Evidence** · {where}", "", *fence("\n".join(quotes), _lang(d.file_path))]
 
 
 def blob_link(repo_full_name: str, head_sha: str, path: str, start: int, end: int) -> str:
@@ -239,7 +280,9 @@ def format_inline_comment(
     title = one_line(d.title, 160)
     if g.soften:
         title = f"Possible issue: {title}"
-    lines = [f"{badge} · {code_span(_cat(g), 40)} · **{title}**"]
+    lines = [f"{badge} · {code_span(_cat(g), 40)} · **{title}** · {confidence_label(d.confidence)}"]
+    # the proof first: the quoted diff lines with path and line, always open
+    lines += _evidence_lines(g)
 
     proof_inner: list[str] = []
     if proof is not None:
@@ -249,10 +292,8 @@ def format_inline_comment(
     lines += labelled("Why it matters", _sanitized_block(d.description, _WHY_CHARS))
     lines += _fix_lines(g)
 
+    # secondary detail only: verifier note, tools, the proof test, raw metadata
     inner: list[str] = []
-    if d.evidence:
-        quoted = "\n".join(_CONTROL_RE.sub("", e)[:300] for e in d.evidence[:4])
-        inner += ["", "**Evidence**", "", *fence(quoted, _lang(d.file_path))]
     if g.verifier.get("justification"):
         inner += labelled("Verifier", _sanitized_block(str(g.verifier["justification"]), 400))
     if g.verifier.get("corroboration"):
@@ -261,13 +302,20 @@ def format_inline_comment(
     if g.provenance.get("static"):
         inner += ["", f"*Found by {one_line(provenance_label(g.provenance), 300)}*"]
     inner += proof_inner
-    inner += [
+    inner += ["", f"{code_span(g.external_key, 40)} · {_verdict_label(g)}"]
+    lines += [
         "",
-        f"{code_span(g.external_key, 40)} · {code_span(_location(g))} · "
-        f"confidence {d.confidence:.2f} · {_verdict_label(g)}",
+        "<details>",
+        f"<summary>{_details_title(proof)}</summary>",
+        *inner,
+        "",
+        "</details>",
     ]
-    lines += ["", "<details>", "<summary>Evidence and details</summary>", *inner, "", "</details>"]
     return _cap("\n".join(lines), MAX_COMMENT_CHARS)
+
+
+def _details_title(proof: Proof | None) -> str:
+    return "Test, verifier and details" if proof is not None else "Verifier and details"
 
 
 # --- summary -------------------------------------------------------------------
@@ -343,7 +391,8 @@ def format_summary(
     head_sha: str = "",
 ) -> str:
     """The review body. A clean PR gets one line plus the receipt; otherwise a
-    verdict table, one row per finding (linked to file:line) and collapsed notes.
+    verdict table, one row per finding (linked to file:line, with its confidence)
+    and collapsed notes.
     """
     counts = severity_counts(postable)
 
@@ -395,8 +444,8 @@ def format_summary(
                 "|:--|:--|:-:|",
                 f"| {_verdict(counts)} | {_counts_cell(counts)} | {files} |",
                 "",
-                "| | Finding | Where |",
-                "|:-:|:--|:--|",
+                "| | Finding | Where | Confidence |",
+                "|:-:|:--|:--|:-:|",
             ]
             for g in postable[:MAX_SUMMARY_ROWS]:
                 d = g.draft
@@ -405,9 +454,11 @@ def format_summary(
                     title = f"Possible issue: {title}"
                 where = blob_link(repo_full_name, head_sha, d.file_path, d.line_start, d.line_end)
                 where = escape_table_pipes(where)  # a "|" in the path must not end the cell
-                lines.append(f"| {SEVERITY_DOT.get(severity_of(g), '')} | {title} | {where} |")
+                dot = SEVERITY_DOT.get(severity_of(g), "")
+                conf = confidence_label(d.confidence)
+                lines.append(f"| {dot} | {title} | {where} | {conf} |")
             if len(postable) > MAX_SUMMARY_ROWS:
-                lines.append(f"| | and {len(postable) - MAX_SUMMARY_ROWS} more | |")
+                lines.append(f"| | and {len(postable) - MAX_SUMMARY_ROWS} more | | |")
         else:
             lines.append("No new findings on this commit.")
         if still_open:

@@ -1,17 +1,17 @@
-🔵 **Low** · `performance` · **Order lookup runs once per line item**
+🔵 **Low** · `performance` · **Order lookup runs once per line item** · 62% confident
 
-**Why it matters:** `Order.get` runs inside the loop: one query per item.
-
-<details>
-<summary>Evidence and details</summary>
-
-**Evidence**
+**Evidence** · `app/orders/views.py:87-88`
 
 ```python
 for item in cart.items:
     order = Order.get(item.order_id)
 ```
 
-`F-LOW01` · `app/orders/views.py:88` · confidence 0.91 · verified by G0
+**Why it matters:** `Order.get` runs inside the loop: one query per item.
+
+<details>
+<summary>Verifier and details</summary>
+
+`F-LOW01` · verified by G0
 
 </details>
