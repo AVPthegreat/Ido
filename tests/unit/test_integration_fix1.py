@@ -206,6 +206,33 @@ def test_inline_comment_ids_follow_the_posted_order() -> None:
     )
 
 
+def test_inline_comment_ids_refuse_a_reordered_same_file_listing() -> None:
+    """Two findings on one file: a listing in another order must not swap ids."""
+    gh = FakeGitHubClient()
+    posted = [
+        ("a.py", 1, format_inline_comment(_gated("F-1")), "F-1"),
+        ("a.py", 9, format_inline_comment(_gated("F-2")), "F-2"),
+    ]
+    resp = gh.post_review(
+        "o/r",
+        1,
+        body="s",
+        comments=[{"path": p, "line": ln, "body": b} for p, ln, b, _ in posted],
+    )
+    gh.review_comments[resp["id"]].reverse()
+    assert (
+        inline_comment_ids(
+            gh, repo_full_name="o/r", pr_number=1, review_id=resp["id"], posted=posted
+        )
+        == {}
+    )
+    gh.review_comments[resp["id"]].reverse()
+    listed = gh.review_comments[resp["id"]]
+    assert inline_comment_ids(
+        gh, repo_full_name="o/r", pr_number=1, review_id=resp["id"], posted=posted
+    ) == {"F-1": listed[0]["id"], "F-2": listed[1]["id"]}
+
+
 def test_inline_comment_ids_never_raise(monkeypatch: pytest.MonkeyPatch) -> None:
     from ido.github.client import GitHubError
 

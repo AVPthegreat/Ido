@@ -1133,7 +1133,7 @@ def inline_comment_ids(
 
     GitHub lists a review's comments in the order they were sent. The ids are
     used only when the list matches what was posted one for one (same count,
-    same path at each position); anything else returns {} and the proof job
+    same path and line at each position); anything else returns {} and the proof job
     falls back to the comment footer (``comment_key``). Never raises."""
     if not posted or not review_id:
         return {}
@@ -1144,9 +1144,10 @@ def inline_comment_ids(
     if len(listed) != len(posted):
         return {}
     out: dict[str, int] = {}
-    for c, (path, _line, _body, key) in zip(listed, posted, strict=True):
+    for c, (path, line, _body, key) in zip(listed, posted, strict=True):
         cid = c.get("id")
-        if c.get("path") != path or not isinstance(cid, int) or key in out:
+        listed_line = c.get("line") if c.get("line") is not None else c.get("original_line")
+        if c.get("path") != path or listed_line != line or not isinstance(cid, int) or key in out:
             return {}
         out[key] = cid
     return out
