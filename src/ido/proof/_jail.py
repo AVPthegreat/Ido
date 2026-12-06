@@ -14,19 +14,33 @@ every process it starts inherit all of it:
    read-only allowlisted paths (the repo copy, the interpreter, system
    libraries) plus one writable scratch directory. Everything else
    (the Ido worker's /proc/<pid>/environ, .env files, keys, the docker
-   socket) cannot be opened. On ABI >= 4 TCP bind/connect is denied, on
-   ABI >= 6 signals and abstract unix sockets cannot leave the jail;
+   socket) cannot be opened. TCP bind/connect is denied (ABI >= 4) and
+   signals and abstract unix sockets cannot leave the jail (ABI >= 6).
+   ABI 6 is REQUIRED by default (min_landlock_abi): older kernels fail
+   closed;
 4. seccomp: socket(2) fails with EACCES for every address family (no
    network, no unix sockets such as /var/run/docker.sock), and ptrace,
    process_vm_readv/writev, io_uring, bpf, perf_event_open, keyrings,
-   setsid and setpgid (escaping the process-group kill) fail with EPERM.
+   setsid, setpgid and setns fail with EPERM. So does every call that
+   changes file METADATA (chmod, chown, xattrs, utimes: Landlock does not
+   cover them, so without this a test could chmod a file it cannot open),
+   kill() with a negative pid (-1 = everything this uid may signal, -pgid =
+   another process group), pidfd_send_signal, rt_(tg)sigqueueinfo, and
+   unshare/clone with CLONE_NEWUSER; clone3 gets ENOSYS (libc falls back
+   to clone, whose flags seccomp can check).
+
+Optional, before all of the above: join a leaf cgroup (memory.max,
+pids.max) and drop to a separate unprivileged uid:gid (when the worker
+runs as root, e.g. the Docker image), so the test cannot touch the
+worker's own files even through a hole in the layers above.
 
 It writes one status line to stderr before exec ("ido-jail: ...") so the
 caller can record what was applied. If a REQUIRED layer cannot be applied
 it exits 125 without running anything (fail closed).
 
 Config keys: ro (paths), rw (paths), cwd, env, cpu_seconds, memory_bytes,
-fsize_bytes, nofile, nproc_extra, require_landlock (bool).
+fsize_bytes, nofile, nproc_extra, require_landlock (bool), min_landlock_abi,
+uid / gid, cgroup (path), keep_fds (descriptors left open across exec).
 """
 
 from __future__ import annotations
@@ -57,6 +71,49 @@ _RET_ALLOW = 0x7FFF0000
 _RET_KILL_PROCESS = 0x80000000
 _RET_ERRNO = 0x00050000
 
+_BPF_JSET_K = 0x45
+_CLONE_NEWUSER = 0x10000000
+_SECCOMP_ARG0_LO = 16  # offsetof(struct seccomp_data, args[0]), low 32 bits (little endian)
+
+# Syscalls that always fail with EPERM inside the jail. Landlock does not
+# cover file metadata (chmod, chown, xattrs, timestamps): without these a
+# test could chmod/chown/touch files OUTSIDE the allowlist it cannot open.
+_DENY_COMMON = (
+    "ptrace",
+    "process_vm_readv",
+    "process_vm_writev",
+    "io_uring_setup",
+    "bpf",
+    "perf_event_open",
+    "add_key",
+    "request_key",
+    "keyctl",
+    "setsid",
+    "setpgid",
+    "setns",
+    # file metadata
+    "fchmod",
+    "fchmodat",
+    "fchmodat2",
+    "fchown",
+    "fchownat",
+    "setxattr",
+    "lsetxattr",
+    "fsetxattr",
+    "setxattrat",
+    "removexattr",
+    "lremovexattr",
+    "fremovexattr",
+    "removexattrat",
+    "utimensat",
+    # signals with a queued payload / to a pidfd: nothing in a test needs them
+    "pidfd_send_signal",
+    "rt_sigqueueinfo",
+    "rt_tgsigqueueinfo",
+)
+# legacy syscalls that only exist on x86_64
+_DENY_X86_ONLY = ("chmod", "chown", "lchown", "utime", "utimes", "futimesat")
+
 # (audit arch, syscall numbers) per machine
 _ARCH = {
     "aarch64": (
@@ -74,6 +131,28 @@ _ARCH = {
             "keyctl": 219,
             "setsid": 157,
             "setpgid": 154,
+            "setns": 268,
+            "fchmod": 52,
+            "fchmodat": 53,
+            "fchmodat2": 452,
+            "fchown": 55,
+            "fchownat": 54,
+            "setxattr": 5,
+            "lsetxattr": 6,
+            "fsetxattr": 7,
+            "setxattrat": 463,
+            "removexattr": 14,
+            "lremovexattr": 15,
+            "fremovexattr": 16,
+            "removexattrat": 466,
+            "utimensat": 88,
+            "pidfd_send_signal": 424,
+            "rt_sigqueueinfo": 138,
+            "rt_tgsigqueueinfo": 240,
+            "kill": 129,
+            "unshare": 97,
+            "clone": 220,
+            "clone3": 435,
         },
     ),
     "x86_64": (
@@ -91,6 +170,34 @@ _ARCH = {
             "keyctl": 250,
             "setsid": 112,
             "setpgid": 109,
+            "setns": 308,
+            "chmod": 90,
+            "fchmod": 91,
+            "fchmodat": 268,
+            "fchmodat2": 452,
+            "chown": 92,
+            "fchown": 93,
+            "lchown": 94,
+            "fchownat": 260,
+            "setxattr": 188,
+            "lsetxattr": 189,
+            "fsetxattr": 190,
+            "setxattrat": 463,
+            "removexattr": 197,
+            "lremovexattr": 198,
+            "fremovexattr": 199,
+            "removexattrat": 466,
+            "utime": 132,
+            "utimes": 235,
+            "utimensat": 280,
+            "futimesat": 261,
+            "pidfd_send_signal": 424,
+            "rt_sigqueueinfo": 129,
+            "rt_tgsigqueueinfo": 297,
+            "kill": 62,
+            "unshare": 272,
+            "clone": 56,
+            "clone3": 435,
         },
     ),
 }
@@ -100,6 +207,26 @@ _ARCH["amd64"] = _ARCH["x86_64"]
 
 def _bpf(code: int, jt: int, jf: int, k: int) -> bytes:
     return struct.pack("=HBBI", code, jt, jf, k)
+
+
+def _deny_if_arg0(nr: int, mask: int, err: int) -> list[bytes]:
+    """nr with (arg0 & mask) != 0 -> errno, nr otherwise -> allow. Only the
+    low 32 bits are tested: the kernel reads pid_t / clone flags as int."""
+    return [
+        _bpf(_BPF_JEQ_K, 0, 4, nr),
+        _bpf(_BPF_LD_W_ABS, 0, 0, _SECCOMP_ARG0_LO),
+        _bpf(_BPF_JSET_K, 0, 1, mask),
+        _bpf(_BPF_RET_K, 0, 0, _RET_ERRNO | err),
+        _bpf(_BPF_RET_K, 0, 0, _RET_ALLOW),
+    ]
+
+
+def denied_syscalls(machine: str) -> list[str]:
+    """Names that always fail (EACCES for socket, EPERM for the rest)."""
+    names = ["socket", *_DENY_COMMON]
+    if machine in ("x86_64", "amd64"):
+        names += list(_DENY_X86_ONLY)
+    return names
 
 
 def seccomp_program(machine: str) -> bytes:
@@ -112,9 +239,21 @@ def seccomp_program(machine: str) -> bytes:
     ]
     if machine in ("x86_64", "amd64"):
         prog += [_bpf(_BPF_JGE_K, 0, 1, 0x40000000), _bpf(_BPF_RET_K, 0, 0, _RET_KILL_PROCESS)]
-    for name, nr in nrs.items():
+    for name in denied_syscalls(machine):
         err = errno.EACCES if name == "socket" else errno.EPERM
-        prog += [_bpf(_BPF_JEQ_K, 0, 1, nr), _bpf(_BPF_RET_K, 0, 0, _RET_ERRNO | err)]
+        prog += [_bpf(_BPF_JEQ_K, 0, 1, nrs[name]), _bpf(_BPF_RET_K, 0, 0, _RET_ERRNO | err)]
+    # clone3 passes its flags in memory seccomp cannot read: ENOSYS makes
+    # glibc fall back to clone(2), whose flags it can
+    prog += [
+        _bpf(_BPF_JEQ_K, 0, 1, nrs["clone3"]),
+        _bpf(_BPF_RET_K, 0, 0, _RET_ERRNO | errno.ENOSYS),
+    ]
+    # these load arg0, so each block ends in a return
+    # kill(pid < 0): -1 is "every process I may signal", -pgid another group
+    prog += _deny_if_arg0(nrs["kill"], 0x80000000, errno.EPERM)
+    # no new user namespace (it would hand the test fresh capabilities)
+    prog += _deny_if_arg0(nrs["unshare"], _CLONE_NEWUSER, errno.EPERM)
+    prog += _deny_if_arg0(nrs["clone"], _CLONE_NEWUSER, errno.EPERM)
     prog.append(_bpf(_BPF_RET_K, 0, 0, _RET_ALLOW))
     return b"".join(prog)
 
@@ -250,7 +389,28 @@ def apply_rlimits(cfg: dict) -> None:
     cap(resource.RLIMIT_NOFILE, int(cfg.get("nofile", 256)))
     # RLIMIT_NPROC counts every thread of this uid, so the cap is "what
     # already runs + a small margin": a fork bomb stops after the margin
-    cap(resource.RLIMIT_NPROC, _uid_thread_count() + int(cfg.get("nproc_extra", 64)))
+    cap(resource.RLIMIT_NPROC, _uid_thread_count() + int(cfg.get("nproc_extra", 16)))
+
+
+def drop_privileges(uid: int, gid: int) -> None:
+    """Become uid:gid for good (needs root / CAP_SETUID; raises otherwise)."""
+    os.setgroups([])
+    os.setgid(gid)
+    os.setuid(uid)
+    if os.getuid() != uid or os.geteuid() != uid or os.getgid() != gid:
+        raise OSError(errno.EPERM, f"still uid {os.geteuid()} after setuid({uid})")
+    try:
+        os.setuid(0)
+    except PermissionError:
+        return
+    raise OSError(errno.EPERM, "could regain root after dropping privileges")
+
+
+def join_cgroup(path: str) -> None:
+    """Move this process (and so everything it starts) into a leaf cgroup the
+    caller created with memory.max / pids.max."""
+    with open(os.path.join(path, "cgroup.procs"), "w", encoding="ascii") as fh:
+        fh.write(str(os.getpid()))
 
 
 def main(argv: list[str]) -> int:
@@ -263,20 +423,35 @@ def main(argv: list[str]) -> int:
     applied: list[str] = []
     try:
         libc = _libc()
+        if cfg.get("cgroup"):
+            join_cgroup(str(cfg["cgroup"]))
+            applied.append("cgroup")
+        if cfg.get("uid") is not None:
+            drop_privileges(int(cfg["uid"]), int(cfg.get("gid", cfg["uid"])))
+            applied.append(f"uid{int(cfg['uid'])}")
         apply_rlimits(cfg)
         applied.append("rlimits")
         if libc.prctl(_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
             raise OSError(ctypes.get_errno(), "no_new_privs")
         abi = landlock_abi(libc)
+        min_abi = int(cfg.get("min_landlock_abi", 6))
+        if cfg.get("require_landlock", True) and abi < max(1, min_abi):
+            if not abi:
+                raise OSError(errno.ENOSYS, "landlock not available on this kernel")
+            raise OSError(
+                errno.ENOSYS,
+                f"landlock ABI {abi} is below the required {min_abi} "
+                "(signal and abstract-socket scoping need ABI 6, Linux 6.12+)",
+            )
         if abi:
             applied += apply_landlock(libc, abi, list(cfg.get("ro", [])), list(cfg.get("rw", [])))
-        elif cfg.get("require_landlock", True):
-            raise OSError(errno.ENOSYS, "landlock not available on this kernel")
         apply_seccomp(libc)
         applied.append("seccomp")
     except Exception as exc:  # noqa: BLE001 - any failure means: do not run the test
         print(f"ido-jail: FAILED {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
         return EXIT_JAIL_FAILED
+    for fd in cfg.get("keep_fds") or []:
+        os.set_inheritable(int(fd), True)  # the result channel (see sandbox.run_jail)
     print(f"ido-jail: applied {','.join(applied)}", file=sys.stderr, flush=True)
     os.chdir(cfg.get("cwd") or "/")
     env = {str(k): str(v) for k, v in dict(cfg.get("env") or {}).items()}

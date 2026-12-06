@@ -232,11 +232,24 @@ class Settings(BaseSettings):
     # repository must ALSO opt in with `proof: true` in .ido.yml (read from the
     # default branch, so a PR cannot switch it on). For each high/critical
     # posted finding Ido asks the model for one failing test and runs it in a
-    # locked sandbox against the PR head; a test that fails with the bug's
-    # exception marks the finding PROVEN.
+    # locked sandbox against the PR head and, as a control, the base commit; a
+    # test that fails on the head with the bug's exception and passes on the
+    # base marks the finding PROVEN.
     proof_enabled: bool = False  # env: IDO_PROOF_ENABLED
     proof_sandbox: str = "jail"  # env: IDO_PROOF_SANDBOX, jail | docker
     proof_require_landlock: bool = True  # jail: refuse to run without file-system isolation
+    # jail: lowest Landlock ABI accepted (6 = Linux 6.12+: signals and abstract
+    # unix sockets scoped to the jail); below it proofs are skipped (fail closed)
+    proof_min_landlock_abi: int = 6  # env: IDO_PROOF_MIN_LANDLOCK_ABI
+    proof_disk_mb: int = 64  # env: IDO_PROOF_DISK_MB, total written to the scratch dir
+    proof_max_processes: int = 16  # env: IDO_PROOF_MAX_PROCESSES, new processes/threads
+    # jail: a delegated cgroup v2 directory (memory + pids in subtree_control);
+    # each run gets a leaf with memory.max / pids.max. Empty = rlimits only
+    proof_cgroup_parent: str = ""  # env: IDO_PROOF_CGROUP_PARENT
+    # jail: run tests as this separate uid:gid (the worker must run as root,
+    # e.g. the Docker image); empty = the worker's own uid
+    proof_jail_uid: int | None = None  # env: IDO_PROOF_JAIL_UID
+    proof_jail_gid: int | None = None  # env: IDO_PROOF_JAIL_GID
     proof_timeout_seconds: float = 60.0  # env: IDO_PROOF_TIMEOUT_SECONDS, per test run
     proof_memory_mb: int = 1024  # env: IDO_PROOF_MEMORY_MB
     proof_output_bytes: int = 8000  # runner output kept on the finding

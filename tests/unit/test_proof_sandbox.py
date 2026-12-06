@@ -222,7 +222,7 @@ class TestFailClosed:
         for machine in ("aarch64", "x86_64"):
             prog = seccomp_program(machine)
             assert len(prog) % 8 == 0
-            assert 10 < len(prog) // 8 < 64  # sock_fprog.len is small and non-zero
+            assert 10 < len(prog) // 8 < 256  # sock_fprog.len: non-zero, far below BPF_MAXINSNS
 
     def test_unknown_backend_is_refused(self) -> None:
         from ido.proof.stage import ProofConfig, sandbox_unavailable

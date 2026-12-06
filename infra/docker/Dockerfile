@@ -16,12 +16,17 @@ COPY README.md ./
 RUN uv sync --frozen --no-dev
 
 FROM python:3.12-slim
-# git: the fix workflow validates patches with `git apply`; `ido demo` builds a repo
+# git: the fix workflow validates patches with `git apply`; `ido demo` builds a repo.
+# idoproof (10002): a separate uid with nothing of its own for proof tests
+# (docs/proof.md), used only when the worker runs as root with IDO_PROOF_JAIL_UID=10002
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 ido \
-    && useradd --system --uid 10001 --gid ido --create-home ido
+    && useradd --system --uid 10001 --gid ido --create-home ido \
+    && groupadd --system --gid 10002 idoproof \
+    && useradd --system --uid 10002 --gid idoproof --no-create-home \
+       --shell /usr/sbin/nologin idoproof
 # Static analysis (spec TR-004): Semgrep pinned, in its own venv so its
 # dependency pins never clash with the app's. CodeQL is opt-in and not baked
 # in (~1 GB): mount the pinned bundle (2.27.3) and set IDO_CODEQL_ENABLED=true,
