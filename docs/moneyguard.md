@@ -69,11 +69,19 @@ The line rules must stay cheap on any PR, including a 300 KB minified bundle:
 - Whole-file conditions (`file_requires` / `file_unless`) read at most
   `static_max_file_bytes` of code, one pattern at a time, with the deadline
   checked before each.
-- Files the chunker never reviews are skipped (`review.chunking.skip_reason`:
-  lockfiles, vendored and build dirs, generated files and markers, minified
-  files).
-- Head files over `IDO_STATIC_MAX_FILE_BYTES` (512 KB) are not scanned; changed
-  lines over 2 KB are skipped and context lines are cut to 2 KB.
+- Files the chunker never reviews (`review.chunking.skip_reason`: vendored and
+  build dirs, generated files and markers, minified files) are skipped
+  **unless** they are a migration (or `.prisma`), or a money file a rule
+  applies to: those ignore `skip_reason` entirely (review round 4: a
+  `-- DO NOT EDIT` header, or one added line over 1,000 characters, hid a
+  `DROP TABLE`). Lockfiles are always skipped (no rule can fire there).
+- Head files over `IDO_STATIC_MAX_FILE_BYTES` (512 KB) are not scanned and
+  count as not checked. A changed line over 2 KB is scanned in 2 KB windows
+  that overlap by 256 characters when the file is a migration; in any other
+  file it counts as not checked (minified code would only give false
+  alarms), so the level is `INCOMPLETE` unless something HIGH was found and
+  the line says "N file(s) have changed lines over 2048 characters that were
+  not checked". Context lines are cut to 2 KB.
 - `IDO_MONEYGUARD_TIME_BUDGET_S` (default 5 s) caps the whole run. When it is
   reached the guard stops, keeps what it found, the level becomes
   `INCOMPLETE (N file(s) not checked)` unless something HIGH was already
@@ -85,7 +93,10 @@ The line rules must stay cheap on any PR, including a 300 KB minified bundle:
   migration is checked.
 - The same-migration repo check (below) shares the budget: it lists the
   migration's folder and reads at most 200 other migrations, each with a 2 s
-  request timeout; past the deadline it gives up and keeps the finding HIGH.
+  request timeout. The clock is checked before **every** listing and read
+  (review round 4), and at most 20 folders are listed per PR
+  (`MAX_REPO_FOLDERS`); past the deadline or the cap it gives up and keeps
+  the finding HIGH, so at most one 2 s call runs past the budget.
 
 ## What the rules cover
 
@@ -94,7 +105,18 @@ sub-folder, so the Semgrep runner never loads them). They are run by
 `ido.moneyguard.rules`, a small pure-Python engine: regex on the statement that
 starts on a changed line, plus file-level and nearby-line conditions
 (`file_requires`, `file_unless`, `near_requires`, `near_unless`) and the
-enclosing function (`downgrade` / `down` are ignored). Tests, fixtures and
+enclosing function. Migration rules (`skip_scopes: migration_reverse`) skip
+only the framework's **exact** reverse step (`ido.moneyguard.reverse`):
+
+| Framework | Reverse step | Not a reverse step (scanned) |
+|---|---|---|
+| Alembic | module-level `downgrade()` when the file also has `upgrade()` | a `downgrade()` alone; a helper named `backwards`, `rollback`, `revert`, ... |
+| Django | the module-level function passed as `RunPython`'s second argument or `reverse_code=`, found with the AST | a forward function named `reverse_legacy`; a function also passed as code, called by other code, or defined twice; a file that does not parse |
+| Knex / Sequelize | top-level `exports.down`, `export function down`, or `down:` / `async down(` in `module.exports`, when the file also defines `up` | `down` with no `up`; a nested function or variable called `down` |
+| Rails | `def down` in an `ActiveRecord::Migration` that also has `def up` | `def down` with no `def up` |
+
+Name patterns are refused by the rule loader (review round 4: `reverse\w*`
+hid a forward `DROP TABLE`). Tests, fixtures and
 prose files are excluded. Prose is matched **by extension only**
 (`defaults.doc_paths`: `.md`, `.mdx`, `.markdown`, `.rst`, `.txt`, `.adoc`,
 `.asciidoc`); a `.py` or `.sh` file under `docs/` is code and is scanned.
@@ -114,7 +136,7 @@ still means "no finding": that is the rule not matching, not an exception.
 
 | Exception | Demotes when | Never counts |
 |---|---|---|
-| Same-migration object (`created.py`) | the table/column is created on an added line **before** the hit, in the **same function** of the **same file** (module level for SQL and Django operation lists), with the **same schema**, the statement names **one** object, and **no other migration in the repo** names it (the guard lists the migration's folder at the PR head) | a re-add after the drop; `CREATE TABLE IF NOT EXISTS`, `createTableIfNotExists`, `if_not_exists=True`, `ADD COLUMN IF NOT EXISTS`; a creation in a string or comment (`"op.create_table(...)"`, SQL in `op.execute`); a creation in another migration file, in `downgrade`/`down` or a `*.down.sql`; `staging.payments` vs `public.payments` (or vs bare `payments`); `DROP TABLE tmp, payments`; no repo listing, a failed read, more than 200 migrations or the deadline (unknown means HIGH) |
+| Same-migration object (`created.py`) | the table/column is created on an added line **before** the hit, in the **same function** of the **same file** (module level for SQL and Django operation lists), with the **same schema**, the statement names **one** object, and **no other migration in the repo** names it (the guard lists the migration's folder at the PR head) | a re-add after the drop; `CREATE TABLE IF NOT EXISTS`, `createTableIfNotExists`, `if_not_exists=True`, `ADD COLUMN IF NOT EXISTS`; a creation in a string or comment (`"op.create_table(...)"`, SQL in `op.execute`); a creation in another migration file, in `downgrade`/`down` or a `*.down.sql`; `staging.payments` vs `public.payments` (or vs bare `payments`); `DROP TABLE tmp, payments`; no repo listing, a failed read, more than 200 migrations, more than 20 folders listed, the deadline, or a folder-per-migration layout (Prisma `prisma/migrations/<ts>_x/migration.sql`, Diesel `<ts>_x/up.sql`: the folder holds no other migration, so the guard cannot tell) — unknown means HIGH |
 | Razorpay receipt (`charge-retry-no-idempotency-key`) | a `receipt` key is in the retried call itself or in the dict passed to it, the call is `.order(s).create(` and not Stripe, and the file's code says `razorpay`. Razorpay does not reject a second order with the same receipt, so this is a hint, not a fix | `receipt =` anywhere else in the function; a receipt on a Stripe call; `razorpay` only in a comment |
 | Decimal (`float-cents-truncation`, `float-rounding`) | `Decimal`, `DecimalField`, `Numeric(` or a decimal JS library appears in the code of the **same function** | Decimal in another function or class of the file; the word in a string or comment |
 
@@ -161,7 +183,7 @@ the captured amount, paise vs rupees, mixed currencies) is left to the model pas
 ## Eval
 
 ```
-uv run python -m ido.moneyguard.eval                      # main set, 80 cases
+uv run python -m ido.moneyguard.eval                      # main set, 90 cases
 uv run python -m ido.moneyguard.eval --dataset eval/datasets/moneyguard_holdout
 uv run python -m ido.moneyguard.eval --json eval/results/moneyguard/latest.json \
     --min-recall 0.9 --max-false-alarm 0.1                # exit 1 below the bar
@@ -171,7 +193,7 @@ Static rules only: no model call, no network.
 
 | Set | Cases | Recall | False-alarm rate | Posted without verifier | Risk level right |
 |---|---|---|---|---|---|
-| `eval/datasets/moneyguard` (45 positive, 35 clean) | 80 | 100% (48/48) | 14.3% (5/35) | 2/35 | 98.8% |
+| `eval/datasets/moneyguard` (52 positive, 38 clean) | 90 | 100% (55/55) | 13.2% (5/38) | 2/38 | 98.9% |
 | `eval/datasets/moneyguard_holdout` (6 positive, 4 clean) | 10 | 71% (5/7) | 0% (0/4) | 0/4 | 80% |
 
 "Risk level right" compares the level the guard would give if the verifier
@@ -203,6 +225,34 @@ real bug; the old code misses all ten. Holdout untouched.
 |---|---|---|---|---|
 | main (80 cases) | 79.2% (38/48) | 100% (48/48) | 0% (0/35) | 14.3% (5/35), 2 posted as trusted |
 | holdout (10 cases) | 71.4% (5/7) | 71.4% (5/7) | 0% (0/4) | 0% (0/4) |
+
+**Before / after review round 4** (no silent suppression anywhere). Seven
+new positives p46-p52, one per hole the final check found (a forward Django
+function named `reverse_legacy`, a `-- DO NOT EDIT` header, a 1,200-character
+comment line, a `DROP` past the 2 KB line cap, a Prisma create-then-drop, an
+`@generated` header on a money file, an Alembic helper named `backwards()`
+called from `upgrade()`), plus clean cases n39-n41 (real reverse steps:
+Django `reverse_code`, Knex `exports.down`, Rails `def down`). Holdout
+untouched.
+
+| Set | Recall before | Recall after | False alarms before | False alarms after |
+|---|---|---|---|---|
+| main (90 cases) | 89.1% (49/55) | 100% (55/55) | 15.8% (6/38), 3 posted as trusted | 13.2% (5/38), 2 posted as trusted |
+| holdout (10 cases) | 71.4% (5/7) | 71.4% (5/7) | 0% (0/4) | 0% (0/4) |
+
+The round 3 code misses six of the seven and demotes p50 to MEDIUM (risk
+"low" instead of "high"). It also flagged n39: its name pattern did not know
+`drop_ledger` was the `reverse_code`, which the AST check now resolves.
+Risk-level accuracy went from 90.0% to 98.9%.
+
+`tests/unit/test_moneyguard_round4.py` holds one property test: for every
+exception path (each `demote_unless` entry and each `skip_scopes` rule, read
+from the rule file, plus the guard's own: same-migration demotion, every
+"cannot tell" of the repo check, each kind of `skip_reason`, long lines, the
+size and time bounds), a real drop or money bug under that exception still
+produces a finding (HIGH, or a demoted MEDIUM; HIGH for "cannot tell"), or for
+a cost bound the INCOMPLETE level. Never nothing. A new exception with no case
+fails the test.
 
 The false alarms are the price of the rule, on purpose: n29 (Razorpay
 receipt), n35 and n37 (objects created and changed in the same migration) are
@@ -237,6 +287,7 @@ Read these numbers honestly:
 - `src/ido/moneyguard/guard.py`: `run_moneyguard()`, `MoneyRisk`, risk grading,
   scan order, demotion and the repo check
 - `src/ido/moneyguard/created.py`: same-migration creations and drop targets
+- `src/ido/moneyguard/reverse.py`: the exact framework reverse steps
 - `src/ido/moneyguard/codeview.py`: code-only view (strings and comments blanked)
 - `src/ido/moneyguard/model.py`: the money specialist focus and reviewer addendum
 - `src/ido/moneyguard/eval.py`: eval runner

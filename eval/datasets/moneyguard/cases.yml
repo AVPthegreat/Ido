@@ -636,3 +636,86 @@ cases:
   - rule: ido.money.prisma-accept-data-loss
     line: 6
   note: a .py file under docs/ is code; only prose extensions are skipped
+# review round 4: the chunker's skip_reason, name-based reverse scopes and the
+# Prisma repo check hid these (the round 3 code misses six and demotes p50)
+- id: p46_django_forward_named_reverse
+  label: positive
+  path: billing/migrations/0009_drop_legacy.py
+  file: files/p46_django_forward_named_reverse.py
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 6
+  note: a forward RunPython function named reverse_legacy is not a reverse step
+- id: p47_sql_do_not_edit_header
+  label: positive
+  path: db/migrations/0017_drop_payments.sql
+  file: files/p47_sql_do_not_edit_header.sql
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 3
+  note: a DO NOT EDIT header made the chunker skip the migration as generated
+- id: p48_sql_long_comment_line
+  label: positive
+  path: db/migrations/0018_drop_amount.sql
+  file: files/p48_sql_long_comment_line.sql
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-column
+    line: 2
+  note: one comment line over 1,000 characters made the chunker skip it as minified
+- id: p49_sql_drop_in_long_line
+  label: positive
+  path: db/migrations/0019_cleanup.sql
+  file: files/p49_sql_drop_in_long_line.sql
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 1
+  note: the DROP sits past the 2 KB line cap; a migration line is scanned in windows
+- id: p50_prisma_create_then_drop
+  label: positive
+  path: prisma/migrations/20261201000000_drop_payment/migration.sql
+  file: files/p50_prisma_create_then_drop.sql
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 3
+  note: Prisma keeps one migration per folder, so the repo check cannot tell; the drop stays HIGH
+- id: p51_generated_header_money
+  label: positive
+  path: shop/billing/paise.py
+  file: files/p51_generated_header_money.py
+  risk: low
+  expect:
+  - rule: ido.money.float-cents-truncation
+    line: 6
+  note: an @generated header must not hide a money bug in a money file
+- id: p52_alembic_helper_named_backwards
+  label: positive
+  path: alembic/versions/0012_drop_amount.py
+  file: files/p52_alembic_helper_named_backwards.py
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-column
+    line: 9
+  note: a helper named backwards() called from upgrade() runs forward
+- id: n39_django_reverse_code
+  label: negative
+  path: billing/migrations/0010_ledger_archive.py
+  file: files/n39_django_reverse_code.py
+  risk: low
+  note: the drop is in the function passed as reverse_code
+- id: n40_knex_down
+  label: negative
+  path: db/migrations/20261201_refund_notes.js
+  file: files/n40_knex_down.js
+  risk: low
+  note: the drop is in the Knex exports.down next to exports.up
+- id: n41_rails_down
+  label: negative
+  path: db/migrate/20261201000000_add_invoice_notes.rb
+  file: files/n41_rails_down.rb
+  risk: low
+  note: the drop is in the Rails def down next to def up

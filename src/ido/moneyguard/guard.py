@@ -15,8 +15,9 @@ as a hint. See `needs_verifier()`.
 
 Risk levels (authoritative findings only; candidates count once posted):
   high        at least one high or critical authoritative finding on changed lines
-  incomplete  not high, and at least one file was not checked (time budget or
-              size limit): never "none" or "low" when the guard did not look
+  incomplete  not high, and at least one file was not checked (time budget,
+              size limit, or a changed line over 2 KB outside a migration):
+              never "none" or "low" when the guard did not look
   low         other findings or candidates, or the PR touches money or
               migration code and the rules found nothing (the model pass
               still looks at it)
