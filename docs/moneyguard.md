@@ -110,10 +110,53 @@ only the framework's **exact** reverse step (`ido.moneyguard.reverse`):
 
 | Framework | Reverse step | Not a reverse step (scanned) |
 |---|---|---|
-| Alembic | module-level `downgrade()` when the file also has `upgrade()` | a `downgrade()` alone; a helper named `backwards`, `rollback`, `revert`, ... |
-| Django | the module-level function passed as `RunPython`'s second argument or `reverse_code=`, found with the AST | a forward function named `reverse_legacy`; a function also passed as code, called by other code, or defined twice; a file that does not parse |
-| Knex / Sequelize | top-level `exports.down`, `export function down`, or `down:` / `async down(` in `module.exports`, when the file also defines `up` | `down` with no `up`; a nested function or variable called `down` |
-| Rails | `def down` in an `ActiveRecord::Migration` that also has `def up` | `def down` with no `def up` |
+| Alembic | module-level `downgrade()` when the file also has `upgrade()` | a `downgrade()` alone; a helper named `backwards`, `rollback`, `revert`, ...; `upgrade = downgrade`; `downgrade` named anywhere else (`for f in (downgrade,): f()`, `sys.modules[__name__].downgrade`, `globals()["downgrade"]`); a decorated `downgrade` |
+| Django | the module-level function passed as `RunPython`'s second argument or `reverse_code=`, found with the AST | a forward function named `reverse_legacy`; a function also named anywhere else (`RunPython(functools.partial(f), f)`, `g = f; RunPython(g, f)`, `RunPython(*[f])`), decorated, or defined twice; a file that does not parse |
+| Knex / Sequelize | top-level `exports.down`, `export function down`, or `down:` / `async down(` in `module.exports`, when the file also defines `up` | `down` with no `up`; a nested function or variable called `down`; `down` named on any other line (`exports.up = exports.down`, `exports.down(knex)`, `exports["down"]`); `up` named on more than one line (a rebound `exports.up`) |
+| Rails | `def down` in an `ActiveRecord::Migration` that also has `def up` | `def down` with no `def up`; `up` calling `down`, `alias_method :up, :down`, or any other `down` / `up` in the code |
+
+The rule since review round 5: a function is reverse-only when its name is
+referenced **nowhere** in the file except its own definition and the
+framework's reverse slot, and the forward name (`upgrade`, `up`,
+`exports.up`) is never rebound. Comments do not count; strings do for `down`
+and Python names (`exports["down"]`, `getattr(m, "downgrade")`). When in
+doubt the step is treated as forward, so the drop is reported.
+
+### What counts as a migration
+
+A file is a migration when its **path** matches `defaults.migration_paths`
+(`alembic/versions/`, `migrations/`, `migrate/`, `db/migrate/`,
+`prisma/migrations/`, any `.sql`, Flyway `V<n>__*.sql`) or ends in `.prisma`,
+**or** when its **content** matches one of `defaults.migration_markers`
+(review round 5), whatever folder it is in:
+
+| Framework | Marker (case-sensitive) |
+|---|---|
+| Alembic | `from alembic import op` (also `from alembic import context, op`), or `op.drop_...(` |
+| Django | `migrations.Migration` |
+| Knex | `exports.up =` / `exports.down =` **and** `knex.schema` |
+| Rails | `ActiveRecord::Migration` |
+| Liquibase (XML, YAML, JSON) | `databaseChangeLog`; the drop / rename rules also match `<dropTable>`, `- dropTable:`, `"dropTable":` (and `dropColumn`, `renameColumn`, `renameTable`) |
+| goose | `-- +goose Up` (SQL), `goose.AddMigration(...)` (Go) |
+| Flyway | the file name `V<n>__*.sql` (`V1_2__x.sql`, `V3.1__x.sql`) |
+
+The guard reads the markers in the patch first (for the scan order), then in
+the full head file, so a marker outside the changed hunks still counts. A
+`.xml`, `.yaml` / `.yml` or `.json` file no rule applies to by path is read
+for that reason; a lockfile never is. For a migration found by content only,
+the same-migration repo check reads **every** other file in its folder (it
+cannot tell its siblings apart by path), and anything it cannot read keeps
+the finding HIGH.
+
+**Not supported** (no marker; scanned only if the path matches): raw SQL run
+from plain code outside a migration folder (`cur.execute("DROP TABLE ...")`
+in `schema/0009_drop.py`); Flyway Java / Kotlin migrations; golang-migrate
+`.go` files and goose Go files without `goose.AddMigration`; Sequelize and
+TypeORM migrations outside a `migrations/` folder; Ecto, Doctrine, EF Core,
+Laravel, Diesel outside their default folders. Reverse steps are not resolved
+for Liquibase `<rollback>`, goose `-- +goose Down` / the Go down function, or
+SQL `*.down.sql` files, so a drop there is reported (a false alarm, never a
+hidden drop).
 
 Name patterns are refused by the rule loader (review round 4: `reverse\w*`
 hid a forward `DROP TABLE`). Tests, fixtures and
@@ -183,7 +226,7 @@ the captured amount, paise vs rupees, mixed currencies) is left to the model pas
 ## Eval
 
 ```
-uv run python -m ido.moneyguard.eval                      # main set, 90 cases
+uv run python -m ido.moneyguard.eval                      # main set, 99 cases
 uv run python -m ido.moneyguard.eval --dataset eval/datasets/moneyguard_holdout
 uv run python -m ido.moneyguard.eval --json eval/results/moneyguard/latest.json \
     --min-recall 0.9 --max-false-alarm 0.1                # exit 1 below the bar
@@ -193,7 +236,7 @@ Static rules only: no model call, no network.
 
 | Set | Cases | Recall | False-alarm rate | Posted without verifier | Risk level right |
 |---|---|---|---|---|---|
-| `eval/datasets/moneyguard` (52 positive, 38 clean) | 90 | 100% (55/55) | 13.2% (5/38) | 2/38 | 98.9% |
+| `eval/datasets/moneyguard` (59 positive, 40 clean) | 99 | 100% (62/62) | 12.5% (5/40) | 2/40 | 99.0% |
 | `eval/datasets/moneyguard_holdout` (6 positive, 4 clean) | 10 | 71% (5/7) | 0% (0/4) | 0/4 | 80% |
 
 "Risk level right" compares the level the guard would give if the verifier
@@ -244,6 +287,23 @@ The round 3 code misses six of the seven and demotes p50 to MEDIUM (risk
 "low" instead of "high"). It also flagged n39: its name pattern did not know
 `drop_ledger` was the `reverse_code`, which the AST check now resolves.
 Risk-level accuracy went from 90.0% to 98.9%.
+
+**Before / after review round 5** (a reverse step the forward step runs;
+migrations found by content). Seven new positives: p53-p56, one per way a
+"reverse" step ran forward (Alembic `upgrade = downgrade`, Django
+`RunPython(functools.partial(f), f)`, Knex `exports.up = exports.down`, Rails
+`def up; down; end`), and p57-p59, a migration outside any migration folder
+(Alembic in `db/changes/`, a Liquibase XML changelog, a goose Go migration).
+Clean cases n42 (Knex `exports.down = async function down(knex)`) and n43 (an
+Alembic migration found by content, drop in `downgrade()`). Holdout untouched.
+
+| Set | Recall before | Recall after | False alarms before | False alarms after |
+|---|---|---|---|---|
+| main (99 cases) | 88.7% (55/62) | 100% (62/62) | 12.5% (5/40), 2 posted as trusted | 12.5% (5/40), 2 posted as trusted |
+| holdout (10 cases) | 71.4% (5/7) | 71.4% (5/7) | 0% (0/4) | 0% (0/4) |
+
+The round 4 code misses all seven (risk "low" for each); risk-level accuracy
+went from 91.9% to 99.0%. Tests: `tests/unit/test_moneyguard_round5.py`.
 
 `tests/unit/test_moneyguard_round4.py` holds one property test: for every
 exception path (each `demote_unless` entry and each `skip_scopes` rule, read
@@ -296,7 +356,7 @@ Read these numbers honestly:
   (`candidate_drafts`, `unverified_candidates`)
 - `src/ido/moneyguard/created.py`: tables and columns the PR creates itself
 - `tests/unit/test_moneyguard.py`, `tests/unit/test_moneyguard_review_fixes.py`,
-  `tests/unit/test_moneyguard_round2.py`,
+  `tests/unit/test_moneyguard_round2.py` ... `test_moneyguard_round5.py`,
   `tests/integration/test_moneyguard_pipeline.py`
 
 ## Try it in 5 minutes

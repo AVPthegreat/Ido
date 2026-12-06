@@ -295,6 +295,69 @@ cases:
   - rule: ido.money.non-atomic-points-update
     line: 15
   note: 'Modified file: the PR adds a points read-modify-write; old lines untouched'
+- id: p53_alembic_upgrade_is_downgrade
+  label: positive
+  path: alembic/versions/0013_archive_payouts.py
+  file: files/p53_alembic_upgrade_is_downgrade.py
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 17
+  note: 'upgrade = downgrade at the bottom: the drop in downgrade() runs forward'
+- id: p54_django_partial_reverse
+  label: positive
+  path: billing/migrations/0012_drop_ledger.py
+  file: files/p54_django_partial_reverse.py
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 7
+  note: the reverse_code function is also the forward code, wrapped in functools.partial
+- id: p55_knex_up_is_down
+  label: positive
+  path: db/migrations/20261205_drop_refunds.js
+  file: files/p55_knex_up_is_down.js
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 2
+  note: exports.up = exports.down runs the drop forward
+- id: p56_rails_up_calls_down
+  label: positive
+  path: db/migrate/20261205000000_archive_invoices.rb
+  file: files/p56_rails_up_calls_down.rb
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 7
+  note: def up calls down, so the drop runs forward
+- id: p57_alembic_custom_folder
+  label: positive
+  path: db/changes/0021_drop_wallet_balance.py
+  file: files/p57_alembic_custom_folder.py
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-column
+    line: 12
+  note: an Alembic migration outside any migration folder (found by `from alembic import op`)
+- id: p58_liquibase_xml
+  label: positive
+  path: db/changelog/0042-drop-payments.xml
+  file: files/p58_liquibase_xml.xml
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 4
+  note: a Liquibase XML changelog (found by databaseChangeLog) drops a table
+- id: p59_goose_go
+  label: positive
+  path: internal/db/schema/00042_drop_charges.go
+  file: files/p59_goose_go.go
+  risk: high
+  expect:
+  - rule: ido.money.migration-drop-table
+    line: 14
+  note: a goose Go migration (found by goose.AddMigration) outside a migration folder
 - id: n01_rzp_webhook_good
   label: negative
   path: app/payments/razorpay_webhook.py
@@ -719,3 +782,15 @@ cases:
   file: files/n41_rails_down.rb
   risk: low
   note: the drop is in the Rails def down next to def up
+- id: n42_knex_named_down
+  label: negative
+  path: db/migrations/20261205_payout_notes.js
+  file: files/n42_knex_named_down.js
+  risk: low
+  note: 'exports.down = async function down(knex): a named function expression is still the reverse step'
+- id: n43_alembic_custom_folder_downgrade
+  label: negative
+  path: db/changes/0022_invoice_notes.py
+  file: files/n43_alembic_custom_folder_downgrade.py
+  risk: low
+  note: an Alembic migration found by content; the drop is in downgrade()
