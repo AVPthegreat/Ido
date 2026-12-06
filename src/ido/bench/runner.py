@@ -239,8 +239,18 @@ def _static_agent(finding: Any) -> str:
 
 
 def run_pipeline_case(
-    case: BenchCase, llm: RecordingLLM, uid: int, config: str, router: Any = None
+    case: BenchCase,
+    llm: RecordingLLM,
+    uid: int,
+    config: str,
+    router: Any = None,
+    *,
+    github: Any = None,
+    post: bool = False,
 ) -> CaseResult:
+    """Review one case through the real pipeline. `github` (default: a fresh
+    FakeGitHubClient for the case) and `post` let a caller capture the exact
+    review Ido would post (ido.bench.martian reads `github.calls`)."""
     from ido.db.models import (
         AuditEvent,
         Finding,
@@ -284,8 +294,8 @@ def run_pipeline_case(
             pull_request=pr,
             repository=repo,
             llm=llm,
-            github=fake_github(case),
-            post=False,
+            github=github if github is not None else fake_github(case),
+            post=post,
             repo_config=RepoConfig(),
             router=router,
         )
