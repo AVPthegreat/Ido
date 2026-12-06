@@ -286,6 +286,7 @@ def process_incident(
         settings,
         started=deps.started,
         crash=CrashSite(mapped[0].path, mapped[0].line, mapped[0].function, mapped[0].content),
+        error_message=incident.message,
     )
     evidence["proof"] = proof.to_dict()
     evidence["constructs"] = {
@@ -448,6 +449,12 @@ def proven_from(proof: dict[str, Any]) -> tuple[bool, str]:
         return False, "the regression test did not fail before the fix"
     if proof.get("reproduces_error") is not True:
         detail = str(proof.get("crash_problem") or "")[:200]
+        cause = str(proof.get("cause_problem") or "")[:200]
+        if cause and not detail:
+            return False, (
+                "the failure before the fix raised the production error type at the "
+                f"production crash site, but for another cause ({cause})"
+            )
         return False, (
             "the failure before the fix did not raise the production error type "
             "at the production crash site" + (f" ({detail})" if detail else "")
@@ -459,7 +466,8 @@ def proven_from(proof: dict[str, Any]) -> tuple[bool, str]:
         )
     return (
         True,
-        "failed before the fix (production error type, at the production crash site), "
+        "failed before the fix (production error type and cause, at the production "
+        "crash site), "
         "passed after it",
     )
 
@@ -556,6 +564,7 @@ def _prove(
     *,
     started: float,
     crash: CrashSite | None = None,
+    error_message: str | None = None,
 ) -> Proof:
     try:
         tarball = gh.download_tarball(repo, base_sha, max_bytes=settings.prodfix_tarball_max_bytes)
@@ -572,6 +581,7 @@ def _prove(
         runner=runner,
         crash=crash,
         vet_deadline=vet_deadline(started, settings, cfg.test_command),
+        error_message=error_message,
     )
 
 
@@ -717,6 +727,11 @@ def _pr_body(
         *(
             [f"- not the crash site: {_inline(proof['crash_problem'], 200)}"]
             if proof.get("crash_problem")
+            else []
+        ),
+        *(
+            [f"- not the production cause: {_inline(proof['cause_problem'], 200)}"]
+            if proof.get("cause_problem")
             else []
         ),
         f"- regression test passes after the fix: {proof.get('passed_after', False)}",

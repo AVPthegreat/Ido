@@ -68,6 +68,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ido.fixes.paths import safe_join
+from ido.prodfix.cause import cause_problem
 from ido.prodfix.crashsite import CrashSite, bind
 from ido.prodfix.sandbox import (
     REGRESSION_PROGRAM,
@@ -86,12 +87,14 @@ logger = logging.getLogger("ido.prodfix.prove")
 
 Runner = Callable[[list[str], Path], RunResult]
 
-# 4: fix 9 (Python: the exact crash line; JS stacks drop the message
-# header and refuse forged "at" lines). 3: fix 8 (the raise site is bound to
-# the production crash site; passed_after needs a passing call record).
-# 2: fix 7 (structured records, the generic-type refusal, the index time budget). 1 (or none): the
+# 5: fix 10 (same cause: a builtin type's message must match the
+# production message, ido.prodfix.cause). 4: fix 9 (Python: the exact crash
+# line; JS stacks drop the message header and refuse forged "at" lines).
+# 3: fix 8 (the raise site is bound to the production crash site;
+# passed_after needs a passing call record). 2: fix 7 (structured records,
+# the generic-type refusal, the index time budget). 1 (or none): the
 # output-substring rule.
-VET_VERSION = 4
+VET_VERSION = 5
 
 # production types too generic to show THE error was reproduced
 GENERIC_ERROR_TYPES = frozenset(
@@ -158,6 +161,7 @@ class Proof:
     raised_from: str = ""  # the repository frame it came out of (path:line in function)
     crash_site: str = ""  # the production crash frame it was bound to
     crash_problem: str = ""  # why the raise site is not the crash site ('' when it is)
+    cause_problem: str = ""  # why the message shows another cause ('' when it is the same)
     type_problem: str = ""  # the production type is missing / generic: never proven
     passed_after: bool = False  # exit 0 AND a clean pass in the records
     after_problem: str = ""
@@ -275,6 +279,7 @@ def _reproduction(
     crash: CrashSite | None,
     fix_path: str,
     fixed_content: str,
+    error_message: str | None,
 ) -> None:
     failed = [r for r in records if r.phase == "call" and r.outcome == "failed" and not r.xfail]
     if failed:
@@ -293,7 +298,16 @@ def _reproduction(
             fixed_content=fixed_content,
         )
         if b.ok:
+            # same line, same type: the same cause too? (ido.prodfix.cause)
+            cause = cause_problem(
+                error_message, rec, root, javascript=not test_path.endswith(".py")
+            )
+            if cause:
+                proof.cause_problem = proof.cause_problem or cause[:300]
+                proof.raised_from = proof.raised_from or b.where[:300]
+                continue
             proof.reproduces_error = True
+            proof.cause_problem = ""
             proof.crash_problem = ""
             proof.raised = (rec.exc_qualname or rec.exc_type)[:200]
             proof.raised_from = b.where[:300]
@@ -315,9 +329,13 @@ def prove_fix(
     runner: Runner,
     crash: CrashSite | None = None,
     vet_deadline: float | None = None,
+    error_message: str | None = None,
 ) -> Proof:
     """crash: the production crash frame (crash site first), mapped to the
-    repository; None means the raise site cannot be bound: never proven."""
+    repository; None means the raise site cannot be bound: never proven.
+    error_message: the production exception message (untrusted event data,
+    only compared, ido.prodfix.cause); None means a builtin type's cause
+    cannot be checked: never proven."""
     proof = Proof(type_problem=production_type_problem(error_type))
     proof.crash_site = crash.label()[:300] if crash is not None else ""
     cmd = regression_command(test_path)
@@ -358,6 +376,7 @@ def prove_fix(
                 crash=crash,
                 fix_path=fix_path,
                 fixed_content=fixed_content,
+                error_message=error_message,
             )
             proof.steps.append(
                 f"before fix: exit {before.returncode}" + (" (timeout)" if before.timed_out else "")

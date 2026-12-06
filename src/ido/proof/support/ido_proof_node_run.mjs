@@ -61,16 +61,28 @@ const FRAME = /(?:file:\/\/)?(?<![\w:.])(\/[^\s()'"]+?):\d+:\d+/g;
 const FAKE_FRAME = /\n\s*at\s/;
 
 // The frame lines of err.stack, or [] when they cannot be trusted. V8 starts
-// err.stack with the header `Name: message`; the message's own lines are
-// part of it, so 1 + (newlines in the message) lines are dropped before any
-// `at ...` line is read. Only a real Error instance has a V8 stack.
+// err.stack with the header `Name: message` (as they were when the stack was
+// captured) and then one `    at ...` line per frame. The header is counted
+// from the stack string itself: everything up to its first "\n    at ". The
+// message can be changed after the stack was captured, so counting its
+// current newlines could misplace the cut; instead the header must end with
+// the current message (or the stack is not this error's): a message changed
+// since, or one that is not in the header, gives no stack. Only a real Error
+// instance has a V8 stack. This keeps the label honest for ordinary errors;
+// a test can still rewrite err.stack as text, so JavaScript never auto-merges.
+const FIRST_FRAME = '\n    at ';
+
 export function stackLines(err) {
   if (!(err instanceof Error)) return [];
   const message = String(err.message ?? '');
   const name = String(err.name ?? '');
   if (FAKE_FRAME.test(message) || FAKE_FRAME.test(name)) return [];
-  const header = 1 + (message.match(/\n/g) ?? []).length;
-  return String(err.stack ?? '').split('\n').slice(header);
+  const stack = String(err.stack ?? '');
+  const cut = stack.indexOf(FIRST_FRAME);
+  if (cut < 0) return [];
+  const header = stack.slice(0, cut);
+  if (message && !header.endsWith(message)) return [];
+  return stack.slice(cut + 1).split('\n');
 }
 
 function frames(err) {

@@ -157,7 +157,9 @@ def language_problem(paths: list[str] | tuple[str, ...]) -> str | None:
     if not paths:
         return "no touched paths: the language was not checked"
     allowed = AUTO_MERGE_LANGUAGE_SUFFIXES
-    others = [p for p in paths if PurePosixPath(p).suffix.lower() not in allowed]
+    # case-sensitive, as the regression runner and the crash-site binding
+    # are: "x.PY" is not run as Python, so it must not merge as Python
+    others = [p for p in paths if PurePosixPath(p).suffix not in allowed]
     if others:
         return (
             "auto-merge is Python only; "
