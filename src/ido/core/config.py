@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     llm_model_verifier: str = "anthropic/claude-sonnet-5-5"
     llm_model_judge: str = "anthropic/claude-haiku-5-5"
     llm_model_fix: str = "anthropic/claude-sonnet-5-5"
+    llm_model_proof: str = "anthropic/claude-sonnet-5-5"  # writes proof tests (ido.proof)
     # Optional JSON price overrides in USD per 1M tokens, e.g.
     # {"anthropic/claude-haiku-5-5": {"input": 0.10, "output": 0.50}}.
     # Without an override, LiteLLM's price map is used; unknown models are
@@ -233,6 +234,61 @@ class Settings(BaseSettings):
     codeql_threads: int = 2
     codeql_ram_mb: int = 4096
     static_max_file_bytes: int = 512_000
+
+    # Proof-carrying findings (ido.proof, docs/proof.md). OFF by default; a
+    # repository must ALSO opt in with `proof: true` in .ido.yml (read from the
+    # default branch, so a PR cannot switch it on). For each high/critical
+    # posted finding Ido asks the model for one failing test and runs it in a
+    # locked sandbox against the PR head and, as a control, the base commit; a
+    # test that fails on the head with the bug's exception and passes on the
+    # base marks the finding PROVEN.
+    proof_enabled: bool = False  # env: IDO_PROOF_ENABLED
+    proof_sandbox: str = "jail"  # env: IDO_PROOF_SANDBOX, jail | docker
+    proof_require_landlock: bool = True  # jail: refuse to run without file-system isolation
+    # jail: lowest Landlock ABI accepted (6 = Linux 6.12+: signals and abstract
+    # unix sockets scoped to the jail); below it proofs are skipped (fail closed)
+    proof_min_landlock_abi: int = 6  # env: IDO_PROOF_MIN_LANDLOCK_ABI
+    proof_disk_mb: int = 64  # env: IDO_PROOF_DISK_MB, total written to the scratch dir
+    proof_max_processes: int = 16  # env: IDO_PROOF_MAX_PROCESSES, new processes/threads
+    # jail: a delegated cgroup v2 directory (memory + pids in subtree_control);
+    # each run gets a leaf with memory.max / pids.max. Empty = rlimits only
+    proof_cgroup_parent: str = ""  # env: IDO_PROOF_CGROUP_PARENT
+    # jail: run tests as this separate uid:gid (the worker must run as root,
+    # e.g. the Docker image); empty = the worker's own uid
+    proof_jail_uid: int | None = None  # env: IDO_PROOF_JAIL_UID
+    proof_jail_gid: int | None = None  # env: IDO_PROOF_JAIL_GID
+    proof_timeout_seconds: float = 60.0  # env: IDO_PROOF_TIMEOUT_SECONDS, per test run
+    proof_memory_mb: int = 1024  # env: IDO_PROOF_MEMORY_MB
+    proof_output_bytes: int = 8000  # runner output kept on the finding
+    proof_max_attempts: int = 3  # env: IDO_PROOF_MAX_ATTEMPTS, findings proved per review
+    proof_max_usd_per_review: float = 0.10  # env: IDO_PROOF_MAX_USD_PER_REVIEW, model spend
+    proof_snapshot_max_mb: int = 50  # repository archive size cap
+    proof_python: str = ""  # interpreter with pytest; empty = the worker's own
+    proof_node: str = "node"
+    proof_docker_bin: str = "docker"
+    proof_docker_image_python: str = ""  # docker backend: an image with python + pytest
+    proof_docker_image_node: str = ""  # docker backend: e.g. node:22-alpine
+    # the image named in the POSTED "run it" command (a maintainer runs the test
+    # in a throwaway container: no network, read-only repository mount)
+    proof_posted_image_python: str = "ido-proof-python:3.12"  # env: IDO_PROOF_POSTED_IMAGE_PYTHON
+    proof_posted_image_node: str = "node:22-alpine"  # env: IDO_PROOF_POSTED_IMAGE_NODE
+    # Proofs never delay a review: the comment is posted first, then one proof
+    # job per review runs on this queue, served by its own worker
+    # (IDO_WORKER_QUEUES=proof; the review worker never takes it), within this
+    # time budget; a proof the budget cannot fit is not run and its finding
+    # stays exactly as posted.
+    proof_queue: str = "proof"  # env: IDO_PROOF_QUEUE (empty also means "proof")
+    proof_job_budget_seconds: float = 300.0  # env: IDO_PROOF_JOB_BUDGET_SECONDS
+    # Every Ido worker (review or proof) sweeps proof jobs that cannot finish
+    # any more (a killed worker's "running" row, a "queued" row no worker took)
+    # when it starts and then about this often (min 60 s; RQ runs it between
+    # jobs, so an idle worker sweeps at least every ~7 minutes).
+    proof_sweep_seconds: int = 300  # env: IDO_PROOF_SWEEP_SECONDS
+    # One sweep does bounded work: it closes at most this many rows and stops
+    # after this many seconds (the rest waits for the next sweep). Only a
+    # proof worker makes the GitHub edits; a review worker flips DB state only.
+    proof_sweep_max_rows: int = 20  # env: IDO_PROOF_SWEEP_MAX_ROWS
+    proof_sweep_max_seconds: float = 30.0  # env: IDO_PROOF_SWEEP_MAX_SECONDS
 
     # Ops
     admin_token: str = ""

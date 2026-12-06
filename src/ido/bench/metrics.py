@@ -212,10 +212,45 @@ def aggregate(results: list[CaseResult]) -> dict:
             else 0
         ),
     }
+    out.update(proof_metrics(results))
     out["targets"] = {
         name: _target_status(out.get(name), op, value) for name, (op, value) in TARGETS.items()
     }
     return out
+
+
+def proof_metrics(results: list[CaseResult]) -> dict:
+    """Proof-carrying findings (ido.proof), for the Martian run (APPROVAL P0-1).
+
+    proven            posted comments whose finding Ido PROVED with a failing test
+    proven_tp         proven comments that match a known bug
+    proven_precision  proven_tp / proven: how often "PROVEN" is right (target ~1.0)
+    proven_share      proven / posted: share of comments a developer can check
+                      with one command
+    proof_attempted   posted comments a proof was attempted for (any status but
+                      skipped or none); proof_rate = proven / proof_attempted
+    Comments without a `proof` key (proof off) count as not proven.
+    """
+    proven = proven_tp = attempted = posted = 0
+    for r in results:
+        matched = {p_idx for _b, p_idx in r.matches}
+        for idx, item in enumerate(r.posted):
+            posted += 1
+            status = item.get("proof")
+            if status in ("proven", "not_proven", "error"):
+                attempted += 1
+            if status == "proven":
+                proven += 1
+                if idx in matched:
+                    proven_tp += 1
+    return {
+        "proven": proven,
+        "proven_tp": proven_tp,
+        "proven_precision": _ratio(proven_tp, proven),
+        "proven_share": _ratio(proven, posted),
+        "proof_attempted": attempted,
+        "proof_rate": _ratio(proven, attempted),
+    }
 
 
 def _target_status(value: float | None, op: str, target: float) -> dict:

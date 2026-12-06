@@ -108,6 +108,11 @@ toolVersion, ruleId, pipeline, cwe, contributors, mergedInto}`. `contributors` l
 static/LLM fusion (for example `["Semgrep (ido.python.sql-injection.string-built-query, CWE-89)",
 "Security agent"]`); `mergedInto` marks an agent finding that was folded into a static finding.
 
+A finding's `proof` is `null` unless [proof-carrying findings](proof.md) ran on it; then it is
+`{status: "proven" | "not_proven" | "error" | "skipped", reason, language, testFile, testCode,
+command, expectedException, headSha, runner: {backend, isolation, returncode, timedOut, durationS,
+output}}`. `command` is the one line that reproduces the bug from the repository root.
+
 ## Acceptance tracking
 
 Every finding Ido posts inline gets one outcome (`src/ido/outcomes.py`, table `finding_outcomes`, migration

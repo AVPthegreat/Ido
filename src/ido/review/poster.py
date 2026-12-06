@@ -28,7 +28,7 @@ from urllib.parse import quote
 
 from ido.github.client import GitHubClient
 from ido.github.fake import FakeGitHubClient
-from ido.github.render_guard import fence_untrusted, guard
+from ido.github.render_guard import check, fence_untrusted, guard
 from ido.github.sanitize import (
     MAX_COMMENT_CHARS,
     code_span,
@@ -42,6 +42,11 @@ from ido.github.sanitize import (
     open_fence,
     sanitize_comment,
     shorten_backtick_runs,
+)
+from ido.proof.runners import (
+    DEFAULT_POSTED_IMAGE_PYTHON,
+    PYTHON_IMAGE_BUILD,
+    is_contained_command,
 )
 from ido.static_analysis.fusion import provenance_label
 from ido.teaching.config import TeachingConfig
@@ -128,6 +133,8 @@ def confidence_label(confidence: float) -> str:
 
 
 def _verdict_label(g: GatedFinding) -> str:
+    if g.proof.get("status") == "proven":
+        return "PROVEN by a failing test"
     if g.provenance.get("authoritative"):
         return "static analysis (deterministic) + G0"
     verdict = g.verifier.get("verdict")
@@ -363,12 +370,17 @@ def _inline_layout(g: GatedFinding, proof: Proof | None, *, ticks: int) -> str:
     d = g.draft
     sev = severity_of(g)
     badge = SEVERITY_BADGE.get(sev, f"**{sev.title()}**")
+    proven = g.proof.get("status") == "proven"  # #38: proved in the review run
+    if proven:
+        badge += PROVEN_BADGE
     title = one_line(d.title, 160)
-    if g.soften:
+    if g.soften and not proven:
         title = f"Possible issue: {title}"
     lines = [f"{badge} · {code_span(_cat(g), 40)} · **{title}** · {confidence_label(d.confidence)}"]
     # the proof first: the quoted diff lines with path and line, always open
     lines += _evidence_lines(g, ticks)
+    if proven:
+        lines += ["", proof_block(g.proof, ticks=ticks)]
 
     proof_inner: list[str] = []
     if proof is not None:
@@ -444,6 +456,8 @@ def _safe_inline(g: GatedFinding, proof: Proof | None = None) -> str:
             lines += fenced("Run it", proof.command, 300)
         if proof.output:
             lines += fenced("Output", proof.output[-1500:], 1500)
+    if g.proof.get("status") == "proven":
+        lines += ["", "✅ **PROVEN** by a failing test (the test is on the Ido dashboard)."]
     lines += fenced("Why it matters", d.description, _WHY_CHARS)
     if d.suggested_fix.strip():
         lines += fenced("Suggested fix", d.suggested_fix, _FIX_CHARS)
@@ -509,6 +523,281 @@ def _verdict(counts: dict[str, int]) -> str:
     return "✅ Nothing found"
 
 
+_PROOF_FENCE_LANG = {"python": "python", "javascript": "js", "typescript": "ts"}
+MAX_PROOF_TEST_CHARS = 1600
+
+
+def failure_lines(proof: dict, limit: int = 3) -> list[str]:
+    """`test: ExcType: message` for the failing tests, safe inside a text fence."""
+    out: list[str] = []
+    for rec in proof.get("tests") or []:
+        if not isinstance(rec, dict) or rec.get("outcome") != "failed":
+            continue
+        message = (str(rec.get("message", "")).strip().splitlines() or [""])[0]
+        text = f"{rec.get('test', '')}: {rec.get('exc_type', '')}: {message}"
+        text = " ".join(text.replace("`", "'").split())
+        out.append(sanitize_comment(text, max_chars=240))
+        if len(out) >= limit:
+            break
+    return out or ["(no failure record)"]
+
+
+def proof_block(proof: dict, *, ticks: int = 3) -> str:
+    """The test that proves a finding, and the one line that reproduces it.
+
+    The test is model-written: it is shown in a code fence only (never as
+    markdown) and a test that would break out of the fence is not shown.
+    Only a Python test inside the postable grammar (ido.proof.vet,
+    proof["shareable"] is True) is shown at all; for any other, and for every
+    JavaScript / TypeScript test, the comment carries the failure output only
+    and points to the dashboard, where the test is stored.
+    """
+    # integration with #40/#43: every fence is ``fence()`` (longer than any
+    # backtick run inside, at least ``ticks``), every PR/model value a code
+    # span or one_line, so nothing in the block can open or close markup
+    code = str(proof.get("test_code", "")).rstrip()
+    filename = code_span(str(proof.get("test_file", "")), 80)
+    command = str(proof.get("command", "")).strip()  # shown only if is_contained_command
+    head = code_span(str(proof.get("head_sha", ""))[:7], 10)
+    exc = one_line(str(proof.get("expected_exception", "")), 60)
+    control = proof.get("control") or {}
+    base_sha = str(control.get("base_sha", ""))[:7]
+    base = code_span(base_sha, 10)
+    if control.get("outcome") == "passed_on_base" and base_sha:
+        where = f"fails on the PR head ({head}) with {exc} and passes on the base ({base})"
+    elif control.get("outcome") == "no_base_code_path":
+        where = f"fails on the PR head ({head}) with {exc} (the code is new in this PR)"
+    else:
+        where = f"fails on the PR head ({head}), with {exc}"
+    lines = [f"**Proof**: this test {where}."]
+    ticks = max(3, ticks)
+
+    def block(body: str, info: str) -> list[str]:
+        return [*fence(body, info, min_ticks=ticks)]
+
+    if proof.get("language") != "python":
+        # JS / TS proof test code is never posted (6 Dec 2026)
+        lines.append("Failure output:")
+        lines += block("\n".join(failure_lines(proof)), "text")
+        lines.append("*Test available in the Ido dashboard.*")
+        return "\n".join(lines).strip()
+    if proof.get("shareable") is not True:
+        lines.append("Failure output:")
+        lines += block("\n".join(failure_lines(proof)), "text")
+        lines.append(
+            "*The test is not shown here: it is outside the small grammar Ido allows for posted "
+            "tests. It is stored with the finding and available on request in the Ido "
+            "dashboard.*"
+        )
+        return "\n".join(lines).strip()
+    if not is_contained_command(command):
+        # only the containerised command is ever posted (never a bare test run)
+        lines.append("Failure output:")
+        lines += block("\n".join(failure_lines(proof)), "text")
+        why = (
+            "the repository ships its own pytest, conftest.py or interpreter start-up "
+            "files, so no run command is posted"
+            if proof.get("command_withheld")
+            else "no run command is available for it"
+        )
+        lines.append(f"*(test available in the Ido dashboard; {why})*")
+        return "\n".join(lines).strip()
+    if code and "```" not in code and len(code) <= MAX_PROOF_TEST_CHARS:
+        lines += block(code, _PROOF_FENCE_LANG.get(str(proof.get("language")), ""))
+    else:
+        lines.append("*(test too long to show here: see the finding on the Ido dashboard)*")
+    lines.append(
+        "**Review the test before running it.** "
+        f"Save it as {filename} at the repository root, then run it in a throwaway "
+        "container (no network, the repository mounted read-only):"
+    )
+    lines += block(command, "sh")
+    if proof.get("language") == "python" and f" {DEFAULT_POSTED_IMAGE_PYTHON} " in command:
+        lines.append(
+            "The image needs Python with pytest; build it once (this step uses the network):"
+        )
+        lines += block(PYTHON_IMAGE_BUILD, "sh")
+    lines.append("It passes once the bug is fixed.")
+    return "\n".join(lines).strip()
+
+
+PROOF_MARKER = "<!-- ido-proof -->"  # render_guard.LAYOUT_TAGS allows exactly this
+PROVEN_BADGE = " · ✅ PROVEN"
+UNKNOWN_HEAD = "?"  # proof["stale_head"] when the PR head could not be read
+# the badge, with or without the "on commit <sha>" label of a stale-head proof
+_BADGE_RE = re.compile(r" · ✅ PROVEN(?: on commit `?[0-9a-fA-F]{4,40}`?)?")
+
+
+def _short(sha: object) -> str:
+    """A short sha for text inside a code span the caller writes (hex only)."""
+    return re.sub(r"[^0-9a-fA-F?]", "", str(sha or "")[:7])
+
+
+def stale_note(proof: dict) -> str:
+    """One line for a proof whose PR moved on: proof["stale_head"] is the PR's
+    head when the comment was edited, newer than the reviewed proof["head_sha"].
+    '' when the proof is current."""
+    now = str(proof.get("stale_head") or "")
+    if not now:
+        return ""
+    status = "Proven" if proof.get("status") == "proven" else "Checked"
+    if now == UNKNOWN_HEAD:
+        return (
+            f"*{status} on commit `{_short(proof.get('head_sha'))}`. Ido could not check "
+            "whether the PR has newer commits.*"
+        )
+    return (
+        f"*{status} on commit `{_short(proof.get('head_sha'))}`. The PR has newer commits "
+        f"(now `{_short(now)}`); this proof was not re-run on them.*"
+    )
+
+
+def proof_result_section(proof: dict) -> str:
+    """What the deferred proof job adds to a posted comment: the proof block for
+    a PROVEN finding, one line for a not-proven one, '' for anything else (an
+    error, a skip or a timeout leaves the comment exactly as posted)."""
+    status = proof.get("status")
+    note = stale_note(proof)
+    lead = f"{note}\n\n" if note else ""
+    if status == "proven":
+        return lead + proof_block(proof)
+    if status == "not_proven":
+        head = sanitize_comment(str(proof.get("head_sha", ""))[:7], max_chars=10)
+        why = sanitize_comment(str(proof.get("reason", "")), max_chars=200)
+        return lead + (
+            f"*Proof: not proven. Ido's test did not fail on the PR head (`{head}`)"
+            + (f": {why}" if why else "")
+            + ". The finding stands as reviewed.*"
+        )
+    return ""
+
+
+def with_proof_result(body: str, proof: dict) -> str:
+    """The posted comment `body` updated with a proof result (idempotent: an
+    earlier proof section is replaced). '' when there is nothing to show."""
+    section = proof_result_section(proof)
+    if not section:
+        return ""
+    base = body.split(f"\n\n{PROOF_MARKER}", 1)[0].split(PROOF_MARKER, 1)[0].rstrip()
+    first, sep, rest = base.partition("\n")
+    first = _BADGE_RE.sub("", first)
+    if proof.get("status") == "proven":
+        badge = PROVEN_BADGE
+        if proof.get("stale_head"):
+            # the PR moved on: never shown as if proven on the current code
+            badge += f" on commit `{_short(proof.get('head_sha'))}`"
+        sev_badge = next((b for b in SEVERITY_BADGE.values() if first.startswith(b)), "")
+        if sev_badge:  # #40's layout: "🟠 **High** · `cat` · **title** · 90% confident"
+            first = sev_badge + badge + first[len(sev_badge) :]
+        elif first.startswith("**") and "** — " in first:  # teaching / older layout
+            first = first.replace("** — ", f"{badge}** — ", 1)
+    base = first + sep + rest
+    tail = f"\n\n{PROOF_MARKER}\n{section}"
+    # cut at a line, closing what the cut went through (never a hard slice)
+    base = _cap(base, max(0, MAX_COMMENT_CHARS - len(tail)))
+    out = base + tail
+    if len(out) > MAX_COMMENT_CHARS:
+        out = base + f"\n\n{PROOF_MARKER}\n" + _cap(section, MAX_COMMENT_CHARS - len(base) - 30)
+    # the edited body is checked like any comment (the client checks again);
+    # anything live falls back to the proof section as plain text
+    plain = base + f"\n\n{PROOF_MARKER}\n" + fence_untrusted(section, 1500)
+    return guard(out, fallback=plain, where="proof_comment_edit")
+
+
+def proofs_pending_line(n: int) -> str:
+    return (
+        f"*Proof tests for {n} serious finding(s) are running in a "
+        "sandbox; each comment is updated when its proof finishes.*"
+    )
+
+
+_PENDING_RE = re.compile(
+    r"\*Proof tests for \d+ serious finding\(s\) are running in a sandbox; "
+    r"each comment is updated when its proof finishes\.\*"
+)
+
+
+def proofs_final_line(
+    *, proven: int, total: int, not_run: int = 0, stale_sha: str = "", head_sha: str = ""
+) -> str:
+    """The summary line that replaces the "proofs are running" one when the
+    proof job ends, e.g. "Proof tests finished: 2 of 3 proven." """
+    line = f"*Proof tests finished: {proven} of {total} proven."
+    if not_run:
+        line += f" {not_run} not run (the proof time budget ran out); left as posted."
+    if stale_sha == UNKNOWN_HEAD:
+        line += f" Run on commit `{_short(head_sha)}`; Ido could not check the PR head."
+    elif stale_sha:
+        line += (
+            f" Proven on commit `{_short(head_sha)}`; the PR has newer commits "
+            f"(now `{_short(stale_sha)}`)."
+        )
+    return line + "*"
+
+
+def proofs_failed_line() -> str:
+    return "*Proof tests did not finish; every finding stays exactly as posted.*"
+
+
+def proofs_cancelled_line(why: str) -> str:
+    """The summary line of a proof job cancelled before it ran (`why` is a
+    fixed server-side reason such as "the server is paused")."""
+    reason = sanitize_comment(why, max_chars=120)
+    return f"*Proof tests were cancelled ({reason}); every finding stays exactly as posted.*"
+
+
+def with_proofs_final(summary: str, final_line: str) -> str:
+    """`summary` with its "proofs are running" line replaced by `final_line`;
+    '' when the summary has no such line (nothing to edit)."""
+    if not _PENDING_RE.search(summary):
+        return ""
+    # the summary was guarded when posted and final_line is built from
+    # numbers and hex shas only: substitute, do not re-sanitize
+    out = _PENDING_RE.sub(lambda _m: final_line, summary, count=1)
+    if len(out) > MAX_SUMMARY_CHARS:
+        out = _cap(out, MAX_SUMMARY_CHARS)
+    # the summary's own blob links stay trusted (the client re-checks with them);
+    # if anything else would render live, the summary is left as posted
+    links = own_blob_links(out)
+    if check(out, links):
+        return ""
+    return guard(out, links, where="review_summary_edit")
+
+
+_OWN_BLOB_LINK_RE = re.compile(
+    r"\]\((https://github\.com/[A-Za-z0-9_.%/-]+/blob/[0-9a-fA-F]{7,64}/[^\s()]*)\)"
+)
+
+
+def own_blob_links(summary: str) -> list[str]:
+    """The github.com blob links ``format_summary`` writes (``blob_url``), found in a
+    stored summary, so an edit of it keeps them trusted. The sanitizer removes
+    every link from model text, so only the layout can have written these."""
+    return _OWN_BLOB_LINK_RE.findall(summary)
+
+
+_FOOTER_RE = re.compile(
+    r"^\*?`?(?P<key>[A-Za-z0-9_.:-]{1,40})`? · "
+    r"(?:confidence \d|verified|static analysis|PROVEN)"
+)
+
+
+def comment_key(body: str) -> str | None:
+    """The finding key of a posted inline comment, read from its footer line.
+
+    #40's layout ends with "`F-1` · verified: ..." (inside the details block),
+    teaching mode with "*F-1 · verified ...*", the guard's fallback with
+    "F-1 · verified ..." in a code block, older comments with
+    "*F-1 · confidence 0.90 · ...*". Anything after the proof marker is ignored.
+    """
+    head = body.split(PROOF_MARKER, 1)[0]
+    for line in reversed(head.split("\n")):
+        m = _FOOTER_RE.match(line.strip())
+        if m:
+            return m.group("key")
+    return None
+
+
 def format_summary(
     *,
     categories_off_note: str = "",
@@ -528,6 +817,7 @@ def format_summary(
     receipt: Receipt | None = None,
     repo_full_name: str = "",
     head_sha: str = "",
+    proofs_pending: int = 0,
 ) -> str:
     """The review body. A clean PR gets one line plus the receipt; otherwise a
     verdict table, one row per finding (linked to file:line, with its confidence)
@@ -598,6 +888,11 @@ def format_summary(
                 lines.append(f"| {dot} | {title} | {where} | {conf} |")
             if len(postable) > MAX_SUMMARY_ROWS:
                 lines.append(f"| | and {len(postable) - MAX_SUMMARY_ROWS} more | | |")
+            proven = sum(1 for g in postable if g.proof.get("status") == "proven")
+            if proven:  # #38
+                lines += ["", f"✅ {proven} PROVEN by a failing test."]
+            if proofs_pending:  # #38: replaced by the proof job's final line
+                lines += ["", proofs_pending_line(proofs_pending)]
         else:
             lines.append("No new findings on this commit.")
         if still_open:
@@ -632,6 +927,7 @@ def format_summary(
             injection_flag=injection_flag,
             footer=f"reviewer prompt {prompt_version} · {model_id}",
             receipt=receipt,
+            proofs_pending=proofs_pending,
         )
 
     links = summary_links(repo_full_name, head_sha, postable, still_open or [])
@@ -666,6 +962,7 @@ def _safe_summary(
     injection_flag: bool,
     footer: str,
     receipt: Receipt | None,
+    proofs_pending: int = 0,
 ) -> str:
     """The summary with every untrusted field in a code block (guard fallback)."""
     if not postable and not still_open:
@@ -682,6 +979,8 @@ def _safe_summary(
             if len(postable) > MAX_SUMMARY_ROWS:
                 rows.append(f"and {len(postable) - MAX_SUMMARY_ROWS} more")
             lines += fenced("Findings", "\n".join(rows), 4000)
+            if proofs_pending:  # plain text, so the proof job can still replace it
+                lines += ["", proofs_pending_line(proofs_pending)]
         else:
             lines.append("No new findings on this commit.")
         if still_open:

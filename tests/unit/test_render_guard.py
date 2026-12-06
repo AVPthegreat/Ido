@@ -267,6 +267,9 @@ WRITERS = [
     "create_pull",
     "post_issue_comment",
     "post_review",
+    "reply_to_review_comment",  # #38 proof
+    "update_review",  # #38 proof: the summary's final count
+    "update_review_comment",  # #38 proof: PROVEN / not proven edits
 ]
 
 

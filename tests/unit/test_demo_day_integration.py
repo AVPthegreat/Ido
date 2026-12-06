@@ -98,3 +98,73 @@ class TestSummaryLinksStayTrusted:
         )
         guarded = render_guard.guard(out + " [a](https://evil.example)")
         assert guarded.startswith(render_guard.PLAIN_NOTE) and check(guarded) == []
+
+
+# --- #38 deferred proofs on #40's layout, through #43's guard ----------------------
+
+
+_PROVEN = {
+    "status": "proven",
+    "language": "javascript",
+    "head_sha": "c0ffee0123",
+    "expected_exception": "AssertionError",
+    "tests": [{"test": "t", "outcome": "failed", "exc_type": "AssertionError", "message": "x"}],
+}
+
+
+class TestDeferredProofEdits:
+    def test_comment_key_reads_every_layout(self) -> None:
+        from ido.review.poster import comment_key, format_inline_comment
+        from ido.teaching.config import TeachingConfig
+
+        g = _finding()
+        assert comment_key(format_inline_comment(g)) == "F-1"
+        assert comment_key(format_inline_comment(g, TeachingConfig())) == "F-1"
+        assert comment_key("**X** — t\n\n*F-9 · confidence 0.90 · verified by G0*") == "F-9"
+        assert comment_key("no footer here") is None
+
+    def test_proof_edit_is_guarded_and_keeps_the_marker(self) -> None:
+        from ido.review.poster import PROOF_MARKER, format_inline_comment, with_proof_result
+
+        before = render_guard.fallback_counts()
+        body = format_inline_comment(_finding())
+        new = with_proof_result(body, _PROVEN)
+        assert PROOF_MARKER in new and "· ✅ PROVEN · " in new.split("\n", 1)[0]
+        assert check(new) == [] and render_guard.guard(new) == new
+        assert render_guard.fallback_counts() == before
+        # idempotent: a second edit replaces the section
+        assert with_proof_result(new, _PROVEN) == new
+
+    def test_hostile_reason_in_a_not_proven_edit_renders_nothing(self) -> None:
+        from ido.review.poster import format_inline_comment, with_proof_result
+
+        proof = {
+            "status": "not_proven",
+            "head_sha": "abc1234",
+            "reason": "<img src=x> @victim #12 https://evil.example `` ``` ",
+        }
+        new = with_proof_result(format_inline_comment(_finding()), proof)
+        assert check(new) == []
+
+    def test_summary_final_line_keeps_blob_links(self) -> None:
+        from ido.review.poster import proofs_final_line, with_proofs_final
+
+        summary = format_summary(
+            postable=[_finding()],
+            rejected_count=0,
+            truncated=False,
+            skipped=[],
+            injection_flag=False,
+            model_summary="",
+            prompt_version="v",
+            model_id="m",
+            repo_full_name="o/r",
+            head_sha="abc1234",
+            proofs_pending=1,
+        )
+        stored = str(summary)  # what the database gives back: a plain str
+        new = with_proofs_final(stored, proofs_final_line(proven=1, total=1))
+        assert "Proof tests finished: 1 of 1 proven." in new
+        url = blob_url("o/r", "abc1234", "a.py", 1, 1)
+        assert isinstance(new, Guarded) and url in new.trusted_links
+        assert render_guard.guard(new) == new  # the client's re-check keeps the table

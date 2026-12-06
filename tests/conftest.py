@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Generator
 from pathlib import Path
 
@@ -20,6 +21,9 @@ _TEST_ENV = {
     # pipeline tests pin "single" explicitly, multi tests set "multi".
     "IDO_PIPELINE": "single",
 }
+
+
+_PG_URL = os.environ.get("IDO_TEST_POSTGRES_URL", "")
 
 
 def _reset_caches() -> None:
@@ -44,7 +48,9 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[P
         monkeypatch.setenv(key, value)
     # (an earlier version filled EVERY empty value with the sqlite URL, which
     # silently gave tests a non-empty IDO_LLM_API_KEY)
-    monkeypatch.setenv("IDO_DATABASE_URL", f"sqlite:///{db_file}")
+    # opt-in: IDO_TEST_POSTGRES_URL runs the DB tests on a throwaway Postgres
+    # (each test starts from an empty schema; see docs/proof.md)
+    monkeypatch.setenv("IDO_DATABASE_URL", _PG_URL or f"sqlite:///{db_file}")
     # guard against a real .env in cwd leaking into tests
     monkeypatch.chdir(tmp_path)
     _reset_caches()
@@ -61,6 +67,8 @@ def db_session(isolated_env: Path):
     from ido.db.base import Base
     from ido.db.session import get_engine
 
+    if _PG_URL:
+        Base.metadata.drop_all(get_engine())
     Base.metadata.create_all(get_engine())
     factory = sessionmaker(bind=get_engine(), expire_on_commit=False)
     session = factory()
@@ -68,6 +76,18 @@ def db_session(isolated_env: Path):
         yield session
     finally:
         session.close()
+
+
+@pytest.fixture(autouse=True)
+def proof_queue() -> Generator[list[str], None, None]:
+    """Proof jobs are queued here (review ids), never on Redis; a test runs
+    them itself with ido.proof.jobs.run_proof_job_with (the job is "held")."""
+    from ido.proof import jobs
+
+    queued: list[str] = []
+    jobs.set_enqueuer(queued.append)
+    yield queued
+    jobs.set_enqueuer(None)
 
 
 @pytest.fixture

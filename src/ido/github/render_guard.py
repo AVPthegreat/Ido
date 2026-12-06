@@ -7,7 +7,8 @@ not rewrite anything: it parses the *final* body the way GitHub will
 actually render. Outside code, a body is rejected when it contains:
 
 - raw HTML (``html_inline`` / ``html_block``), except the exact layout tags
-  ``<details>``, ``</details>``, ``<summary>`` and ``</summary>``, with no attributes;
+  ``<details>``, ``</details>``, ``<summary>`` and ``</summary>``, with no attributes,
+  and the proof marker ``<!-- ido-proof -->`` (PR #38);
 - a link or an image whose target is not one the layout built (``trusted_links``);
 - text with an ``@mention`` (or an e-mail address), a ``#N`` / ``owner/repo#N`` /
   ``GH-N`` reference, or a bare URL (``http://``, ``https://``, ``ftp://``, ``www.``,
@@ -43,7 +44,11 @@ logger = logging.getLogger(__name__)
 
 METRIC = "ido_comment_guard_fallback_total"
 # the only HTML the layout itself writes (PR #40's collapsed blocks)
-LAYOUT_TAGS = frozenset({"<details>", "</details>", "<summary>", "</summary>"})
+# and the proof marker #38's deferred proof job appends before its section (an
+# HTML comment: renders nothing; the sanitizer removes every tag from model text)
+LAYOUT_TAGS = frozenset(
+    {"<details>", "</details>", "<summary>", "</summary>", "<!-- ido-proof -->"}
+)
 # GitHub refuses comment bodies above 65536 characters; the plain fallback stays under it
 MAX_BODY_CHARS = 65_000
 PLAIN_NOTE = (

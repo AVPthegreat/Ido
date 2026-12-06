@@ -29,8 +29,14 @@ class FakeGitHubClient:
         search_error: Exception | None = None,  # raised by every search_code call
         file_modes: dict[str, str] | None = None,  # path -> git mode (default 100644)
         check_run_error: Exception | None = None,  # raised by every create_check_run call
+        update_comment_errors: list[Exception] | None = None,  # raised by update_review_comment
     ) -> None:
         self._check_run_error = check_run_error
+        self._update_comment_errors = list(update_comment_errors or [])
+        # posted inline comments: review id -> [{id, path, line, body}] (edits apply here)
+        self.review_comments: dict[int, list[dict]] = {}
+        self.review_bodies: dict[int, str] = {}  # posted summary bodies (edits apply here)
+        self._update_review_errors: list[Exception] = []
         self._search_results = search_results or {}
         self._search_error = search_error
         self._file_modes = file_modes or {}
@@ -76,22 +82,72 @@ class FakeGitHubClient:
         comments: list[dict],
         event: str = "COMMENT",
     ) -> dict:
+        # the same render guard as GitHubClient, so tests see what GitHub gets
+        body = guard(body, where="review_summary")
+        comments = [{**c, "body": guard(c["body"], where="inline_comment")} for c in comments]
         self.calls.append(
             {
                 "op": "post_review",
                 "repo": repo_full_name,
                 "number": number,
-                # the same render guard as GitHubClient, so tests see what GitHub gets
-                "body": guard(body, where="review_summary"),
-                "comments": [
-                    {**c, "body": guard(c["body"], where="inline_comment")} for c in comments
-                ],
+                "body": body,
+                "comments": comments,
                 "event": event,
             }
         )
         if self._post_review_errors:
             raise self._post_review_errors.pop(0)
-        return {"id": 42424242}
+        review_id = 42424242 + len(self.review_comments)
+        self.review_bodies[review_id] = body
+        self.review_comments[review_id] = [
+            {"id": review_id * 100 + i, **c} for i, c in enumerate(comments, start=1)
+        ]
+        return {"id": review_id}
+
+    def list_review_comments(self, repo_full_name: str, number: int, review_id: int) -> list[dict]:
+        self.calls.append(
+            {"op": "list_review_comments", "repo": repo_full_name, "review_id": review_id}
+        )
+        return [dict(c) for c in self.review_comments.get(review_id, [])]
+
+    def update_review(self, repo_full_name: str, number: int, review_id: int, body: str) -> dict:
+        body = guard(body, where="review_summary_edit")
+        self.calls.append(
+            {"op": "update_review", "repo": repo_full_name, "id": review_id, "body": body}
+        )
+        if self._update_review_errors:
+            raise self._update_review_errors.pop(0)
+        if review_id not in self.review_bodies:
+            from ido.github.client import GitHubError
+
+            raise GitHubError(404, "Not Found")
+        self.review_bodies[review_id] = body
+        return {"id": review_id, "body": body}
+
+    def update_review_comment(self, repo_full_name: str, comment_id: int, body: str) -> dict:
+        body = guard(body, where="inline_comment_edit")
+        self.calls.append(
+            {"op": "update_review_comment", "repo": repo_full_name, "id": comment_id, "body": body}
+        )
+        if self._update_comment_errors:
+            raise self._update_comment_errors.pop(0)
+        for comments in self.review_comments.values():
+            for c in comments:
+                if c["id"] == comment_id:
+                    c["body"] = body
+                    return dict(c)
+        from ido.github.client import GitHubError
+
+        raise GitHubError(404, "Not Found")
+
+    def reply_to_review_comment(
+        self, repo_full_name: str, number: int, comment_id: int, body: str
+    ) -> dict:
+        body = guard(body, where="comment_reply")
+        self.calls.append(
+            {"op": "reply_to_comment", "repo": repo_full_name, "id": comment_id, "body": body}
+        )
+        return {"id": comment_id + 1_000_000, "in_reply_to_id": comment_id, "body": body}
 
     def create_check_run(
         self,
@@ -146,6 +202,35 @@ class FakeGitHubClient:
     def get_commit(self, repo_full_name: str, sha: str) -> dict:
         self.calls.append({"op": "get_commit", "repo": repo_full_name, "sha": sha})
         return {"sha": sha, "tree": {"sha": f"tree-{sha[:8]}"}}
+
+    def get_tarball(self, repo_full_name: str, ref: str, *, max_bytes: int) -> bytes:
+        """A gzipped tarball of every scripted `path@ref` file (GitHub layout:
+        one top-level directory). No file at that ref -> 404."""
+        import io
+        import tarfile
+
+        from ido.github.client import GitHubError
+
+        self.calls.append({"op": "get_tarball", "repo": repo_full_name, "ref": ref})
+        suffix = f"@{ref}"
+        picked = {
+            k[: -len(suffix)]: v for k, v in self._file_contents.items() if k.endswith(suffix)
+        }
+        if not picked:
+            raise GitHubError(404, "Not Found")
+        top = f"{repo_full_name.replace('/', '-')}-{ref[:7]}"
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for path, text in sorted(picked.items()):
+                data = text.encode("utf-8")
+                info = tarfile.TarInfo(f"{top}/{path}")
+                info.size = len(data)
+                info.mode = 0o755 if self._file_modes.get(path) == "100755" else 0o644
+                tar.addfile(info, io.BytesIO(data))
+        out = buf.getvalue()
+        if len(out) > max_bytes:
+            raise GitHubError(413, "archive too large")
+        return out
 
     def get_tree(self, repo_full_name: str, tree_sha: str) -> list[dict]:
         """Synthesised from file_modes/file_contents: tree shas encode the directory."""

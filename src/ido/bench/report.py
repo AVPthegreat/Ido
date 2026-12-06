@@ -76,6 +76,26 @@ def render_markdown(payload: dict, chart_names: list[str]) -> str:
             f"{_fmt(o['latency_ms_p95'], False)} | {_fmt(o['cost_usd_per_review'], False)} | "
             f"{o['tokens_per_review']} |"
         )
+    proved = {n: c for n, c in configs.items() if c["overall"].get("proof_attempted")}
+    if proved:
+        lines += [
+            "",
+            "## Proof-carrying findings",
+            "",
+            "A PROVEN comment carries a test that failed on the PR head in Ido's sandbox. "
+            "Proven precision = proven comments that match a known bug / proven comments; "
+            "proven share = proven / all posted comments (checkable with one command).",
+            "",
+            "| config | posted | proof attempted | proven | proven TP | proven precision | "
+            "proven share |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for name, c in proved.items():
+            o = c["overall"]
+            lines.append(
+                f"| {name} | {o['posted']} | {o['proof_attempted']} | {o['proven']} | "
+                f"{o['proven_tp']} | {_fmt(o['proven_precision'])} | {_fmt(o['proven_share'])} |"
+            )
     repeated = {n: c for n, c in configs.items() if c.get("repeat_stats")}
     if repeated:
         lines += [

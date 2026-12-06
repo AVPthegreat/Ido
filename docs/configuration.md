@@ -22,6 +22,7 @@ repo_context: false           # do not send code from outside the diff (definiti
 chunked_review: false         # big PRs: static analysis only instead of a review in parts
 max_review_chunks: 4          # big PRs: at most 4 parts get the AI review (may only tighten the server limit)
 mode: teaching                # tutor, not fixer, for student pull requests (docs/teaching.md)
+proof: true                   # prove high/critical findings with a failing test (docs/proof.md)
 ```
 
 | Key | Default | What it does |
@@ -38,6 +39,7 @@ mode: teaching                # tutor, not fixer, for student pull requests (doc
 | `repo_context` | server setting (`false`) | `false`: the agents see only the diff and the surrounding window, no code from other files. Can only turn the server setting off, never on. |
 | `chunked_review` | server setting (`true`) | `false`: a PR over the full-review limit gets static analysis only instead of a [review in parts](#big-pull-requests-chunked-review). Can only turn the server setting off. |
 | `max_review_chunks` | server setting (8) | 1-50. Parts of a big PR that get the AI review. Can only lower the server limit. |
+| `proof` | `false` | `true`: this repository opts in to [proof-carrying findings](proof.md): Ido writes a test for each high/critical finding and runs it in a sandbox against the PR head. Needs the server switch `IDO_PROOF_ENABLED=true` as well. |
 | `mode` | `review` | `teaching`: comments explain why, name and link a concept, give a hint instead of the fix (no code blocks); `/ido fix` needs a listed instructor (by GitHub account id). With `level`, `concepts_link_base`, `reveal_fix_after`, `instructors`, `batch`, `batches`. The organisation's `.github/.ido.yml` wins when it says `mode: teaching`. See [teaching.md](teaching.md). |
 
 ## `skip_categories`

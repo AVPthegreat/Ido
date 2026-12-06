@@ -288,6 +288,47 @@ class GitHubClient:
             "POST", f"/repos/{repo_full_name}/check-runs", json_body=body, is_write=True
         )
 
+    def list_review_comments(self, repo_full_name: str, number: int, review_id: int) -> list[dict]:
+        """The inline comments of one posted review (proof results edit them)."""
+        out: list[dict] = []
+        for page in range(1, 4):
+            batch = self._request_json(
+                "GET",
+                f"/repos/{repo_full_name}/pulls/{number}/reviews/{review_id}/comments"
+                f"?per_page=100&page={page}",
+            )
+            out.extend(batch)
+            if len(batch) < 100:
+                break
+        return out
+
+    def update_review(self, repo_full_name: str, number: int, review_id: int, body: str) -> dict:
+        """Edit the summary body of a posted review (the proof job's final count)."""
+        return self._request_json(
+            "PUT",
+            f"/repos/{repo_full_name}/pulls/{number}/reviews/{review_id}",
+            json_body={"body": guard(body, where="review_summary_edit")},
+            is_write=True,
+        )
+
+    def update_review_comment(self, repo_full_name: str, comment_id: int, body: str) -> dict:
+        return self._request_json(
+            "PATCH",
+            f"/repos/{repo_full_name}/pulls/comments/{comment_id}",
+            json_body={"body": guard(body, where="inline_comment_edit")},
+            is_write=True,
+        )
+
+    def reply_to_review_comment(
+        self, repo_full_name: str, number: int, comment_id: int, body: str
+    ) -> dict:
+        return self._request_json(
+            "POST",
+            f"/repos/{repo_full_name}/pulls/{number}/comments/{comment_id}/replies",
+            json_body={"body": guard(body, where="comment_reply")},
+            is_write=True,
+        )
+
     def post_issue_comment(self, repo_full_name: str, number: int, body: str) -> dict:
         return self._request_json(
             "POST",
@@ -310,6 +351,34 @@ class GitHubClient:
 
     def get_commit(self, repo_full_name: str, sha: str) -> dict:
         return self._request_json("GET", f"/repos/{repo_full_name}/git/commits/{sha}")
+
+    def get_tarball(self, repo_full_name: str, ref: str, *, max_bytes: int) -> bytes:
+        """The repository at `ref` as a gzipped tarball (proof-carrying findings).
+
+        GitHub answers with a redirect to codeload; httpx drops the
+        Authorization header on that cross-origin hop. The download stops
+        with GitHubError(413) once it passes `max_bytes`.
+        """
+        from urllib.parse import quote
+
+        url = f"{self.base_url}/repos/{repo_full_name}/tarball/{quote(ref, safe='')}"
+        chunks: list[bytes] = []
+        size = 0
+        with self.http.stream(
+            "GET",
+            url,
+            headers=self._headers(),
+            follow_redirects=True,
+            timeout=httpx.Timeout(60.0),
+        ) as resp:
+            if resp.status_code >= 400:
+                raise GitHubError(resp.status_code, "tarball download failed")
+            for chunk in resp.iter_bytes():
+                size += len(chunk)
+                if size > max_bytes:
+                    raise GitHubError(413, f"repository archive exceeds {max_bytes} bytes")
+                chunks.append(chunk)
+        return b"".join(chunks)
 
     def get_tree(self, repo_full_name: str, tree_sha: str) -> list[dict]:
         """One tree level: entries with path, mode, type, sha (fix pushes keep file modes)."""

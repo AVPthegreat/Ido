@@ -20,6 +20,14 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
+      # The proof tests run Node in Ido's jail under IDO_PROOF_MEMORY_MB of
+      # address space: use the Node production uses (22.23), not whatever the
+      # runner image ships (Node 24 reserves more than 1 GiB at start-up;
+      # docs/proof.md "Node version and IDO_PROOF_MEMORY_MB").
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.4"
+
       - name: Install pinned Semgrep (static-analysis tests run against it)
         run: uv tool install semgrep==1.180.0
 
@@ -34,6 +42,47 @@ jobs:
 
       - name: Pytest (CodeQL tests are slow and need the CLI; they skip here)
         run: uv run pytest -m "not codeql"
+
+  # The proof job's compare-and-set UPDATEs, JSON paths and partial index
+  # behave differently on Postgres than on SQLite: run those tests on the
+  # same major version production uses (docs/proof.md "Tests on Postgres").
+  proof-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ido
+          POSTGRES_DB: ido_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ido_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      IDO_TEST_POSTGRES_URL: postgresql+psycopg://postgres:ido@localhost:5432/ido_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      # The two Node-in-jail sandbox tests need no database and run in
+      # lint-and-test (with Node pinned there): left out here so this job
+      # reports database behaviour only.
+      - name: Proof tests on Postgres 16
+        run: >-
+          uv run pytest tests/integration/test_proof_*.py tests/unit/test_proof_*.py
+          --deselect tests/integration/test_proof_stage.py::TestProvenJavaScript::test_planted_js_bug_is_proven_and_passes_after_fix
+          --deselect tests/unit/test_proof_fix2.py::test_node_test_process_does_not_inherit_the_channel
 
   dashboard:
     runs-on: ubuntu-latest
