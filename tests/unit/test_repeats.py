@@ -127,7 +127,7 @@ def _summary(**kw) -> str:
 
 
 def test_summary_without_repeats_unchanged() -> None:
-    assert "No verified findings" in _summary()
+    assert "Ido found nothing worth your time" in _summary()
     assert "Still open" not in _summary()
 
 

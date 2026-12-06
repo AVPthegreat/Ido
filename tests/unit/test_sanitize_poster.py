@@ -52,10 +52,10 @@ def _gated(**kw) -> GatedFinding:
 class TestPoster:
     def test_inline_comment_shape(self) -> None:
         body = format_inline_comment(_gated())
-        assert "HIGH · security" in body
-        assert "SQL injection" in body
-        assert "> cur.execute" in body
-        assert "F-TEST1" in body
+        assert body.startswith("🟠 **High** · `security` · **SQL injection in query()**")
+        assert "**Why it matters:** User input" in body
+        assert "cur.execute(f'SELECT {user_input}')" in body
+        assert "`F-TEST1`" in body
 
     def test_inline_comment_sanitized(self) -> None:
         body = format_inline_comment(_gated(description='Bug <img src="http://x"> @admin was here'))
@@ -89,7 +89,7 @@ class TestPoster:
             prompt_version="v1",
             model_id="m",
         )
-        assert "No verified findings" in summary
+        assert summary == "✅ Ido found nothing worth your time in this PR."
 
     def test_post_review_via_fake(self) -> None:
         fake = FakeGitHubClient()

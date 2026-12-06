@@ -208,7 +208,7 @@ class TestPipelineWithSemgrep:
         sqli = by_loc[("py_sqli/app.py", 13)]
         assert "Found by Semgrep (`ido.python.sql-injection.string-built-query`, CWE-89)" in sqli
         assert "+ Reviewer agent" in sqli
-        assert "HIGH · security" in sqli  # static severity wins over the LLM's "critical"
+        assert "🟠 **High** · `security`" in sqli  # static severity wins over the LLM's "critical"
         assert "Agent analysis (Reviewer agent)" in sqli
         # the LLM's non-security finding still posts on its own
         assert ("py_sqli/app.py", 11) in by_loc
@@ -251,7 +251,7 @@ class TestPipelineWithSemgrep:
         llm = FakeLLM([{"findings": [], "summary": "Looks fine."}])
         result, post, _ = _run_pipeline(db_session, monkeypatch, llm, files, contents)
         assert result.posted and post["comments"] == []
-        assert "No verified findings" in post["body"]
+        assert "Ido found nothing worth your time" in post["body"]
         assert "0 finding(s) on changed lines" in post["body"]
 
     def test_multi_pipeline_static_context_and_authority(self, db_session, monkeypatch) -> None:

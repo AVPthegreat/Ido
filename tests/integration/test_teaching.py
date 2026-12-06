@@ -217,7 +217,7 @@ class TestTeachingReview:
         post, llm, repo = _single(db_session, "", monkeypatch)
         assert "Teaching mode" not in llm.calls[0]["system"]
         body = post["comments"][0]["body"]
-        assert "Concept:" not in body and "**Suggested fix**" in body
+        assert "Concept:" not in body and "**💡 Suggested fix**" in body
         assert "Teaching mode" not in post["body"]
         db_session.refresh(repo)
         assert "teaching" not in (repo.config or {})

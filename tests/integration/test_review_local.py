@@ -113,4 +113,4 @@ class TestReviewLocal:
             head="main",
             llm_client=FakeLLM([{"findings": [], "summary": "Clean."}]),
         )
-        assert "No verified findings" in report
+        assert "Ido found nothing worth your time" in report
