@@ -7,6 +7,7 @@ comments are built only from gate-passed findings within the budget.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from ido.github.client import GitHubClient
@@ -169,6 +170,32 @@ def proof_block(proof: dict) -> str:
 
 PROOF_MARKER = "<!-- ido-proof -->"
 PROVEN_BADGE = " · ✅ PROVEN"
+UNKNOWN_HEAD = "?"  # proof["stale_head"] when the PR head could not be read
+# the badge, with or without the "on commit <sha>" label of a stale-head proof
+_BADGE_RE = re.compile(r" · ✅ PROVEN(?: on commit `?[0-9a-fA-F]{4,40}`?)?")
+
+
+def _short(sha: object) -> str:
+    return sanitize_comment(str(sha or "")[:7], max_chars=10)
+
+
+def stale_note(proof: dict) -> str:
+    """One line for a proof whose PR moved on: proof["stale_head"] is the PR's
+    head when the comment was edited, newer than the reviewed proof["head_sha"].
+    '' when the proof is current."""
+    now = str(proof.get("stale_head") or "")
+    if not now:
+        return ""
+    status = "Proven" if proof.get("status") == "proven" else "Checked"
+    if now == UNKNOWN_HEAD:
+        return (
+            f"*{status} on commit `{_short(proof.get('head_sha'))}`. Ido could not check "
+            "whether the PR has newer commits.*"
+        )
+    return (
+        f"*{status} on commit `{_short(proof.get('head_sha'))}`. The PR has newer commits "
+        f"(now `{_short(now)}`); this proof was not re-run on them.*"
+    )
 
 
 def proof_result_section(proof: dict) -> str:
@@ -176,12 +203,14 @@ def proof_result_section(proof: dict) -> str:
     a PROVEN finding, one line for a not-proven one, '' for anything else (an
     error, a skip or a timeout leaves the comment exactly as posted)."""
     status = proof.get("status")
+    note = stale_note(proof)
+    lead = f"{note}\n\n" if note else ""
     if status == "proven":
-        return proof_block(proof)
+        return lead + proof_block(proof)
     if status == "not_proven":
         head = sanitize_comment(str(proof.get("head_sha", ""))[:7], max_chars=10)
         why = sanitize_comment(str(proof.get("reason", "")), max_chars=200)
-        return (
+        return lead + (
             f"*Proof: not proven. Ido's test did not fail on the PR head (`{head}`)"
             + (f": {why}" if why else "")
             + ". The finding stands as reviewed.*"
@@ -197,15 +226,64 @@ def with_proof_result(body: str, proof: dict) -> str:
         return ""
     base = body.split(f"\n\n{PROOF_MARKER}", 1)[0].split(PROOF_MARKER, 1)[0].rstrip()
     first, sep, rest = base.partition("\n")
-    first = first.replace(PROVEN_BADGE, "")
+    first = _BADGE_RE.sub("", first)
     if proof.get("status") == "proven" and first.startswith("**") and "** — " in first:
-        first = first.replace("** — ", f"{PROVEN_BADGE}** — ", 1)
+        badge = PROVEN_BADGE
+        if proof.get("stale_head"):
+            # the PR moved on: never shown as if proven on the current code
+            badge += f" on commit `{_short(proof.get('head_sha'))}`"
+        first = first.replace("** — ", f"{badge}** — ", 1)
     base = first + sep + rest
     tail = f"\n\n{PROOF_MARKER}\n{section}"
     room = MAX_COMMENT_CHARS - len(tail)
     if len(base) > room:
         base = base[: max(0, room - 2)].rstrip() + " …"
     return (base + tail)[:MAX_COMMENT_CHARS]
+
+
+def proofs_pending_line(n: int) -> str:
+    return (
+        f"*Proof tests for {n} serious finding(s) are running in a "
+        "sandbox; each comment is updated when its proof finishes.*"
+    )
+
+
+_PENDING_RE = re.compile(
+    r"\*Proof tests for \d+ serious finding\(s\) are running in a sandbox; "
+    r"each comment is updated when its proof finishes\.\*"
+)
+
+
+def proofs_final_line(
+    *, proven: int, total: int, not_run: int = 0, stale_sha: str = "", head_sha: str = ""
+) -> str:
+    """The summary line that replaces the "proofs are running" one when the
+    proof job ends, e.g. "Proof tests finished: 2 of 3 proven." """
+    line = f"*Proof tests finished: {proven} of {total} proven."
+    if not_run:
+        line += f" {not_run} not run (the proof time budget ran out); left as posted."
+    if stale_sha == UNKNOWN_HEAD:
+        line += f" Run on commit `{_short(head_sha)}`; Ido could not check the PR head."
+    elif stale_sha:
+        line += (
+            f" Proven on commit `{_short(head_sha)}`; the PR has newer commits "
+            f"(now `{_short(stale_sha)}`)."
+        )
+    return line + "*"
+
+
+def proofs_failed_line() -> str:
+    return "*Proof tests did not finish; every finding stays exactly as posted.*"
+
+
+def with_proofs_final(summary: str, final_line: str) -> str:
+    """`summary` with its "proofs are running" line replaced by `final_line`;
+    '' when the summary has no such line (nothing to edit)."""
+    if not _PENDING_RE.search(summary):
+        return ""
+    # the summary was sanitized when posted and final_line is built from
+    # numbers and sanitized shas only: substitute, do not re-sanitize
+    return _PENDING_RE.sub(lambda _m: final_line, summary, count=1)[:MAX_COMMENT_CHARS]
 
 
 def format_summary(
@@ -251,10 +329,7 @@ def format_summary(
             + (f", {proven} PROVEN by a failing test." if proven else ".")
         )
         if proofs_pending:
-            lines.append(
-                f"\n*Proof tests for {proofs_pending} serious finding(s) are running in a "
-                "sandbox; each comment is updated when its proof finishes.*"
-            )
+            lines.append("\n" + proofs_pending_line(proofs_pending))
     elif still_open:
         lines.append("No new findings on this commit.")
     else:

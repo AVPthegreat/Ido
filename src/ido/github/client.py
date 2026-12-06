@@ -263,6 +263,15 @@ class GitHubClient:
                 break
         return out
 
+    def update_review(self, repo_full_name: str, number: int, review_id: int, body: str) -> dict:
+        """Edit the summary body of a posted review (the proof job's final count)."""
+        return self._request_json(
+            "PUT",
+            f"/repos/{repo_full_name}/pulls/{number}/reviews/{review_id}",
+            json_body={"body": body},
+            is_write=True,
+        )
+
     def update_review_comment(self, repo_full_name: str, comment_id: int, body: str) -> dict:
         return self._request_json(
             "PATCH",

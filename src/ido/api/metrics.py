@@ -198,6 +198,11 @@ def _queue_lines() -> list[str]:
         "# TYPE ido_queue_depth gauge",
     ]
     queues = [q.strip() for q in s.worker_queues.split(",") if q.strip()]
+    if s.proof_enabled:
+        from ido.proof.jobs import proof_queue_name
+
+        if proof_queue_name(s) not in queues:
+            queues.append(proof_queue_name(s))  # served by the separate proof worker
     try:
         import redis as redis_lib
         from rq import Queue

@@ -26,6 +26,8 @@ class FakeGitHubClient:
         self._update_comment_errors = list(update_comment_errors or [])
         # posted inline comments: review id -> [{id, path, line, body}] (edits apply here)
         self.review_comments: dict[int, list[dict]] = {}
+        self.review_bodies: dict[int, str] = {}  # posted summary bodies (edits apply here)
+        self._update_review_errors: list[Exception] = []
         self._search_results = search_results or {}
         self._search_error = search_error
         self._file_modes = file_modes or {}
@@ -84,6 +86,7 @@ class FakeGitHubClient:
         if self._post_review_errors:
             raise self._post_review_errors.pop(0)
         review_id = 42424242 + len(self.review_comments)
+        self.review_bodies[review_id] = body
         self.review_comments[review_id] = [
             {"id": review_id * 100 + i, **c} for i, c in enumerate(comments, start=1)
         ]
@@ -94,6 +97,19 @@ class FakeGitHubClient:
             {"op": "list_review_comments", "repo": repo_full_name, "review_id": review_id}
         )
         return [dict(c) for c in self.review_comments.get(review_id, [])]
+
+    def update_review(self, repo_full_name: str, number: int, review_id: int, body: str) -> dict:
+        self.calls.append(
+            {"op": "update_review", "repo": repo_full_name, "id": review_id, "body": body}
+        )
+        if self._update_review_errors:
+            raise self._update_review_errors.pop(0)
+        if review_id not in self.review_bodies:
+            from ido.github.client import GitHubError
+
+            raise GitHubError(404, "Not Found")
+        self.review_bodies[review_id] = body
+        return {"id": review_id, "body": body}
 
     def update_review_comment(self, repo_full_name: str, comment_id: int, body: str) -> dict:
         self.calls.append(

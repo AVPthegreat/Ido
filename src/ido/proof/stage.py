@@ -4,7 +4,10 @@ Runs AFTER the review comment is posted, as its own queued job
 (ido.proof.jobs), so a proof never delays or removes a finding; in a review
 that posts nothing (review-local, the bench) it runs straight after the
 findings are stored. For each posted finding of severity high or critical,
-up to the per-review caps (attempts, model dollars, the job's time budget):
+up to the per-review caps (attempts, model dollars, the job's time budget;
+the budget counts the download, the index build, each model call at its
+timeout and both sandbox runs, and when it cannot fit the next finding the
+stage stops and leaves that finding and every later one untouched):
 
   1. download the repository at the PR head once, into a temp dir, read-only,
      and index its Python tree once (HeadIndex, cached by head sha);
@@ -75,6 +78,7 @@ from ido.verify.gate import GatedFinding
 ACTOR = "ido-worker"
 SERIOUS = frozenset({"critical", "high"})
 STATUSES = ("proven", "not_proven", "error", "skipped")
+BUDGET_MARGIN_S = 15.0  # writing the test, recording, editing the comment
 _SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
 
 
@@ -84,6 +88,7 @@ class ProofConfig:
     require_landlock: bool = True
     min_landlock_abi: int = 6
     timeout_s: float = 60.0
+    model_timeout_s: float = 90.0  # worst case of one ProofAgent call (llm_timeout)
     memory_mb: int = 1024
     disk_mb: int = 64
     max_processes: int = 16
@@ -109,6 +114,7 @@ class ProofConfig:
             require_landlock=s.proof_require_landlock,
             min_landlock_abi=max(1, int(s.proof_min_landlock_abi)),
             timeout_s=max(5.0, float(s.proof_timeout_seconds)),
+            model_timeout_s=max(1.0, float(s.llm_timeout)),
             memory_mb=max(128, int(s.proof_memory_mb)),
             disk_mb=max(4, int(s.proof_disk_mb)),
             max_processes=max(4, int(s.proof_max_processes)),
@@ -127,6 +133,15 @@ class ProofConfig:
             posted_image_python=s.proof_posted_image_python,
             posted_image_node=s.proof_posted_image_node,
         )
+
+    def runs_need_s(self) -> float:
+        """Worst case of the two sandbox runs of one finding (head + control)."""
+        return 2 * self.timeout_s + BUDGET_MARGIN_S
+
+    def finding_need_s(self) -> float:
+        """Worst case of one finding from the model call on: the model timeout,
+        then the two runs."""
+        return self.model_timeout_s + self.runs_need_s()
 
     def limits(self) -> SandboxLimits:
         return SandboxLimits(
@@ -578,6 +593,14 @@ def run_proof_stage(
 
     indexes = indexes if indexes is not None else HeadIndexCache()
 
+    def out_of_time(need_s: float) -> bool:
+        return time_left is not None and time_left() < need_s
+
+    def stop(pos: int) -> None:
+        left = serious[pos:]
+        meta["budget_stopped"] = len(left)
+        meta["budget_stopped_keys"] = [x.external_key for x in left]
+
     unavailable = sandbox_unavailable(pc)
     if unavailable:
         for g in serious:
@@ -596,7 +619,7 @@ def run_proof_stage(
     have_base = False
     spent = 0.0
     try:
-        for g in serious:
+        for pos, g in enumerate(serious):
             path = g.draft.file_path
             language = language_for(path)
             if language is None:
@@ -614,10 +637,13 @@ def run_proof_stage(
             if spent >= pc.max_usd:  # 0 = no model spend allowed
                 done(g, {"status": "skipped", "reason": "per-review proof cost cap reached"})
                 continue
-            # two runs per finding: the PR head, then the base commit (control)
-            if time_left is not None and time_left() < 2 * pc.timeout_s + 15:
-                done(g, {"status": "skipped", "reason": "the proof time budget ran out"})
-                continue
+            # the time budget counts everything: the download and index build
+            # (measured, the clock is live), the model call (its timeout is the
+            # worst case) and the two sandbox runs. Not enough left: stop here and
+            # leave this and every later finding untouched (no record, no edit).
+            if out_of_time(pc.finding_need_s()):
+                stop(pos)
+                break
             if not have_snapshot and not snapshot_error:
                 try:
                     fetch_snapshot(
@@ -644,6 +670,11 @@ def run_proof_stage(
             if source_path is None or not source_path.is_file():
                 done(g, {"status": "error", "reason": "the file is not in the PR head snapshot"})
                 continue
+            # the download and the index build above took real time: check again
+            # with the model call's worst case before starting it
+            if out_of_time(pc.finding_need_s()):
+                stop(pos)
+                break
             meta["attempted"] += 1
             brief = FindingBrief(
                 key=g.external_key,
@@ -695,6 +726,10 @@ def run_proof_stage(
                 done(g, {**proof, "status": "error", "reason": problem})
                 continue
             proof.update(_posting(draft.test_code, language, repo, indexes.get(head_sha, repo)))
+            if out_of_time(pc.runs_need_s()):
+                # the model call overran its timeout (retries): no room for both runs
+                stop(pos)
+                break
             try:
                 _write_test(repo, filename, draft.test_code)
                 verdict, res = run_test(
@@ -713,6 +748,10 @@ def run_proof_stage(
             status = {"proven": "proven", "passed": "not_proven"}.get(verdict.status, "error")
             reason = verdict.reason
             control: dict = {}
+            if status == "proven" and out_of_time(pc.timeout_s + BUDGET_MARGIN_S):
+                # no time for the control run: nothing can be PROVEN, stop cleanly
+                stop(pos)
+                break
             if status == "proven":
                 # control run: the same test on the base commit must PASS
                 if not have_base and not base_error:

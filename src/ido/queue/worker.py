@@ -1,6 +1,8 @@
 """RQ worker entrypoint: `python -m ido.queue.worker`.
 
-Queues come from IDO_WORKER_QUEUES (comma-separated, default "review").
+Queues come from IDO_WORKER_QUEUES (comma-separated, default "review,fix").
+Proof jobs use their own queue (IDO_PROOF_QUEUE, default "proof"), served by
+a separate worker started with IDO_WORKER_QUEUES=proof (docs/proof.md).
 Job handlers land in this package in Phase 1; the worker booting cleanly
 against Redis is the Phase 0 goal.
 """
