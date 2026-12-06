@@ -73,42 +73,90 @@ and the audit trail makes every anomaly inspectable.
 *Attack:* a model (or an injected instruction it obeyed) emits a comment
 containing `@admin`, a tracking link, HTML, or a hidden payload.
 
-*Defense:* strict pydantic schema on all structured output (invalid → one
-repair re-ask → graceful empty); posted text passes
-`github/sanitize.py`: HTML + HTML comments stripped, images stripped, all
-links stripped, `@mentions` stripped, control chars stripped, markdown
-allowlist per line (headings/bold/code/lists/quotes only), pipes escaped so
-tables can't be smuggled through, length caps. Fenced code is kept verbatim
-— rendered as code by GitHub, not markup.
+*Defense, in two layers.* Strict pydantic schema on all structured output
+(invalid → one repair re-ask → graceful empty). Then every posted text passes
+the sanitizer (`github/sanitize.py`), and every posted body passes the render
+guard (`github/render_guard.py`).
 
-*Fence matching follows CommonMark 4.5* (`_match_open` / `_closes`): an
-opener is 0-3 spaces then ```` ``` ```` or `~~~`, and a backtick opener's info
-string has no backtick (so "```` ```x``` is the API ```` is a code span on a text
-line, not a fence); a closer is the same character, at least as long, with
-only spaces after it. A kept fence is written at column 0; a text line that
-would still open a fence is escaped; a length cut through a kept fence closes
-it. So the sanitizer's idea of "code" matches GitHub's, and model text can
-never be kept verbatim yet rendered live.
+**Sanitizer (v3: normalize, neutralise structurally, verify).** Five rounds of
+regex fixes kept leaking (December 2026, PR #43), so the sanitizer no longer
+relies on regexes agreeing with the renderer:
 
-*References and links:* `#12`, `owner/repo#12` and `GH-12` get a zero-width
-joiner after the `#` (or `GH`), so GitHub links nothing and leaves no backlink
-on another repository's issue; bare `www.` links and `<https://…>` autolinks
-are stripped; `&#64;` / `&#35;`-style entities are decoded or rendered
-literally, so none can spell out a mention or a reference; a mention after a
-backtick is stripped too (an unpaired backtick is plain text). Same rules as
-#40's sanitizer.
+1. *Normalize first*, before any filter: NFC, `\n` newlines, tabs expanded to
+   spaces (4-column stops, as CommonMark counts them), and every control,
+   format (bidi overrides, zero-width), surrogate and private-use character
+   removed. Before, `@\x01victim`, `#\x0112`, `<\x01img>` and `h\x01ttps://`
+   passed the filters and became live once the control character was
+   stripped; an evidence line `\t```` became a closing fence after `> `.
+2. *Code is matched as CommonMark matches it.* Fences (4.5): opener 0-3
+   spaces then ```` ``` ```` or `~~~`, no backtick in a backtick fence's info
+   string; closer the same character, at least as long, only spaces after.
+   Inline code spans (6.1) by a linear scanner (`code_spans`) that handles
+   backslash escapes; it is tested against markdown-it on random strings.
+   Spans are matched per paragraph, and a paragraph whose span crosses a line
+   end keeps none. Kept fences and spans are verbatim: `` `@property` ``,
+   `` `p = &buf;` ``, `` `#123` ``, `` `www.example.com` `` are untouched.
+3. *Everything else is neutralised over the whole text*, not line by line
+   (HTML and link definitions can span lines): HTML tags dropped and every
+   other `<` escaped (no tag, comment or autolink can form); `[label](url)`
+   keeps its label, images go, every other `[` is escaped (no link, image,
+   reference link or `[1]: url` definition can form); bare URLs go;
+   @mentions go (an ASCII boundary: `café@victim` is a mention on GitHub) and
+   every other `@` before a letter or digit gets a zero-width joiner (e-mail
+   addresses); `#N` and `GH-N` get one too; entities other than `&amp;`
+   `&lt;` `&gt;` render literally; and every backtick outside a kept span is
+   escaped, so nothing deleted, cut or joined later can re-pair backticks.
+   Then the per-line allowlist (headings, lists, quotes, rules, text) and no
+   text line may open a fence.
+4. *Verify.* The output is parsed with the guard's check. If anything would
+   render live, the text is sanitized again with code spans, then fences,
+   treated as plain text.
 
-*Layout:* the inline comment title passes `one_line()` (newlines collapse
-before sanitizing, so no fence can form on the heading line). A multi-line
-suggested fix or verifier note goes on its own paragraph after its label
-(`labelled()`): a fence that starts mid-line opens nothing. Evidence quotes
-prefix every line with `> ` (`blockquote()`), not only the first. Teaching
-mode's `withhold_code` finds fences with the same CommonMark rules, so it
-never removes a different block from the one the sanitizer kept.
-`tests/unit/test_sanitize_fence_hotfix.py` fuzzes every posted field
-(title, description, suggested fix / hint, evidence, verifier note, model
-summary, still-open title, file paths) in both modes and renders the result
-with markdown-it; `IDO_FUZZ_SEEDS=3000` runs more seeds.
+Every pattern is linear and input is capped at 16× the output limit before
+any of them runs (100 KB of `<!--`, `![` or `[` used to take over 8 s; now
+under 0.2 s).
+
+**Render guard (the safety net).** `render_guard.guard(body, trusted_links)`
+parses the *final* body with markdown-it-py (CommonMark + linkify, tables,
+strikethrough) and rejects it if, outside code, it has: raw HTML other than
+the exact layout tags `<details>`, `</details>`, `<summary>`, `</summary>`;
+a link or image whose target is not in `trusted_links` (the layout's own
+links, e.g. the teaching concept link); or text with `@word`, `#N`,
+`owner/repo#N`, `GH-N`, a bare URL or an e-mail address. A rejected body is
+never raised and never skipped: the formatter's fallback is posted instead
+(same layout, every untrusted field in a code block whose fence is longer
+than any backtick run in it), or, if that fails too, the whole body in one
+code block under a fixed note. Each fallback logs a warning and increments
+`ido_comment_guard_fallback_total{where=…}` (per process; shown on
+`/metrics` for the API process, and in the worker logs).
+
+The guard runs in the formatters (`format_inline_comment`, teaching
+comments, `format_summary`, each with its structured fallback) *and* inside
+both GitHub clients' write methods (`post_review` summary and every inline
+body, `post_issue_comment`, `create_pull` body; PR titles get
+`guard_title`), so a new posting path cannot skip it.
+`tests/unit/test_render_guard.py` asserts both, with an AST check that any
+new client method sending a body calls the guard. There is no flag: a safety
+net that is off by default protects nobody.
+
+*Layout:* titles pass `one_line()`; a multi-line block goes on its own
+paragraph after its label (`labelled()`); evidence quotes prefix every line
+with `> ` and are separated by a blank `>` line (adjacent, two quotes are
+one paragraph and their backticks pair across). Teaching mode's
+`withhold_code` reads each line's blockquote depth (a fence opened at depth
+0 is not closed by `> ```` `) and keeps the text around a removed block in
+separate paragraphs; `cap_inline` matches spans per paragraph with the same
+scanner.
+
+*Tests:* `tests/unit/test_render_guard.py` has the #43 review probes as
+regression tests, five normal comments that must render unchanged, and a
+fuzz over every posted field (title, description, suggested fix / hint,
+evidence, verifier note, model summary, still-open title, file paths) in
+review and teaching mode, with tabs, control characters, `> ` prefixes,
+multi-line HTML, link definitions, letters before `@` and entities. It
+asserts that nothing renders live *and* that the guard never had to fall
+back (the sanitizer alone is enough). 300 seeds in CI;
+`IDO_GUARD_FUZZ_SEEDS=5000` for a long local run.
 
 ### T4 — Stale anchors / comment mispositioning
 
