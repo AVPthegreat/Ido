@@ -130,8 +130,12 @@ RQ, only the review id on the queue, no retry):
   (45 s was measured on the final check when it ran once per finding), are built before the
   first test is written and reused for every finding. `HeadIndexCache` keys it by head sha,
   the resolved tree path **and** a fingerprint of the tree (`tree_fingerprint`: every entry's
-  path and kind, each file's size, mtime, ctime, inode and mode, each symlink's target; no
-  file bodies read, a stat walk). The fingerprint is checked on every lookup: a tree whose
+  path and kind, each file's size, mtime, ctime, inode and mode, each directory's mode, each
+  symlink's target, and a sha256 of the body of every `.py` file the index reads, up to the
+  index's own 2 MB size cap). The bodies make a same-size, same-mtime edit visible on file
+  systems with a coarse ctime. Cost, measured on the dev server (20k files, 10k of them
+  1.6 KB `.py`, warm cache): about 375 ms per lookup without the bodies, 505-545 ms with
+  them (+~150 ms, once per finding). The fingerprint is checked on every lookup: a tree whose
   content changed (same sha, same path) gets a new index, so a cached index never stands in
   for other content. Only the stage's own root-level proof test files (`test_ido_proof_*.py`,
   `ido_proof_*.test.m[jt]s`) are left out, since the index is of the pristine head. prodfix

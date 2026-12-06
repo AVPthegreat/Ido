@@ -27,6 +27,7 @@ from ido.prodfix.keys import create_key, sign, sign_sentry
 from ido.prodfix.prove import default_runner
 from ido.prodfix.sandbox import RunResult, SandboxConfig, sandbox_problem
 from ido.prodfix.worker import Deps, merge_check, process_incident
+from ido.proof.runners import RunRecord
 
 REPO = "acme/shop"
 BASE = "b" * 40
@@ -183,17 +184,43 @@ def _incident(
     return record_error(db_session, err, max_per_repo_day=5).incident
 
 
-def _scripted_runner(before_rc: int = 1, after_rc: int = 0, tests_rc: int = 0):
-    results = [
-        RunResult(before_rc, "E   ZeroDivisionError: division by zero", False, "process"),
-        RunResult(after_rc, "1 passed", False, "process"),
-        RunResult(tests_rc, "2 passed", False, "process"),
-    ]
+def repro_records(
+    cwd: Path,
+    *,
+    qualname: str = "builtins.ZeroDivisionError",
+    test: str = "tests/test_prodfix_pricing.py",
+    source: str = "shop/pricing.py",
+) -> tuple[RunRecord, ...]:
+    """The records Ido's runner writes when the test calls into `source` and
+    the exception comes out of it (what a real reproduction looks like)."""
+    frames = ["/usr/lib/python3/_pytest/python.py", str(cwd / test)]
+    if source:
+        frames.append(str(cwd / source))
+    return (
+        RunRecord(
+            test=f"{test}::test_x",
+            phase="call",
+            outcome="failed",
+            exc_type=qualname.rsplit(".", 1)[-1],
+            exc_qualname=qualname,
+            message="division by zero",
+            frames=frames,
+        ),
+    )
+
+
+def _scripted_runner(before_rc: int = 1, after_rc: int = 0, tests_rc: int = 0, **repro):  # noqa: ANN003
     calls: list[list[str]] = []
 
     def run(argv: list[str], cwd: Path) -> RunResult:
         calls.append(argv)
-        return results[min(len(calls) - 1, 2)]
+        n = len(calls)
+        if n == 1:
+            records = repro_records(cwd, **repro) if before_rc else ()
+            return RunResult(before_rc, "E   ZeroDivisionError", False, "process", records)
+        if n == 2:
+            return RunResult(after_rc, "1 passed", False, "process")
+        return RunResult(tests_rc, "2 passed", False, "process")
 
     run.calls = calls  # type: ignore[attr-defined]
     return run

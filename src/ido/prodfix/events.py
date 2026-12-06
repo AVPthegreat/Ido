@@ -272,6 +272,17 @@ def _sentry_project(event: dict) -> str:
     return text if text.isdigit() else ""
 
 
+def _sentry_type(primary: dict) -> str:
+    """The exception's type, qualified with Sentry's `module` when it has one
+    (`app.billing.PaymentError`); builtins stay bare. No default: a missing
+    type stays "" and is never proven (ido.prodfix.prove)."""
+    name = _s(primary.get("type")).strip()
+    module = _s(primary.get("module")).strip()
+    if name and module and module not in ("builtins", "exceptions", "__builtin__"):
+        return f"{module}.{name}"[:MAX_FIELD]
+    return name
+
+
 def _parse_sentry(event: dict, repository: str) -> ProductionError:
     exc_block = event.get("exception") or {}
     values = exc_block.get("values") if isinstance(exc_block, dict) else None
@@ -295,7 +306,7 @@ def _parse_sentry(event: dict, repository: str) -> ProductionError:
     sdk = event.get("sdk")
     return ProductionError(
         repository=repository,
-        error_type=_s(primary.get("type")) or "Error",
+        error_type=_sentry_type(primary),
         message=_s(primary.get("value"), MAX_MESSAGE),
         frames=frames,
         release_sha=extract_sha(release),
@@ -326,7 +337,8 @@ def _parse_generic(body: dict, repository: str) -> ProductionError:
     release = _s(body.get("release") or body.get("commit") or body.get("sha"))
     return ProductionError(
         repository=repository,
-        error_type=_s(body.get("error_type") or body.get("type")) or "Error",
+        # no default: a missing type stays "" and is never proven (ido.prodfix.prove)
+        error_type=_s(body.get("error_type") or body.get("type")).strip(),
         message=_s(body.get("message"), MAX_MESSAGE),
         frames=frames,
         release_sha=extract_sha(release),

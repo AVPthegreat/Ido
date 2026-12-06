@@ -74,7 +74,7 @@ from ido.proof.sandbox import (
     run_jail,
 )
 from ido.proof.snapshot import SnapshotError, fetch_snapshot, make_read_only, remove_tree
-from ido.proof.vet import RepoIndex, vet_test_code
+from ido.proof.vet import _PY_MAX_SOURCE_BYTES, RepoIndex, vet_test_code
 from ido.repo_config import RepoConfig
 from ido.static_analysis.workspace import safe_relative
 from ido.verify.gate import GatedFinding
@@ -443,13 +443,16 @@ _PROOF_TEST_FILE = re.compile(r"(test_ido_proof_[a-z0-9_]+\.py|ido_proof_[a-z0-9
 
 
 def tree_fingerprint(root: Path) -> str:
-    """A digest of what is in the tree at root, without reading file bodies.
+    """A digest of what is in the tree at root.
 
     Every entry (except .git and the proof stage's own root-level test files)
-    by relative path and kind; files by size, mtime, ctime and inode;
-    symlinks by target. Any write, replace, chmod, rename, add or delete
-    changes ctime or the listing, so the digest changes; an unreadable tree
-    gets a digest of its own error (never equal to a readable one)."""
+    by relative path and kind; files by size, mtime, ctime, inode and mode;
+    directories by mode; symlinks by target. The files the index reads
+    (every .py source up to the index's own size cap, _PY_MAX_SOURCE_BYTES)
+    also by a sha256 of their body: an edit that keeps size and mtime on a
+    file system with a coarse ctime still changes the digest. An unreadable
+    tree or file gets a digest of its own error (never equal to a readable
+    one). Cost: docs/proof.md ("HeadIndexCache")."""
     digest = hashlib.sha256()
     try:
         top = root.resolve(strict=True)
@@ -474,12 +477,14 @@ def tree_fingerprint(root: Path) -> str:
                 if path.is_symlink():
                     line = f"l\0{rel}\0{os.readlink(path)}\0{st.st_ctime_ns}"
                 elif path.is_dir():
-                    line = f"d\0{rel}"
+                    line = f"d\0{rel}\0{st.st_mode}"
                 else:
                     line = (
                         f"f\0{rel}\0{st.st_size}\0{st.st_mtime_ns}\0{st.st_ctime_ns}"
                         f"\0{st.st_ino}\0{st.st_mode}"
                     )
+                    if name.endswith(".py") and st.st_size <= _PY_MAX_SOURCE_BYTES:
+                        line += "\0" + hashlib.sha256(path.read_bytes()).hexdigest()
             except OSError as exc:
                 line = f"e\0{rel}\0{type(exc).__name__}"
             digest.update(line.encode("utf-8", "surrogateescape") + b"\n")

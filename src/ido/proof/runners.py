@@ -259,6 +259,7 @@ class RunRecord:
     code: str = ""
     message: str = ""
     frames: list[str] = field(default_factory=list)  # files on the failure's stack
+    exc_qualname: str = ""  # python: module.QualName of the exception type
 
 
 @dataclass
@@ -293,6 +294,7 @@ def parse_records(text: str, limit: int = 200, *, nonce: str = "") -> list[RunRe
                 code=str(raw.get("code", ""))[:80],
                 message=str(raw.get("message", ""))[:300],
                 frames=[str(f)[:300] for f in frames[:30]] if isinstance(frames, list) else [],
+                exc_qualname=str(raw.get("exc_qualname", ""))[:200],
             )
         )
     return out

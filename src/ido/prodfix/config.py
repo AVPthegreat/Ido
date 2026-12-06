@@ -21,6 +21,11 @@ from dataclasses import dataclass, field
 
 import yaml
 
+# the rq job_timeout of run_prodfix (ido.queue.enqueue): the whole job's time
+# budget; the regression test's vetting gets what is left of it after the
+# sandbox runs are reserved (ido.prodfix.worker.vet_deadline)
+PRODFIX_JOB_TIMEOUT_SECONDS = 900
+
 # Paths a fix may touch only with a human merge. Lower-cased globs matched
 # against the lower-cased path (a substring glob like *auth* also matches
 # "oauth" and "author": deliberately over-broad, false blocks only cost a

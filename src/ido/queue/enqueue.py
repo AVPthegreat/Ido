@@ -65,11 +65,13 @@ def _prodfix_queue() -> Queue:
 
 def enqueue_prodfix(incident_id: str) -> str:
     """Diagnose + fix + prove one production incident (src/ido/prodfix/worker.py)."""
+    from ido.prodfix.config import PRODFIX_JOB_TIMEOUT_SECONDS
+
     rq_job = _prodfix_queue().enqueue(
         "ido.prodfix.worker.run_prodfix",
         incident_id,
         retry=Retry(max=1, interval=[60]),
-        job_timeout=900,
+        job_timeout=PRODFIX_JOB_TIMEOUT_SECONDS,
         job_id=f"prodfix-{incident_id}",
     )
     return rq_job.id

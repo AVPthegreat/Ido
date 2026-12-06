@@ -470,8 +470,8 @@ class TestWorkerHelpers:
         assert (check_test_path(path, parse_prodfix_config(None)) is None) is ok
 
     def test_regression_command(self) -> None:
-        assert regression_command("tests/test_a.py")[:3] == ["python", "-m", "pytest"]  # type: ignore[index]
-        assert regression_command("t/a.test.js") == ["node", "--test", "t/a.test.js"]
+        assert regression_command("tests/test_a.py") == ["ido-regression-run", "tests/test_a.py"]
+        assert regression_command("t/a.test.js") == ["ido-regression-run", "t/a.test.js"]
         assert regression_command("t/a.rb") is None
 
 

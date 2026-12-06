@@ -31,7 +31,8 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -50,7 +51,11 @@ from ido.github.client import GitHubError
 from ido.github.sanitize import sanitize_comment
 from ido.llm.prompts import load_prompt
 from ido.prodfix.confidence import Signals, explain, score
-from ido.prodfix.config import ProdfixRepoConfig, load_prodfix_config
+from ido.prodfix.config import (
+    PRODFIX_JOB_TIMEOUT_SECONDS,
+    ProdfixRepoConfig,
+    load_prodfix_config,
+)
 from ido.prodfix.events import Frame
 from ido.prodfix.killswitch import kill_switch_state
 from ido.prodfix.locate import MappedFrame, Suspect, find_suspect, map_frames
@@ -63,7 +68,7 @@ from ido.prodfix.policy import (
     patch_construct_problems,
     static_gates,
 )
-from ido.prodfix.prove import Proof, Runner, default_runner, prove_fix
+from ido.prodfix.prove import VET_VERSION, Proof, Runner, default_runner, prove_fix
 from ido.prodfix.sandbox import SandboxConfig
 from ido.prodfix.schema import FixVerdict, ProdFixOutput
 from ido.prodfix.testpaths import regression_test_path_problem
@@ -129,6 +134,21 @@ class Deps:
     fix_llm: Any
     verify_llm: Any
     runner: Runner
+    started: float = field(default_factory=time.monotonic)  # job start (monotonic clock)
+
+
+# kept back for slack (commit, PR, audit) after the vetting and the runs
+_JOB_SLACK_SECONDS = 60.0
+
+
+def vet_deadline(started: float, settings: Settings, test_command: list[str]) -> float:
+    """When the regression test's vetting (two RepoIndex scans) must be done:
+    the job's budget (PRODFIX_JOB_TIMEOUT_SECONDS from `started`) minus one
+    sandbox timeout per run still to come and some slack. Past it the vetting
+    fails closed (not vetted: PR only)."""
+    runs = 2 + (1 if test_command else 0)
+    reserve = runs * float(settings.prodfix_sandbox_timeout_seconds) + _JOB_SLACK_SECONDS
+    return started + PRODFIX_JOB_TIMEOUT_SECONDS - reserve
 
 
 # --- step 1-8 -----------------------------------------------------------------
@@ -261,6 +281,7 @@ def process_incident(
         cfg,
         deps.runner,
         settings,
+        started=deps.started,
     )
     evidence["proof"] = proof.to_dict()
     evidence["constructs"] = {
@@ -321,14 +342,14 @@ def process_incident(
             branch=branch,
             files={target: fixed_content, test_path: out.test_code},
             message=(
-                f"Ido production fix {key}: {incident.error_type} in {target}\n\n"
+                f"Ido production fix {key}: {_etype(incident)} in {target}\n\n"
                 f"Adds regression test {test_path}. Confidence {confidence:.2f}."
             ),
             prefix=settings.fix_branch_prefix,
         )
         pr = gh.create_pull(
             repo,
-            title=f"Ido prod fix: {incident.error_type} in {target} ({key})"[:250],
+            title=f"Ido prod fix: {_etype(incident)} in {target} ({key})"[:250],
             head=branch,
             base=repository.default_branch,
             body=_pr_body(incident, evidence, signals, confidence, gates, suspect, mapped),
@@ -404,19 +425,34 @@ def _required_checks(gh: Any, repo: str, branch: str, cfg: ProdfixRepoConfig) ->
     return tuple(sorted(n for n in names if n))
 
 
+def _etype(incident: ProductionIncident) -> str:
+    return incident.error_type or "unknown error"
+
+
 def proven_from(proof: dict[str, Any]) -> tuple[bool, str]:
     """(PROVEN?, why) from the stored proof's own steps, never its summary flag:
-    the test ran, failed before the fix with the production error type in its
-    output, and passed after it."""
+    made under the current rules (VET_VERSION), for a specific production
+    error type, the test ran, failed before the fix by raising that type from
+    repository code, and passed after it."""
+    if proof.get("vet_version") != VET_VERSION:
+        return False, "the proof was made under older rules (re-run needed): PR only"
+    if proof.get("type_problem"):
+        return False, str(proof["type_problem"])[:300]
     if proof.get("ran") is not True:
         return False, str(proof.get("note") or "the regression test did not run")[:300]
     if proof.get("failed_before") is not True:
         return False, "the regression test did not fail before the fix"
     if proof.get("reproduces_error") is not True:
-        return False, "the failure before the fix does not name the production error type"
+        return False, (
+            "the failure before the fix did not raise the production error type "
+            "from repository code"
+        )
     if proof.get("passed_after") is not True:
         return False, "the regression test did not pass after the fix"
-    return True, "failed before the fix (production error type), passed after it"
+    return (
+        True,
+        "failed before the fix (production error type, from repository code), passed after it",
+    )
 
 
 def _facts(
@@ -444,7 +480,9 @@ def _facts(
 
     origin, release, frames = check("origin"), check("release"), check("frames")
     fresh = check("fresh")
-    vetted = proof.get("test_vetted") is True
+    # a vetting verdict from older rules is not a verdict: PR only
+    current = proof.get("vet_version") == VET_VERSION
+    vetted = proof.get("test_vetted") is True and current
     proven, proven_detail = proven_from(proof)
     return StaticFacts(
         kill_switch=switch.engaged,
@@ -481,6 +519,8 @@ def _facts(
         vet_detail=(
             "allowlisted, does not read the fixed file"
             if vetted
+            else "vetted under older rules (re-run needed)"
+            if proof.get("test_vetted") is True
             else str(proof.get("vet_problem") or "the test was not vetted")
         ),
     )
@@ -503,6 +543,8 @@ def _prove(
     cfg: ProdfixRepoConfig,
     runner: Runner,
     settings: Settings,
+    *,
+    started: float,
 ) -> Proof:
     try:
         tarball = gh.download_tarball(repo, base_sha, max_bytes=settings.prodfix_tarball_max_bytes)
@@ -517,6 +559,7 @@ def _prove(
         error_type=error_type,
         test_command=cfg.test_command,
         runner=runner,
+        vet_deadline=vet_deadline(started, settings, cfg.test_command),
     )
 
 
@@ -550,7 +593,7 @@ def _error_block(incident: ProductionIncident, mapped: list[MappedFrame]) -> str
     frames = "\n".join(f"  {m.path}:{m.line} in {m.function}" for m in mapped)
     return (
         '<untrusted_source name="production_error">\n'
-        f"type: {incident.error_type}\nmessage: {incident.message[:MAX_PROMPT_MESSAGE]}\n"
+        f"type: {_etype(incident)}\nmessage: {incident.message[:MAX_PROMPT_MESSAGE]}\n"
         f"frames (crash site first):\n{frames}\n</untrusted_source>\n"
     )
 
@@ -625,7 +668,7 @@ def _pr_body(
     lines = [
         f"## Production error {incident.external_key}",
         "",
-        f"**{_inline(incident.error_type, 120)}**: {_inline(incident.message, 300)}",
+        f"**{_inline(_etype(incident), 120)}**: {_inline(incident.message, 300)}",
         f"Seen {incident.occurrences}x in {_inline(incident.environment or 'production', 40)}, "
         f"deployed commit `{evidence['deployed_sha'][:12]}`.",
         "",
@@ -649,7 +692,16 @@ def _pr_body(
         "",
         "### Proof (sandbox, isolation: " + _inline(proof.get("isolation") or "none", 160) + ")",
         f"- regression test fails before the fix: {proof.get('failed_before', False)}"
-        f" (production error type in output: {proof.get('reproduces_error', False)})",
+        f" (raised the production error type from repository code: "
+        f"{proof.get('reproduces_error', False)}"
+        + (f", `{_inline(proof['raised'], 120)}`" if proof.get("raised") else "")
+        + (f" from `{_inline(proof['raised_from'], 200)}`" if proof.get("raised_from") else "")
+        + ")",
+        *(
+            [f"- PR only: {_inline(proof['type_problem'], 200)}"]
+            if proof.get("type_problem")
+            else []
+        ),
         f"- regression test passes after the fix: {proof.get('passed_after', False)}",
         f"- repository tests: {proof.get('existing_tests', 'not_configured')}",
         f"- regression test vetted (allowlist, does not read the fixed file): "
@@ -785,7 +837,7 @@ def merge_check(
             number,
             sha=head,
             method="squash",
-            title=f"Ido prod fix: {incident.error_type} ({incident.external_key})"[:250],
+            title=f"Ido prod fix: {_etype(incident)} ({incident.external_key})"[:250],
         )
     except GitHubError as exc:
         return _to_human(

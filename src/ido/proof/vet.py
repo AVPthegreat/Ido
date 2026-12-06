@@ -70,6 +70,7 @@ import io
 import os
 import re
 import sys
+import time
 import tokenize
 from dataclasses import dataclass
 from pathlib import Path
@@ -402,13 +403,28 @@ class RepoRef:
     name: str = ""
 
 
+class IndexDeadline(TimeoutError):
+    """A RepoIndex built with a deadline ran past it (the caller fails closed)."""
+
+
 class RepoIndex:
     """The PR head tree, for resolving a test's imports with the AST.
 
     Built from the read-only snapshot (from_root) or, in tests, from a dict of
-    {repo-relative path: source} (from_files). Nothing is imported or run."""
+    {repo-relative path: source} (from_files). Nothing is imported or run.
 
-    def __init__(self, *, root: Path | None = None, files: dict[str, str] | None = None) -> None:
+    deadline (time.monotonic() value, optional): every directory walked and
+    file read checks it first and raises IndexDeadline once it has passed."""
+
+    def __init__(
+        self,
+        *,
+        root: Path | None = None,
+        files: dict[str, str] | None = None,
+        deadline: float | None = None,
+    ) -> None:
+        self._deadline = deadline
+        self._check_deadline()
         self._root = root
         self._files = dict(files or {})
         self._trees: dict[str, ast.Module | None] = {}
@@ -431,8 +447,12 @@ class RepoIndex:
             )
 
     @classmethod
-    def from_root(cls, root: Path) -> RepoIndex:
-        return cls(root=root)
+    def from_root(cls, root: Path, *, deadline: float | None = None) -> RepoIndex:
+        return cls(root=root, deadline=deadline)
+
+    def _check_deadline(self) -> None:
+        if self._deadline is not None and time.monotonic() > self._deadline:
+            raise IndexDeadline("the repository index ran out of time")
 
     @classmethod
     def from_files(cls, files: dict[str, str]) -> RepoIndex:
@@ -467,6 +487,7 @@ class RepoIndex:
 
     def _tree(self, rel: str) -> ast.Module | None:
         if rel not in self._trees:
+            self._check_deadline()
             tree: ast.Module | None = None
             try:
                 if self._root is not None:
@@ -496,6 +517,7 @@ class RepoIndex:
             return out
         root = self._root
         for dirpath, dirnames, filenames in os.walk(root):  # does not follow symlinks
+            self._check_deadline()
             dirnames[:] = [d for d in dirnames if d != ".git"]
             for fn in filenames:
                 if not fn.endswith(".py"):
@@ -521,6 +543,7 @@ class RepoIndex:
         if self._taint is None:
             taint: set[str] = set()
             for rel, data in self._py_sources():
+                self._check_deadline()
                 if data is None:
                     taint.add(_ANY)
                     break

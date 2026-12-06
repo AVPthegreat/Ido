@@ -254,8 +254,8 @@ On the repository at the fix base (GitHub tarball, safely extracted:
 regular files and directories only, no links, no absolute or `..` paths,
 nothing under `.git`, size and file-count caps):
 
-1. add the test, run it on the unfixed code: it must **fail**, and its output
-   must contain the production error type (it reproduces *that* error);
+1. add the test, run it on the unfixed code: it must **fail** and
+   **reproduce the production error** (`reproduces_error`, below);
 2. apply the fix, run it again: it must **pass**;
 3. run the repo's own tests (`.ido.yml` `prodfix.test_command`) on the fixed code.
 
@@ -264,7 +264,39 @@ repository, made read-only, and its own empty scratch directory. Nothing a
 run writes is visible to the next, so a test cannot leave a marker on its
 first run and pass on the second to fake "fails before, passes after".
 
-Runner: `python -m pytest -q <test>` for `.py`, `node --test <test>` for JS.
+Runner: the regression test runs through Ido's own runner, the one
+proof-carrying findings use (`ido/proof/support`: the isolated-mode pytest
+wrapper with `--noconftest -c /dev/null`, or the node reporter), with the
+nonce-checked result channel on. Every failing test comes back as a
+structured record: exception type, `module.QualName` (Python), and the files
+on its stack. The repo's own tests (`prodfix.test_command`) run as configured.
+
+**Reproduces the error** (fix 7). Never from the text output (a type name can
+appear in the test's name, an assert message or echoed source; an event
+without a type used to default to `Error`, which every `AssertionError`
+contains). A failing record must:
+
+- raise **exactly** the production type: a qualified type
+  (`shop.errors.PaymentError`; Sentry's exception `module` is joined on at
+  intake) must equal the record's `module.QualName`; a bare name matches the
+  builtin of that name (Python: `ZeroDivisionError` = `builtins.ZeroDivisionError`,
+  not `myapp.ZeroDivisionError`) or the error's `name` (JavaScript, which has
+  no modules);
+- come **from repository code**: after the test file's last frame on the
+  stack there is a frame in a repository file other than the test. A test
+  that raises the type itself, or hands repository code a callback that
+  raises it, or whose own assert fails, reproduces nothing.
+
+A production type that is **missing or generic** (`Error`, `Exception`,
+`BaseException`, `AssertionError`, `RuntimeError`) cannot be told apart from
+an unrelated failure: `type_problem` is recorded, `regression_proven` is
+false and the fix is **PR only** (the PR body says why). Generic payloads
+without `error_type` are no longer given a default type.
+
+**Rule version.** Every stored proof carries `vet_version`
+(`ido.prodfix.prove.VET_VERSION`, now 2). At decision and merge time a proof
+with another version counts as neither vetted nor proven: a PR opened under
+older rules stays PR only instead of merging on its old flags.
 
 **Vetting** (`ido.prodfix.testvet`, before the first run). The regression
 test goes through dd-proof's allowlist (`ido.proof.vet.vet_test_code`:
@@ -285,6 +317,16 @@ with the deferred PR-comment proofs (their `HeadIndexCache` is never
 used here). A bare set of module names resolves nothing (fail closed).
 A test that fails vetting still runs (the PR shows its output) but the
 `test_vetted` gate blocks the auto-merge.
+
+**Time budget for the index scans.** The two `RepoIndex` scans (each walks
+and parses up to 20k `.py` files) run under the job's budget: they must be
+done by job start + `PRODFIX_JOB_TIMEOUT_SECONDS` (900, the RQ job timeout)
+minus one sandbox timeout per run still to come (2, or 3 with a
+`test_command`) minus 60 s slack; with defaults that is 900 − 2×120 − 60 =
+600 s after the job started. Every directory walked and file parsed checks
+the deadline; past it the scan stops, the test counts as **not vetted**
+("vetting ran out of the job's time budget ..."), the fix is PR only and a
+warning is logged (`ido.prodfix.prove`).
 
 **The jail.** Every prodfix execution goes through the same locked jail as
 proof-carrying findings (`ido.proof.sandbox.run_jail`, `ido/proof/_jail.py`);
@@ -331,7 +373,7 @@ fix model's own rating is **recorded but weighted 0**: a model saying
 
 | Signal | Weight | Value |
 |---|---|---|
-| `regression_proven` | 0.40 | 1 if the test failed before (with the production error type in its output) and passed after, each on a fresh copy |
+| `regression_proven` | 0.40 | 1 if the test failed before (raising the specific production error type from repository code) and passed after, each on a fresh copy |
 | `existing_tests` | 0.15 | 1 if the repo's test command passed after the fix; 0 if it failed or is not configured |
 | `verifier_agrees` | 0.15 | 1 if an independent verifier call (role `verifier`, prompt `prodfix-verify.md`) agrees the fix removes the root cause |
 | `small_fix` | 0.10 | 1 at ≤ 20 changed lines (fix **plus** regression test), linear down to 0 at 80 |
@@ -372,8 +414,8 @@ score can make up for one that fails.
 | `release_verified` | the release is a commit on the default branch (ancestor of or equal to its head) |
 | `frames_verified` | every examined application frame is a file:line at that release |
 | `release_fresh` | the release is at most `IDO_PRODFIX_RELEASE_MAX_BEHIND` (50) commits behind the head, and every mapped frame file is identical at the release and at the head |
-| `regression_proven` | the regression test ran, **failed** on the unfixed copy with the production error type in its output, and **passed** on the patched copy. Recomputed from the stored steps (`ran`, `failed_before`, `reproduces_error`, `passed_after`), also at merge time, never taken from the summary flag. A hard gate on top of its 0.40 confidence weight, so even `IDO_PRODFIX_AUTO_MERGE_THRESHOLD=0` never merges an unproven fix |
-| `test_vetted` | the regression test passed the allowlist and does not read the fixed file's source |
+| `regression_proven` | the production error type is specific (not missing or generic), the regression test ran, **failed** on the unfixed copy by raising exactly that type from repository code (structured run records), and **passed** on the patched copy, under the current rules (`vet_version`). Recomputed from the stored steps (`vet_version`, `type_problem`, `ran`, `failed_before`, `reproduces_error`, `passed_after`), also at merge time, never taken from the summary flag. A hard gate on top of its 0.40 confidence weight, so even `IDO_PRODFIX_AUTO_MERGE_THRESHOLD=0` never merges an unproven fix |
+| `test_vetted` | the regression test passed the allowlist and does not read the fixed file's source, under the current rules (`vet_version`), within the time budget |
 | `confidence` | ≥ `IDO_PRODFIX_AUTO_MERGE_THRESHOLD` (default 0.90) |
 | `fix_in_stack_frames` | the fixed file is one of the files the production stack trace mapped to |
 | `source_files_only` | every touched path (fix **and** test) is application source: extension in `.py .js .mjs .cjs .ts .tsx .jsx .go .java .rb .php .rs`, and not a dotfile or under a dot-directory (`.github/`, `.husky/`, `.eslintrc.js`, ...), not under a tooling directory (`scripts/`, `bin/`, `ci/`, `hooks/`, `build/`, `deploy/`, `infra/`, `docker/`, `tools/`, `vendor/`, `node_modules/`, `third_party/`), not a build / packaging / test-runner file (`setup.py`, `conftest.py`, `noxfile.py`, `manage.py`, `sitecustomize.py`, `build.rs`, `gulpfile.js`, `*.config.*`, `*.conf.*`, `*rc.js`, ...). Shell scripts, Makefiles, Dockerfiles, YAML/JSON/TOML, lockfiles and package manifests are never auto-merged (`policy.auto_merge_path_problem`) |
@@ -564,6 +606,7 @@ Who can attack, and what stops them:
 | end-user text in the error message | prompt-inject the fix model | message cut to 500 characters, all inputs wrapped as untrusted data; whatever the model writes still has to pass the gates below |
 | a malicious generated test (or repo test) | steal keys, reach the network, escape, fork-bomb, outlive the run | the shared jail (Landlock: read-only repo, scratch only, own `/proc/self` only; seccomp: no sockets, no setsid/ptrace; NPROC/CPU/memory/file limits; scrubbed env; group kill); fail closed without the jail |
 | a test that games the proof | fail once, then pass (marker file) | a fresh read-only copy and scratch per run |
+| a test that only looks like it reproduces the error | name the error type in its name, an assert message or echoed source; raise the type itself; ride a generic type (`Error`, `AssertionError`) | `reproduces_error` from the runner's nonce-checked records: exact `module.QualName`, raised from repository code; missing or generic production types are PR only |
 | a model-chosen path | write outside the repo (`../`, `/etc`, symlink) | `repo_path_problem` + `safe_join` before every read, patch or write |
 | a fix that edits tooling | run code in CI / on developer machines (scripts, hooks, Makefile, CI, manifests, lockfiles, `conftest.py`, `setup.py`) | `source_files_only` hard gate, plus `fix_in_stack_frames` and `no_risky_paths` |
 | an overconfident model | push a weak fix over the threshold | self-rating weight 0; proof, repo tests and verifier are required to reach 0.90 |

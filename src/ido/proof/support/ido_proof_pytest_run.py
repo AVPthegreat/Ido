@@ -73,6 +73,13 @@ def _frames(excinfo) -> list[str]:  # noqa: ANN001 - pytest ExceptionInfo
     return out[-30:]
 
 
+def _qualname(tp: type) -> str:
+    try:
+        return f"{tp.__module__}.{tp.__qualname__}"[:200]
+    except Exception:  # noqa: BLE001 - a hostile metaclass: no qualified name
+        return ""
+
+
 def main(argv: list[str]) -> int:
     paths: list[str] = []
     rest = list(argv)
@@ -105,6 +112,9 @@ def main(argv: list[str]) -> int:
                     "phase": report.when,
                     "outcome": report.outcome,
                     "exc_type": exc.typename if exc is not None else "",
+                    # the exact type, module included (prodfix compares it
+                    # with the production error's qualified type)
+                    "exc_qualname": _qualname(exc.type) if exc is not None else "",
                     "message": str(exc.value)[:300] if exc is not None else "",
                     "frames": _frames(exc) if exc is not None else [],
                 }

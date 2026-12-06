@@ -48,7 +48,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ido.fixes.paths import repo_path_problem
-from ido.proof.runners import _venv_paths
+from ido.proof.runners import (
+    RunRecord,
+    _venv_paths,
+    install_support,
+    node_spec,
+    parse_records,
+    python_spec,
+)
 from ido.proof.sandbox import JailOptions, SandboxLimits, jail_probe, run_jail
 
 logger = logging.getLogger("ido.prodfix.sandbox")
@@ -58,6 +65,12 @@ MAX_EXTRACTED_BYTES = 300 * 1024 * 1024
 OUTPUT_CAP = 20_000
 # directories an executable outside the repo may come from (all read-only in the jail)
 _SYSTEM_BIN_ROOTS = (Path("/usr"), Path("/bin"))
+# argv[0] of the regression run: [REGRESSION_PROGRAM, <test path>]. Not a
+# program on disk: run_sandboxed runs the test through Ido's own runner
+# (ido/proof/support: pytest wrapper / node reporter) with the result
+# channel on, so the run comes back with structured records (exception
+# type, module, stack files), the same ones proof-carrying findings use.
+REGRESSION_PROGRAM = "ido-regression-run"
 
 
 class SandboxUnavailable(RuntimeError):
@@ -70,6 +83,9 @@ class RunResult:
     output: str
     timed_out: bool
     isolation: str  # the jail layers actually applied, comma-separated
+    # the regression run's records (Ido's runner, nonce-checked); empty for
+    # any other command and when the runner wrote nothing
+    records: tuple[RunRecord, ...] = ()
 
     @property
     def passed(self) -> bool:
@@ -196,6 +212,38 @@ def _resolve_argv(argv: list[str], cfg: SandboxConfig) -> tuple[list[str], list[
     return [str(real), *argv[1:]], []
 
 
+def _regression_spec(
+    test_path: str, repo: Path, scratch: Path, cfg: SandboxConfig
+) -> tuple[list[str], dict[str, str], list[Path]]:
+    """(argv, env, extra read-only paths) to run one regression test file
+    through Ido's runner. The support files go next to the copy, never in it."""
+    support = repo.parent / f"support-{uuid.uuid4().hex[:8]}"
+    install_support(support)
+    if test_path.endswith(".py"):
+        python = cfg.python or sys.executable
+        exe = shutil.which(python) or python
+        spec = python_spec(
+            python=exe,
+            repo=str(repo),
+            filename=test_path,
+            scratch=str(scratch),
+            support=str(support),
+            src_dir=(repo / "src").is_dir(),
+        )
+    elif test_path.endswith((".js", ".mjs", ".cjs")):
+        exe = shutil.which(cfg.node) or cfg.node
+        spec = node_spec(
+            node=exe,
+            language="javascript",
+            filename=test_path,
+            scratch=str(scratch),
+            support=str(support),
+        )
+    else:
+        raise ValueError(f"no runner for {test_path!r}")
+    return spec.argv, spec.env, [support, *spec.ro]
+
+
 def run_sandboxed(argv: list[str], repo: Path, *, cfg: SandboxConfig) -> RunResult:
     """Run argv with cwd = repo (read-only) inside the jail.
 
@@ -208,20 +256,17 @@ def run_sandboxed(argv: list[str], repo: Path, *, cfg: SandboxConfig) -> RunResu
     problem = sandbox_problem(cfg)
     if problem:
         raise SandboxUnavailable(f"the sandbox jail is unavailable: {problem}")
-    full_argv, extra_ro = _resolve_argv(argv, cfg)
+    regression = argv[0] == REGRESSION_PROGRAM
+    if regression and len(argv) != 2:
+        raise ValueError("the regression run takes exactly one test path")
+    if not regression:
+        full_argv, extra_ro = _resolve_argv(argv, cfg)
     scratch = repo.parent / f"scratch-{uuid.uuid4().hex[:8]}"
     scratch.mkdir()
-    env = {
-        "PATH": "/usr/local/bin:/usr/bin:/bin",
-        "HOME": str(scratch),
-        "TMPDIR": str(scratch),
-        "LANG": "C.UTF-8",
-        "LC_ALL": "C.UTF-8",
-        "CI": "1",
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "PYTHONPATH": str(repo),
-        "PYTEST_ADDOPTS": "-p no:cacheprovider",
-    }
+    if regression:
+        full_argv, env, extra_ro = _regression_spec(argv[1], repo, scratch, cfg)
+    else:
+        env = _plain_env(repo, scratch)
     res = run_jail(
         full_argv,
         cwd=repo,
@@ -230,6 +275,7 @@ def run_sandboxed(argv: list[str], repo: Path, *, cfg: SandboxConfig) -> RunResu
         env=env,
         limits=cfg.limits(),
         options=cfg.jail_options(),
+        result_channel=regression,
     )
     if not res.ran:
         raise SandboxUnavailable(res.error)
@@ -243,9 +289,25 @@ def run_sandboxed(argv: list[str], repo: Path, *, cfg: SandboxConfig) -> RunResu
         text += f"\n[sandbox: {res.quota_exceeded}]"
     if len(text) > OUTPUT_CAP:
         text = text[:2000] + "\n...[truncated]...\n" + text[-(OUTPUT_CAP - 2100) :]
+    records = tuple(parse_records(res.result, nonce=res.nonce)) if regression else ()
     return RunResult(
         returncode=rc if rc is not None else -1,
         output=text,
         timed_out=timed_out,
         isolation=",".join(res.isolation) or "jail",
+        records=records,
     )
+
+
+def _plain_env(repo: Path, scratch: Path) -> dict[str, str]:
+    return {
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "HOME": str(scratch),
+        "TMPDIR": str(scratch),
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "CI": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONPATH": str(repo),
+        "PYTEST_ADDOPTS": "-p no:cacheprovider",
+    }

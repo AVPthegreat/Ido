@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 
 from ido.db.models_prodfix import IncidentStatus
-from ido.prodfix.prove import prove_fix
+from ido.prodfix.prove import VET_VERSION, prove_fix
 from ido.prodfix.sandbox import RunResult
 from ido.prodfix.worker import merge_check, proven_from
 from ido.proof import stage
@@ -40,6 +40,7 @@ from tests.integration.test_prodfix_flow import (
     _ops,
     _scripted_runner,
     _setenv,
+    repro_records,
 )
 
 client = flow.client
@@ -74,7 +75,9 @@ def _prove(*, fixed: str = FIXED, test_code: str = REGRESSION_TEST, runner=None)
     def record(argv: list[str], cwd: Path) -> RunResult:
         seen.append((cwd, (cwd / "shop/pricing.py").read_text(encoding="utf-8")))
         if len(seen) == 1:
-            return RunResult(1, "E   ZeroDivisionError: division by zero", False, "process")
+            return RunResult(
+                1, "E   ZeroDivisionError: division by zero", False, "process", repro_records(cwd)
+            )
         return RunResult(0, "1 passed", False, "process")
 
     proof = prove_fix(
@@ -209,7 +212,13 @@ class TestProvenIsAHardGate:
         assert proven_from(proof)[0] is False
 
     def test_proven_from_needs_every_step(self) -> None:
-        ok = {"ran": True, "failed_before": True, "reproduces_error": True, "passed_after": True}
+        ok = {
+            "ran": True,
+            "failed_before": True,
+            "reproduces_error": True,
+            "passed_after": True,
+            "vet_version": VET_VERSION,
+        }
         assert proven_from(ok)[0] is True
 
 

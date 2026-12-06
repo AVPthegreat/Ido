@@ -334,7 +334,9 @@ class TestFreshTreePerRun:
             test_command=[],
             runner=default_runner(JAIL),
         )
-        assert proof.ran and proof.failed_before and proof.reproduces_error
+        assert proof.ran and proof.failed_before
+        # the test raises ZeroDivisionError itself: not a reproduction (fix 7)
+        assert not proof.reproduces_error
         assert not proof.passed_after, proof.after_output
         assert not proof.regression_proven
 
