@@ -25,6 +25,13 @@ import pytest
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
+from ido.fixes.worker import (
+    _checks_line,
+    format_no_fix_comment,
+    format_preview_comment,
+    format_validation_failed_comment,
+    validate_patch,
+)
 from ido.github.sanitize import ZWJ, fence, labelled, one_line, sanitize_comment
 from ido.llm.schema import FindingDraft
 from ido.review.poster import Proof, Receipt, format_inline_comment, format_summary
@@ -52,6 +59,7 @@ HOSTILE: dict[str, str] = {
     "single_line": PAYLOAD,
     "backticks": f"`` ` ``\n```\n`x {PAYLOAD}\n`` {PAYLOAD}",
     "html_block": f"<div>\n{PAYLOAD}\n</div>\n</details>",
+    "setext": f"title {PAYLOAD}\n===\nmore\n---\n  -- \n\n==",
     "entities": "&#64;victim &commat;victim &#x40;victim &#35;12 &#x23;12 &num;12 &#71;H-1",
 }
 
@@ -258,6 +266,104 @@ def test_sanitize_and_one_line_alone(shape: str) -> None:
     line = one_line(HOSTILE[shape], 400)
     assert "\n" not in line
     assert_safe(f"**Label:** {line}", details=0, link_ok=_no_links)
+
+
+def _headings(body: str) -> list[str]:
+    toks = _MD.parse(body)
+    return [toks[k + 1].content for k, t in enumerate(toks) if t.type == "heading_open"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Title\n===", "Title\n---", "Title\n   ===   ", "a\nb\n-", "===", "---\nx", "x\n|===|"],
+)
+def test_no_setext_heading_from_model_text(text: str) -> None:
+    out = sanitize_comment(text)
+    assert _headings(out) == []
+    assert _headings(f"Layout line\n{out}") == []  # nor when placed under our own line
+
+
+def test_setext_escape_keeps_rules_and_lists() -> None:
+    assert sanitize_comment("a\n\n---\n\nb") == "a\n\n---\n\nb"  # a rule after a blank
+    assert sanitize_comment("- a\n- b") == "- a\n- b"
+    assert sanitize_comment("x\n===") == "x\n\\==="
+
+
+# --- fix worker comments (src/ido/fixes/worker.py) -------------------------------------
+
+FIX_FIELDS = ("fix_key", "finding_key", "title", "patch", "check_name", "skip_detail")
+
+
+def _preview(field: str, value: str) -> str:
+    kw: dict = {
+        "fix_key": "FX-12345",
+        "finding_key": "F-ABCDE",
+        "title": "SQL injection in query()",
+        "patch": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n",
+        "checks": [
+            {"check": "patch_size", "result": "pass", "detail": "5 lines"},
+            {"check": "syntax_check", "result": "skip", "detail": "no syntax checker"},
+        ],
+        "ttl_days": 7,
+    }
+    if field == "check_name":
+        kw["checks"] = [{"check": value, "result": r, "detail": value} for r in ("pass", "skip")]
+    elif field == "skip_detail":
+        kw["checks"] = [{"check": "syntax_check", "result": "skip", "detail": value}]
+    else:
+        kw[field] = value
+    return format_preview_comment(**kw)
+
+
+@pytest.mark.parametrize("shape", sorted(HOSTILE))
+@pytest.mark.parametrize("field", FIX_FIELDS)
+def test_fix_preview_every_field(field: str, shape: str) -> None:
+    body = _preview(field, HOSTILE[shape])
+    assert_safe(body, details=0, link_ok=_no_links)
+    assert _headings(body) == []
+    fences = [t for t in _MD.parse(body) if t.type == "fence"]
+    assert [t.info for t in fences] == ["diff"]  # the patch stays one block, nothing more
+    if field == "patch":
+        assert fences[0].content.rstrip("\n") == HOSTILE[shape].rstrip("\n")
+
+
+@pytest.mark.parametrize("shape", sorted(HOSTILE))
+@pytest.mark.parametrize("field", ("finding_key", "reason"))
+@pytest.mark.parametrize(
+    "fmt", (format_no_fix_comment, format_validation_failed_comment), ids=("no_fix", "failed")
+)
+def test_fix_failure_comments_every_field(
+    fmt: Callable[[str, str], str], field: str, shape: str
+) -> None:
+    key, reason = "F-ABCDE", "single_file: paths differ"
+    body = fmt(HOSTILE[shape], reason) if field == "finding_key" else fmt(key, HOSTILE[shape])
+    assert "\n" not in body
+    assert_safe(body, details=0, link_ok=_no_links)
+    assert _headings(body) == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "@org/team.py",
+        "#12.py",
+        "![x](https://tracker.example/p.png)",
+        "owner/repo#34",
+        "GH-5/<img>",
+        "[click](https://evil.example)",
+    ],
+)
+def test_validation_failure_with_a_hostile_model_path(path: str) -> None:
+    """The round-3 finding: ``+++ b/<path>`` is model-chosen and lands in ``reason``."""
+    patch = f"--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-x = 1\n+x = 2\n"
+    checks = validate_patch(patch, expected_path="a.py", original="x = 1\n", max_lines=200)
+    failed = [c for c in checks if c["result"] == "fail"]
+    assert failed  # single_file at least
+    reason = "; ".join(f"{c['check']}: {c['detail']}" for c in failed)
+    body = format_validation_failed_comment("F-ABCDE", reason)
+    assert_safe(body, details=0, link_ok=_no_links)
+    assert "single_file" in body and "Nothing has been changed." in body
+    assert_safe(_checks_line(checks), details=0, link_ok=_no_links)
 
 
 def test_the_round_two_bug_verifier_fence_is_its_own_block() -> None:
