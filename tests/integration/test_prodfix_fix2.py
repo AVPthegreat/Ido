@@ -223,10 +223,14 @@ class TestUntrustedOrigin:
         assert status == IncidentStatus.needs_human.value
         assert prodfix_env == []  # no merge check is ever scheduled
 
-    def test_server_sdk_event_can_auto_merge(self, db_session, prodfix_env) -> None:
+    def test_server_sdk_event_via_sentry_is_pr_only(self, db_session, prodfix_env) -> None:
+        # third review: a Sentry event's platform / sdk are written by its
+        # sender, so the Sentry integration never auto-merges (Ted, 6 Dec)
         _r, incident, _gh, status = _run(db_session, SERVER_EVENT)
-        assert _gates(incident)["trusted_origin"] is True
-        assert status == IncidentStatus.pr_open.value
+        gates = _gates(incident)
+        assert [n for n, ok in gates.items() if not ok] == ["trusted_origin"]
+        assert status == IncidentStatus.needs_human.value
+        assert prodfix_env == []
 
     def test_generic_event_without_platform_is_pr_only(self, db_session) -> None:
         body = {k: v for k, v in GENERIC_ERROR.items() if k != "platform"}
@@ -292,7 +296,8 @@ class TestReleaseAndFrames:
 
     def test_ancestor_release_is_verified_and_used(self, db_session) -> None:
         rel = "d" * 40
-        gh = _github(extra={f"shop/pricing.py@{rel}": flow.PRICING, f"app.py@{rel}": "x\n" * 12})
+        app = "from shop.pricing import average_order_value\n" * 12  # unchanged since
+        gh = _github(extra={f"shop/pricing.py@{rel}": flow.PRICING, f"app.py@{rel}": app})
         on_main(gh, rel)
         _r, incident, gh, status = _run(db_session, {**GENERIC_ERROR, "release": rel}, gh)
         assert _gates(incident)["release_verified"] is True

@@ -59,13 +59,22 @@ from ido.prodfix.policy import (
     StaticFacts,
     auto_merge_path_problem,
     ci_state,
+    fix_target_problem,
+    patch_construct_problems,
     static_gates,
 )
 from ido.prodfix.prove import Proof, Runner, default_runner, prove_fix
 from ido.prodfix.sandbox import SandboxConfig
 from ido.prodfix.schema import FixVerdict, ProdFixOutput
 from ido.prodfix.testpaths import regression_test_path_problem
-from ido.prodfix.trust import TrustCheck, frames_check, origin_check, release_check
+from ido.prodfix.trust import (
+    TrustCheck,
+    frames_check,
+    freshness_check,
+    origin_check,
+    parse_sentry_server_projects,
+    release_check,
+)
 
 logger = logging.getLogger("ido.prodfix.worker")
 
@@ -154,9 +163,16 @@ def process_incident(
         return _fail(session, incident, f"no stack frame maps to a file at {deployed[:12]}")
     suspect = find_suspect(gh, repo, deployed, mapped[0])
     trust = {
-        "origin": origin_check(origin).to_dict(),
+        "origin": origin_check(
+            origin, parse_sentry_server_projects(settings.prodfix_sentry_server_projects)
+        ).to_dict(),
         "release": release.to_dict(),
         "frames": frames_check(unmapped).to_dict(),
+        "fresh": freshness_check(
+            release,
+            settings.prodfix_release_max_behind,
+            _frames_changed_since(gh, repo, deployed, base_sha, mapped),
+        ).to_dict(),
     }
     evidence: dict[str, Any] = {
         "origin": origin,
@@ -246,6 +262,10 @@ def process_incident(
         settings,
     )
     evidence["proof"] = proof.to_dict()
+    evidence["constructs"] = {
+        "checked": True,
+        "problems": patch_construct_problems(patch, target, base_content, fixed_content),
+    }
 
     # 6. independent verifier
     verdict = _verify(deps.verify_llm, incident, mapped, out, patch, proof)
@@ -279,6 +299,7 @@ def process_incident(
             required,
             trust,
             evidence["proof"],
+            evidence["constructs"],
         )
     )
     evidence["signals"] = signals.to_dict()
@@ -348,6 +369,28 @@ def process_incident(
     return incident.status
 
 
+def _frames_changed_since(
+    gh: Any, repo: str, release: str, head: str, mapped: list[MappedFrame]
+) -> list[str]:
+    """Mapped frame files whose content at `head` is not the one at `release`
+    (unreadable at the head counts as changed)."""
+    if release == head:
+        return []
+    changed: list[str] = []
+    seen: set[str] = set()
+    for m in mapped:
+        if m.path in seen:
+            continue
+        seen.add(m.path)
+        try:
+            now = gh.get_file_contents(repo, m.path, ref=head)
+        except Exception:  # noqa: BLE001 - gone or unreadable: not the same file
+            now = None
+        if now != m.content:
+            changed.append(m.path)
+    return changed
+
+
 def _required_checks(gh: Any, repo: str, branch: str, cfg: ProdfixRepoConfig) -> tuple[str, ...]:
     """Named required checks: .ido.yml prodfix.required_checks plus branch
     protection (both, when both exist). Empty = never auto-merged."""
@@ -371,15 +414,19 @@ def _facts(
     required: tuple[str, ...],
     trust: dict[str, Any],
     proof: dict[str, Any],
+    constructs: dict[str, Any] | None = None,
 ) -> StaticFacts:
+    """`touched` is [fix path, regression test path]."""
     switch = kill_switch_state(session, settings, repo)
     problems = tuple(p for p in (auto_merge_path_problem(t) for t in touched) if p)
+    shape = constructs or {}
 
     def check(name: str) -> TrustCheck:
         raw = trust.get(name) or {}
         return TrustCheck(raw.get("ok") is True, str(raw.get("detail") or f"no {name} check"))
 
     origin, release, frames = check("origin"), check("release"), check("frames")
+    fresh = check("fresh")
     vetted = proof.get("test_vetted") is True
     return StaticFacts(
         kill_switch=switch.engaged,
@@ -400,6 +447,13 @@ def _facts(
         release_detail=release.detail,
         frames_verified=frames.ok,
         frames_detail=frames.detail,
+        release_fresh=fresh.ok,
+        fresh_detail=fresh.detail,
+        fix_target_problem=fix_target_problem(touched[0])
+        if touched and touched[0]
+        else "no fix path",
+        constructs_checked=shape.get("checked") is True,
+        construct_problems=tuple(str(p) for p in shape.get("problems") or ()),
         test_vetted=vetted,
         vet_detail=(
             "allowlisted, does not read the fixed file"
@@ -640,6 +694,15 @@ def merge_check(
         False,
     )
 
+    # the origin is re-judged with the CURRENT Sentry allowlist (an operator
+    # who removes a project stops merges already waiting for CI)
+    trust_now = dict(evidence.get("trust") or {})
+    if trust_now.get("origin", {}).get("ok") is True:
+        trust_now["origin"] = origin_check(
+            dict(evidence.get("origin") or {}),
+            parse_sentry_server_projects(settings.prodfix_sentry_server_projects),
+        ).to_dict()
+
     def gates_now() -> list[Gate]:
         return static_gates(
             _facts(
@@ -652,8 +715,9 @@ def merge_check(
                 base_matches,
                 touched,
                 required,
-                dict(evidence.get("trust") or {}),
+                trust_now,
                 dict(evidence.get("proof") or {}),
+                dict(evidence.get("constructs") or {}),
             )
         )
 

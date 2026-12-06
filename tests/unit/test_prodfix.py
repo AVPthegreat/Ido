@@ -280,6 +280,10 @@ def _facts(**kw) -> StaticFacts:
         release_verified=True,
         frames_verified=True,
         test_vetted=True,
+        release_fresh=True,
+        fix_target_problem=None,
+        constructs_checked=True,
+        construct_problems=(),
     )
     base.update(kw)
     return StaticFacts(**base)  # type: ignore[arg-type]
@@ -305,6 +309,10 @@ class TestPolicy:
             ({"release_verified": False}, "release_verified"),
             ({"frames_verified": False}, "frames_verified"),
             ({"test_vetted": False}, "test_vetted"),
+            ({"release_fresh": False}, "release_fresh"),
+            ({"fix_target_problem": "under tests/"}, "fix_not_in_tests"),
+            ({"constructs_checked": False}, "no_sensitive_constructs"),
+            ({"construct_problems": ("the fix changes an import",)}, "no_sensitive_constructs"),
         ],
     )
     def test_each_gate_blocks_alone(self, change, gate) -> None:

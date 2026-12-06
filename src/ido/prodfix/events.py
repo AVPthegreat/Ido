@@ -20,13 +20,17 @@ Two input shapes are accepted (docs/prodfix.md "Intake"):
    raw Python traceback is reversed into that order.
 
 Origin. A Sentry browser / mobile DSN is public (it ships in the page or
-the app), so anyone can send an event with any frames, release and message
-through it, and Sentry forwards it to Ido signed with the real integration
-secret. Ido therefore records WHERE an error came from (`platform`, `sdk`,
-`server_side`; see classify_origin) and never auto-merges a fix for an error
-that is not from a known server-side SDK: such fixes open a PR only. A
-generic sender must name its `platform` ("python", "node", ...); without one
-the error is treated as client-side.
+the app), so anyone can send an event with any frames, release, message,
+`platform` and `sdk.name` through it, and Sentry forwards it to Ido signed
+with the real integration secret. Nothing in a Sentry event body can prove
+it came from a server. So an error that arrives through the Sentry
+integration NEVER auto-merges: its fix is a PR only (ido.prodfix.trust).
+Auto-merge is possible only for the generic webhook signed with the
+per-repository key in the Ido scheme (X-Ido-Signature): the customer's own
+server. Ido records WHERE an error came from (`source`, `scheme`,
+`platform`, `sdk`, `server_side`, the Sentry `project` id) with the
+incident. A generic sender must also name its `platform` ("python",
+"node", ...); without one the error is treated as client-side.
 
 Normalized frames are always crash-site first. Nothing here touches the
 network or the database; every field is length-capped because the body is
@@ -137,9 +141,15 @@ class ProductionError:
     source: str = "generic"
     platform: str = ""  # sentry event.platform / generic body "platform"
     sdk: str = ""  # sentry event.sdk.name
+    sentry_project: str = ""  # sentry event.project (set by Sentry from the DSN)
     # set ONLY by the intake endpoint after the per-repo key's signature
     # checked out; anything else (a direct record_error call) is unauthenticated
     authenticated: bool = False
+    # set ONLY by the intake endpoint: which signature scheme checked out
+    # ("ido" = X-Ido-Signature, "sentry" = Sentry-Hook-Signature) and with
+    # which per-repository key
+    scheme: str = ""
+    key_id: str = ""
 
     @property
     def server_side(self) -> bool:
@@ -153,6 +163,9 @@ class ProductionError:
             "sdk": self.sdk,
             "server_side": self.server_side,
             "authenticated": self.authenticated,
+            "scheme": self.scheme,
+            "key_id": self.key_id,
+            "sentry_project": self.sentry_project,
         }
 
     @property
@@ -248,6 +261,17 @@ def _sentry_release(event: dict) -> str:
     return ""
 
 
+def _sentry_project(event: dict) -> str:
+    """The numeric Sentry project id of the event, else ""."""
+    project = event.get("project")
+    if isinstance(project, dict):
+        project = project.get("id")
+    if isinstance(project, bool):
+        return ""
+    text = _s(project, 20).strip()
+    return text if text.isdigit() else ""
+
+
 def _parse_sentry(event: dict, repository: str) -> ProductionError:
     exc_block = event.get("exception") or {}
     values = exc_block.get("values") if isinstance(exc_block, dict) else None
@@ -279,6 +303,7 @@ def _parse_sentry(event: dict, repository: str) -> ProductionError:
         source="sentry",
         platform=_s(event.get("platform"), 40),
         sdk=_s(sdk.get("name"), 100) if isinstance(sdk, dict) else "",
+        sentry_project=_sentry_project(event),
     )
 
 

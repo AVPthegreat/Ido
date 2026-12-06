@@ -165,6 +165,7 @@ def on_main(gh: FakeGitHubClient, release: str) -> None:
     """Script GitHub's compare so `release` is an ancestor of main (BASE)."""
     gh._compares[f"{release}...{BASE}"] = {  # noqa: SLF001
         "status": "ahead",
+        "ahead_by": 3,
         "base_commit": {"sha": release},
         "merge_base_commit": {"sha": release},
     }
@@ -176,6 +177,9 @@ def _incident(
     """An incident as the signed intake endpoint records it (authenticated)."""
     err = parse_event(body or GENERIC_ERROR, repository=REPO)
     err.authenticated = authenticated
+    if authenticated:  # the scheme the endpoint would have verified
+        err.scheme = "sentry" if err.source == "sentry" else "ido"
+        err.key_id = "pfk_testkey00001"
     return record_error(db_session, err, max_per_repo_day=5).incident
 
 

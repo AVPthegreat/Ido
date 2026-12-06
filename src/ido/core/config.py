@@ -202,8 +202,21 @@ class Settings(BaseSettings):
     # same-name check from any other app is ignored. .ido.yml
     # prodfix.required_check_apps replaces this list for one repository.
     prodfix_required_check_apps: str = "github-actions"  # env: IDO_PRODFIX_REQUIRED_CHECK_APPS
-    # webhook replay cache (shared by every API worker, in Redis)
+    # webhook replay cache (shared by every API worker, in Redis). The TTL
+    # actually used is prodfix_replay_ttl_effective: never shorter than the
+    # signature window, or a captured delivery could be replayed after its
+    # cache entry expired while its timestamp is still accepted.
     prodfix_replay_ttl_seconds: int = 600  # env: IDO_PRODFIX_REPLAY_TTL_SECONDS
+    # Errors that arrive through the Sentry integration NEVER auto-merge (their
+    # platform / sdk come from the event body; a browser DSN is public). This
+    # optional allowlist lifts that for Sentry projects an operator has checked
+    # are server-only: comma-separated "<webhook key id>:<sentry project id>",
+    # e.g. "pfk_abc123def456:4501234". Empty (default) = no Sentry auto-merge.
+    prodfix_sentry_server_projects: str = ""  # env: IDO_PRODFIX_SENTRY_SERVER_PROJECTS
+    # An error's release may be at most this many commits behind the default
+    # branch head for auto-merge (and every frame file must be unchanged since
+    # it); older = PR only.
+    prodfix_release_max_behind: int = 50  # env: IDO_PRODFIX_RELEASE_MAX_BEHIND
     # Sandbox for the regression test and the repo's tests: the shared
     # Landlock + seccomp jail (ido.proof.sandbox), fail closed. Host-level jail
     # settings (min Landlock ABI, cgroup parent, separate uid, process and
@@ -372,6 +385,16 @@ class Settings(BaseSettings):
         """Seconds a review pipeline may run: a fraction (0.1-0.95) of the job timeout."""
         fraction = min(0.95, max(0.1, self.review_deadline_fraction))
         return self.job_timeout_seconds * fraction
+
+    def prodfix_replay_ttl_effective(self) -> int:
+        """Replay-cache TTL actually used: max(configured TTL, signature window).
+
+        A timestamp is accepted while |now - ts| <= max_age, so one captured
+        delivery stays acceptable for up to 2 * max_age (its timestamp may be
+        up to max_age in the future when first seen). The cache entry must
+        outlive that whole span, whatever IDO_PRODFIX_REPLAY_TTL_SECONDS says."""
+        window = 2 * max(0, int(self.prodfix_signature_max_age_seconds))
+        return max(1, int(self.prodfix_replay_ttl_seconds), window)
 
     def min_confidence_for(self, pipeline: str) -> float:
         """The G0 confidence floor for a pipeline ("single" or "multi")."""

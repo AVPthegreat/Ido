@@ -59,7 +59,37 @@ RISKY_GLOBS: tuple[str, ...] = (
     "*.json",
     "*dockerfile*",
     "*settings*.py",
+    "settings/*",
+    "*/settings/*",
     "*config*",
+    # configuration MODULES: URL routing, app entry points, middleware, CORS,
+    # environment, feature flags and constants change behaviour app-wide
+    # (any extension, at the root or in any directory)
+    *(
+        glob
+        for stem in (
+            "conf",
+            "urls",
+            "routes",
+            "constants",
+            "const",
+            "consts",
+            "wsgi",
+            "asgi",
+            "middleware",
+            "middlewares",
+            "cors",
+            "env",
+            "environment",
+            "flags",
+            "feature_flags",
+            "features",
+        )
+        for glob in (f"{stem}.*", f"*/{stem}.*")
+    ),
+    "*middleware*",
+    "*cors*",
+    "*feature_flag*",
     ".github/*",
     "*requirements*.txt",
     "*.lock",

@@ -17,6 +17,11 @@ no score, however high, can make up for one that fails.
                        ancestor of (or equal to) the default branch head
   frames_verified      every application frame Ido examined is a file:line
                        that exists at that release
+  release_fresh        the release is at most IDO_PRODFIX_RELEASE_MAX_BEHIND
+                       (default 50) commits behind the default branch head,
+                       and every mapped frame file is byte-identical at the
+                       release and at the head (else the frames describe
+                       code that is no longer there)
   test_vetted          the regression test passed dd-proof's allowlist and
                        does not read the fixed file's source
                        (ido.prodfix.testvet)
@@ -29,7 +34,16 @@ no score, however high, can make up for one that fails.
                        manifest, lockfile or test-runner config, and its
                        module name shadows no standard or installed module
                        (ido.prodfix.testpaths; auto_merge_path_problem)
+  fix_not_in_tests     the FIXED file is not under tests/, test/, spec/,
+                       __tests__/, fixtures/ (or similar) and is not named
+                       like a test: a "fix" there changes what CI checks,
+                       not the production code (fix_target_problem)
   no_risky_paths       no touched path matches the risky globs
+  no_sensitive_constructs
+                       the fix patch changes no import line, no decorator
+                       and no module-level UPPER_CASE assignment (a
+                       constant / setting): each can change behaviour far
+                       from the crash site (patch_construct_problems)
   diff_small           fix changed lines + regression test lines
                        <= IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES
   base_matches_deploy  the fixed file is the same at the deployed sha and at
@@ -54,6 +68,8 @@ no score, however high, can make up for one that fails.
 
 from __future__ import annotations
 
+import ast
+import re
 from dataclasses import asdict, dataclass
 from pathlib import PurePosixPath
 
@@ -126,6 +142,134 @@ def auto_merge_path_problem(path: str) -> str | None:
     return shadowing_problem(path)
 
 
+# directories whose files are tests, test data or test doubles: a fix there
+# changes what CI checks, never the production code that crashed
+TEST_TREE_DIRS = frozenset(
+    {
+        "tests",
+        "test",
+        "spec",
+        "specs",
+        "__tests__",
+        "__mocks__",
+        "__fixtures__",
+        "fixtures",
+        "fixture",
+        "testdata",
+        "test_data",
+        "testing",
+        "e2e",
+        "cypress",
+    }
+)
+_TEST_NAME = re.compile(
+    r"^(test_.+\.py|.+_test\.(py|go|rb)|.+[._](test|spec)\.(m|c)?(js|ts)x?|.+_spec\.rb)$"
+)
+
+
+def fix_target_problem(path: str) -> str | None:
+    """Why the FIXED file may not be auto-merged because it is test code, or None.
+
+    Regression tests themselves live under a tests directory (that is
+    required); this applies only to the file the fix changes."""
+    parts = [x.lower() for x in PurePosixPath(path).parts]
+    if not parts:
+        return "empty path"
+    hit = next((x for x in parts[:-1] if x in TEST_TREE_DIRS), None)
+    if hit:
+        return f"the fix changes {path}, under a test / fixture directory ({hit}/)"
+    if _TEST_NAME.match(parts[-1]):
+        return f"the fix changes {path}, which is named like a test"
+    return None
+
+
+# --- constructs a fix may change only with a human merge --------------------------
+
+_UPPER_ASSIGN = re.compile(
+    r"^(?:export\s+)?(?:(?:const|let|var|static|final|public|private)\s+)*"
+    r"[A-Z][A-Z0-9_]*\s*(?::[^=]*)?(?:[-+*/|&]?=)(?!=)"
+)
+_IMPORT_LINE = re.compile(
+    r"^(?:import\s|from\s+\S+\s+import\b|export\s.*\bfrom\s|export\s+\*|"
+    r"use\s+[\w\\:]|require(?:_once)?\b|include(?:_once)?\b|#\s*include\b)"
+)
+_REQUIRE_CALL = re.compile(r"\b(?:require|import)\s*\(")
+
+
+def _changed_lines(patch: str) -> list[str]:
+    out: list[str] = []
+    for line in patch.splitlines():
+        if line.startswith(("+++", "---")):
+            continue
+        if line.startswith(("+", "-")):
+            out.append(line[1:])
+    return out
+
+
+def _line_problems(patch: str, path: str) -> set[str]:
+    found: set[str] = set()
+    ruby = path.lower().endswith(".rb")  # "@x = 1" is an instance variable there
+    for text in _changed_lines(patch):
+        stripped = text.strip()
+        if not stripped:
+            continue
+        if not ruby and stripped.startswith("@"):
+            found.add("a decorator")
+        if _IMPORT_LINE.match(stripped) or _REQUIRE_CALL.search(stripped):
+            found.add("an import")
+        if text == text.lstrip() and _UPPER_ASSIGN.match(text):
+            found.add("a module-level UPPER_CASE assignment")
+    return found
+
+
+def _py_shape(tree: ast.Module) -> tuple[list[str], list[str], list[str]]:
+    """(imports, module-level UPPER_CASE assignments, decorators), position-free."""
+    imports = sorted(
+        ast.dump(n) for n in ast.walk(tree) if isinstance(n, ast.Import | ast.ImportFrom)
+    )
+    consts: list[str] = []
+    for node in tree.body:
+        targets: list[ast.expr] = []
+        if isinstance(node, ast.Assign):
+            targets = list(node.targets)
+        elif isinstance(node, ast.AnnAssign | ast.AugAssign):
+            targets = [node.target]
+        names = [n.id for t in targets for n in ast.walk(t) if isinstance(n, ast.Name)]
+        if any(n.isupper() for n in names):
+            consts.append(ast.dump(node))
+    decorators = sorted(
+        f"{n.name}:{[ast.dump(d) for d in n.decorator_list]}"
+        for n in ast.walk(tree)
+        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and n.decorator_list
+    )
+    return imports, sorted(consts), decorators
+
+
+def patch_construct_problems(
+    patch: str, path: str = "", before: str | None = None, after: str | None = None
+) -> list[str]:
+    """What the fix patch changes that needs a human: imports, decorators,
+    module-level UPPER_CASE assignments. Empty list = none.
+
+    Two checks, either one refuses: the changed lines of the patch (any
+    language), and for Python files whose before / after both parse, a
+    comparison of the two syntax trees (catches a multi-line import or a
+    constant whose continuation line is the only one changed)."""
+    found = _line_problems(patch, path)
+    if path.lower().endswith(".py") and before is not None and after is not None:
+        try:
+            old, new = _py_shape(ast.parse(before)), _py_shape(ast.parse(after))
+        except (SyntaxError, ValueError):
+            old = new = ([], [], [])
+        if old[0] != new[0]:
+            found.add("an import")
+        if old[1] != new[1]:
+            found.add("a module-level UPPER_CASE assignment")
+        if old[2] != new[2]:
+            found.add("a decorator")
+    return [f"the fix changes {what}" for what in sorted(found)]
+
+
 @dataclass(frozen=True)
 class Gate:
     name: str
@@ -159,6 +303,12 @@ class StaticFacts:
     frames_detail: str = ""
     test_vetted: bool = False
     vet_detail: str = ""
+    # third review: stale releases, test-tree targets, sensitive constructs
+    release_fresh: bool = False
+    fresh_detail: str = ""
+    fix_target_problem: str | None = "the fix target was not checked"
+    constructs_checked: bool = False
+    construct_problems: tuple[str, ...] = ()
 
 
 def static_gates(f: StaticFacts) -> list[Gate]:
@@ -192,6 +342,11 @@ def static_gates(f: StaticFacts) -> list[Gate]:
             f.frames_detail or ("verified" if f.frames_verified else "frames not verified"),
         ),
         Gate(
+            "release_fresh",
+            f.release_fresh,
+            f.fresh_detail or ("fresh" if f.release_fresh else "release freshness not checked"),
+        ),
+        Gate(
             "test_vetted",
             f.test_vetted,
             f.vet_detail or ("vetted" if f.test_vetted else "the test was not vetted"),
@@ -214,9 +369,23 @@ def static_gates(f: StaticFacts) -> list[Gate]:
             "application source files only" if not f.path_problems else "; ".join(f.path_problems),
         ),
         Gate(
+            "fix_not_in_tests",
+            f.fix_target_problem is None,
+            f.fix_target_problem or "the fixed file is application code, not a test",
+        ),
+        Gate(
             "no_risky_paths",
             not f.risky_paths,
             "none" if not f.risky_paths else "touches " + ", ".join(f.risky_paths),
+        ),
+        Gate(
+            "no_sensitive_constructs",
+            f.constructs_checked and not f.construct_problems,
+            "; ".join(f.construct_problems)
+            if f.construct_problems
+            else "no import, decorator or module-level constant changed"
+            if f.constructs_checked
+            else "the patch was not checked for imports, decorators and constants",
         ),
         Gate(
             "diff_small",

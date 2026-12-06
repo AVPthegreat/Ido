@@ -29,7 +29,8 @@ Signatures (HMAC-SHA256, constant-time compare, over the RAW body bytes):
     Sentry does not sign its timestamp (an attacker who captured a
     delivery can re-date it), so both schemes also go through a replay
     cache SHARED by every API worker (Redis, SET NX with a 10-minute TTL,
-    IDO_PRODFIX_REPLAY_TTL_SECONDS): the same signature AND the same
+    IDO_PRODFIX_REPLAY_TTL_SECONDS, never shorter than twice the timestamp
+    window: Settings.prodfix_replay_ttl_effective): the same signature AND the same
     delivery id (Sentry's `Request-ID`, the optional `X-Ido-Delivery`) are
     each accepted once. Redis unreachable = the delivery is refused (503,
     the sender retries), never accepted unchecked. A replay after the TTL
@@ -288,6 +289,7 @@ class SignatureCheck:
     ok: bool
     reason: str = ""
     signature: str = ""  # the accepted signature (replay cache key)
+    scheme: str = ""  # "ido" (X-Ido-Signature) | "sentry" (Sentry-Hook-Signature)
 
 
 def _timestamp_ok(raw: str | None, now: float, max_age: int) -> bool:
@@ -315,7 +317,7 @@ def verify_signature(
             return SignatureCheck(False, "missing or stale X-Ido-Timestamp")
         want = "sha256=" + _mac(secret, str(ts).strip().encode("ascii") + b"." + body)
         if hmac.compare_digest(want.encode("ascii"), ido_sig.encode("utf-8", "replace")):
-            return SignatureCheck(True, signature=want)
+            return SignatureCheck(True, signature=want, scheme="ido")
         return SignatureCheck(False, "bad signature")
     sentry_sig = (headers.get("sentry-hook-signature") or "").strip()
     if sentry_sig:
@@ -323,7 +325,7 @@ def verify_signature(
             return SignatureCheck(False, "missing or stale Sentry-Hook-Timestamp")
         want = _mac(secret, body)
         if hmac.compare_digest(want.encode("ascii"), sentry_sig.encode("utf-8", "replace")):
-            return SignatureCheck(True, signature="sentry:" + want)
+            return SignatureCheck(True, signature="sentry:" + want, scheme="sentry")
         return SignatureCheck(False, "bad signature")
     return SignatureCheck(False, "no signature header")
 
@@ -410,5 +412,21 @@ class ReplayCache:
 def claim_delivery(store: ReplayStore, keys: list[str]) -> bool:
     """True when NONE of the delivery's keys was seen; then all are claimed.
     A seen key leaves the ones this call claimed in place (a replay keeps
-    its own claims: harmless, they expire). Raises ReplayUnavailable."""
-    return all([store.first_time(k) for k in keys])
+    its own claims: harmless, they expire).
+
+    Raises ReplayUnavailable when the cache fails part-way; the claims this
+    call already made are released first, so the sender's retry of the same
+    delivery (answered 503) is not refused later as a replay of itself."""
+    claimed: list[str] = []
+    fresh = True
+    try:
+        for k in keys:
+            if store.first_time(k):
+                claimed.append(k)
+            else:
+                fresh = False
+    except ReplayUnavailable:
+        for k in claimed:
+            store.forget(k)
+        raise
+    return fresh

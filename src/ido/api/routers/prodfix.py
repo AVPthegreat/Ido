@@ -13,7 +13,8 @@ Order is load-bearing, cheapest and safest checks first:
      parsing (401)
   5. per-key and per-installation limits, counted only for signed requests
      (429), so unsigned noise cannot use up a sender's budget
-  6. replay cache, shared by every worker (Redis, TTL 10 min): one
+  6. replay cache, shared by every worker (Redis, TTL 10 min, never less
+     than the signature window): one
      signature and one delivery id are each accepted once (409); Redis
      unreachable = 503, never accepted unchecked
   7. parse + validate; a body naming another repository is refused (400)
@@ -63,7 +64,7 @@ def replay_store() -> ReplayStore:
         client = redis_lib.Redis.from_url(
             settings.redis_url, socket_timeout=2, socket_connect_timeout=2
         )
-        _replays = RedisReplayCache(client, ttl=settings.prodfix_replay_ttl_seconds)
+        _replays = RedisReplayCache(client, ttl=settings.prodfix_replay_ttl_effective())
     return _replays
 
 
@@ -155,8 +156,11 @@ async def _handle(key_id: str, request: Request, session: Session) -> JSONRespon
 
     try:
         err = parse_event(json.loads(raw), repository=key.repository)
-        # the per-repo key verified this delivery (the only path that sets it)
+        # the per-repo key verified this delivery (the only path that sets
+        # these); the scheme decides whether auto-merge is possible at all
         err.authenticated = True
+        err.scheme = check.scheme
+        err.key_id = key.key_id
     except (json.JSONDecodeError, UnicodeDecodeError):
         return JSONResponse(status_code=400, content={"error": "invalid json"})
     except EventError as exc:
