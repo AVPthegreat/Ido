@@ -107,3 +107,83 @@ class TestMulti:
             "neutral",
             "Ido: 1 issue (1 high)",
         )
+
+
+class TestCheckRunNeverFailsThePostedReview:
+    """Review fix 4: a check-run failure of any kind leaves the job succeeded,
+    the review recorded as posted, and an RQ retry never posts it twice."""
+
+    def _job_runner(self, db_session, monkeypatch: pytest.MonkeyPatch, gh: FakeGitHubClient):
+        from ido.llm.router import ModelRouter
+        from ido.review.jobs import run_review_job
+
+        job, _, _ = _seed(db_session)
+        monkeypatch.setattr(
+            "ido.review.jobs.build_router", lambda: ModelRouter.single(FakeLLM([LLM_RESPONSE]))
+        )
+        monkeypatch.setattr("ido.review.jobs.build_github_client", lambda session, repository: gh)
+        return job, lambda: run_review_job(str(job.id))
+
+    def test_unexpected_exception_does_not_fail_the_job(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from ido.db.models import JobStatus, Review, ReviewStatus
+
+        _enable(monkeypatch)
+        gh = FakeGitHubClient(pull=PULL, files=FILES, check_run_error=RuntimeError("bug"))
+        job, run = self._job_runner(db_session, monkeypatch, gh)
+        run()  # must not raise
+        db_session.expire_all()
+        assert db_session.get(type(job), job.id).status == JobStatus.succeeded.value
+        reviews = list(db_session.scalars(select(Review)))
+        assert [r.status for r in reviews] == [ReviewStatus.posted.value]
+        actions = list(db_session.scalars(select(AuditEvent.action)))
+        assert "check_run_failed" in actions and "review_posted" in actions
+
+    def test_retry_never_double_posts(self, db_session, monkeypatch: pytest.MonkeyPatch) -> None:
+        _enable(monkeypatch)
+        gh = FakeGitHubClient(pull=PULL, files=FILES, check_run_error=RuntimeError("bug"))
+        _, run = self._job_runner(db_session, monkeypatch, gh)
+        run()
+        run()  # an RQ retry of the same job
+        assert [c["op"] for c in gh.calls].count("post_review") == 1
+
+    def test_pipeline_rerun_on_same_commit_skips(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Even past the job-status shortcut, the posted review is already
+        committed when the check run runs, so a second pass posts nothing."""
+        from ido.review.pipeline import run_pipeline
+
+        _enable(monkeypatch)
+        gh = FakeGitHubClient(pull=PULL, files=FILES, check_run_error=RuntimeError("bug"))
+        job, pr, repo = _seed(db_session)
+        for _ in range(2):
+            run_pipeline(
+                db_session,
+                job=job,
+                pull_request=pr,
+                repository=repo,
+                llm=FakeLLM([LLM_RESPONSE]),
+                github=gh,
+                repo_config=None,
+            )
+        assert [c["op"] for c in gh.calls].count("post_review") == 1
+        actions = list(db_session.scalars(select(AuditEvent.action)))
+        assert {"review_skipped_duplicate", "rereview_unchanged"} & set(actions)
+
+    def test_multi_pipeline_survives_check_run_exception(
+        self, db_session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _enable(monkeypatch)
+        original = FakeGitHubClient.create_check_run
+
+        def boom(self, *a, **kw):
+            original(self, *a, **kw)
+            raise RuntimeError("bug")
+
+        monkeypatch.setattr(FakeGitHubClient, "create_check_run", boom)
+        result, gh = _run_multi(db_session, monkeypatch, _make_llm())
+        assert result.posted
+        actions = list(db_session.scalars(select(AuditEvent.action)))
+        assert "check_run_failed" in actions and "review_posted" in actions

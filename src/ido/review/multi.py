@@ -1144,14 +1144,18 @@ def run_multi_pipeline(
                 "pipeline": "multi",
             },
         )
-        publish_check_run(
+        # The review is on GitHub now: record it before anything else can fail,
+        # so an RQ retry finds it (the "already posted" check) and never posts twice.
+        job.status = JobStatus.succeeded.value
+        session.commit()
+        publish_check_run(  # never raises
             session,
             github,
             job=job,
             repo_full_name=repo_full_name,
             head_sha=head_sha,
             postable=posted,
-            receipt=receipt(posted),
+            receipt=lambda: receipt(posted),
             enabled=settings.check_run_enabled,
             fail_on=settings.check_run_fail_on,
         )

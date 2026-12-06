@@ -10,6 +10,7 @@ check-run call never fails the review: it is audited and the review stands.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
@@ -131,19 +132,24 @@ def publish_check_run(
     repo_full_name: str,
     head_sha: str,
     postable: list[GatedFinding],
-    receipt: Receipt | None,
+    receipt: Receipt | Callable[[], Receipt] | None,
     enabled: bool,
     fail_on: str,
 ) -> dict | None:
-    """Create the completed check run; None when off or when GitHub refused it.
+    """Create the completed check run; None when off or when it could not be created.
 
-    Never raises for a GitHub error (missing checks:write, PAT auth, outage):
-    the review is already posted, the failure is audited.
+    Never raises: it runs after the review is posted, and a failure here (a
+    GitHub error such as a missing checks:write, a bad setting, a bug in the
+    builder) must not fail the job, or an RQ retry would run the review again.
+    The failure is logged and audited; the review stands. The caller commits
+    the posted review BEFORE calling this, so the audit write cannot take the
+    review record down with it either.
     """
     if not enabled:
         return None
-    check = build_check_run(postable, fail_on=fail_on, receipt=receipt)
     try:
+        rcpt = receipt() if callable(receipt) else receipt
+        check = build_check_run(postable, fail_on=fail_on, receipt=rcpt)
         resp = github.create_check_run(
             repo_full_name,
             name=CHECK_NAME,
@@ -152,26 +158,27 @@ def publish_check_run(
             output=check.output(),
             external_id=str(job.id),
         )
-    except GitHubError as exc:
-        logger.warning("check run not created for %s@%s: %s", repo_full_name, head_sha, exc)
-        audit(
+    except Exception as exc:  # noqa: BLE001 - see docstring: never fail a posted review
+        status = exc.status if isinstance(exc, GitHubError) else None
+        logger.warning(
+            "check run not created for %s@%s: %s: %s",
+            repo_full_name,
+            head_sha,
+            type(exc).__name__,
+            exc,
+        )
+        _audit_safely(
             session,
-            actor=ACTOR,
-            action="check_run_failed",
-            entity_type="review_job",
-            entity_id=job.id,
-            job_id=job.id,
-            payload={"status": exc.status, "commit_sha": head_sha},
+            job,
+            "check_run_failed",
+            {"status": status, "error": type(exc).__name__, "commit_sha": head_sha},
         )
         return None
-    audit(
+    _audit_safely(
         session,
-        actor=ACTOR,
-        action="check_run_created",
-        entity_type="review_job",
-        entity_id=job.id,
-        job_id=job.id,
-        payload={
+        job,
+        "check_run_created",
+        {
             "check_run_id": resp.get("id"),
             "conclusion": check.conclusion,
             "title": check.title,
@@ -179,3 +186,18 @@ def publish_check_run(
         },
     )
     return resp
+
+
+def _audit_safely(session: Session, job: ReviewJob, action: str, payload: dict) -> None:
+    try:
+        audit(
+            session,
+            actor=ACTOR,
+            action=action,
+            entity_type="review_job",
+            entity_id=job.id,
+            job_id=job.id,
+            payload=payload,
+        )
+    except Exception:  # noqa: BLE001 - the audit row is best effort here
+        logger.exception("could not audit %s for job %s", action, job.id)
