@@ -32,9 +32,13 @@ Order: migration files first, then money files, then the rest, so a big early
 file cannot use up the time budget before the migration is checked.
 
 Cost bounds: files the chunker never reviews (lockfiles, vendored, generated,
-minified) are skipped, as are head files over `max_file_bytes` and changed
-lines over `MAX_LINE_CHARS`; the whole run stops at `time_budget_s` and the
-risk line says so.
+minified) are skipped, EXCEPT migrations and money files a rule applies to:
+those ignore `skip_reason` entirely (review round 4: a `-- DO NOT EDIT`
+header or one added line over 1,000 characters hid a DROP TABLE). Changed
+lines over `MAX_LINE_CHARS` are scanned in bounded windows. Head files over
+`max_file_bytes` are not read and count as not checked; the whole run stops
+at `time_budget_s`; either makes the level "incomplete" and the risk line
+says so.
 """
 
 from __future__ import annotations
@@ -53,7 +57,7 @@ from ido.static_analysis.analyzer import place_in_diff
 from ido.static_analysis.models import StaticFinding, ToolRun
 
 from .created import CreatedObjects, DbObject, mentions
-from .rules import Hit, RuleSet, ScanTimeout, load_rules, scan_text
+from .rules import MAX_LINE_CHARS, Hit, RuleSet, ScanTimeout, load_rules, scan_text
 
 TOOL = "moneyguard"
 DEFAULT_TIME_BUDGET_S = 5.0
@@ -61,6 +65,13 @@ DEFAULT_MAX_FILE_BYTES = 512_000
 # the repo check for a demotion reads at most this many other migrations of
 # one directory; a bigger directory means "unknown", so no demotion
 MAX_REPO_MIGRATIONS = 200
+# ... and lists at most this many folders per PR (each listing is one API call
+# of up to 2 s); past the cap the answer is "unknown", so the hit stays HIGH
+MAX_REPO_FOLDERS = 20
+# folder-per-migration layouts (Prisma `prisma/migrations/<ts>_x/migration.sql`,
+# Diesel `migrations/<ts>_x/up.sql`): the file's own folder holds no other
+# migration, so "no other migration names it" cannot be told from it
+_FOLDER_PER_MIGRATION = re.compile(r"(^|/)(migration|up|down)\.sql$", re.I)
 RiskLevel = Literal["none", "low", "incomplete", "high"]
 
 # a changed line or path that makes the PR "money relevant" (risk low, and the
@@ -88,11 +99,13 @@ class MoneyRisk:
     unchecked: int = 0  # files not scanned because of the time budget
     budget_s: float = 0.0
     demoted: int = 0  # findings an exception demoted to the verifier
+    long_line_files: int = 0  # files with a changed line over MAX_LINE_CHARS not scanned
 
     @property
     def not_checked(self) -> int:
-        """Files the rules did not read (time budget or size limit)."""
-        return self.unchecked + self.too_big
+        """Files the rules did not read in full (time budget, size limit, or
+        a changed line too long to scan outside a migration)."""
+        return self.unchecked + self.too_big + self.long_line_files
 
     def escalate_with_model(self, high: int, other: int) -> MoneyRisk:
         """Fold the money specialist's posted findings into the level."""
@@ -148,6 +161,11 @@ class MoneyRisk:
             head += " None confirmed."
         if self.too_big:
             head += f" {self.too_big} file(s) over the size limit were not checked."
+        if self.long_line_files:
+            head += (
+                f" {self.long_line_files} file(s) have changed lines over"
+                f" {MAX_LINE_CHARS} characters that were not checked."
+            )
         if self.timed_out:
             head += (
                 f" Stopped at the {self.budget_s:g} s time budget;"
@@ -169,6 +187,7 @@ class MoneyRisk:
             "timed_out": self.timed_out,
             "unchecked": self.unchecked,
             "demoted": self.demoted,
+            "long_line_files": self.long_line_files,
         }
 
 
@@ -265,14 +284,23 @@ def repo_mentions(
     clock: Callable[[], float],
     listings: dict[str, list[str] | None],
     texts: dict[str, str | None],
+    max_folders: int = MAX_REPO_FOLDERS,
 ) -> bool | None:
     """Whether another migration next to `path` names `obj` (so the object
     may have existed before this PR). None when that cannot be known (no
-    listing, a failed fetch, too many files, the deadline): no demotion."""
+    listing, a failed fetch, too many files or folders, the deadline, a
+    folder-per-migration layout such as Prisma): no demotion.
+
+    The clock is checked before every listing and every read, so at most one
+    call (2 s in production) runs past the deadline."""
     if list_dir is None or fetch is None:
+        return None
+    if _FOLDER_PER_MIGRATION.search(path):
         return None
     folder = _dirname(path)
     if folder not in listings:
+        if len(listings) >= max_folders or clock() > deadline:
+            return None
         try:
             listings[folder] = list(list_dir(folder))
         except Exception:  # noqa: BLE001 - unknown means no demotion
@@ -351,6 +379,22 @@ def is_money_relevant(fdiff: FileDiff, ruleset: RuleSet) -> bool:
     return any(_MONEY_WORDS.search(text) for _, text in fdiff.changed_texts)
 
 
+def _should_scan(fdiff: FileDiff, ruleset: RuleSet) -> bool:
+    """Every file the chunker reviews, plus migrations and money files a rule
+    applies to even when the chunker skips them (generated marker, very long
+    lines, vendored path, ...): `skip_reason` must never hide a drop or a
+    money bug. A lockfile, or a skipped file no rule applies to, is left out:
+    nothing could fire there."""
+    reason = skip_reason(fdiff.new_path, fdiff.raw)
+    if reason is None or _is_migration(fdiff, ruleset):
+        return True
+    if reason == "lockfile":
+        return False
+    return any(r.applies_to(fdiff.new_path) for r in ruleset.rules) and is_money_relevant(
+        fdiff, ruleset
+    )
+
+
 def run_moneyguard(
     files: list[FileDiff],
     fetch: Callable[[str], str] | None = None,
@@ -361,6 +405,7 @@ def run_moneyguard(
     clock: Callable[[], float] = time.monotonic,
     list_dir: Callable[[str], list[str]] | None = None,
     fetch_repo: Callable[[str], str] | None = None,
+    max_repo_folders: int = MAX_REPO_FOLDERS,
 ) -> MoneyGuardResult:
     """Run every money rule on the changed lines of the PR's files.
 
@@ -369,7 +414,9 @@ def run_moneyguard(
     checked). `list_dir(folder)` lists the file paths of one repo folder at
     the PR head; without it no same-migration demotion happens (the repo
     check cannot run, so the hit stays HIGH). `fetch_repo` reads those other
-    migrations (default: `fetch`); the repo check shares the time budget.
+    migrations (default: `fetch`); the repo check shares the time budget and
+    lists at most `max_repo_folders` folders (past it, or past the deadline,
+    the hit stays HIGH).
     """
     started = clock()
     deadline = started + max(0.0, time_budget_s)
@@ -378,12 +425,9 @@ def run_moneyguard(
     created = CreatedObjects()
     relevant: list[str] = []
     too_big = 0
+    long_line_files = 0
     timed_out = False
-    todo = [
-        f
-        for f in files
-        if f.status != "removed" and f.hunks and skip_reason(f.new_path, f.raw) is None
-    ]
+    todo = [f for f in files if f.status != "removed" and f.hunks and _should_scan(f, rs)]
     # migrations first, then money files, then the rest (stable within each)
     money = {id(f): is_money_relevant(f, rs) for f in todo}
     todo.sort(key=lambda f: 0 if _is_migration(f, rs) else (1 if money[id(f)] else 2))
@@ -412,6 +456,7 @@ def run_moneyguard(
         changed = fdiff.all_changed_new_lines()
         if rs.migration_paths.search(fdiff.new_path):
             created.add_from(fdiff.new_path, text, changed, deadline=deadline)
+        long_lines: list[int] = []
         try:
             hits = scan_text(
                 fdiff.new_path,
@@ -420,10 +465,13 @@ def run_moneyguard(
                 rs,
                 deadline=deadline,
                 max_file_chars=max_file_bytes,
+                long_lines=long_lines,
             )
         except ScanTimeout as stop:
             hits = stop.hits
             timed_out = True
+        if long_lines:
+            long_line_files += 1
         if hits:
             scanned.append((fdiff.new_path, text.splitlines(), hits))
         if timed_out:
@@ -450,6 +498,7 @@ def run_moneyguard(
                 clock=clock,
                 listings=listings,
                 texts=texts,
+                max_folders=max_repo_folders,
             )
             if seen is False:
                 h.extra["demoted"] = (
@@ -467,6 +516,10 @@ def run_moneyguard(
         errors.append(f"time budget {time_budget_s:g}s reached; {unchecked} file(s) not checked")
     if too_big:
         errors.append(f"{too_big} file(s) over {max_file_bytes} bytes skipped")
+    if long_line_files:
+        errors.append(
+            f"{long_line_files} file(s) with changed lines over {MAX_LINE_CHARS} chars not checked"
+        )
     run = ToolRun(
         tool=TOOL,
         status="ok",
@@ -477,6 +530,7 @@ def run_moneyguard(
     )
     risk = grade(placed, relevant)
     risk.too_big = too_big
+    risk.long_line_files = long_line_files
     risk.timed_out = timed_out
     risk.unchecked = unchecked
     risk.budget_s = time_budget_s

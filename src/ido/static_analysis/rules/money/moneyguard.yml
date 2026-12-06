@@ -17,8 +17,12 @@
 #   file_unless    list; the rule is off for the file when any regex appears
 #   near_requires  {pattern, before, after}: must appear in that line window
 #   near_unless    {pattern, before, after}: skipped when it appears there
-#   skip_scopes    skipped when the enclosing function name matches
-#                  (e.g. Alembic `downgrade`, knex `down`)
+#   skip_scopes    only `migration_reverse`: skipped inside the framework's
+#                  exact reverse step (Alembic `downgrade` next to `upgrade`,
+#                  Knex/Rails top-level `down` next to `up`, the Django
+#                  function passed as RunPython's reverse_code, by AST).
+#                  Never a name pattern: a forward function named
+#                  `reverse_legacy` is scanned (review round 4)
 #   windows also take `scope: function` (the enclosing function plus the
 #                  assignments of variables passed bare to the call), `scope:
 #                  call` (the statement plus those assignments only) and
@@ -344,7 +348,7 @@ rules:
     confidence: HIGH
     cwe: ["CWE-404"]
     paths: migration
-    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    skip_scopes: migration_reverse
     match: '\b(op|batch_op)\.drop_column\s*\(|migrations\.RemoveField\s*\(|\bDROP\s+COLUMN\b|\.dropColumns?\s*\(|\bremove_column[\s(]|\.removeColumn\s*\('
     message: >-
       Dropping a column deletes its data for every row, and the code still
@@ -363,7 +367,7 @@ rules:
     confidence: HIGH
     cwe: ["CWE-404"]
     paths: migration
-    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    skip_scopes: migration_reverse
     match: '\bop\.drop_table\s*\(|migrations\.DeleteModel\s*\(|\bDROP\s+TABLE\b|\.dropTable(IfExists)?\s*\(|\bdrop_table[\s(]|\bTRUNCATE\s+(TABLE\s+)?["`\w]|\bDELETE\s+FROM\s+["`\w.]+\s*(;|["'']|\)|$)'
     message: >-
       This migration drops or empties a table. Every row is gone the moment it
@@ -380,7 +384,7 @@ rules:
     confidence: HIGH
     cwe: ["CWE-404"]
     paths: migration
-    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    skip_scopes: migration_reverse
     match: '\bop\.alter_column\s*\((?:(?!alter_column)[\s\S]){0,2000}?new_column_name\s*=|\bop\.rename_table\s*\(|migrations\.Rename(?:Field|Model)\s*\(|\bRENAME\s+(?:COLUMN|TO)\b|\.renameColumn\s*\(|\brename_column[\s(]|\brename_table[\s(]|\.renameTable\s*\('
     message: >-
       A rename is a drop plus an add for the code that is still running: the
@@ -398,7 +402,7 @@ rules:
     confidence: MEDIUM
     cwe: ["CWE-197"]
     paths: migration
-    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    skip_scopes: migration_reverse
     match: '\bop\.alter_column\s*\((?:(?!alter_column)[\s\S]){0,2000}?\btype_\s*=\s*(sa\.)?(String\s*\(\s*\d+|VARCHAR\s*\(\s*\d+|Integer\b|SmallInteger\b|Boolean\b|Float\b|Date\b)|\bALTER\s+COLUMN\s+["`\w]+\s+(SET\s+DATA\s+)?TYPE\s+(VARCHAR\s*\(\s*\d+|CHAR\s*\(|INT(EGER)?\b|SMALLINT\b|BOOLEAN\b|REAL\b|FLOAT\b|DATE\b)|\bMODIFY\s+(COLUMN\s+)?["`\w]+\s+(VARCHAR\s*\(\s*\d+|INT\b|SMALLINT\b|TINYINT\b|FLOAT\b)'
     message: >-
       The column is changed to a smaller or less precise type. Existing values
@@ -417,7 +421,7 @@ rules:
     confidence: MEDIUM
     cwe: ["CWE-197"]
     paths: migration
-    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    skip_scopes: migration_reverse
     match: '\bop\.alter_column\s*\((?:(?!alter_column)[\s\S]){0,2000}?\btype_\s*=|\bALTER\s+COLUMN\s+["`\w]+\s+(SET\s+DATA\s+)?TYPE\b|\bMODIFY\s+(COLUMN\s+)?["`\w]+\s+\w+|\bchange_column[\s(]'
     message: >-
       A column type change rewrites every row and can fail or lose precision
@@ -434,7 +438,7 @@ rules:
     confidence: HIGH
     cwe: ["CWE-1287"]
     paths: migration
-    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    skip_scopes: migration_reverse
     match: '\b(op|batch_op)\.add_column\s*\((?:(?!add_column)[\s\S]){0,2000}?nullable\s*=\s*False|\bADD\s+(COLUMN\s+)?(IF\s+NOT\s+EXISTS\s+)?["`]?\w+["`]?\s+[\w()]++[^;\n]{0,300}?\bNOT\s+NULL\b|\badd_column\s+:\w+,\s*:\w+,\s*:\w++[^\n]{0,300}?null:\s*false'
     not_match: 'server_default|\bDEFAULT\b|default:'
     message: >-
@@ -453,7 +457,7 @@ rules:
     confidence: MEDIUM
     cwe: ["CWE-1287"]
     paths: migration
-    skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
+    skip_scopes: migration_reverse
     match: '\bop\.alter_column\s*\((?:(?!alter_column)[\s\S]){0,2000}?nullable\s*=\s*False|\bALTER\s+COLUMN\s+["`\w]+\s+SET\s+NOT\s+NULL\b'
     not_match: 'server_default'
     near_unless:

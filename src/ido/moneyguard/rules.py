@@ -8,9 +8,11 @@ enough to run on every PR (one regex pass per changed line).
 Every rule regex is written to run in linear time (bounded gaps, possessive
 or atomic groups: no `[^\n]*\w*(kw)\w*[^\n]*` shapes that backtrack
 quadratically on a long line), and the engine only ever hands a regex short
-text: a changed line over `MAX_LINE_CHARS` is skipped (minified or generated
-code, not a hand-written money change), context lines are cut to that length
-and a statement to `MAX_STATEMENT_CHARS`. A `deadline` stops a scan cleanly
+text: a changed line over `MAX_LINE_CHARS` is scanned in overlapping
+windows of that length in a migration (review round 4: a one-line SQL
+migration must not hide a DROP) and reported back as not checked anywhere
+else (minified code would only give false alarms), context lines are cut to that length and a
+statement to `MAX_STATEMENT_CHARS`. A `deadline` stops a scan cleanly
 (`ScanTimeout` carries the hits found so far).
 
 Only lines the PR added or changed are matched (the guard reports what this
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -32,6 +35,8 @@ import yaml
 from ido.db.models import FindingCategory, FindingSeverity
 
 from . import codeview
+from .reverse import NONE as NO_REVERSE
+from .reverse import ReverseScopes, reverse_scopes
 
 RULES_FILE = (
     Path(__file__).resolve().parent.parent
@@ -44,9 +49,11 @@ RULES_FILE = (
 _SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 # a statement may continue over this many extra lines (open brackets)
 MAX_STATEMENT_LINES = 12
-# a changed line longer than this is not scanned (minified/generated code);
-# longer context lines are cut to it
+# a changed line longer than this is scanned in windows of this length that
+# overlap by LONG_LINE_OVERLAP (so a match up to that long is never cut in
+# two); longer context lines are cut to it
 MAX_LINE_CHARS = 2048
+LONG_LINE_OVERLAP = 256
 MAX_STATEMENT_CHARS = 4 * MAX_LINE_CHARS
 # whole-file conditions (file_requires / file_unless) read at most this much
 # code; the guard already skips bigger files (`static_max_file_bytes`)
@@ -136,7 +143,10 @@ class MoneyRule:
     file_unless: tuple[re.Pattern[str], ...] = ()
     near_requires: Window | None = None
     near_unless: Window | None = None
-    skip_scopes: re.Pattern[str] | None = None
+    # `skip_scopes: migration_reverse`: skipped inside the framework's exact
+    # reverse step only (Alembic downgrade, Knex/Rails down, Django
+    # reverse_code), resolved per file by `reverse.reverse_scopes`
+    skip_reverse: bool = False
     once_per_file: bool = False
     demote_unless: tuple[Demote, ...] = ()
 
@@ -225,6 +235,20 @@ def _patterns(raw: Any, *, flags: int, where: str) -> tuple[re.Pattern[str], ...
     return tuple(_compile(str(p), flags=flags, where=where) for p in items)
 
 
+SKIP_REVERSE = "migration_reverse"
+
+
+def _skip_reverse(raw: Any, *, where: str) -> bool:
+    """`skip_scopes` takes one value, `migration_reverse`. A name pattern
+    (`reverse\\w*`) is refused: a forward function named `reverse_legacy`
+    hid a DROP TABLE (review round 4)."""
+    if raw is None:
+        return False
+    if raw != SKIP_REVERSE:
+        raise RuleError(f"{where}: skip_scopes must be {SKIP_REVERSE!r} (no name patterns)")
+    return True
+
+
 def parse_rules(data: dict[str, Any]) -> RuleSet:
     """Validate and compile a rule document (the YAML, already parsed)."""
     if not isinstance(data, dict) or not isinstance(data.get("rules"), list):
@@ -291,11 +315,7 @@ def parse_rules(data: dict[str, Any]) -> RuleSet:
                 file_unless=_patterns(item.get("file_unless"), flags=flags, where=rid),
                 near_requires=_window(item.get("near_requires"), flags=flags, where=rid),
                 near_unless=_window(item.get("near_unless"), flags=flags, where=rid),
-                skip_scopes=(
-                    _compile(str(item["skip_scopes"]), flags=re.I, where=rid)
-                    if item.get("skip_scopes")
-                    else None
-                ),
+                skip_reverse=_skip_reverse(item.get("skip_scopes"), where=rid),
                 once_per_file=bool(item.get("once_per_file", False)),
                 demote_unless=_demotes(item.get("demote_unless"), flags=flags, where=rid),
             )
@@ -476,8 +496,14 @@ def scan_text(
     *,
     deadline: float | None = None,
     max_file_chars: int = MAX_FILE_CHARS,
+    long_lines: list[int] | None = None,
 ) -> list[Hit]:
     """All rule hits on the changed lines of one file (`changed=None`: every line).
+
+    A changed line over `MAX_LINE_CHARS` is scanned in windows when the file
+    is a migration; elsewhere its number is appended to `long_lines` (the
+    guard counts the file as not fully checked, so the risk is never "none"
+    or "low" for it).
 
     `deadline` (a `time.monotonic()` value): past it, `ScanTimeout` is raised
     with the hits found so far. It is checked before and between the
@@ -486,10 +512,12 @@ def scan_text(
     rules = [r for r in ruleset.rules if r.applies_to(path)]
     if not rules:
         return []
-    # long lines are cut for context; a long *changed* line is skipped below
+    # long lines are cut for context; a long *changed* line is scanned in
+    # windows below. The whole-file conditions read the full lines (bounded
+    # by max_file_chars), so money context past the cut still counts.
     raw_lines = text.splitlines()
     lines = [ln[:MAX_LINE_CHARS] for ln in raw_lines]
-    code_only = "\n".join(ln for ln in lines if not is_comment(ln))[: max(0, max_file_chars)]
+    code_only = "\n".join(ln for ln in raw_lines if not is_comment(ln))[: max(0, max_file_chars)]
     active = _active_rules(rules, code_only, deadline)
     hits: list[Hit] = []
     reported: set[str] = set()
@@ -499,6 +527,7 @@ def scan_text(
     stripped: list[list[str]] = []
     stripped_file: list[str] = []
     file_found: dict[tuple[str, int], bool] = {}
+    reverse: list[ReverseScopes] = []
 
     def code_lines() -> list[str]:
         if not stripped:
@@ -516,17 +545,80 @@ def scan_text(
             file_found[key] = p.search(stripped_file[0]) is not None
         return file_found[key]
 
-    def window(w: Window, idx: int, end: int) -> str:
-        return _window_text(lines, idx, end, w, code_lines() if w.strip_strings else None)
+    def in_reverse_step(idx: int) -> bool:
+        if not reverse:
+            if _past(deadline):
+                raise ScanTimeout(_collapse_families(hits))
+            reverse.append(reverse_scopes(path, text) if path_is_migration else NO_REVERSE)
+        found = _scope_at(lines, idx)
+        header = lines[found[0]] if found is not None and found[0] >= 0 else None
+        return reverse[0].covers(idx + 1, header)
+
+    path_is_migration = bool(ruleset.migration_paths.search(path)) or path.endswith(".prisma")
+
+    def check(
+        rule: MoneyRule,
+        body: str,
+        first_len: int,
+        idx: int,
+        win: Callable[[Window], str],
+        window_of_long_line: bool = False,
+    ) -> Hit | None:
+        """The rule's hit on the statement `body` (its match must start in
+        the first `first_len` characters), or None. For a window of a long
+        line the snippet is the text around the match."""
+        m = rule.match.search(body)
+        if m is None or m.start() >= first_len:
+            return None
+        if rule.not_match is not None and rule.not_match.search(body):
+            return None
+        if rule.near_requires is not None and not rule.near_requires.pattern.search(
+            win(rule.near_requires)
+        ):
+            return None
+        if rule.near_unless is not None and rule.near_unless.pattern.search(win(rule.near_unless)):
+            return None
+        if rule.skip_reverse and in_reverse_step(idx):
+            return None
+        if window_of_long_line:
+            snippet = body[max(0, m.start() - 40) : m.start() + 160]
+        else:
+            snippet = body.split("\n", 1)[0]
+        hit = Hit(rule=rule, line=idx + 1, end_line=idx + 1, snippet=snippet.strip()[:200])
+        for d in rule.demote_unless:
+            if d.call_requires is not None and not d.call_requires.search(body):
+                continue
+            if not all(in_file_code(p) for p in d.file_requires):
+                continue
+            if d.window.pattern.search(win(d.window)):
+                hit.extra["demoted"] = d.reason
+                break
+        return hit
+
+    def add(hit: Hit) -> None:
+        hits.append(hit)
+        reported.add(hit.rule.id)
 
     for idx, line in enumerate(lines):
         n = idx + 1
         if changed is not None and n not in changed:
             continue
-        if len(raw_lines[idx]) > MAX_LINE_CHARS or not line.strip() or is_comment(line):
+        if not line.strip() or is_comment(line):
             continue
         if _past(deadline):
             raise ScanTimeout(_collapse_families(hits))
+        if len(raw_lines[idx]) > MAX_LINE_CHARS:
+            if not path_is_migration:
+                if long_lines is not None:
+                    long_lines.append(n)
+                continue
+            for hit in _scan_long_line(
+                raw_lines[idx], idx, path, active, reported, check, deadline
+            ):
+                add(hit)
+            if _past(deadline):
+                raise ScanTimeout(_collapse_families(hits))
+            continue
         stmt: tuple[str, int] | None = None
         for rule in active:
             if rule.once_per_file and rule.id in reported:
@@ -536,35 +628,59 @@ def scan_text(
             if stmt is None:
                 stmt = statement(lines, idx, depths)
             body, end = stmt
-            m = rule.match.search(body)
-            if m is None or m.start() >= len(line):
-                continue
-            if rule.not_match is not None and rule.not_match.search(body):
-                continue
-            if rule.near_requires is not None and not rule.near_requires.pattern.search(
-                window(rule.near_requires, idx, end)
-            ):
-                continue
-            if rule.near_unless is not None and rule.near_unless.pattern.search(
-                window(rule.near_unless, idx, end)
-            ):
-                continue
-            if rule.skip_scopes is not None and rule.skip_scopes.search(
-                enclosing_scope(lines, idx)
-            ):
-                continue
-            hit = Hit(rule=rule, line=n, end_line=n, snippet=line.strip()[:200])
-            for d in rule.demote_unless:
-                if d.call_requires is not None and not d.call_requires.search(body):
-                    continue
-                if not all(in_file_code(p) for p in d.file_requires):
-                    continue
-                if d.window.pattern.search(window(d.window, idx, end)):
-                    hit.extra["demoted"] = d.reason
-                    break
-            hits.append(hit)
-            reported.add(rule.id)
+
+            def win(w: Window, idx: int = idx, end: int = end) -> str:
+                return _window_text(lines, idx, end, w, code_lines() if w.strip_strings else None)
+
+            found = check(rule, body, len(line), idx, win)
+            if found is not None:
+                add(found)
     return _collapse_families(hits)
+
+
+def _scan_long_line(
+    raw: str,
+    idx: int,
+    path: str,
+    active: list[MoneyRule],
+    reported: set[str],
+    check: Callable[[MoneyRule, str, int, int, Callable[[Window], str], bool], Hit | None],
+    deadline: float | None,
+) -> list[Hit]:
+    """Hits on one changed line longer than `MAX_LINE_CHARS`.
+
+    The line is read in windows of `MAX_LINE_CHARS` that overlap by
+    `LONG_LINE_OVERLAP`; each window is the statement and the context of
+    every condition (the code-only view of the window for `strip_strings`).
+    A rule reports once per line (its first window that hits). Each window
+    is short, so every regex stays linear; the deadline is checked per window.
+    """
+    out: list[Hit] = []
+    done: set[str] = set()
+    step = MAX_LINE_CHARS - LONG_LINE_OVERLAP
+    for start in range(0, len(raw), step):
+        if _past(deadline):
+            break
+        chunk = raw[start : start + MAX_LINE_CHARS]
+        code: list[str] = []
+
+        def win(w: Window, chunk: str = chunk, code: list[str] = code) -> str:
+            if not w.strip_strings:
+                return chunk
+            if not code:
+                code.append(codeview.strip(chunk, path, keep_keys=True))
+            return code[0]
+
+        for rule in active:
+            if rule.id in done or (rule.once_per_file and rule.id in reported):
+                continue
+            hit = check(rule, chunk, len(chunk), idx, win, True)
+            if hit is not None:
+                done.add(rule.id)
+                out.append(hit)
+        if start + MAX_LINE_CHARS >= len(raw):
+            break
+    return out
 
 
 def _past(deadline: float | None) -> bool:
