@@ -58,7 +58,7 @@ organisation that owns the demo repository).
 | Contents | Read-only | read file contents at the head commit for Semgrep/CodeQL and context. Use **Read and write** only if you will demo the fix flow (`/ido approve` creates a branch and a fix PR) |
 | Issues | Read and write | PR conversation comments are issue comments: `/ido dismiss ...` replies and the summary notes |
 | Metadata | Read-only | mandatory |
-| Checks | No access | Ido does not create check runs (the spec makes this optional; it is not built) |
+| Checks | Read and write | only with `IDO_CHECK_RUN_ENABLED=true`: one "Ido" check run per review ([docs/comments.md](comments.md#check-run-approval-p0-5)). Leave at No access if the check run is off |
 
 **Subscribe to events:** `Pull request`, `Issue comment`. The `installation` and
 `installation_repositories` events are delivered to every App automatically; Ido uses them to

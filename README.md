@@ -229,7 +229,7 @@ CI (`.github/workflows/ci.yml`) runs format, lint, mypy and pytest with Semgrep 
 | `deploy/`, `infra/docker/` | production compose overlay, Caddy, images |
 
 - [`docs/report/FINAL_REPORT.md`](docs/report/FINAL_REPORT.md): the project report (problem, architecture, database, API, agents, static analysis, evaluation, security, testing, limitations, future work).
-- [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md), [`docs/VIVA_PREP.md`](docs/VIVA_PREP.md), [`docs/DEPLOY.md`](docs/DEPLOY.md), [`docs/api.md`](docs/api.md), [`docs/teaching.md`](docs/teaching.md), [`docs/mcp.md`](docs/mcp.md), [`docs/security.md`](docs/security.md).
+- [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md), [`docs/VIVA_PREP.md`](docs/VIVA_PREP.md), [`docs/DEPLOY.md`](docs/DEPLOY.md), [`docs/api.md`](docs/api.md), [`docs/teaching.md`](docs/teaching.md), [`docs/comments.md`](docs/comments.md) (what a review looks like, receipt, check run), [`docs/mcp.md`](docs/mcp.md), [`docs/security.md`](docs/security.md).
 - Evaluation reports: [`real_world.md`](docs/report/real_world.md) (real_v1), [`real_world_v2.md`](docs/report/real_world_v2.md) (real_v2), [`improvements.md`](docs/report/improvements.md) (quality v2), [`head_to_head.md`](docs/report/head_to_head.md) (live, against CodeRabbit), and the visual [`Ido-Benchmark-Report.pdf`](docs/report/Ido-Benchmark-Report.pdf).
 - Lane reports: [`docs/report/core.md`](docs/report/core.md), [`static.md`](docs/report/static.md), [`human.md`](docs/report/human.md), [`bench.md`](docs/report/bench.md).
 - `docs/DEVELOPMENT_PLAN.md` is the October plan; where it disagrees with the project specification, the specification wins.

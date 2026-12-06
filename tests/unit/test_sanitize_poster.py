@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from ido.github.fake import FakeGitHubClient
 from ido.github.sanitize import sanitize_comment
 from ido.llm.schema import FindingDraft
@@ -20,7 +22,8 @@ class TestSanitize:
 
     def test_strips_mentions(self) -> None:
         out = sanitize_comment("hey @someone look at @user-1")
-        assert "@" not in out
+        assert not re.search(r"@[A-Za-z0-9]", out)  # no live mention
+        assert "someone" in out and "user-1" in out  # the text itself stays readable
 
     def test_caps_length(self) -> None:
         out = sanitize_comment("x" * 5000, max_chars=100)
@@ -52,14 +55,15 @@ def _gated(**kw) -> GatedFinding:
 class TestPoster:
     def test_inline_comment_shape(self) -> None:
         body = format_inline_comment(_gated())
-        assert "HIGH · security" in body
-        assert "SQL injection" in body
-        assert "> cur.execute" in body
-        assert "F-TEST1" in body
+        assert body.startswith("🟠 **High** · `security` · **SQL injection in query()**")
+        assert "**Why it matters:** User input" in body
+        assert "cur.execute(f'SELECT {user_input}')" in body
+        assert "`F-TEST1`" in body
 
     def test_inline_comment_sanitized(self) -> None:
         body = format_inline_comment(_gated(description='Bug <img src="http://x"> @admin was here'))
-        assert "<img" not in body and "http" not in body and "@" not in body
+        assert "<img" not in body and "http" not in body
+        assert not re.search(r"@[A-Za-z0-9]", body)
 
     def test_summary_clean_and_noisy_pr(self) -> None:
         summary = format_summary(
@@ -89,7 +93,7 @@ class TestPoster:
             prompt_version="v1",
             model_id="m",
         )
-        assert "No verified findings" in summary
+        assert summary == "✅ Ido found nothing worth your time in this PR."
 
     def test_post_review_via_fake(self) -> None:
         fake = FakeGitHubClient()
