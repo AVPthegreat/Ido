@@ -3,16 +3,25 @@
 A drop inside the reverse step of a migration (Alembic `downgrade`, Knex /
 Rails `down`, the Django function passed as `reverse_code`) undoes the
 forward step and is not a data-loss bug. Rules with
-`skip_scopes: migration_reverse` skip those lines, and only those:
+`skip_scopes: migration_reverse` skip those lines, and only those.
+
+A function counts as reverse-only when its name is referenced NOWHERE in the
+file except its own definition and the framework's reverse slot (review
+round 5). Any other reference (a call, an alias, `for f in (downgrade,)`,
+`functools.partial(f)`, `sys.modules[...].downgrade`, `exports.up =
+exports.down`, a Rails `up` that calls `down`) or any rebinding of the
+forward name (`upgrade = ...`, a second `exports.up`) means "not reverse":
+the drop may run forward, so it is scanned.
 
 - never by name substring or pattern: a Django forward function called
   `reverse_legacy`, `backwards` or `rollback` is scanned (review round 4);
-- Python is resolved by AST: Alembic needs a module-level `upgrade` *and*
-  `downgrade`; Django needs the function passed as the second argument or
-  `reverse_code=` of `RunPython`, and not also passed (or called) as code
-  that runs forward;
-- JS/TS (Knex, Sequelize) and Ruby (Rails) need a top-level `down` next to
-  an `up` in the same file;
+- Python is resolved by AST: Alembic needs exactly one module-level
+  `upgrade` *and* `downgrade`, neither decorated nor rebound; Django needs
+  the function passed as the second argument or `reverse_code=` of
+  `RunPython` and named nowhere else;
+- JS/TS (Knex, Sequelize) and Ruby (Rails) need `up` and `down` each named
+  on one line only (comments ignored), the `down` line being the header of
+  the reverse function;
 - anything unparsable, ambiguous or unknown means "not reverse", so the
   line is scanned.
 """
@@ -21,7 +30,10 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+
+from . import codeview
 
 # Python files above this size are not parsed (the guard's own file cap is
 # larger); unknown means "not reverse", so the lines are scanned
@@ -42,6 +54,8 @@ _JS_DOWN = re.compile(
 _RB_UP = re.compile(r"^\s*def\s+up\b", re.M)
 _RB_MIGRATION = re.compile(r"<\s*ActiveRecord::Migration\b")
 _RB_DOWN = re.compile(r"^\s{0,8}def\s+down\b")
+_WORD_UP = re.compile(r"\bup\b")
+_WORD_DOWN = re.compile(r"\bdown\b")
 
 
 @dataclass(frozen=True)
@@ -73,12 +87,38 @@ def reverse_scopes(path: str, text: str) -> ReverseScopes:
     if path.endswith(".py"):
         return _python(text)
     if _JS_EXT.search(path):
-        return ReverseScopes(header=_JS_DOWN, names=("down",)) if _JS_UP.search(text) else NONE
+        if not _JS_UP.search(text):
+            return NONE
+        return _by_header(path, text, _JS_DOWN)
     if path.endswith(".rb"):
-        if _RB_UP.search(text) and _RB_MIGRATION.search(text):
-            return ReverseScopes(header=_RB_DOWN, names=("down",))
-        return NONE
+        if not (_RB_UP.search(text) and _RB_MIGRATION.search(text)):
+            return NONE
+        return _by_header(path, text, _RB_DOWN)
     return NONE
+
+
+def _by_header(path: str, text: str, header: re.Pattern[str]) -> ReverseScopes:
+    """JS/TS and Ruby: every `down` in the code sits on one line, the
+    reverse function's header, and every `up` on one other line (a named
+    function expression, `exports.down = async function down(knex)`,
+    repeats the name on its header). `down` is counted with comments blanked
+    but strings kept (`exports["down"]`, `send(:down)`, `alias_method :up,
+    :down` all count); `up` with strings blanked too."""
+    if len(text) > MAX_AST_CHARS:
+        return NONE
+    down_lines = _lines_with(_WORD_DOWN, codeview.strip(text, path, comments_only=True))
+    up_lines = _lines_with(_WORD_UP, codeview.strip(text, path))
+    if len(down_lines) != 1 or len(up_lines) != 1 or down_lines == up_lines:
+        return NONE
+    line = text.splitlines()[next(iter(down_lines))]
+    if header.match(line) is None:
+        return NONE
+    return ReverseScopes(header=header, names=("down",))
+
+
+def _lines_with(word: re.Pattern[str], text: str) -> set[int]:
+    """0-based numbers of the lines of `text` where `word` occurs."""
+    return {text.count("\n", 0, m.start()) for m in word.finditer(text)}
 
 
 def _python(text: str) -> ReverseScopes:
@@ -92,39 +132,76 @@ def _python(text: str) -> ReverseScopes:
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             defs.setdefault(node.name, []).append(node)
+    refs = _references(tree)
     reverse: set[str] = set()
-    # Alembic: module-level upgrade() and downgrade()
-    if "upgrade" in defs and "downgrade" in defs:
+    # Alembic: one module-level upgrade() and downgrade(), `downgrade` named
+    # nowhere else, `upgrade` never rebound (no `upgrade = downgrade`)
+    if (
+        len(defs.get("upgrade", ())) == 1
+        and len(defs.get("downgrade", ())) == 1
+        and not refs.get("upgrade")
+        and not refs.get("downgrade")
+    ):
         reverse.add("downgrade")
     # Django: RunPython(forward, reverse) / RunPython(code=..., reverse_code=...)
-    forward: set[str] = set()
-    called: set[str] = set()
+    slots: dict[str, list[ast.Name]] = {}
     for sub in ast.walk(tree):
-        if not isinstance(sub, ast.Call):
+        if not isinstance(sub, ast.Call) or not _is_run_python(sub.func):
             continue
-        if isinstance(sub.func, ast.Name):
-            called.add(sub.func.id)
-        if not _is_run_python(sub.func):
-            continue
-        fwd = sub.args[0] if sub.args else _kw(sub, "code")
         rev = sub.args[1] if len(sub.args) > 1 else _kw(sub, "reverse_code")
-        if isinstance(fwd, ast.Name):
-            forward.add(fwd.id)
         if isinstance(rev, ast.Name):
-            reverse.add(rev.id)
-    # a function that also runs forward (passed as code, or called by other
-    # code) is not only a reverse step; a name defined twice is ambiguous
+            slots.setdefault(rev.id, []).append(rev)
+    for name, nodes in slots.items():
+        slot_ids = {id(n) for n in nodes}
+        others = [r for r in refs.get(name, []) if id(r) not in slot_ids]
+        if not others:
+            reverse.add(name)
+    # a decorated function, or a name defined twice, is ambiguous
     reverse = {
         name
         for name in reverse
-        if name not in forward and name not in called and len(defs.get(name, ())) == 1
+        if len(defs.get(name, ())) == 1 and not defs[name][0].decorator_list
     }
     lines: set[int] = set()
     for name in reverse:
         fn = defs[name][0]
-        start = min([fn.lineno, *(d.lineno for d in fn.decorator_list)])
-        lines.update(range(start, (fn.end_lineno or fn.lineno) + 1))
+        lines.update(range(fn.lineno, (fn.end_lineno or fn.lineno) + 1))
     return ReverseScopes(lines=frozenset(lines), names=tuple(sorted(reverse)))
+
+
+def _references(tree: ast.AST) -> dict[str, list[ast.AST]]:
+    """Every node that names something, by name: a load or store of a bare
+    name, an attribute (`mod.downgrade`), a string equal to a name
+    (`getattr(m, "downgrade")`), an import, a parameter, a global or nonlocal
+    statement and a nested (not module-level) def or class. Module-level
+    defs are left out: they are the definitions themselves."""
+    top = {id(n) for n in getattr(tree, "body", [])}
+    out: dict[str, list[ast.AST]] = {}
+    for node, name in _named(tree, top):
+        out.setdefault(name, []).append(node)
+    return out
+
+
+def _named(tree: ast.AST, top: set[int]) -> Iterator[tuple[ast.AST, str]]:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            yield node, node.id
+        elif isinstance(node, ast.Attribute):
+            yield node, node.attr
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            yield node, node.value
+        elif isinstance(node, ast.alias):
+            yield node, node.asname or node.name.rsplit(".", 1)[-1]
+        elif isinstance(node, ast.arg):
+            yield node, node.arg
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            for n in node.names:
+                yield node, n
+        elif (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            and id(node) not in top
+        ):
+            yield node, node.name
 
 
 def _is_run_python(func: ast.expr) -> bool:

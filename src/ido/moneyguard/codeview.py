@@ -63,14 +63,17 @@ def _blank(text: str) -> str:
     return "".join("\n" if ch == "\n" else " " for ch in text)
 
 
-def strip(text: str, path: str, *, keep_keys: bool = False) -> str:
+def strip(text: str, path: str, *, keep_keys: bool = False, comments_only: bool = False) -> str:
     """`text` with string contents and comments replaced by spaces (same
-    length, same newlines). Quotes stay, so `f("x")` still reads `f(" ")`."""
+    length, same newlines). Quotes stay, so `f("x")` still reads `f(" ")`.
+    `comments_only=True` blanks the comments and keeps every string."""
 
     def repl(m: re.Match[str]) -> str:
         groups = m.groupdict()
         if groups.get("c") is not None:
             return _blank(m.group(0))
+        if comments_only:
+            return m.group(0)
         quote = groups.get("q3") or groups.get("q") or ""
         body = groups.get("b3") if groups.get("q3") else groups.get("b")
         body = body or ""
