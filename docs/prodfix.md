@@ -276,6 +276,13 @@ literals naming the fixed file (outside a JS import), `getsource*`,
 Python, and `toString`, `String(...)`, `.join`, `${...}`, `+` with a
 string and loose `==` in JavaScript (each turns a function into its source
 text). JS `../` imports are allowed when they stay inside the repository.
+Every repository name a Python test imports must resolve, in the source,
+to a module or a top-level `def` / `class` (`ido.proof.vet.RepoIndex`) in
+**both** trees it runs on: the unfixed copy of run 1 and the patched copy
+of run 2 (a refusal on the patched tree reads "on the fixed tree: ...").
+Each copy is indexed afresh; prodfix shares no index, cache or other state
+with the deferred PR-comment proofs (their `HeadIndexCache` is never
+used here). A bare set of module names resolves nothing (fail closed).
 A test that fails vetting still runs (the PR shows its output) but the
 `test_vetted` gate blocks the auto-merge.
 
@@ -365,6 +372,7 @@ score can make up for one that fails.
 | `release_verified` | the release is a commit on the default branch (ancestor of or equal to its head) |
 | `frames_verified` | every examined application frame is a file:line at that release |
 | `release_fresh` | the release is at most `IDO_PRODFIX_RELEASE_MAX_BEHIND` (50) commits behind the head, and every mapped frame file is identical at the release and at the head |
+| `regression_proven` | the regression test ran, **failed** on the unfixed copy with the production error type in its output, and **passed** on the patched copy. Recomputed from the stored steps (`ran`, `failed_before`, `reproduces_error`, `passed_after`), also at merge time, never taken from the summary flag. A hard gate on top of its 0.40 confidence weight, so even `IDO_PRODFIX_AUTO_MERGE_THRESHOLD=0` never merges an unproven fix |
 | `test_vetted` | the regression test passed the allowlist and does not read the fixed file's source |
 | `confidence` | ≥ `IDO_PRODFIX_AUTO_MERGE_THRESHOLD` (default 0.90) |
 | `fix_in_stack_frames` | the fixed file is one of the files the production stack trace mapped to |

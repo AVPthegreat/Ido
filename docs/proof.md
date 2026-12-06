@@ -125,10 +125,17 @@ RQ, only the review id on the queue, no retry):
   `not_proven` adds one line. If the edit fails, a **reply** with the proof is added under the
   comment instead. Errors, skips, a budget that runs out, a GitHub problem or a job that dies
   leave the comment **exactly as posted**: a proof never removes or delays a finding.
-- The head tree is indexed **once per review** (`HeadIndex`, cached by head sha): the module
+- The head tree is indexed **once per review** (`HeadIndex`): the module
   table and the whole-tree patch scan, which takes about 7 s at 20k files on the dev server
   (45 s was measured on the final check when it ran once per finding), are built before the
-  first test is written and reused for every finding.
+  first test is written and reused for every finding. `HeadIndexCache` keys it by head sha,
+  the resolved tree path **and** a fingerprint of the tree (`tree_fingerprint`: every entry's
+  path and kind, each file's size, mtime, ctime, inode and mode, each symlink's target; no
+  file bodies read, a stat walk). The fingerprint is checked on every lookup: a tree whose
+  content changed (same sha, same path) gets a new index, so a cached index never stands in
+  for other content. Only the stage's own root-level proof test files (`test_ido_proof_*.py`,
+  `ido_proof_*.test.m[jt]s`) are left out, since the index is of the pristine head. prodfix
+  (docs/prodfix.md) never uses this cache.
 - A review that posts nothing (`ido review-local`, `ido bench`) has no comment to wait on: there
   the proofs still run inline, straight after the findings are stored.
 - State: `reviews.models.proof.state` = `queued` (with `queued_at`) / `running` (with
