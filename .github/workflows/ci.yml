@@ -67,8 +67,15 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
+      # The two Node-in-jail sandbox tests need no database and already run in
+      # lint-and-test (where they currently fail on the hosted runner: node
+      # exits -5 inside the jail; tracked separately): left out here so this
+      # job reports database behaviour only.
       - name: Proof tests on Postgres 16
-        run: uv run pytest tests/integration/test_proof_*.py tests/unit/test_proof_*.py
+        run: >-
+          uv run pytest tests/integration/test_proof_*.py tests/unit/test_proof_*.py
+          --deselect tests/integration/test_proof_stage.py::TestProvenJavaScript::test_planted_js_bug_is_proven_and_passes_after_fix
+          --deselect tests/unit/test_proof_fix2.py::test_node_test_process_does_not_inherit_the_channel
 
   dashboard:
     runs-on: ubuntu-latest
