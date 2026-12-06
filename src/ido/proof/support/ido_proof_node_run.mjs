@@ -55,17 +55,79 @@ function openChannel() {
 
 const FRAME = /(?:file:\/\/)?(?<![\w:.])(\/[^\s()'"]+?):\d+:\d+/g;
 
+// A message (or name) with a line break followed by "at" could put a fake
+// `at fn (file:line:col)` line where V8's frames start: such an error has
+// no trustworthy stack at all.
+const FAKE_FRAME = /\n\s*at\s/;
+
+// The frame lines of err.stack, or [] when they cannot be trusted. V8 starts
+// err.stack with the header `Name: message` (as they were when the stack was
+// captured) and then one `    at ...` line per frame. The header is counted
+// from the stack string itself: everything up to its first "\n    at ". The
+// message can be changed after the stack was captured, so counting its
+// current newlines could misplace the cut; instead the header must end with
+// the current message (or the stack is not this error's): a message changed
+// since, or one that is not in the header, gives no stack. Only a real Error
+// instance has a V8 stack. This keeps the label honest for ordinary errors;
+// a test can still rewrite err.stack as text, so JavaScript never auto-merges.
+const FIRST_FRAME = '\n    at ';
+
+export function stackLines(err) {
+  if (!(err instanceof Error)) return [];
+  const message = String(err.message ?? '');
+  const name = String(err.name ?? '');
+  if (FAKE_FRAME.test(message) || FAKE_FRAME.test(name)) return [];
+  const stack = String(err.stack ?? '');
+  const cut = stack.indexOf(FIRST_FRAME);
+  if (cut < 0) return [];
+  const header = stack.slice(0, cut);
+  if (message && !header.endsWith(message)) return [];
+  return stack.slice(cut + 1).split('\n');
+}
+
 function frames(err) {
-  const stack = String(err?.stack ?? '');
   const found = [];
-  for (const m of stack.matchAll(FRAME)) found.push(m[1]);
+  for (const m of stackLines(err).join('\n').matchAll(FRAME)) found.push(m[1]);
   return found.slice(-30);
+}
+
+// V8 lists the INNERMOST frame first: `at fn (file:///path:12:5)`,
+// `at /path:12:5`, `at async fn (node:internal/...:1:2)`. The stack keeps
+// that order, with the 1-based line and the function name; frames that are
+// not a file on disk (node:internal/..., native) keep their name as `file`
+// so Ido can skip them as runtime-internal.
+const STACK_LINE = /^\s*at\s+(?:(.+?)\s+\((.+)\)|(.+))$/;
+const LOCATION = /^(?:file:\/\/)?(.+?):(\d+):\d+$/;
+
+export function stackOf(err) {
+  const out = [];
+  for (const raw of stackLines(err)) {
+    const m = STACK_LINE.exec(raw);
+    if (!m) continue;
+    const fn = m[1] ?? '';
+    const where = (m[2] ?? m[3] ?? '').trim();
+    const loc = LOCATION.exec(where);
+    if (loc) out.push({ file: loc[1], line: Number(loc[2]), function: fn });
+    else out.push({ file: where, line: 0, function: fn });
+    if (out.length >= 30) break;
+  }
+  return out;
 }
 
 export function recordFor(type, data) {
   const details = data?.details ?? {};
   if (details.type === 'suite') return null;
-  if (type === 'test:pass') return { test: String(data.name), phase: 'call', outcome: 'passed' };
+  const skipped = Boolean(data?.skip);
+  const todo = Boolean(data?.todo);
+  if (type === 'test:pass') {
+    // a skipped test is reported as a pass by node:test: say what it was
+    return {
+      test: String(data.name),
+      phase: 'call',
+      outcome: skipped ? 'skipped' : 'passed',
+      xfail: todo,
+    };
+  }
   const err = details.error ?? {};
   const cause = err.cause ?? err;
   return {
@@ -76,6 +138,8 @@ export function recordFor(type, data) {
     code: String(cause?.code ?? ''),
     message: String(cause?.message ?? '').slice(0, 300),
     frames: frames(cause),
+    stack: stackOf(cause),
+    xfail: todo,
   };
 }
 

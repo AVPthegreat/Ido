@@ -390,7 +390,11 @@ class TestIndex:
 
         cfg = Config(str(ROOT / "alembic.ini"))
         cfg.set_main_option("script_location", str(ROOT / "alembic"))
-        assert ScriptDirectory.from_config(cfg).get_heads() == ["proof_0002"]
+        script = ScriptDirectory.from_config(cfg)
+        heads = script.get_heads()
+        assert len(heads) == 1, heads  # `alembic upgrade head` applies the index
+        below = {r.revision for r in script.iterate_revisions(heads[0], "base")}
+        assert {"proof_0002", "prodfix_0003"} <= below
 
     def test_upgrade_creates_it_downgrade_drops_it(self, db_session) -> None:
         _run_migration("upgrade")

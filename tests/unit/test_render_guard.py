@@ -265,6 +265,7 @@ WRITERS = [
     "create_check_run",
     "create_commit",
     "create_pull",
+    "merge_pull",  # #39 prodfix: the squash commit title
     "post_issue_comment",
     "post_review",
     "reply_to_review_comment",  # #38 proof
@@ -311,6 +312,24 @@ def test_check_run_output_goes_through_the_guard(monkeypatch: pytest.MonkeyPatch
     _assert_check_output_safe(sent[0]["output"])
 
 
+def test_merge_commit_title_cannot_close_an_issue(monkeypatch: pytest.MonkeyPatch) -> None:
+    title = "Ido prod fix: fixes #12 for @victim (closes owner/repo#3)"
+    fake = FakeGitHubClient()
+    fake.merge_pull("o/r", 5, sha="s", method="squash", title=title)
+    sent: list[Any] = []
+
+    def fake_request(_method: str, _path: str, *, json_body: Any = None, **__: Any) -> dict:
+        sent.append(json_body)
+        return {}
+
+    real = GitHubClient(pat_token="t")
+    monkeypatch.setattr(real, "_request_json", fake_request)
+    real.merge_pull("o/r", 5, sha="s", method="squash", title=title)
+    for out in (fake.calls[-1]["title"], sent[0]["commit_title"]):
+        assert not CLOSING_REF.search(out) and check(out) == []
+        assert out.startswith("Ido prod fix")
+
+
 def test_no_other_write_carries_a_body() -> None:
     """A new client method that sends a "body" or "title" must call the guard too:
     every method of GitHubClient whose JSON has such a key calls guard/guard_title,
@@ -329,7 +348,7 @@ def test_no_other_write_carries_a_body() -> None:
             for k in node.keys
             if isinstance(k, ast.Constant)
         }
-        if keys & {"body", "title", "comments", "output", "message"}:
+        if keys & {"body", "title", "comments", "output", "message", "commit_title"}:
             writers.append(fn.name)
             calls = {
                 n.func.id

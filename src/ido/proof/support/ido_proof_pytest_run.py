@@ -73,6 +73,30 @@ def _frames(excinfo) -> list[str]:  # noqa: ANN001 - pytest ExceptionInfo
     return out[-30:]
 
 
+def _stack(excinfo) -> list[dict]:  # noqa: ANN001 - pytest ExceptionInfo
+    """The stack with 1-based lines and function names, innermost first."""
+    out: list[dict] = []
+    try:
+        for entry in excinfo.traceback:
+            out.append(
+                {
+                    "file": str(entry.path),
+                    "line": int(entry.lineno) + 1,
+                    "function": str(entry.name),
+                }
+            )
+    except Exception:  # noqa: BLE001 - frames are a bonus, never fatal
+        pass
+    return list(reversed(out[-30:]))
+
+
+def _qualname(tp: type) -> str:
+    try:
+        return f"{tp.__module__}.{tp.__qualname__}"[:200]
+    except Exception:  # noqa: BLE001 - a hostile metaclass: no qualified name
+        return ""
+
+
 def main(argv: list[str]) -> int:
     paths: list[str] = []
     rest = list(argv)
@@ -96,7 +120,9 @@ def main(argv: list[str]) -> int:
         def pytest_runtest_makereport(self, item, call):  # noqa: ANN001, ANN201 - pytest hook
             outcome = yield
             report = outcome.get_result()
-            if report.when != "call" and not report.failed:
+            # call reports, plus failed or SKIPPED setup / teardown (a skip in
+            # a fixture must be visible: "passed" means no skips at all)
+            if report.when != "call" and not (report.failed or report.skipped):
                 return
             exc = call.excinfo
             emit(
@@ -105,8 +131,14 @@ def main(argv: list[str]) -> int:
                     "phase": report.when,
                     "outcome": report.outcome,
                     "exc_type": exc.typename if exc is not None else "",
+                    # the exact type, module included (prodfix compares it
+                    # with the production error's qualified type)
+                    "exc_qualname": _qualname(exc.type) if exc is not None else "",
                     "message": str(exc.value)[:300] if exc is not None else "",
                     "frames": _frames(exc) if exc is not None else [],
+                    "stack": _stack(exc) if exc is not None else [],
+                    # xfail (outcome skipped) and xpass (outcome passed)
+                    "xfail": hasattr(report, "wasxfail"),
                 }
             )
 

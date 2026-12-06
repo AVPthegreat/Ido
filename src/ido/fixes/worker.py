@@ -35,6 +35,7 @@ from ido.audit.service import audit
 from ido.core.config import get_settings
 from ido.db.models import Finding, FixRequest, FixStatus, PullRequest, Repository
 from ido.db.session import get_session_factory
+from ido.fixes.paths import repo_path_problem, safe_join
 from ido.github.client import GitHubClient
 from ido.github.fake import FakeGitHubClient
 from ido.github.sanitize import code_span, one_line
@@ -597,6 +598,12 @@ def validate_patch(
         checks.append({"check": "patch_size", "result": "fail", "detail": "empty patch"})
         return checks
 
+    # 0. the target path may be model-chosen: plain, relative, inside the repo
+    problem = repo_path_problem(expected_path)
+    if problem:
+        checks.append({"check": "path_safety", "result": "fail", "detail": problem})
+        return checks
+
     # 1. size caps
     lines = patch.count("\n") + 1
     if lines > max_lines:
@@ -636,12 +643,50 @@ def validate_patch(
     return checks
 
 
+def reverse_apply(patch: str, path: str, current: str) -> str | None:
+    """`current` with `patch` undone (`git apply -R`), or None when the patch
+    does not reverse cleanly (the lines it added changed since). Used to
+    revert a merged fix without throwing away anyone else's later edits."""
+    if repo_path_problem(path):
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+        target = safe_join(root, path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(current, encoding="utf-8", newline="\n")
+        (root / "merged.patch").write_text(patch, encoding="utf-8", newline="\n")
+        for extra in (["--check"], []):
+            run = subprocess.run(
+                [
+                    "git",
+                    "apply",
+                    "-R",
+                    "--unidiff-zero",
+                    *extra,
+                    "--whitespace=nowarn",
+                    "merged.patch",
+                ],
+                cwd=root,
+                capture_output=True,
+                text=True,
+            )
+            if run.returncode != 0:
+                return None
+        if not target.is_file():
+            return None
+        return target.read_text(encoding="utf-8")
+
+
 def _git_apply(patch: str, path: str, original: str) -> tuple[dict, str | None]:
     """`git apply --check` then apply; returns (check, patched text or None)."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
-        target = root / path
+        try:
+            target = safe_join(root, path)
+        except ValueError as exc:
+            return {"check": "git_apply_check", "result": "fail", "detail": str(exc)[:200]}, None
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(original, encoding="utf-8", newline="\n")
         (root / "candidate.patch").write_text(patch, encoding="utf-8", newline="\n")

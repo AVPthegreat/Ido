@@ -335,3 +335,21 @@ Server settings only (no `.ido.yml` key yet). See [moneyguard.md](moneyguard.md)
 | `IDO_MONEYGUARD_ENABLED` | `false` | `true`: money/data line rules on every PR, a "Money/data risk: none/low/high" line on the summary, and the focused model pass on PRs that touch money or schema code. |
 | `IDO_MONEYGUARD_MODEL_PASS` | `true` | With the guard on, `false` keeps the rules and the risk line but skips the money specialist (multi) and the reviewer checklist (single). |
 | `IDO_MONEYGUARD_TIME_BUDGET_S` | `5.0` | Wall-clock cap for the guard's line rules per review. It stops cleanly, keeps what it found and the risk line says how many files were not checked. Head files over `IDO_STATIC_MAX_FILE_BYTES` and changed lines over 2 KB are never scanned. |
+
+## `prodfix`: production errors (fix PRs and guarded auto-merge)
+
+Off unless the server sets `IDO_PRODFIX_ENABLED=true` and
+`IDO_PRODFIX_SECRETS_KEY`; each repository then needs its own webhook key
+(`ido prodfix keys create owner/name --scheme ido`; see docs/prodfix.md
+"Intake" for the one-scheme-per-key rule). Per repository:
+
+```yaml
+prodfix:
+  auto_merge: true                                  # default false
+  test_command: "python -m pytest -q -p no:cacheprovider tests"
+  required_checks: ["test"]                         # required: none named = no auto-merge
+  risky_paths: ["src/ledger/*"]                     # adds to the built-in list
+```
+
+Read from the default branch only. Everything else (the gates, the
+confidence formula, server settings, the kill switch): docs/prodfix.md.

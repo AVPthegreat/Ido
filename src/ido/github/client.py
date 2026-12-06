@@ -452,3 +452,112 @@ class GitHubClient:
             "GET", f"/repos/{repo_full_name}/collaborators/{username}/permission"
         )
         return data.get("permission", "none")
+
+    # --- production-error fixes (ido.prodfix) ------------------------------
+
+    def get_branch_head(self, repo_full_name: str, branch: str) -> str:
+        from urllib.parse import quote
+
+        data = self._request_json(
+            "GET", f"/repos/{repo_full_name}/branches/{quote(branch, safe='')}"
+        )
+        return str((data.get("commit") or {}).get("sha") or "")
+
+    def blame_line(self, repo_full_name: str, sha: str, path: str, line: int) -> str:
+        """The commit that last changed `path:line` at `sha` (GraphQL blame), or ""."""
+        owner, name = repo_full_name.split("/", 1)
+        query = (
+            "query($owner:String!,$name:String!,$sha:GitObjectID!,$path:String!){"
+            "repository(owner:$owner,name:$name){object(oid:$sha){... on Commit{"
+            "blame(path:$path){ranges{startingLine endingLine commit{oid}}}}}}}"
+        )
+        data = self._request_json(
+            "POST",
+            "/graphql",
+            json_body={
+                "query": query,
+                "variables": {"owner": owner, "name": name, "sha": sha, "path": path},
+            },
+        )
+        obj = ((data.get("data") or {}).get("repository") or {}).get("object") or {}
+        for rng in (obj.get("blame") or {}).get("ranges") or []:
+            if int(rng.get("startingLine", 0)) <= line <= int(rng.get("endingLine", 0)):
+                return str((rng.get("commit") or {}).get("oid") or "")
+        return ""
+
+    def list_commits(
+        self, repo_full_name: str, *, sha: str, path: str = "", per_page: int = 5
+    ) -> list[dict]:
+        from urllib.parse import quote
+
+        query = f"?sha={quote(sha, safe='')}&per_page={per_page}"
+        if path:
+            query += f"&path={quote(path, safe='/')}"
+        return list(self._request_json("GET", f"/repos/{repo_full_name}/commits{query}"))
+
+    def commit_pulls(self, repo_full_name: str, sha: str) -> list[dict]:
+        """Pull requests that contain the commit (the merged PR that shipped it)."""
+        return list(self._request_json("GET", f"/repos/{repo_full_name}/commits/{sha}/pulls"))
+
+    def check_runs(self, repo_full_name: str, sha: str) -> list[dict]:
+        data = self._request_json(
+            "GET", f"/repos/{repo_full_name}/commits/{sha}/check-runs?per_page=100"
+        )
+        return list(data.get("check_runs") or [])
+
+    def commit_statuses(self, repo_full_name: str, sha: str) -> list[dict]:
+        """Legacy commit statuses (combined view: the latest state per context)."""
+        data = self._request_json("GET", f"/repos/{repo_full_name}/commits/{sha}/status")
+        return list(data.get("statuses") or [])
+
+    def required_checks(self, repo_full_name: str, branch: str) -> list[str] | None:
+        """Required status check names from branch protection; None when unreadable
+        (no protection, or the App lacks the administration permission)."""
+        from urllib.parse import quote
+
+        resp = self._request(
+            "GET",
+            f"/repos/{repo_full_name}/branches/{quote(branch, safe='')}"
+            "/protection/required_status_checks",
+        )
+        if resp.status_code >= 400:
+            return None
+        data = resp.json()
+        names = list(data.get("contexts") or [])
+        names += [c.get("context", "") for c in data.get("checks") or [] if c.get("context")]
+        return sorted(set(names))
+
+    def merge_pull(
+        self, repo_full_name: str, number: int, *, sha: str, method: str, title: str
+    ) -> dict:
+        """Merge only if the PR head is still exactly `sha` (GitHub answers 409 if not).
+
+        The title becomes the merge commit's message: like every commit message
+        it cannot close or cross-reference an issue (``guard_commit_message``)."""
+        commit_title = guard_commit_message(title, where="merge_commit_title")
+        return self._request_json(
+            "PUT",
+            f"/repos/{repo_full_name}/pulls/{number}/merge",
+            json_body={"sha": sha, "merge_method": method, "commit_title": commit_title},
+            is_write=True,
+        )
+
+    def download_tarball(self, repo_full_name: str, sha: str, *, max_bytes: int) -> bytes:
+        """The repository at `sha` as a .tar.gz, streamed with a hard size cap.
+
+        GitHub redirects to codeload.github.com; httpx drops the Authorization
+        header on that cross-origin redirect (the redirect URL carries its own
+        short-lived token).
+        """
+        url = f"{self.base_url}/repos/{repo_full_name}/tarball/{sha}"
+        buf = bytearray()
+        with self.http.stream(
+            "GET", url, headers=self._headers(), follow_redirects=True, timeout=60
+        ) as resp:
+            if resp.status_code >= 400:
+                raise GitHubError(resp.status_code, "tarball download failed")
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > max_bytes:
+                    raise GitHubError(413, f"repository tarball over {max_bytes} bytes")
+        return bytes(buf)

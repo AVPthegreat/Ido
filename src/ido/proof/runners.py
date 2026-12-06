@@ -250,6 +250,16 @@ def is_contained_command(command: str) -> bool:
     return False
 
 
+@dataclass(frozen=True)
+class StackFrame:
+    """One frame of a failure's stack: absolute file (or a runtime-internal
+    name such as node:internal/...), 1-based line, function name."""
+
+    file: str
+    line: int
+    function: str = ""
+
+
 @dataclass
 class RunRecord:
     test: str
@@ -259,6 +269,11 @@ class RunRecord:
     code: str = ""
     message: str = ""
     frames: list[str] = field(default_factory=list)  # files on the failure's stack
+    exc_qualname: str = ""  # python: module.QualName of the exception type
+    # the failure's stack with lines and function names, INNERMOST FIRST for
+    # both runners (V8 order; the pytest wrapper reverses Python's)
+    stack: list[StackFrame] = field(default_factory=list)
+    xfail: bool = False  # pytest xfail / xpass, node:test todo
 
 
 @dataclass
@@ -293,6 +308,30 @@ def parse_records(text: str, limit: int = 200, *, nonce: str = "") -> list[RunRe
                 code=str(raw.get("code", ""))[:80],
                 message=str(raw.get("message", ""))[:300],
                 frames=[str(f)[:300] for f in frames[:30]] if isinstance(frames, list) else [],
+                exc_qualname=str(raw.get("exc_qualname", ""))[:200],
+                stack=_stack(raw.get("stack")),
+                xfail=raw.get("xfail") is True,
+            )
+        )
+    return out
+
+
+def _stack(raw: object) -> list[StackFrame]:
+    if not isinstance(raw, list):
+        return []
+    out: list[StackFrame] = []
+    for item in raw[:30]:
+        if not isinstance(item, dict):
+            continue
+        try:
+            line = int(item.get("line") or 0)
+        except (TypeError, ValueError):
+            line = 0
+        out.append(
+            StackFrame(
+                file=str(item.get("file", ""))[:300],
+                line=line,
+                function=str(item.get("function", ""))[:200],
             )
         )
     return out

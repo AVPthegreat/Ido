@@ -168,3 +168,37 @@ class TestDeferredProofEdits:
         url = blob_url("o/r", "abc1234", "a.py", 1, 1)
         assert isinstance(new, Guarded) and url in new.trusted_links
         assert render_guard.guard(new) == new  # the client's re-check keeps the table
+
+
+# --- #39 prodfix bodies under the render guard -----------------------------------------
+
+
+class TestProdfixBodies:
+    def test_merged_comment_keeps_its_revert_link(self) -> None:
+        from types import SimpleNamespace
+
+        from ido.prodfix.worker import _merged_comment
+
+        incident = SimpleNamespace(
+            external_key="PF-1",
+            confidence=0.97,
+            evidence={"proof": {"isolation": "jail", "existing_tests": "passed"}},
+            merge_sha="a" * 40,
+            fix_commit_sha="b" * 40,
+            revert_branch="ido/fix/revert-pf-1",
+        )
+        repo = SimpleNamespace(full_name="acme/shop", default_branch="main")
+        before = render_guard.fallback_counts()
+        body = _merged_comment(incident, repo, [], "")  # type: ignore[arg-type]
+        url = "https://github.com/acme/shop/compare/main...ido/fix/revert-pf-1?expand=1"
+        assert isinstance(body, Guarded) and url in body.trusted_links
+        assert render_guard.guard(body) == body  # post_issue_comment's re-check
+        assert render_guard.fallback_counts() == before
+
+    def test_suspect_pr_is_named_without_a_live_reference(self) -> None:
+        import inspect
+
+        from ido.prodfix import worker
+
+        src = inspect.getsource(worker._pr_body)
+        assert "PR #{" not in src and "PR {suspect.pr_number}" in src

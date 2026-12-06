@@ -9,6 +9,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -170,6 +171,65 @@ class Settings(BaseSettings):
     fix_max_patch_lines: int = 200  # size cap for generated patches
     fix_preview_days: int = 7  # preview approval window
     fix_branch_prefix: str = "ido/fix/"  # the ONLY refs Ido ever creates
+
+    # Production error -> fix PR -> guarded auto-merge (src/ido/prodfix,
+    # docs/prodfix.md). Everything is OFF by default. The intake endpoint
+    # answers 404 until IDO_PRODFIX_ENABLED=true AND IDO_PRODFIX_SECRETS_KEY is
+    # set; each repository then needs its own key (`ido prodfix keys create`).
+    prodfix_enabled: bool = False  # env: IDO_PRODFIX_ENABLED
+    # Master key that encrypts the per-repository webhook secrets at rest
+    # (Fernet; any random string of 32+ characters). Never logged.
+    prodfix_secrets_key: str = ""  # env: IDO_PRODFIX_SECRETS_KEY
+    prodfix_max_body_bytes: int = 256 * 1024  # env: IDO_PRODFIX_MAX_BODY_BYTES
+    # a signed delivery older (or newer) than this is refused as a replay
+    prodfix_signature_max_age_seconds: int = 300  # env: IDO_PRODFIX_SIGNATURE_MAX_AGE_SECONDS
+    # rate limits, counted only AFTER the signature checks out
+    prodfix_rate_limit_per_minute: int = 60  # env: IDO_PRODFIX_RATE_LIMIT_PER_MINUTE (per key)
+    # all repositories of one installation together
+    # env: IDO_PRODFIX_RATE_LIMIT_PER_INSTALLATION_MINUTE
+    prodfix_rate_limit_per_installation_minute: int = 120
+    # Optional pre-auth per-IP limit. Only applied when the reverse proxy sets
+    # this header to the real client address (e.g. "x-real-ip"); the socket
+    # peer is the proxy, so keying on it would let one sender lock out all.
+    prodfix_trusted_ip_header: str = ""  # env: IDO_PRODFIX_TRUSTED_IP_HEADER
+    prodfix_ip_rate_limit_per_minute: int = 120  # env: IDO_PRODFIX_IP_RATE_LIMIT_PER_MINUTE
+    # distinct new errors per repository per UTC day that may start a fix job
+    prodfix_max_fixes_per_repo_day: int = 5  # env: IDO_PRODFIX_MAX_FIXES_PER_REPO_DAY
+    # Hard off: true = Ido never auto-merges. The LIVE switch is the database
+    # (`ido prodfix kill-switch on`, POST /api/admin/prodfix/kill-switch), read
+    # on every merge decision; this env var only adds an off that needs a restart.
+    prodfix_kill_switch: bool = False  # env: IDO_PRODFIX_KILL_SWITCH
+    prodfix_auto_merge_threshold: float = 0.90  # env: IDO_PRODFIX_AUTO_MERGE_THRESHOLD
+    # changed (+/-) lines of the fix PLUS the lines of the added regression test
+    prodfix_auto_merge_max_diff_lines: int = 60  # env: IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES
+    # how long the merge check waits for required CI checks before handing to a human
+    prodfix_ci_wait_minutes: int = 30  # env: IDO_PRODFIX_CI_WAIT_MINUTES
+    prodfix_ci_poll_seconds: int = 60  # env: IDO_PRODFIX_CI_POLL_SECONDS
+    # who may produce a required check: comma-separated GitHub App slugs or
+    # numeric app ids (check runs) and commit-status creator logins. A
+    # same-name check from any other app is ignored. .ido.yml
+    # prodfix.required_check_apps replaces this list for one repository.
+    prodfix_required_check_apps: str = "github-actions"  # env: IDO_PRODFIX_REQUIRED_CHECK_APPS
+    # webhook replay cache (shared by every API worker, in Redis). The TTL
+    # actually used is prodfix_replay_ttl_effective: never shorter than the
+    # signature window, or a captured delivery could be replayed after its
+    # cache entry expired while its timestamp is still accepted.
+    prodfix_replay_ttl_seconds: int = 600  # env: IDO_PRODFIX_REPLAY_TTL_SECONDS
+    # Errors that arrive through the Sentry integration NEVER auto-merge (a
+    # Sentry-scheme key; docs/prodfix.md "Origin"). There is no setting to
+    # lift that: the old IDO_PRODFIX_SENTRY_SERVER_PROJECTS allowlist was
+    # removed and is ignored if still set.
+    # An error's release may be at most this many commits behind the default
+    # branch head for auto-merge (and every frame file must be unchanged since
+    # it); older = PR only.
+    prodfix_release_max_behind: int = 50  # env: IDO_PRODFIX_RELEASE_MAX_BEHIND
+    # Sandbox for the regression test and the repo's tests: the shared
+    # Landlock + seccomp jail (ido.proof.sandbox), fail closed. Host-level jail
+    # settings (min Landlock ABI, cgroup parent, separate uid, process and
+    # scratch caps) are the IDO_PROOF_* ones; Landlock is always required here.
+    prodfix_sandbox_timeout_seconds: int = 120  # env: IDO_PRODFIX_SANDBOX_TIMEOUT_SECONDS
+    prodfix_sandbox_memory_mb: int = 1024  # env: IDO_PRODFIX_SANDBOX_MEMORY_MB
+    prodfix_tarball_max_bytes: int = 50 * 1024 * 1024  # env: IDO_PRODFIX_TARBALL_MAX_BYTES
 
     # Budget & resource caps (BR-009 cost constraint; enforced in
     # ido.llm.budget). When a cap is hit the review degrades to static-only
@@ -360,10 +420,32 @@ class Settings(BaseSettings):
     # IDO_GITHUB_OAUTH_DASHBOARD_URL, else comments carry no link.
     dashboard_public_url: str = ""  # env: IDO_DASHBOARD_PUBLIC_URL
 
+    @field_validator("prodfix_sandbox_timeout_seconds")
+    @classmethod
+    def _prodfix_sandbox_timeout_fits(cls, value: int) -> int:
+        """Refuse to start when the sandbox timeout leaves the prodfix job no
+        time (ido.prodfix.config.sandbox_timeout_problem)."""
+        from ido.prodfix.config import sandbox_timeout_problem  # light: no db / app imports
+
+        problem = sandbox_timeout_problem(float(value))
+        if problem:
+            raise ValueError(problem)
+        return value
+
     def review_deadline_seconds(self) -> float:
         """Seconds a review pipeline may run: a fraction (0.1-0.95) of the job timeout."""
         fraction = min(0.95, max(0.1, self.review_deadline_fraction))
         return self.job_timeout_seconds * fraction
+
+    def prodfix_replay_ttl_effective(self) -> int:
+        """Replay-cache TTL actually used: max(configured TTL, signature window).
+
+        A timestamp is accepted while |now - ts| <= max_age, so one captured
+        delivery stays acceptable for up to 2 * max_age (its timestamp may be
+        up to max_age in the future when first seen). The cache entry must
+        outlive that whole span, whatever IDO_PRODFIX_REPLAY_TTL_SECONDS says."""
+        window = 2 * max(0, int(self.prodfix_signature_max_age_seconds))
+        return max(1, int(self.prodfix_replay_ttl_seconds), window)
 
     def min_confidence_for(self, pipeline: str) -> float:
         """The G0 confidence floor for a pipeline ("single" or "multi")."""
