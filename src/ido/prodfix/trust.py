@@ -11,13 +11,13 @@ ido.prodfix.policy):
   origin   the error came through the GENERIC webhook, signed in the Ido
            scheme (X-Ido-Signature) with the per-repository key, AND names
            a known server-side platform (ido.prodfix.events.classify_origin).
-           An error delivered through the Sentry integration never passes:
-           its platform / sdk.name are written by whoever sent the event,
-           and a browser DSN is public. Opt-in exception, OFF by default:
-           IDO_PRODFIX_SENTRY_SERVER_PROJECTS lists "<key id>:<sentry
-           project id>" pairs an operator has checked are server-only
-           projects (no browser / mobile DSN); a Sentry event from such a
-           project, via that key, that also classifies as server-side passes
+           An error delivered through the Sentry integration NEVER passes,
+           with no exception: its platform / sdk.name are written by
+           whoever sent the event, a browser DSN is public, and the
+           Sentry-scheme key's secret is the integration's client secret,
+           readable by anyone with access to the integration in Sentry
+           (ido.prodfix.keys: one key, one scheme; only an "ido" key,
+           whose secret Ido generated, can sign the generic webhook)
   release  the release commit exists in the repository and is an ancestor
            of (or equal to) the default branch head (GitHub compare,
            base=release, head=default head: "ahead" or "identical", with
@@ -57,22 +57,7 @@ class TrustCheck:
         return asdict(self)
 
 
-def parse_sentry_server_projects(raw: str) -> frozenset[tuple[str, str]]:
-    """IDO_PRODFIX_SENTRY_SERVER_PROJECTS: "pfk_a:123,pfk_a:456" -> pairs.
-    Malformed entries are ignored (they lift nothing)."""
-    pairs: set[tuple[str, str]] = set()
-    for item in (raw or "").split(","):
-        key_id, sep, project = item.strip().partition(":")
-        key_id, project = key_id.strip(), project.strip()
-        if sep and key_id.startswith("pfk_") and project.isdigit():
-            pairs.add((key_id, project))
-    return frozenset(pairs)
-
-
-def origin_check(
-    origin: dict[str, Any] | None,
-    sentry_server_projects: frozenset[tuple[str, str]] = frozenset(),
-) -> TrustCheck:
+def origin_check(origin: dict[str, Any] | None) -> TrustCheck:
     """May an error from this origin ever auto-merge? (module doc, "origin")"""
     o = origin or {}
     if not o.get("authenticated"):
@@ -82,14 +67,13 @@ def origin_check(
     source = str(o.get("source") or "")
     scheme = str(o.get("scheme") or "")
     if source == "sentry" or scheme == "sentry":
-        pair = (str(o.get("key_id") or ""), str(o.get("sentry_project") or ""))
-        if not (pair[0] and pair[1] and pair in sentry_server_projects):
-            return TrustCheck(
-                False,
-                "delivered through the Sentry integration: platform and SDK are written by "
-                "the event's sender (a browser DSN is public), so the fix is a PR only",
-            )
-    elif source != "generic" or scheme != "ido":
+        return TrustCheck(
+            False,
+            "delivered through the Sentry integration (a Sentry-scheme key): platform and "
+            "SDK are written by the event's sender (a browser DSN is public) and the "
+            "signing secret is readable in Sentry, so the fix is a PR only",
+        )
+    if source != "generic" or scheme != "ido":
         return TrustCheck(
             False,
             f"not the generic webhook signed with the per-repository key "
@@ -102,12 +86,6 @@ def origin_check(
             False,
             f"client-side or unknown source (platform {platform}, sdk {sdk}): "
             "anyone can send such events, so the fix is a PR only",
-        )
-    if source == "sentry" or scheme == "sentry":
-        return TrustCheck(
-            True,
-            f"Sentry project {o.get('sentry_project')} is allowlisted as server-only "
-            f"for key {o.get('key_id')} ({o.get('platform')})",
         )
     return TrustCheck(
         True, f"generic webhook signed with the per-repository key ({o.get('platform')})"

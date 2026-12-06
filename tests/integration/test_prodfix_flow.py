@@ -540,9 +540,24 @@ class TestNoPullRequest:
 # --- HTTP intake ----------------------------------------------------------------------
 
 
+SENTRY_CLIENT_SECRET = "sentry-client-secret-0123456789"  # imported, Sentry chooses it
+
+
 class Intake:
-    def __init__(self, c: TestClient, enqueued: list[str], key_id: str, secret: str) -> None:
+    """`key_id` / `secret`: the repository's ido-scheme key (X-Ido-Signature).
+    `sentry_key_id` / `sentry_secret`: its sentry-scheme key (one key, one scheme)."""
+
+    def __init__(
+        self,
+        c: TestClient,
+        enqueued: list[str],
+        key_id: str,
+        secret: str,
+        sentry_key_id: str = "",
+        sentry_secret: str = "",
+    ) -> None:
         self.c, self.enqueued, self.key_id, self.secret = c, enqueued, key_id, secret
+        self.sentry_key_id, self.sentry_secret = sentry_key_id, sentry_secret
 
     def post(self, body: dict | bytes, *, secret: str | None = None, key_id=None, headers=None):
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -562,10 +577,18 @@ def client(monkeypatch: pytest.MonkeyPatch, db_session):
     limiter.reset()
     set_replay_store(ReplayCache())
     _repo(db_session)
-    row, secret = create_key(db_session, REPO, master_key=MASTER, actor="test")
+    row, secret = create_key(db_session, REPO, master_key=MASTER, actor="test", scheme="ido")
+    srow, ssecret = create_key(
+        db_session,
+        REPO,
+        master_key=MASTER,
+        actor="test",
+        scheme="sentry",
+        secret=SENTRY_CLIENT_SECRET,
+    )
     db_session.commit()
     with TestClient(app) as c:
-        yield Intake(c, enqueued, row.key_id, secret)
+        yield Intake(c, enqueued, row.key_id, secret, srow.key_id, ssecret)
     limiter.reset()
     set_replay_store(None)
 
@@ -643,9 +666,9 @@ class TestIntakeApi:
         }
         raw = json.dumps(sentry).encode()
         r = client.c.post(
-            f"/api/webhooks/errors/{client.key_id}",
+            f"/api/webhooks/errors/{client.sentry_key_id}",
             content=raw,
-            headers=sign_sentry(client.secret, raw),
+            headers=sign_sentry(client.sentry_secret, raw),
         )
         assert r.status_code == 202, r.text
         assert len(client.enqueued) == 1

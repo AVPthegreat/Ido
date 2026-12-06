@@ -156,38 +156,42 @@ class TestSignature:
     def test_ido_scheme_signs_timestamp_and_raw_body(self) -> None:
         body = b'{"a":1}'
         h = self._h(sign("s3cret", body, self.NOW))
-        assert verify_signature("s3cret", body, h, now=self.NOW).ok
-        assert not verify_signature("s3cret", body + b" ", h, now=self.NOW).ok
-        assert not verify_signature("other", body, h, now=self.NOW).ok
-        assert not verify_signature("s3cret", body, {}, now=self.NOW).ok
-        assert not verify_signature("", body, self._h(sign("", body, self.NOW))).ok
+        assert verify_signature("s3cret", body, h, scheme="ido", now=self.NOW).ok
+        assert not verify_signature("s3cret", body + b" ", h, scheme="ido", now=self.NOW).ok
+        assert not verify_signature("other", body, h, scheme="ido", now=self.NOW).ok
+        assert not verify_signature("s3cret", body, {}, scheme="ido", now=self.NOW).ok
+        assert not verify_signature("", body, self._h(sign("", body, self.NOW)), scheme="ido").ok
 
     def test_timestamp_window_is_five_minutes(self) -> None:
         body = b"{}"
         h = self._h(sign("s3cret", body, self.NOW))
-        assert verify_signature("s3cret", body, h, now=self.NOW + 299).ok
-        assert not verify_signature("s3cret", body, h, now=self.NOW + 301).ok  # replay
-        assert not verify_signature("s3cret", body, h, now=self.NOW - 301).ok  # future-dated
+        assert verify_signature("s3cret", body, h, scheme="ido", now=self.NOW + 299).ok
+        assert not verify_signature(
+            "s3cret", body, h, scheme="ido", now=self.NOW + 301
+        ).ok  # replay
+        assert not verify_signature(
+            "s3cret", body, h, scheme="ido", now=self.NOW - 301
+        ).ok  # future-dated
 
     def test_timestamp_is_inside_the_mac(self) -> None:
         body = b"{}"
         h = self._h(sign("s3cret", body, self.NOW))
         h["x-ido-timestamp"] = str(self.NOW + 200)  # re-dated capture
-        assert not verify_signature("s3cret", body, h, now=self.NOW + 200).ok
+        assert not verify_signature("s3cret", body, h, scheme="ido", now=self.NOW + 200).ok
 
     def test_missing_timestamp_refused(self) -> None:
         body = b"{}"
         h = self._h(sign("s3cret", body, self.NOW))
         del h["x-ido-timestamp"]
-        assert not verify_signature("s3cret", body, h, now=self.NOW).ok
+        assert not verify_signature("s3cret", body, h, scheme="ido", now=self.NOW).ok
 
     def test_sentry_scheme(self) -> None:
         body = b'{"a":1}'
         h = self._h(sign_sentry("s3cret", body, self.NOW))
-        assert verify_signature("s3cret", body, h, now=self.NOW).ok
-        assert not verify_signature("s3cret", body, h, now=self.NOW + 400).ok
+        assert verify_signature("s3cret", body, h, scheme="sentry", now=self.NOW).ok
+        assert not verify_signature("s3cret", body, h, scheme="sentry", now=self.NOW + 400).ok
         del h["sentry-hook-timestamp"]
-        assert not verify_signature("s3cret", body, h, now=self.NOW).ok
+        assert not verify_signature("s3cret", body, h, scheme="sentry", now=self.NOW).ok
 
     def test_replay_cache(self) -> None:
         from ido.prodfix.keys import ReplayCache

@@ -133,6 +133,7 @@ async def _handle(key_id: str, request: Request, session: Session) -> JSONRespon
         key.secret,
         raw,
         headers,
+        scheme=key.scheme,  # the key's one scheme; the other is never tried
         max_age=settings.prodfix_signature_max_age_seconds,
     )
     if not check.ok:

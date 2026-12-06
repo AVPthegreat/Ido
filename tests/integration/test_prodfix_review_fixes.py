@@ -103,14 +103,16 @@ class TestPerRepositoryKeys:
             )
         )
         db_session.commit()
-        _row, other_secret = create_key(db_session, "acme/other", master_key=MASTER, actor="t")
+        _row, other_secret = create_key(
+            db_session, "acme/other", master_key=MASTER, actor="t", scheme="ido"
+        )
         db_session.commit()
         # acme/other's secret on acme/shop's key id
         assert client.post(GENERIC_ERROR, secret=other_secret).status_code == 401
 
     def test_secret_is_stored_encrypted(self, db_session) -> None:
         _repo(db_session)
-        row, secret = create_key(db_session, REPO, master_key=MASTER, actor="t")
+        row, secret = create_key(db_session, REPO, master_key=MASTER, actor="t", scheme="ido")
         assert secret not in row.secret_encrypted
         assert resolve_key(db_session, row.key_id, master_key=MASTER).secret == secret  # type: ignore[union-attr]
         wrong = "another-master-key-0123456789-abcdefgh"
@@ -120,17 +122,17 @@ class TestPerRepositoryKeys:
         _repo(db_session)
         assert cipher("") is None and cipher("short") is None
         with pytest.raises(WebhookKeyError):
-            create_key(db_session, REPO, master_key="short", actor="t")
+            create_key(db_session, REPO, master_key="short", actor="t", scheme="ido")
 
     def test_only_installed_repositories_get_a_key(self, db_session) -> None:
         with pytest.raises(WebhookKeyError):
-            create_key(db_session, "nobody/nothing", master_key=MASTER, actor="t")
+            create_key(db_session, "nobody/nothing", master_key=MASTER, actor="t", scheme="ido")
 
     def test_one_active_key_per_repo_rotate_and_revoke(self, db_session) -> None:
         _repo(db_session)
-        old, _ = create_key(db_session, REPO, master_key=MASTER, actor="t")
+        old, _ = create_key(db_session, REPO, master_key=MASTER, actor="t", scheme="ido")
         with pytest.raises(WebhookKeyError):
-            create_key(db_session, REPO, master_key=MASTER, actor="t")
+            create_key(db_session, REPO, master_key=MASTER, actor="t", scheme="ido")
         new, _ = rotate_key(db_session, REPO, master_key=MASTER, actor="t")
         assert resolve_key(db_session, old.key_id, master_key=MASTER) is None
         assert resolve_key(db_session, new.key_id, master_key=MASTER) is not None
@@ -141,19 +143,19 @@ class TestPerRepositoryKeys:
 
     def test_rotation_grace_keeps_the_old_key_briefly(self, db_session) -> None:
         _repo(db_session)
-        old, _ = create_key(db_session, REPO, master_key=MASTER, actor="t")
+        old, _ = create_key(db_session, REPO, master_key=MASTER, actor="t", scheme="ido")
         rotate_key(db_session, REPO, master_key=MASTER, actor="t", grace_minutes=10)
         assert resolve_key(db_session, old.key_id, master_key=MASTER) is not None
 
     def test_rotated_out_key_is_refused_over_http(self, client, db_session) -> None:
-        rotate_key(db_session, REPO, master_key=MASTER, actor="t")
+        rotate_key(db_session, REPO, master_key=MASTER, actor="t", scheme="ido")
         db_session.commit()
         assert client.post(GENERIC_ERROR).status_code == 401
 
     def test_admin_api_rotates(self, client, db_session) -> None:
         r = client.c.post(
             "/api/admin/prodfix/keys/rotate",
-            json={"repository": REPO},
+            json={"repository": REPO, "scheme": "ido"},
             headers={"Authorization": "Bearer test-admin-token"},
         )
         assert r.status_code == 200, r.text
@@ -166,7 +168,9 @@ class TestPerRepositoryKeys:
 
         from ido import cli
 
-        monkeypatch.setattr(sys, "argv", ["ido", "prodfix", "keys", "rotate", REPO])
+        monkeypatch.setattr(
+            sys, "argv", ["ido", "prodfix", "keys", "rotate", REPO, "--scheme", "ido"]
+        )
         cli.main()
         out = capsys.readouterr().out
         db_session.expire_all()
@@ -218,7 +222,9 @@ class TestRateLimits:
             )
         )
         db_session.commit()
-        other, other_secret = create_key(db_session, "acme/b", master_key=MASTER, actor="t")
+        other, other_secret = create_key(
+            db_session, "acme/b", master_key=MASTER, actor="t", scheme="ido"
+        )
         db_session.commit()
         body = {k: v for k, v in GENERIC_ERROR.items() if k != "repository"}
         assert client.post(body).status_code == 202

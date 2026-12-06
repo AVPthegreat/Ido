@@ -255,9 +255,11 @@ class TestUntrustedOrigin:
 
     def test_endpoint_marks_signed_deliveries_authenticated(self, client, db_session) -> None:
         raw = json.dumps(SERVER_EVENT).encode()
-        url = f"/api/webhooks/errors/{client.key_id}"
+        url = f"/api/webhooks/errors/{client.sentry_key_id}"
         assert (
-            client.c.post(url, content=raw, headers=sign_sentry(client.secret, raw)).status_code
+            client.c.post(
+                url, content=raw, headers=sign_sentry(client.sentry_secret, raw)
+            ).status_code
             == 202
         )
         db_session.expire_all()
@@ -510,11 +512,11 @@ class TestSharedReplayCache:
         assert client.c.post(url, content=raw, headers=again).status_code == 409
 
     def test_sentry_request_id_is_deduped(self, client) -> None:
-        url = f"/api/webhooks/errors/{client.key_id}"
+        url = f"/api/webhooks/errors/{client.sentry_key_id}"
         one = json.dumps(SERVER_EVENT).encode()
         two = json.dumps({**SERVER_EVENT, "action": "triggered"}).encode()
-        h1 = {**sign_sentry(client.secret, one), "Request-ID": "r-1"}
-        h2 = {**sign_sentry(client.secret, two), "Request-ID": "r-1"}
+        h1 = {**sign_sentry(client.sentry_secret, one), "Request-ID": "r-1"}
+        h2 = {**sign_sentry(client.sentry_secret, two), "Request-ID": "r-1"}
         assert client.c.post(url, content=one, headers=h1).status_code == 202
         assert client.c.post(url, content=two, headers=h2).status_code == 409
 

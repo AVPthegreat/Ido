@@ -81,7 +81,7 @@ class ProductionIncident(Base):
 
 
 class ProdfixWebhookKey(Base):
-    """One signing secret per repository (docs/prodfix.md "Intake").
+    """One signing secret per repository and scheme (docs/prodfix.md "Intake").
 
     The sender posts to /api/webhooks/errors/<key_id>; the repository a
     delivery is about comes from THIS row, never from the body. The secret
@@ -97,6 +97,11 @@ class ProdfixWebhookKey(Base):
     key_id: Mapped[str] = mapped_column(sa.Text, unique=True, index=True)  # pfk_xxxxxxxxxxxx
     repository_full_name: Mapped[str] = mapped_column(sa.Text, index=True)
     installation_id: Mapped[int] = mapped_column(sa.Integer, index=True)  # installations.id
+    # the ONE signature scheme this key verifies: "ido" (X-Ido-Signature, a
+    # secret Ido generated; the only scheme that can lead to an auto-merge)
+    # or "sentry" (Sentry-Hook-Signature, the integration's client secret;
+    # PR only). Unset = "sentry", the scheme that can never auto-merge.
+    scheme: Mapped[str] = mapped_column(sa.Text, default="sentry", server_default="sentry")
     secret_encrypted: Mapped[str] = mapped_column(sa.Text)
     created_by: Mapped[str] = mapped_column(sa.Text, default="")
     created_at: Mapped[datetime] = mapped_column(default=_now, server_default=sa.func.now())

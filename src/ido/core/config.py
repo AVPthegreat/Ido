@@ -207,12 +207,10 @@ class Settings(BaseSettings):
     # signature window, or a captured delivery could be replayed after its
     # cache entry expired while its timestamp is still accepted.
     prodfix_replay_ttl_seconds: int = 600  # env: IDO_PRODFIX_REPLAY_TTL_SECONDS
-    # Errors that arrive through the Sentry integration NEVER auto-merge (their
-    # platform / sdk come from the event body; a browser DSN is public). This
-    # optional allowlist lifts that for Sentry projects an operator has checked
-    # are server-only: comma-separated "<webhook key id>:<sentry project id>",
-    # e.g. "pfk_abc123def456:4501234". Empty (default) = no Sentry auto-merge.
-    prodfix_sentry_server_projects: str = ""  # env: IDO_PRODFIX_SENTRY_SERVER_PROJECTS
+    # Errors that arrive through the Sentry integration NEVER auto-merge (a
+    # Sentry-scheme key; docs/prodfix.md "Origin"). There is no setting to
+    # lift that: the old IDO_PRODFIX_SENTRY_SERVER_PROJECTS allowlist was
+    # removed and is ignored if still set.
     # An error's release may be at most this many commits behind the default
     # branch head for auto-merge (and every frame file must be unchanged since
     # it); older = PR only.

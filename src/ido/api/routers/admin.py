@@ -6,6 +6,7 @@ Ops/debug/demo surface only — no product dashboard (plan Section 5).
 from __future__ import annotations
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -274,6 +275,9 @@ def prodfix_kill_switch_set(
 class RotateKeyRequest(BaseModel):
     repository: str = Field(min_length=3, max_length=200)
     grace_minutes: int = Field(default=0, ge=0, le=1440)
+    # generates the secret, so only "ido" (a Sentry key imports Sentry's
+    # client secret: use the CLI). None = the scheme of the active key.
+    scheme: Literal["ido"] | None = None
 
 
 @router.post("/api/admin/prodfix/keys/rotate")
@@ -288,6 +292,7 @@ def prodfix_rotate_key(body: RotateKeyRequest, session: Session = Depends(get_se
             master_key=get_settings().prodfix_secrets_key,
             actor="admin-token",
             grace_minutes=body.grace_minutes,
+            scheme=body.scheme,
         )
     except WebhookKeyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
@@ -295,6 +300,7 @@ def prodfix_rotate_key(body: RotateKeyRequest, session: Session = Depends(get_se
     return {
         "key_id": row.key_id,
         "repository": row.repository_full_name,
+        "scheme": row.scheme,
         "url_path": f"/api/webhooks/errors/{row.key_id}",
         "secret": secret,
     }
