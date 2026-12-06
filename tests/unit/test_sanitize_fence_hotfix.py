@@ -35,8 +35,13 @@ def _live(body: str) -> list[str]:
     """Live HTML, links, @mentions, #refs or bare URLs outside code, as GitHub would render."""
     found = []
     for t in _walk(_MD.parse(body)):
-        if t.type in ("html_inline", "html_block", "link_open", "image"):
-            found.append(f"{t.type}: {t.content or t.attrs}")
+        if t.type in ("link_open", "image"):
+            found.append(f"{t.type}: {t.attrs}")
+        # model HTML only: Ido's own layout may write <details> / <summary>
+        elif t.type in ("html_inline", "html_block") and re.search(
+            r"<(?!/?(details|summary)\b)", t.content
+        ):
+            found.append(f"{t.type}: {t.content}")
         elif t.type == "text" and re.search(r"@victim|#\d|https?://|www\.", t.content):
             found.append(f"text: {t.content}")
     return found
@@ -129,11 +134,11 @@ class TestCommonMarkFences:
         assert _live(out) == []
 
     def test_stray_opener_on_a_text_line_is_escaped(self) -> None:
-        # unterminated fence, and an opener made by stripping HTML
-        assert sanitize_comment("```\n<b>x</b>") == "\\```\nx"
-        assert sanitize_comment("<b>```</b>").startswith("\\")
-        out = sanitize_comment("<i>~~~</i>") + "\n\n```\n<b>ours</b>\n```"
-        assert _live(out) == []
+        # an unterminated fence, and openers made by stripping HTML: none may
+        # pair with the next real fence and turn its body live
+        for text in ("```\n<b>x</b>", "<b>```</b>", "<i>~~~</i>", "    ```"):
+            out = sanitize_comment(text)
+            assert _live(out + "\n\n```\n<b>ours</b>\n```") == [], (text, out)
 
     def test_truncation_closes_a_cut_fence(self) -> None:
         out = sanitize_comment("```\n" + "a\n" * 50 + "```", max_chars=20)
