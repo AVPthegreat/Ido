@@ -20,6 +20,7 @@ dependencies = [
     "pyyaml>=6.0.3",
     "litellm==1.108.7",
     "mcp==2.3.0",
+    "markdown-it-py[linkify]==4.3.0",
 ]
 
 [dependency-groups]
@@ -27,7 +28,7 @@ dev = [
     "pytest>=8.2",
     "ruff>=0.5",
     "mypy>=1.10",
-    "markdown-it-py>=3.0",
+    "markdown-it-py[linkify]==4.3.0",
 ]
 
 [project.scripts]
