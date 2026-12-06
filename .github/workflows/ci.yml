@@ -35,6 +35,41 @@ jobs:
       - name: Pytest (CodeQL tests are slow and need the CLI; they skip here)
         run: uv run pytest -m "not codeql"
 
+  # The proof job's compare-and-set UPDATEs, JSON paths and partial index
+  # behave differently on Postgres than on SQLite: run those tests on the
+  # same major version production uses (docs/proof.md "Tests on Postgres").
+  proof-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ido
+          POSTGRES_DB: ido_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ido_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      IDO_TEST_POSTGRES_URL: postgresql+psycopg://postgres:ido@localhost:5432/ido_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Proof tests on Postgres 16
+        run: uv run pytest tests/integration/test_proof_*.py tests/unit/test_proof_*.py
+
   dashboard:
     runs-on: ubuntu-latest
     defaults:

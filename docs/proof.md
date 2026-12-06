@@ -49,18 +49,53 @@ RQ, only the review id on the queue, no retry):
 - **One run per review.** The `queued` -> `running` step is a single conditional
   `UPDATE ... WHERE models.proof.state = 'queued'` with its row count checked, so a second run of
   the same review (a duplicate enqueue, a manual re-run) does nothing.
-- **No proof is ever stuck.** Every Ido worker (review or proof; `ido.queue.worker.IdoWorker`)
-  sweeps when it starts and then every `IDO_PROOF_SWEEP_SECONDS` (default 300, min 60; RQ runs
-  it between jobs, so an idle worker sweeps at least every ~7 minutes). The sweep
-  (`ido.proof.jobs.sweep_stale_proofs`) marks `failed` every `running` row older than the
-  budget + 180 s (its worker was killed: OOM, SIGKILL, host restart; the RQ job timeout of
-  budget + 120 s has passed), every `queued` row as old (no worker took it; `queued_at`, or the
-  review's creation time for older rows) and every `enqueue_failed` row, and sets that PR's
-  summary line to "Proof tests did not finish". It needs no second run of the job. Each close is
-  a compare-and-set on the state, so two sweepers, or a sweeper and a late job, never both act;
-  a late job finds the row `failed` and does nothing. Audited `proof_job_failed` (`was`:
-  `running` / `queued` / `enqueue_failed`). A GitHub problem leaves the summary as posted
-  (audited `proof_summary_update_failed`); the row is closed anyway.
+- **No proof is ever stuck, and a healthy proof is never swept.** Every Ido worker (review or
+  proof; `ido.queue.worker.IdoWorker`) sweeps when it starts and then every
+  `IDO_PROOF_SWEEP_SECONDS` (default 300, min 60; RQ runs it between jobs, so an idle worker
+  sweeps at least every ~7 minutes). The sweep (`ido.proof.jobs.sweep_stale_proofs`) closes:
+    - a `running` row older than **max(the budget the job was queued with, this server's
+      budget) + 180 s** (its worker was killed: OOM, SIGKILL, host restart; the RQ job timeout
+      of budget + 120 s has passed). A deploy that changes the budget never shortens a live
+      job's time;
+    - a `queued` row **only** when no proof worker has been alive for longer than 180 s, or its
+      RQ job (`proof-<review id>`) is no longer on the proof queue (and the row is older than
+      180 s, since the RQ job is pushed just after the row is written). A row that is only
+      waiting its turn (one proof worker, three reviews at once: job 3 waits ~600 s) is never
+      closed. When Redis cannot be read, queued rows are left alone. "No proof worker since"
+      is kept in Redis (`ido:proof:no_worker_since`), shared by every sweeper;
+    - every `enqueue_failed` row.
+
+  All times (`queued_at`, `started_at`, and the sweep's "now") come from the **database clock**
+  (`clock_timestamp()` on Postgres), so a skewed host clock never makes a live job look stale.
+  Each close is a compare-and-set on the state, so two sweepers never both act. Audited
+  `proof_job_failed` (`was`: `running` / `queued` / `enqueue_failed`).
+- **Who does the GitHub edit (bounded sweeps).** A sweep is two steps. Step 1, on **any**
+  worker, only flips the row to `swept` in the database. Step 2 runs **only on a worker that
+  serves the proof queue**: it claims each `swept` row (`swept` -> `failed`, compare-and-set) and
+  sets that PR's summary line to "Proof tests did not finish". So a review worker never makes
+  a GitHub call for a proof and stays free for reviews (chosen over doing the edits on every
+  worker with a cap). If no proof worker runs, rows stay `swept` and the summary keeps
+  "running" until one starts (`ido check-config` and `/readyz` warn about the missing worker).
+  Each step handles at most `IDO_PROOF_SWEEP_MAX_ROWS` rows (default 20) and the whole sweep
+  stops after `IDO_PROOF_SWEEP_MAX_SECONDS` (default 30); the rest waits for the next sweep.
+  For a **suspended or removed installation, a removed tenant, or a repository removed from
+  the installation**, step 2 fixes the state but makes no GitHub call (audited
+  `proof_summary_skipped_inactive`). A GitHub problem leaves the summary as posted (audited
+  `proof_summary_update_failed`); the row is `failed` anyway.
+- **A swept job never contradicts the sweep.** Every state write the job makes after its claim
+  is a compare-and-set on `state = 'running'`: a progress write right before each comment edit,
+  then the final `done`. When one fails, a sweep closed the job: it makes **no further GitHub
+  edit** (no PROVEN badge, no final count), stops spending at once, and audits
+  `proof_job_lost_to_sweep`. A crash is recorded the same way (`failed` only if the row was
+  still `queued`/`running`; then the summary says "did not finish"). A late job finds the row
+  `swept`/`failed` and does nothing.
+- **Index.** The sweep query uses the partial expression index `ix_reviews_proof_open` on
+  `models #>> '{proof,state}'` for `queued` / `running` / `enqueue_failed` / `swept` (alembic
+  `proof_0002`; `CREATE INDEX CONCURRENTLY` on Postgres, so it is safe while the API serves
+  traffic; an INVALID index left by a cancelled build is dropped and rebuilt on the next run;
+  `json_extract` on SQLite).
+- **Paused: the sweep does nothing.** With `IDO_PAUSED=true` no worker sweeps: zero GitHub
+  writes and zero state changes (the kill switch means zero posts, docs/security.md).
 - **Paused.** With `IDO_PAUSED=true` the job is `cancelled` before it builds a model router:
   nothing is spent and no comment is edited (audited `proof_job_skipped_paused`). The one
   GitHub write is the summary line, which becomes "Proof tests were cancelled (the server is
@@ -72,7 +107,10 @@ RQ, only the review id on the queue, no retry):
   re-run on them. It is never shown as PROVEN on the current code. (Chosen over skipping the
   edit: the proof is still true for the reviewed commit, and the new push gets its own review
   and its own proofs.) If the head cannot be read, the label says Ido could not check it.
-  After the last edit the head is read **once more**: when a push landed while the job ran,
+  After the last edit the head is read **once more** (the stage keeps min(20 s, budget / 10) of
+  its budget for this and the summary edit; when RQ would end the job within 30 s the re-check
+  is skipped, audited `proof_head_recheck_skipped`, and the job still writes `done` and the
+  final count): when a push landed while the job ran,
   the comments edited as current are relabelled the same way (audited
   `proof_comment_relabelled`; an unreadable head here changes nothing, since each of those
   edits saw the reviewed head just before).
@@ -95,11 +133,13 @@ RQ, only the review id on the queue, no retry):
   the proofs still run inline, straight after the findings are stored.
 - State: `reviews.models.proof.state` = `queued` (with `queued_at`) / `running` (with
   `started_at`) / `done` / `cancelled` (proof was switched off, or the server paused, before the
-  job ran) / `failed` (crash, or swept: stale run, stale queue, never queued) /
+  job ran) / `swept` (closed by a sweep in the database; a proof worker reports it and moves it
+  to `failed`) / `failed` (crash, or swept and reported: stale run, stale queue, never queued) /
   `enqueue_failed` (the review stands; audited; swept to `failed`).
   Audit events: `proof_job_queued`, `proof_comment_updated` / `_replied` / `_missing` /
   `_failed`, `proof_comment_relabelled` / `_relabel_failed`, `proof_summary_updated` /
-  `_update_failed`, `proof_job_skipped_paused`, `proof_job_failed`.
+  `_update_failed` / `_skipped_inactive`, `proof_job_skipped_paused`, `proof_job_failed`,
+  `proof_job_lost_to_sweep`, `proof_head_recheck_skipped`.
 
 Timings (6 Dec 2026, dev server, jail sandbox, fake LLM and GitHub, 3 serious findings;
 `uv run python scripts/proof_timing.py --files N --findings 3`):
@@ -178,6 +218,8 @@ Two switches, both off by default:
 | `IDO_PROOF_JOB_BUDGET_SECONDS` | `300` | time budget of the proof job that runs after the review is posted (minimum 30) |
 | `IDO_PROOF_QUEUE` | `proof` | RQ queue of the proof job; served by a separate worker with `IDO_WORKER_QUEUES=proof`. Never put it in the review worker's queues |
 | `IDO_PROOF_SWEEP_SECONDS` | `300` | how often every worker sweeps proof jobs that can no longer finish (min 60) |
+| `IDO_PROOF_SWEEP_MAX_ROWS` | `20` | most rows one sweep closes, and most it reports on GitHub |
+| `IDO_PROOF_SWEEP_MAX_SECONDS` | `30` | a sweep stops after this long; the rest waits for the next one |
 
 The proof calls go through the review's budget guard like every other agent (role `proof` in
 `/api/v1/stats/spend`), so the review, day and month caps still apply on top of the proof cap.
@@ -306,8 +348,14 @@ docker run -d --rm --name ido-pgtest -e POSTGRES_PASSWORD=pw -e POSTGRES_USER=id
   -e POSTGRES_DB=ido_test -p 127.0.0.1:55432:5432 postgres:16-alpine
 until docker exec ido-pgtest pg_isready -U ido -d ido_test; do sleep 1; done
 IDO_TEST_POSTGRES_URL=postgresql+psycopg://ido:pw@127.0.0.1:55432/ido_test \
-  uv run pytest -q tests/integration/test_proof_fix7.py tests/integration/test_proof_fix8.py
+  uv run pytest -q tests/integration/test_proof_*.py tests/unit/test_proof_*.py
 docker stop ido-pgtest
+# CI runs the same proof tests on a postgres:16 service (job "proof-postgres" in
+# .github/workflows/ci.yml); the main job stays on SQLite
+# fix 9: a queued row waiting its turn is never swept, larger budget / DB clock,
+# compare-and-set after a sweep, paused sweep, partial index, bounded sweeps,
+# inactive installations, head re-check vs the RQ timeout
+uv run pytest -q tests/integration/test_proof_fix9.py
 # timings: proof OFF vs ON, small repo and a ~20k-file repo (fake LLM, real sandbox)
 timeout 600 uv run python scripts/proof_timing.py --files 19900 --findings 3
 # the sandbox: no network, no secrets from env or /proc, read-only repo, limits
