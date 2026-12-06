@@ -46,16 +46,25 @@ MAX_STATEMENT_LINES = 12
 # longer context lines are cut to it
 MAX_LINE_CHARS = 2048
 MAX_STATEMENT_CHARS = 4 * MAX_LINE_CHARS
+# whole-file conditions (file_requires / file_unless) read at most this much
+# code; the guard already skips bigger files (`static_max_file_bytes`)
+MAX_FILE_CHARS = 512_000
+# a function-scope window looks back at most this many lines
+MAX_SCOPE_LINES = 400
+# a window's text (lines, plus followed assignments) is cut to this length;
+# the lines nearest the hit are kept
+MAX_WINDOW_CHARS = 64_000
+_BARE_ARG_RE = re.compile(r"(?:[(,=]|\*\*|\.\.\.)\s*([A-Za-z_]\w{0,63})\s*(?=[,)}])")
 _COMMENT_PREFIXES = ("#", "//", "--", "/*", "* ", "*/")
 _SCOPE_RE = re.compile(
     r"^\s*(?:"
     r"(?:async\s+)?def\s+(?P<py>\w+)"
     r"|(?:export\s+)?(?:async\s+)?function\s*\*?\s*(?P<fn>\w+)"
     r"|exports\.(?P<exp>\w+)\s*="
-    r"|(?:const|let|var)\s+(?P<arrow>\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>"
-    r"|(?P<prop>\w+)\s*:\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>)"
+    r"|(?:const|let|var)\s+(?P<arrow>\w+)\s*=\s*(?:async\s*)?(?:\([^)\n]{0,200}\)|\w+)\s*=>"
+    r"|(?P<prop>\w+)\s*:\s*(?:async\s+)?(?:function\b|\([^)\n]{0,200}\)\s*=>)"
     r"|(?:public\s+|private\s+|protected\s+)?(?:static\s+)?(?:async\s+)?"
-    r"(?P<method>\w+)\s*\([^)]*\)\s*(?::\s*[\w<>\[\], ]+)?\s*\{"
+    r"(?P<method>\w+)\s*\([^)\n]{0,200}\)\s*(?::\s*[\w<>\[\], ]{1,200})?\s*\{"
     r")"
 )
 _JS_KEYWORDS = {"if", "for", "while", "switch", "catch", "return", "with", "function"}
@@ -78,6 +87,10 @@ class Window:
     pattern: re.Pattern[str]
     before: int
     after: int
+    # `scope: function`: the window also reaches back to the start of the
+    # top-level block (function, class) the line sits in, and covers the
+    # assignment of any variable passed bare to the call (`opts`, `headers`)
+    function_scope: bool = False
 
 
 @dataclass(frozen=True)
@@ -142,10 +155,14 @@ def _window(raw: Any, *, flags: int, where: str) -> Window | None:
         return None
     if not isinstance(raw, dict) or "pattern" not in raw:
         raise RuleError(f"{where}: needs a mapping with 'pattern'")
+    scope = raw.get("scope")
+    if scope not in (None, "function"):
+        raise RuleError(f"{where}: scope must be 'function'")
     return Window(
         pattern=_compile(str(raw["pattern"]), flags=flags, where=where),
         before=int(raw.get("before", 0)),
         after=int(raw.get("after", 0)),
+        function_scope=scope == "function",
     )
 
 
@@ -166,6 +183,10 @@ def parse_rules(data: dict[str, Any]) -> RuleSet:
         str(defaults.get("migration_paths", r"migrations?/")), flags=re.I, where="defaults"
     )
     tests = _compile(str(defaults.get("test_paths", r"(^|/)tests?/")), flags=re.I, where="defaults")
+    # docs never run (a README that warns about --accept-data-loss is not a deploy script)
+    docs_raw = defaults.get("doc_paths")
+    if docs_raw:
+        tests = _compile(f"(?:{tests.pattern})|(?:{docs_raw})", flags=re.I, where="defaults")
     seen: set[str] = set()
     rules: list[MoneyRule] = []
     for item in data["rules"]:
@@ -268,13 +289,22 @@ def _depth_change(line: str) -> int:
     return depth
 
 
-def statement(lines: list[str], idx: int) -> tuple[str, int]:
-    """The statement starting at lines[idx] and its last index (0-based)."""
-    depth = _depth_change(lines[idx])
+def statement(lines: list[str], idx: int, depths: dict[int, int] | None = None) -> tuple[str, int]:
+    """The statement starting at lines[idx] and its last index (0-based).
+
+    `depths` memoises each line's bracket balance across calls (one scan)."""
+    memo: dict[int, int] = {} if depths is None else depths
+
+    def depth_of(j: int) -> int:
+        if j not in memo:
+            memo[j] = _depth_change(lines[j])
+        return memo[j]
+
+    depth = depth_of(idx)
     end = idx
     while depth > 0 and end + 1 < len(lines) and end - idx < MAX_STATEMENT_LINES:
         end += 1
-        depth += _depth_change(lines[end])
+        depth += depth_of(end)
     return "\n".join(lines[idx : end + 1])[:MAX_STATEMENT_CHARS], end
 
 
@@ -282,27 +312,91 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
-def enclosing_scope(lines: list[str], idx: int) -> str:
-    """Name of the function the line sits in ('' at module level)."""
+UNKNOWN_SCOPE = "?"
+
+
+def _scope_at(lines: list[str], idx: int) -> tuple[int, str] | None:
+    """(index, name) of the function the line sits in; (-1, '') at module
+    level; None when not found within `MAX_SCOPE_LINES` (so a file of
+    thousands of indented hits stays linear)."""
     cur = _indent(lines[idx])
+    stop = idx - MAX_SCOPE_LINES
     for j in range(idx - 1, -1, -1):
+        if j < stop:
+            return None
         text = lines[j]
-        if not text.strip() or _indent(text) >= cur or len(text) > MAX_LINE_CHARS:
+        if not text.strip() or _indent(text) >= cur:
             continue
         m = _SCOPE_RE.match(text)
         if m:
             name = next((v for v in m.groupdict().values() if v), "")
             if name and name not in _JS_KEYWORDS:
-                return name
+                return j, name
         if _indent(text) == 0:
-            return ""
-    return ""
+            return -1, ""
+    return -1, ""
+
+
+def enclosing_scope(lines: list[str], idx: int) -> str:
+    """Name of the function the line sits in ('' at module level,
+    `UNKNOWN_SCOPE` past `MAX_SCOPE_LINES`)."""
+    found = _scope_at(lines, idx)
+    return UNKNOWN_SCOPE if found is None else found[1]
+
+
+def top_level_start(lines: list[str], idx: int) -> int:
+    """Index of the top-level line (indent 0) the line at `idx` belongs to:
+    the header of the outermost enclosing block, or `idx` itself at module
+    level (looks back `MAX_SCOPE_LINES` at most)."""
+    if _indent(lines[idx]) == 0:
+        return idx
+    stop = max(0, idx - MAX_SCOPE_LINES)
+    for j in range(idx - 1, stop - 1, -1):
+        text = lines[j]
+        if text.strip() and not is_comment(text) and _indent(text) == 0:
+            return j
+    return stop
+
+
+def _assignments(lines: list[str], names: list[str], lo: int, hi: int) -> list[str]:
+    """Statements assigning any of `names` (`opts = {...}`, `const headers = ...`)
+    in lines[lo:hi] or at module level (indent 0) before `hi`, within the
+    last `5 * MAX_SCOPE_LINES` lines."""
+    if not names:
+        return []
+    assign = re.compile(
+        r"^\s*(?:(?:const|let|var|final|val)\s+)?(?:self\.|this\.)?(?:"
+        + "|".join(re.escape(n) for n in names)
+        + r")\s*(?::\s*[\w\[\], .|]{1,80})?=(?!=)"
+    )
+    out: list[str] = []
+    for j in range(max(0, hi - 5 * MAX_SCOPE_LINES), hi):
+        text = lines[j]
+        if j < lo and _indent(text) != 0:
+            continue
+        if assign.match(text) and not is_comment(text):
+            out.append(statement(lines, j)[0])
+            if len(out) >= 20:
+                break
+    return out
 
 
 def _window_text(lines: list[str], idx: int, end: int, w: Window) -> str:
     lo = max(0, idx - w.before)
     hi = min(len(lines), end + w.after + 1)
-    return "\n".join(ln for ln in lines[lo:hi] if not is_comment(ln))
+    if not w.function_scope:
+        return "\n".join(ln for ln in lines[lo:hi] if not is_comment(ln))[-MAX_WINDOW_CHARS:]
+    # function scope: from the enclosing function's header (not the code
+    # above it, which belongs to another function), plus the assignments of
+    # variables passed bare to the call, in this top-level block or module level
+    found = _scope_at(lines, idx)
+    if found is not None and found[0] >= 0:
+        lo = found[0]
+    text = "\n".join(ln for ln in lines[lo:hi] if not is_comment(ln))[-MAX_WINDOW_CHARS:]
+    body = statement(lines, idx)[0]
+    names = list(dict.fromkeys(_BARE_ARG_RE.findall(body)))[:20]
+    assigned = _assignments(lines, names, top_level_start(lines, idx), hi)
+    return "\n".join([text, *assigned])[: 2 * MAX_WINDOW_CHARS]
 
 
 def scan_text(
@@ -312,11 +406,13 @@ def scan_text(
     ruleset: RuleSet,
     *,
     deadline: float | None = None,
+    max_file_chars: int = MAX_FILE_CHARS,
 ) -> list[Hit]:
     """All rule hits on the changed lines of one file (`changed=None`: every line).
 
     `deadline` (a `time.monotonic()` value): past it, `ScanTimeout` is raised
-    with the hits found so far.
+    with the hits found so far. It is checked before and between the
+    whole-file conditions too, which read at most `max_file_chars` of code.
     """
     rules = [r for r in ruleset.rules if r.applies_to(path)]
     if not rules:
@@ -324,29 +420,27 @@ def scan_text(
     # long lines are cut for context; a long *changed* line is skipped below
     raw_lines = text.splitlines()
     lines = [ln[:MAX_LINE_CHARS] for ln in raw_lines]
-    code_only = "\n".join(ln for ln in lines if not is_comment(ln))
-    active = [
-        r
-        for r in rules
-        if all(p.search(code_only) for p in r.file_requires)
-        and not any(p.search(code_only) for p in r.file_unless)
-    ]
+    code_only = "\n".join(ln for ln in lines if not is_comment(ln))[: max(0, max_file_chars)]
+    active = _active_rules(rules, code_only, deadline)
     hits: list[Hit] = []
     reported: set[str] = set()
+    depths: dict[int, int] = {}
     for idx, line in enumerate(lines):
         n = idx + 1
         if changed is not None and n not in changed:
             continue
         if len(raw_lines[idx]) > MAX_LINE_CHARS or not line.strip() or is_comment(line):
             continue
-        if deadline is not None and time.monotonic() > deadline:
+        if _past(deadline):
             raise ScanTimeout(_collapse_families(hits))
         stmt: tuple[str, int] | None = None
         for rule in active:
             if rule.once_per_file and rule.id in reported:
                 continue
+            if _past(deadline):
+                raise ScanTimeout(_collapse_families(hits))
             if stmt is None:
-                stmt = statement(lines, idx)
+                stmt = statement(lines, idx, depths)
             body, end = stmt
             m = rule.match.search(body)
             if m is None or m.start() >= len(line):
@@ -368,6 +462,32 @@ def scan_text(
             hits.append(Hit(rule=rule, line=n, end_line=n, snippet=line.strip()[:200]))
             reported.add(rule.id)
     return _collapse_families(hits)
+
+
+def _past(deadline: float | None) -> bool:
+    return deadline is not None and time.monotonic() > deadline
+
+
+def _active_rules(
+    rules: list[MoneyRule], code_only: str, deadline: float | None
+) -> list[MoneyRule]:
+    """Rules whose whole-file conditions hold; one regex at a time, with the
+    deadline checked before each (every pattern is linear, see the module doc)."""
+    cache: dict[tuple[str, int], bool] = {}
+
+    def found(p: re.Pattern[str]) -> bool:
+        key = (p.pattern, p.flags)
+        if key not in cache:
+            if _past(deadline):
+                raise ScanTimeout([])
+            cache[key] = p.search(code_only) is not None
+        return cache[key]
+
+    return [
+        r
+        for r in rules
+        if all(found(p) for p in r.file_requires) and not any(found(p) for p in r.file_unless)
+    ]
 
 
 def _collapse_families(hits: list[Hit]) -> list[Hit]:

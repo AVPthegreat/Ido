@@ -1,7 +1,9 @@
 """Eval runner for the money and data-loss guard (eval/datasets/moneyguard).
 
 Each case is one small source file shown to the guard as a PR file (fully
-added, or only the `changed` line ranges), with a label:
+added, or only the `changed` line ranges), plus optional `also` files added in
+the same PR (e.g. the migration that created the column the case drops), with
+a label:
 
   positive  every `expect` item (rule id + line) must be found
   negative  clean code: any finding is a false alarm
@@ -58,6 +60,7 @@ class Case:
     expect: list[Expect] = field(default_factory=list)
     changed: list[tuple[int, int]] | None = None
     note: str = ""
+    also: list[tuple[str, str]] = field(default_factory=list)  # (path, source), added
 
 
 @dataclass
@@ -113,6 +116,10 @@ def load_cases(dataset: Path) -> list[Case]:
                 expect=expect,
                 changed=_ranges(item.get("changed")),
                 note=str(item.get("note", "")),
+                also=[
+                    (str(a["path"]), (dataset / str(a["file"])).read_text(encoding="utf-8"))
+                    for a in item.get("also") or []
+                ],
             )
         )
     return cases
@@ -136,9 +143,18 @@ def case_patch(case: Case) -> FileDiff:
     return parse_patch(patch, status="modified", new_path=case.path)
 
 
+def _added(path: str, source: str) -> FileDiff:
+    lines = source.splitlines()
+    body = "\n".join("+" + ln for ln in lines)
+    patch = f"--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{len(lines)} @@\n{body}\n"
+    return parse_patch(patch, status="added", new_path=path)
+
+
 def run_case(case: Case) -> CaseResult:
-    fdiff = case_patch(case)
-    result = run_moneyguard([fdiff], lambda _path: case.source)
+    sources = {path: src for path, src in case.also}
+    sources[case.path] = case.source
+    files = [_added(path, src) for path, src in case.also] + [case_patch(case)]
+    result = run_moneyguard(files, lambda path: sources[path])
     found = [(f.rule_id, f.line_start) for f in result.findings if f.reportable]
     matched: list[Expect] = []
     missed: list[Expect] = []

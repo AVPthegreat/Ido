@@ -35,7 +35,10 @@ defaults:
     - 'price|amount|paise|\bcents?\b|balance|\bcharges?\b|\bcharged\b|refund|invoice|payment|wallet|currency|checkout|billing|payout|subtotal|salary|\b(gst|vat)\b|razorpay|stripe|paypal|\bfees?\b|\btax(es)?\b|\bfares?\b'
   code_paths: '\.(py|js|jsx|ts|tsx|mjs|cjs|rb|php|go)$'
   migration_paths: '(^|/)(alembic/versions|migrations?|migrate|db/migrate|prisma/migrations)/|\.sql$'
-  test_paths: '(^|/)(tests?|__tests__|spec|specs|fixtures)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$|(^|/)conftest\.py$'
+  # docs, changelogs and prose: never scanned by any rule (a README that warns
+  # about --accept-data-loss is not a deploy script)
+  doc_paths: '\.(md|mdx|markdown|rst|txt|adoc|asciidoc)$|(^|/)docs?/'
+  test_paths: '(^|/)(tests?|__tests__|spec|specs|fixtures?(?:_\w{1,40})?)/|(^|/)test_[^/]{0,200}$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$|(^|/)conftest\.py$'
 
 rules:
   # ---------------------------------------------------------------- webhooks
@@ -47,7 +50,7 @@ rules:
     confidence: MEDIUM
     cwe: ["CWE-345"]
     once_per_file: true
-    match: '^(?>[^\n]*?(?:@\w+(?:\.\w+)*?\.(?:post|route|api_route)\s*\(|\b(?:app|router|server|api)\.(?:post|all)\s*\(|\b(?:async\s+)?def\s+|\bfunction\s+|\bconst\s+|\bexport\s+))[^\n]*?webhook'
+    match: '^(?>[^\n]{0,2048}?(?:@\w+(?:\.\w+)*?\.(?:post|route|api_route)\s*\(|\b(?:app|router|server|api)\.(?:post|all)\s*\(|\b(?:async\s+)?def\s+|\bfunction\s+|\bconst\s+|\bexport\s+))[^\n]{0,2048}?webhook'
     file_requires:
       - 'razorpay|stripe|paypal'
     file_unless:
@@ -71,7 +74,7 @@ rules:
     confidence: MEDIUM
     cwe: ["CWE-837"]
     once_per_file: true
-    match: '^(?>[^\n]*?(?:@\w+(?:\.\w+)*?\.(?:post|route|api_route)\s*\(|\b(?:app|router|server|api)\.(?:post|all)\s*\(|\b(?:async\s+)?def\s+|\bfunction\s+|\bconst\s+|\bexport\s+))[^\n]*?webhook'
+    match: '^(?>[^\n]{0,2048}?(?:@\w+(?:\.\w+)*?\.(?:post|route|api_route)\s*\(|\b(?:app|router|server|api)\.(?:post|all)\s*\(|\b(?:async\s+)?def\s+|\bfunction\s+|\bconst\s+|\bexport\s+))[^\n]{0,2048}?webhook'
     file_requires:
       - 'razorpay|stripe|paypal'
       - 'payment[._]captured|payment_intent\.succeeded|checkout\.session\.completed|invoice\.(paid|payment_succeeded)|charge\.succeeded|order\.paid|subscription\.charged|PAYMENT\.CAPTURE\.COMPLETED|PAYMENT\.SALE\.COMPLETED|CHECKOUT\.ORDER\.(APPROVED|COMPLETED)'
@@ -96,17 +99,25 @@ rules:
     category: correctness
     confidence: HIGH
     cwe: ["CWE-837"]
-    match: '(?:stripe\.(?:PaymentIntent|Charge|Payout|Transfer|Refund)\.create|\.(?:paymentIntents|charges|payouts|transfers|refunds)\.create|\.(?:orders?|payments?|payouts?|transfers?)\.(?:create|capture))\s*\(|\b(?:requests|httpx|axios|session|client)\.post\s*\([^\n]{0,200}?(?:payment|charge|orders|capture|payout)'
+    match: '(?:stripe\.(?:PaymentIntent|Charge|Payout|Transfer|Refund)\.create|\.(?:paymentIntents|charges|payouts|transfers|refunds)\.create|\.(?:orders?|payments?|payouts?|transfers?)\.create)\s*\(|\b(?:requests|httpx|axios|session|client)\.post\s*\([^\n]{0,200}?(?:payment|charge|orders|capture|payout)'
     file_requires:
       - 'stripe|razorpay|paypal|payment|charge|payout'
     near_requires:
       pattern: '\bretr(y|ies|ying)\b|@retry|tenacity|backoff|for\s+\w+\s+in\s+range\s*\(|while\s+\w*attempt|attempts?\s*(<|\+=|\+\+)|max_?retries|maxRetries|p-retry|async-retry'
       before: 12
       after: 3
+    # a capture is not in the match: capturing a payment twice is rejected by
+    # the provider (already captured), it never charges twice (review of PR #41)
     near_unless:
-      pattern: 'idempotency[_-]?key|idempotencyKey|Idempotency-Key|X-Idempotency|PayPal-Request-Id'
+      # the key is often set earlier in the function (a headers dict, a
+      # Stripe options object) or in a module-level options variable passed
+      # to the call: `scope: function` reads the whole enclosing function and
+      # the assignment of every variable passed bare to the call. A Razorpay
+      # order with a receipt id is the provider-side dedupe.
+      pattern: 'idempotency[_-]?key|idempotencyKey|Idempotency-Key|X-Idempotency|PayPal-Request-Id|X-Payout-Idempotency|\breceipt["'']?\s*[:=]'
       before: 10
       after: 8
+      scope: function
     message: >-
       A charge, payment, payout or transfer is created inside a retry loop
       without an idempotency key. When the first attempt reaches the provider
@@ -178,7 +189,7 @@ rules:
     confidence: MEDIUM
     cwe: ["CWE-681"]
     file_requires: *money_context
-    match: '\bfloat\s*\(\s*[^()\n]{0,120}?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b)|\bparseFloat\s*\(\s*[^()\n]{0,120}?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b)|\b(?=\w*?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b))\w++\s*(?::\s*Mapped\[\s*float\s*\]|=\s*(?:models\.FloatField|(?:sa\.|db\.)?Column\(\s*(?:sa\.|db\.)?Float\b|mapped_column\(\s*(?:sa\.)?Float\b|FloatField\b))|^\s*(?=\w*?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b))\w++\s+Float\b|\b(?=\w*?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b))\w++\s+(?:FLOAT|REAL|DOUBLE(?:\s+PRECISION)?)\b|^\s*(?=\w*?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b))\w++\s*:\s*float\s*(?:=|$)'
+    match: '\bfloat\s*\(\s*[^()\n]{0,120}?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b)|\bparseFloat\s*\(\s*[^()\n]{0,120}?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b)|\b(?=\w*?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b))\w++\s*(?::\s*Mapped\[\s*float\s*\]|=\s*(?:models\.FloatField|(?:sa\.|db\.)?Column\(\s*(?:sa\.|db\.)?Float\b|mapped_column\(\s*(?:sa\.)?Float\b|FloatField\b))|^[ \t]*+(?=\w*?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b))\w++\s+Float\b|\b(?=\w*?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b))\w++\s+(?:FLOAT|REAL|DOUBLE(?:\s+PRECISION)?)\b|^[ \t]*+(?=\w*?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b))\w++\s*:\s*float\s*(?:=|$)'
     not_match: 'Decimal\(|percent|ratio|_pct\b|weight|score'
     paths: '\.(py|js|jsx|ts|tsx|mjs|cjs|rb|php|go|prisma|sql)$'
     message: >-
@@ -197,6 +208,10 @@ rules:
     confidence: HIGH
     cwe: ["CWE-681"]
     file_requires: *money_context
+    # an amount that is already a Decimal multiplies exactly: int(Decimal("19.99") * 100)
+    # is 1999 (review of PR #41)
+    file_unless:
+      - '\bDecimal\b|DecimalField|\bNumeric\s*\(|\bnumeric\s*\(|decimal\.js|big\.js|bignumber|dinero|currency\.js'
     match: '\b(?:int|Math\.floor|Math\.trunc|parseInt)\s*\(\s*[^()\n]{0,120}?(?:amount|price|paise|cents|balance|discount|refund|payout|salary|(?:\b|_)(?:sub)?totals?\b|(?:\b|_)costs?\b|(?:\b|_)fees?\b|(?:\b|_)tax(?:es)?\b|(?:\b|_)fares?\b)\w*+\s*\*\s*100\s*\)'
     message: >-
       int(19.99 * 100) is 1998, not 1999: the float product is 1998.9999... and
@@ -234,11 +249,11 @@ rules:
     confidence: MEDIUM
     cwe: ["CWE-639"]
     match: '(stripe\.Refund\.create|\.refunds\.create|\.payments?\.refund|\.refund|\bcreate_refund|\bcreateRefund|\bissue_refund|\bissueRefund)\s*\('
-    not_match: '^\s*(export\s+)?(async\s+)?(def|function)\s'
+    not_match: '^[ \t]*+(export\s+)?(async\s+)?(def|function)\s'
     file_requires:
       - '@\w+(\.\w+)*\.(post|put|delete|patch|route|api_route)\s*\(|\b(app|router)\.(post|put|delete|patch)\s*\(|req\.(body|params|query)|\brequest\.(json|form|data|POST|get_json)|APIView|@api_view|def\s+\w+\s*\(\s*request\b'
     near_unless:
-      pattern: '(user_?id|owner(_?id)?|customer_?id|\.user|userId|ownerId)\s*(!=|==|!==|===)|(!=|==|!==|===)\s*(request\.user|current_user|req\.user|user\.id|userId)|\b(user|owner|user_?id|userId|owner_?id|customer_?id)\s*[:=]\s*(request\.user|current_user|req\.user|user\.id|session)|filter_by\([^)]*user_id\s*=|is_staff|is_superuser|is_admin|isAdmin|\brole\s*(==|===|in\b)|has_perm|require_?admin|requireAdmin|admin_required|permission_required|IsAdminUser|authorize\(|ensure_?owner|assert_?owner|check_?owner|can_refund|canRefund'
+      pattern: '(user_?id|owner(_?id)?|customer_?id|\.user|userId|ownerId)\s*(!=|==|!==|===)|(!=|==|!==|===)\s*(request\.user|current_user|req\.user|user\.id|userId)|\b(user|owner|user_?id|userId|owner_?id|customer_?id)\s*[:=]\s*(request\.user|current_user|req\.user|user\.id|session)|filter_by\([^)\n]{0,200}?user_id\s*=|is_staff|is_superuser|is_admin|isAdmin|\brole\s*(==|===|in\b)|has_perm|require_?admin|requireAdmin|admin_required|permission_required|IsAdminUser|authorize\(|ensure_?owner|assert_?owner|check_?owner|can_refund|canRefund'
       before: 30
       after: 3
     message: >-
@@ -262,10 +277,10 @@ rules:
     match: '(?:@\w+(?:\.\w+)*?\.(?:post|put|delete|patch|get|route|api_route)|\b(?:app|router|api|server)\.(?:post|put|delete|patch|get|all))\s*\(\s*[\"''`][^\"''`\n]{0,200}?(?:refund|payout|withdraw|transfer|admin|wallet|credit|charge|balance|payment|billing|subscription|invoice|coupon|discount)'
     not_match: 'webhook|callback|/public|/pricing|/health'
     file_unless:
-      - '\b(router|app)\.use\(\s*["''`/\w]*,?\s*(requireAuth|requireAdmin|authenticate|auth\w*|protect|verifyToken|ensureAuth\w*|isAuthenticated|passport)'
-      - 'APIRouter\([^)]*dependencies|@\w+\.before_request'
+      - '\b(router|app)\.use\(\s*["''`/\w]{0,200}+,?\s*(requireAuth|requireAdmin|authenticate|auth\w*|protect|verifyToken|ensureAuth\w*|isAuthenticated|passport)'
+      - 'APIRouter\((?:(?!APIRouter\()[^)\n]){0,200}?dependencies|@\w+\.before_request'
     near_unless:
-      pattern: 'login_required|Depends\([^)]*(user|auth|admin|token|session|verify|require|current)|requireAuth|requireAdmin|isAuthenticated|ensureAuth|authenticate|authMiddleware|\bauth\b|\bprotect\b|verifyToken|verify_token|jwt_required|permission_classes|permission_required|@requires|current_user|staff_member_required|admin_required|IsAuthenticated|passport\.authenticate|withAuth|getServerSession|req\.user|request\.user|UseGuards|Security\(|\bguard\b'
+      pattern: 'login_required|Depends\((?:(?!Depends\()[^)\n]){0,200}?(user|auth|admin|token|session|verify|require|current)|requireAuth|requireAdmin|isAuthenticated|ensureAuth|authenticate|authMiddleware|\bauth\b|\bprotect\b|verifyToken|verify_token|jwt_required|permission_classes|permission_required|@requires|current_user|staff_member_required|admin_required|IsAuthenticated|passport\.authenticate|withAuth|getServerSession|req\.user|request\.user|UseGuards|Security\(|\bguard\b'
       before: 4
       after: 6
     message: >-
@@ -323,7 +338,7 @@ rules:
     cwe: ["CWE-404"]
     paths: migration
     skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
-    match: '\bop\.alter_column\s*\([\s\S]{0,2000}?new_column_name\s*=|\bop\.rename_table\s*\(|migrations\.Rename(?:Field|Model)\s*\(|\bRENAME\s+(?:COLUMN|TO)\b|\.renameColumn\s*\(|\brename_column[\s(]|\brename_table[\s(]|\.renameTable\s*\('
+    match: '\bop\.alter_column\s*\((?:(?!alter_column)[\s\S]){0,2000}?new_column_name\s*=|\bop\.rename_table\s*\(|migrations\.Rename(?:Field|Model)\s*\(|\bRENAME\s+(?:COLUMN|TO)\b|\.renameColumn\s*\(|\brename_column[\s(]|\brename_table[\s(]|\.renameTable\s*\('
     message: >-
       A rename is a drop plus an add for the code that is still running: the
       old release keeps querying the old name and fails (or writes are lost)
@@ -341,7 +356,7 @@ rules:
     cwe: ["CWE-197"]
     paths: migration
     skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
-    match: '\bop\.alter_column\s*\([\s\S]{0,2000}?\btype_\s*=\s*(sa\.)?(String\s*\(\s*\d+|VARCHAR\s*\(\s*\d+|Integer\b|SmallInteger\b|Boolean\b|Float\b|Date\b)|\bALTER\s+COLUMN\s+["`\w]+\s+(SET\s+DATA\s+)?TYPE\s+(VARCHAR\s*\(\s*\d+|CHAR\s*\(|INT(EGER)?\b|SMALLINT\b|BOOLEAN\b|REAL\b|FLOAT\b|DATE\b)|\bMODIFY\s+(COLUMN\s+)?["`\w]+\s+(VARCHAR\s*\(\s*\d+|INT\b|SMALLINT\b|TINYINT\b|FLOAT\b)'
+    match: '\bop\.alter_column\s*\((?:(?!alter_column)[\s\S]){0,2000}?\btype_\s*=\s*(sa\.)?(String\s*\(\s*\d+|VARCHAR\s*\(\s*\d+|Integer\b|SmallInteger\b|Boolean\b|Float\b|Date\b)|\bALTER\s+COLUMN\s+["`\w]+\s+(SET\s+DATA\s+)?TYPE\s+(VARCHAR\s*\(\s*\d+|CHAR\s*\(|INT(EGER)?\b|SMALLINT\b|BOOLEAN\b|REAL\b|FLOAT\b|DATE\b)|\bMODIFY\s+(COLUMN\s+)?["`\w]+\s+(VARCHAR\s*\(\s*\d+|INT\b|SMALLINT\b|TINYINT\b|FLOAT\b)'
     message: >-
       The column is changed to a smaller or less precise type. Existing values
       that do not fit are cut (long strings, money with decimals cast to
@@ -360,7 +375,7 @@ rules:
     cwe: ["CWE-197"]
     paths: migration
     skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
-    match: '\bop\.alter_column\s*\([\s\S]{0,2000}?\btype_\s*=|\bALTER\s+COLUMN\s+["`\w]+\s+(SET\s+DATA\s+)?TYPE\b|\bMODIFY\s+(COLUMN\s+)?["`\w]+\s+\w+|\bchange_column[\s(]'
+    match: '\bop\.alter_column\s*\((?:(?!alter_column)[\s\S]){0,2000}?\btype_\s*=|\bALTER\s+COLUMN\s+["`\w]+\s+(SET\s+DATA\s+)?TYPE\b|\bMODIFY\s+(COLUMN\s+)?["`\w]+\s+\w+|\bchange_column[\s(]'
     message: >-
       A column type change rewrites every row and can fail or lose precision
       on existing values; on a big table it also locks writes while it runs.
@@ -377,7 +392,7 @@ rules:
     cwe: ["CWE-1287"]
     paths: migration
     skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
-    match: '\b(op|batch_op)\.add_column\s*\([\s\S]{0,2000}?nullable\s*=\s*False|\bADD\s+(COLUMN\s+)?(IF\s+NOT\s+EXISTS\s+)?["`]?\w+["`]?\s+[\w()]++[^;\n]{0,300}?\bNOT\s+NULL\b|\badd_column\s+:\w+,\s*:\w+,\s*:\w++[^\n]{0,300}?null:\s*false'
+    match: '\b(op|batch_op)\.add_column\s*\((?:(?!add_column)[\s\S]){0,2000}?nullable\s*=\s*False|\bADD\s+(COLUMN\s+)?(IF\s+NOT\s+EXISTS\s+)?["`]?\w+["`]?\s+[\w()]++[^;\n]{0,300}?\bNOT\s+NULL\b|\badd_column\s+:\w+,\s*:\w+,\s*:\w++[^\n]{0,300}?null:\s*false'
     not_match: 'server_default|\bDEFAULT\b|default:'
     message: >-
       Adding a NOT NULL column with no server default fails on any table that
@@ -396,7 +411,7 @@ rules:
     cwe: ["CWE-1287"]
     paths: migration
     skip_scopes: '^(downgrade|down|backwards|rollback|revert|reverse\w*)$'
-    match: '\bop\.alter_column\s*\([\s\S]{0,2000}?nullable\s*=\s*False|\bALTER\s+COLUMN\s+["`\w]+\s+SET\s+NOT\s+NULL\b'
+    match: '\bop\.alter_column\s*\((?:(?!alter_column)[\s\S]){0,2000}?nullable\s*=\s*False|\bALTER\s+COLUMN\s+["`\w]+\s+SET\s+NOT\s+NULL\b'
     not_match: 'server_default'
     near_unless:
       pattern: '\bUPDATE\s+\w+|op\.execute\s*\(|bulk_update|\.update\('

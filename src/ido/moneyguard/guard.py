@@ -40,6 +40,7 @@ from ido.review.diffmodel import FileDiff
 from ido.static_analysis.analyzer import place_in_diff
 from ido.static_analysis.models import StaticFinding, ToolRun
 
+from .created import CreatedObjects
 from .rules import Hit, RuleSet, ScanTimeout, load_rules, scan_text
 
 TOOL = "moneyguard"
@@ -270,7 +271,8 @@ def run_moneyguard(
     started = clock()
     deadline = started + max(0.0, time_budget_s)
     rs = ruleset or load_rules()
-    raw: list[StaticFinding] = []
+    scanned: list[tuple[str, list[str], list[Hit]]] = []
+    created = CreatedObjects()
     relevant: list[str] = []
     too_big = 0
     timed_out = False
@@ -301,17 +303,33 @@ def run_moneyguard(
             too_big += 1
             done += 1
             continue
+        changed = fdiff.all_changed_new_lines()
+        if rs.migration_paths.search(fdiff.new_path):
+            created.add_from(fdiff.new_path, text, changed, deadline=deadline)
         try:
             hits = scan_text(
-                fdiff.new_path, text, fdiff.all_changed_new_lines(), rs, deadline=deadline
+                fdiff.new_path,
+                text,
+                changed,
+                rs,
+                deadline=deadline,
+                max_file_chars=max_file_bytes,
             )
         except ScanTimeout as stop:
             hits = stop.hits
             timed_out = True
-        raw += [_to_finding(fdiff.new_path, h, rs.version) for h in hits]
+        if hits:
+            scanned.append((fdiff.new_path, text.splitlines(), hits))
         if timed_out:
             break
         done += 1
+    # a table or column this PR creates can be dropped or changed freely
+    raw = [
+        _to_finding(path, h, rs.version)
+        for path, lines, hits in scanned
+        for h in hits
+        if not created.excused(h, lines)
+    ]
     placed = place_in_diff(raw, files)
     unchecked = len(todo) - done
     errors = []
