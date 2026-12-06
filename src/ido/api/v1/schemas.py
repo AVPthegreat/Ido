@@ -245,6 +245,13 @@ class ProofOut(ApiModel):
     language: str | None = None
     test_file: str | None = None
     test_code: str | None = None
+    shareable: bool | None = Field(
+        default=None,
+        description="The test passed the allowlist for posted tests (shown in the PR comment)",
+    )
+    vet_reason: str | None = Field(
+        default=None, description="Why the test is not shown in the PR comment"
+    )
     command: str | None = Field(
         default=None, description="One-line command that reproduces the bug (repo root)"
     )
