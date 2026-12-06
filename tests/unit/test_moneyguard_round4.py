@@ -398,6 +398,10 @@ class Case:
     kw: dict[str, object] = field(default_factory=dict)
     repo: tuple[tuple[str, str], ...] = ()
     listing: bool = True
+    # "cannot tell" paths of the repo check: the hit must stay HIGH, not demoted
+    must_stay_high: bool = False
+    # a fresh fake clock per run (the clocks count their calls)
+    clock: Callable[[], Callable[[], float]] | None = None
 
 
 _REVERSE_STMTS = {
@@ -529,24 +533,29 @@ def _cases() -> list[Case]:
             (("alembic/versions/0001.py", _CREATE_DROP),),
             DROP_TABLE,
             listing=False,
+            must_stay_high=True,
         ),
         Case(
             "repo:other_migration_names_it",
             (("alembic/versions/0002.py", _CREATE_DROP),),
             DROP_TABLE,
             repo=(("alembic/versions/0001.py", "op.create_table('scratch')"),),
+            must_stay_high=True,
         ),
         Case(
             "repo:folder_cap",
             (("alembic/versions/0001.py", _CREATE_DROP),),
             DROP_TABLE,
             kw={"max_repo_folders": 0},
+            must_stay_high=True,
         ),
         Case(
             "repo:deadline",
             (("alembic/versions/0001.py", _CREATE_DROP),),
             DROP_TABLE,
-            kw={"clock": _late_clock(after=2), "time_budget_s": 25.0},
+            kw={"time_budget_s": 25.0},
+            clock=lambda: _late_clock(after=2),
+            must_stay_high=True,
         ),
         Case(
             "repo:folder_per_migration",
@@ -557,11 +566,13 @@ def _cases() -> list[Case]:
                 ),
             ),
             DROP_TABLE,
+            must_stay_high=True,
         ),
         Case(
             "repo:folder_per_migration",
             (("migrations/2024-01-01_x/up.sql", "CREATE TABLE s (id int);\nDROP TABLE s;\n"),),
             DROP_TABLE,
+            must_stay_high=True,
         ),
     ]
     # skip_reason: every kind of "the chunker never reviews this file"
@@ -650,7 +661,8 @@ def _cases() -> list[Case]:
             "time_budget",
             (("db/0013.sql", "DROP TABLE payments;\n"),),
             None,
-            kw={"clock": _slow_clock(), "time_budget_s": 1.0},
+            kw={"time_budget_s": 1.0},
+            clock=_slow_clock,
         ),
     ]
     return cases
@@ -696,7 +708,10 @@ def test_every_exception_path_has_a_case() -> None:
 def test_a_real_bug_under_any_exception_still_reports(case: Case) -> None:
     """The property: never nothing. A finding of the rule at HIGH (or
     critical), or demoted to MEDIUM; for a cost bound, the INCOMPLETE level."""
-    res = _run(*case.files, repo=case.repo, listing=case.listing, **case.kw)
+    kw = dict(case.kw)
+    if case.clock is not None:
+        kw["clock"] = case.clock()
+    res = _run(*case.files, repo=case.repo, listing=case.listing, **kw)
     assert res.risk.level != "none"
     if case.rule is None:
         assert res.risk.level in ("incomplete", "high"), res.risk.line()
@@ -706,6 +721,8 @@ def test_a_real_bug_under_any_exception_still_reports(case: Case) -> None:
     assert hits, f"{case.exception}: nothing reported ({res.risk.line()})"
     rule = RULES.by_id(case.rule)
     for f in hits:
+        if case.must_stay_high:
+            assert "Demoted to the verifier" not in f.message and not f.needs_verifier
         if "Demoted to the verifier" in f.message:
             assert f.severity == FindingSeverity.medium and f.needs_verifier
         else:
