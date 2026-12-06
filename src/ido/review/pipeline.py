@@ -11,6 +11,7 @@ before posting, and one 422 re-anchor retry on the post itself.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
@@ -39,9 +40,15 @@ from ido.llm.router import ModelRouter
 from ido.mcp.enrich import maybe_enrich
 from ido.repo_config import RepoConfig
 from ido.review.agents import run_reviewer
+from ido.review.check_run import publish_check_run
 from ido.review.context import build_context
 from ido.review.diffmodel import parse_files
-from ido.review.poster import format_inline_comment, format_summary, post_review
+from ido.review.poster import (
+    Receipt,
+    format_inline_comment,
+    format_summary,
+    post_review,
+)
 from ido.security.injection import scan as scan_injection
 from ido.static_analysis.fusion import fuse
 from ido.static_analysis.stage import persist_static, run_static_stage
@@ -222,6 +229,7 @@ def _run_single(
         usage_with_budget,
     )
 
+    started = time.monotonic()
     settings = get_settings()
     cfg = repo_config or RepoConfig()
     result = PipelineResult()
@@ -617,8 +625,19 @@ def _run_single(
     def compose_summary(postable_now: list[GatedFinding]) -> str:
         return teaching.finish_summary(cfg, _summary(postable_now), postable_now)
 
+    def receipt(postable_now: list[GatedFinding]) -> Receipt:
+        return Receipt(
+            findings=len(postable_now),
+            cost_usd=budget.summary()["cost_usd"] if budget is not None else agent.usage.cost_usd,
+            model=agent.usage.model or "n/a",
+            seconds=time.monotonic() - started,
+        )
+
     def _summary(postable_now: list[GatedFinding]) -> str:
         return format_summary(
+            receipt=receipt(postable_now),
+            repo_full_name=repo_full_name,
+            head_sha=head_sha,
             categories_off_note=categories_off_note(cfg),
             postable=postable_now,
             rejected_count=result.rejected_findings,
@@ -766,6 +785,17 @@ def _run_single(
                 "inline_comments": len(posted_inline),
                 "commit_sha": head_sha,
             },
+        )
+        publish_check_run(
+            session,
+            github,
+            job=job,
+            repo_full_name=repo_full_name,
+            head_sha=head_sha,
+            postable=postable,
+            receipt=receipt(postable),
+            enabled=settings.check_run_enabled,
+            fail_on=settings.check_run_fail_on,
         )
     else:
         review.status = ReviewStatus.failed.value
