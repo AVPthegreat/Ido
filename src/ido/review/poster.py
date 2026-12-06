@@ -86,16 +86,23 @@ def proof_block(proof: dict) -> str:
     filename = sanitize_comment(str(proof.get("test_file", "")), max_chars=80)
     command = sanitize_comment(str(proof.get("command", "")), max_chars=160)
     head = sanitize_comment(str(proof.get("head_sha", ""))[:7], max_chars=10)
-    lines = [
-        f"**Proof**: this test fails on the PR head (`{head}`), "
-        f"with {sanitize_comment(str(proof.get('expected_exception', '')), max_chars=60)}."
-    ]
+    exc = sanitize_comment(str(proof.get("expected_exception", "")), max_chars=60)
+    control = proof.get("control") or {}
+    base = sanitize_comment(str(control.get("base_sha", ""))[:7], max_chars=10)
+    if control.get("outcome") == "passed_on_base" and base:
+        where = f"fails on the PR head (`{head}`) with {exc} and passes on the base (`{base}`)"
+    elif control.get("outcome") == "no_base_code_path":
+        where = f"fails on the PR head (`{head}`) with {exc} (the code is new in this PR)"
+    else:
+        where = f"fails on the PR head (`{head}`), with {exc}"
+    lines = [f"**Proof**: this test {where}."]
     if code and "```" not in code and len(code) <= MAX_PROOF_TEST_CHARS:
         fence = _PROOF_FENCE_LANG.get(str(proof.get("language")), "")
         lines += [f"```{fence}", code, "```"]
     else:
         lines.append("*(test too long to show here: see the finding on the Ido dashboard)*")
     lines.append(
+        "**Review the test before running it.** "
         f"Reproduce: save it as `{filename}` at the repository root, then run `{command}`. "
         "It passes once the bug is fixed."
     )
