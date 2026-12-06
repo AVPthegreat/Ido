@@ -21,7 +21,11 @@ class FakeGitHubClient:
         search_results: dict[str, list[str]] | None = None,
         search_error: Exception | None = None,  # raised by every search_code call
         file_modes: dict[str, str] | None = None,  # path -> git mode (default 100644)
+        update_comment_errors: list[Exception] | None = None,  # raised by update_review_comment
     ) -> None:
+        self._update_comment_errors = list(update_comment_errors or [])
+        # posted inline comments: review id -> [{id, path, line, body}] (edits apply here)
+        self.review_comments: dict[int, list[dict]] = {}
         self._search_results = search_results or {}
         self._search_error = search_error
         self._file_modes = file_modes or {}
@@ -79,7 +83,40 @@ class FakeGitHubClient:
         )
         if self._post_review_errors:
             raise self._post_review_errors.pop(0)
-        return {"id": 42424242}
+        review_id = 42424242 + len(self.review_comments)
+        self.review_comments[review_id] = [
+            {"id": review_id * 100 + i, **c} for i, c in enumerate(comments, start=1)
+        ]
+        return {"id": review_id}
+
+    def list_review_comments(self, repo_full_name: str, number: int, review_id: int) -> list[dict]:
+        self.calls.append(
+            {"op": "list_review_comments", "repo": repo_full_name, "review_id": review_id}
+        )
+        return [dict(c) for c in self.review_comments.get(review_id, [])]
+
+    def update_review_comment(self, repo_full_name: str, comment_id: int, body: str) -> dict:
+        self.calls.append(
+            {"op": "update_review_comment", "repo": repo_full_name, "id": comment_id, "body": body}
+        )
+        if self._update_comment_errors:
+            raise self._update_comment_errors.pop(0)
+        for comments in self.review_comments.values():
+            for c in comments:
+                if c["id"] == comment_id:
+                    c["body"] = body
+                    return dict(c)
+        from ido.github.client import GitHubError
+
+        raise GitHubError(404, "Not Found")
+
+    def reply_to_review_comment(
+        self, repo_full_name: str, number: int, comment_id: int, body: str
+    ) -> dict:
+        self.calls.append(
+            {"op": "reply_to_comment", "repo": repo_full_name, "id": comment_id, "body": body}
+        )
+        return {"id": comment_id + 1_000_000, "in_reply_to_id": comment_id, "body": body}
 
     def post_issue_comment(self, repo_full_name: str, number: int, body: str) -> dict:
         self.calls.append(

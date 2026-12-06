@@ -70,6 +70,18 @@ def db_session(isolated_env: Path):
         session.close()
 
 
+@pytest.fixture(autouse=True)
+def proof_queue() -> Generator[list[str], None, None]:
+    """Proof jobs are queued here (review ids), never on Redis; a test runs
+    them itself with ido.proof.jobs.run_proof_job_with (the job is "held")."""
+    from ido.proof import jobs
+
+    queued: list[str] = []
+    jobs.set_enqueuer(queued.append)
+    yield queued
+    jobs.set_enqueuer(None)
+
+
 @pytest.fixture
 def golden_webhook() -> dict:
     """A faithful synthetic pull_request.opened payload (records real ones into

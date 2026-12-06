@@ -265,6 +265,12 @@ class Settings(BaseSettings):
     # in a throwaway container: no network, read-only repository mount)
     proof_posted_image_python: str = "ido-proof-python:3.12"  # env: IDO_PROOF_POSTED_IMAGE_PYTHON
     proof_posted_image_node: str = "node:22-alpine"  # env: IDO_PROOF_POSTED_IMAGE_NODE
+    # Proofs never delay a review: the comment is posted first, then one proof
+    # job per review runs on this queue (empty = the first IDO_WORKER_QUEUES
+    # entry) within this time budget; a proof the budget cannot fit is skipped
+    # and its finding stays exactly as posted.
+    proof_queue: str = ""  # env: IDO_PROOF_QUEUE
+    proof_job_budget_seconds: float = 300.0  # env: IDO_PROOF_JOB_BUDGET_SECONDS
 
     # Ops
     admin_token: str = ""

@@ -167,6 +167,47 @@ def proof_block(proof: dict) -> str:
     return "\n".join(lines)
 
 
+PROOF_MARKER = "<!-- ido-proof -->"
+PROVEN_BADGE = " · ✅ PROVEN"
+
+
+def proof_result_section(proof: dict) -> str:
+    """What the deferred proof job adds to a posted comment: the proof block for
+    a PROVEN finding, one line for a not-proven one, '' for anything else (an
+    error, a skip or a timeout leaves the comment exactly as posted)."""
+    status = proof.get("status")
+    if status == "proven":
+        return proof_block(proof)
+    if status == "not_proven":
+        head = sanitize_comment(str(proof.get("head_sha", ""))[:7], max_chars=10)
+        why = sanitize_comment(str(proof.get("reason", "")), max_chars=200)
+        return (
+            f"*Proof: not proven. Ido's test did not fail on the PR head (`{head}`)"
+            + (f": {why}" if why else "")
+            + ". The finding stands as reviewed.*"
+        )
+    return ""
+
+
+def with_proof_result(body: str, proof: dict) -> str:
+    """The posted comment `body` updated with a proof result (idempotent: an
+    earlier proof section is replaced). '' when there is nothing to show."""
+    section = proof_result_section(proof)
+    if not section:
+        return ""
+    base = body.split(f"\n\n{PROOF_MARKER}", 1)[0].split(PROOF_MARKER, 1)[0].rstrip()
+    first, sep, rest = base.partition("\n")
+    first = first.replace(PROVEN_BADGE, "")
+    if proof.get("status") == "proven" and first.startswith("**") and "** — " in first:
+        first = first.replace("** — ", f"{PROVEN_BADGE}** — ", 1)
+    base = first + sep + rest
+    tail = f"\n\n{PROOF_MARKER}\n{section}"
+    room = MAX_COMMENT_CHARS - len(tail)
+    if len(base) > room:
+        base = base[: max(0, room - 2)].rstrip() + " …"
+    return (base + tail)[:MAX_COMMENT_CHARS]
+
+
 def format_summary(
     *,
     categories_off_note: str = "",
@@ -183,6 +224,7 @@ def format_summary(
     still_open: list[tuple[str, str, int, str]] | None = None,
     scope_note: str = "",
     coverage_note: str = "",
+    proofs_pending: int = 0,
 ) -> str:
     counts: dict[str, int] = {}
     for g in postable:
@@ -208,6 +250,11 @@ def format_summary(
             + f"** — {len(postable)} verified finding(s) below"
             + (f", {proven} PROVEN by a failing test." if proven else ".")
         )
+        if proofs_pending:
+            lines.append(
+                f"\n*Proof tests for {proofs_pending} serious finding(s) are running in a "
+                "sandbox; each comment is updated when its proof finishes.*"
+            )
     elif still_open:
         lines.append("No new findings on this commit.")
     else:

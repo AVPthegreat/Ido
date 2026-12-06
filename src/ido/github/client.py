@@ -249,6 +249,38 @@ class GitHubClient:
             is_write=True,
         )
 
+    def list_review_comments(self, repo_full_name: str, number: int, review_id: int) -> list[dict]:
+        """The inline comments of one posted review (proof results edit them)."""
+        out: list[dict] = []
+        for page in range(1, 4):
+            batch = self._request_json(
+                "GET",
+                f"/repos/{repo_full_name}/pulls/{number}/reviews/{review_id}/comments"
+                f"?per_page=100&page={page}",
+            )
+            out.extend(batch)
+            if len(batch) < 100:
+                break
+        return out
+
+    def update_review_comment(self, repo_full_name: str, comment_id: int, body: str) -> dict:
+        return self._request_json(
+            "PATCH",
+            f"/repos/{repo_full_name}/pulls/comments/{comment_id}",
+            json_body={"body": body},
+            is_write=True,
+        )
+
+    def reply_to_review_comment(
+        self, repo_full_name: str, number: int, comment_id: int, body: str
+    ) -> dict:
+        return self._request_json(
+            "POST",
+            f"/repos/{repo_full_name}/pulls/{number}/comments/{comment_id}/replies",
+            json_body={"body": body},
+            is_write=True,
+        )
+
     def post_issue_comment(self, repo_full_name: str, number: int, body: str) -> dict:
         return self._request_json(
             "POST",
