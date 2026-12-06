@@ -16,6 +16,7 @@ import httpx
 
 from ido.github.auth import GITHUB_API, get_token_source
 from ido.github.backoff import request_with_backoff
+from ido.github.render_guard import guard, guard_title
 
 # bounded one-shot reads (repository context): a few threads shared by the
 # worker; an abandoned call keeps its thread only until httpx's own timeout
@@ -31,6 +32,11 @@ class GitHubError(Exception):
         # set by search_code: the rate-limit headers of the failed response
         self.rate_remaining: int | None = None
         self.rate_reset: float | None = None
+
+
+def _guarded_comments(comments: list[dict]) -> list[dict]:
+    """Inline review comments, each body through the render guard (the last check)."""
+    return [{**c, "body": guard(c["body"], where="inline_comment")} for c in comments]
 
 
 def _int_header(resp: httpx.Response, name: str) -> int | None:
@@ -245,7 +251,11 @@ class GitHubClient:
         return self._request_json(
             "POST",
             f"/repos/{repo_full_name}/pulls/{number}/reviews",
-            json_body={"body": body, "comments": comments, "event": event},
+            json_body={
+                "body": guard(body, where="review_summary"),
+                "comments": _guarded_comments(comments),
+                "event": event,
+            },
             is_write=True,
         )
 
@@ -253,7 +263,7 @@ class GitHubClient:
         return self._request_json(
             "POST",
             f"/repos/{repo_full_name}/issues/{number}/comments",
-            json_body={"body": body},
+            json_body={"body": guard(body, where="issue_comment")},
             is_write=True,
         )
 
@@ -330,7 +340,12 @@ class GitHubClient:
         return self._request_json(
             "POST",
             f"/repos/{repo_full_name}/pulls",
-            json_body={"title": title, "head": head, "base": base, "body": body},
+            json_body={
+                "title": guard_title(title, where="pull_title"),
+                "head": head,
+                "base": base,
+                "body": guard(body, where="pull_body"),
+            },
             is_write=True,
         )
 

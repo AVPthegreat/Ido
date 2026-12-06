@@ -597,7 +597,7 @@ def _handle_fix_decision(
             base=fix_base,
             body=(
                 f"Fix for finding {finding.external_key} from preview {fix.external_key} "
-                f"(approved by @{commenter}).\n\nStacked on the feature branch — the "
+                f"(approved by `@{commenter}`).\n\nStacked on the feature branch — the "
                 "author merges or closes this. Nothing was pushed to their branch."
             ),
         )
