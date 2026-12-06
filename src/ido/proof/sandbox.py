@@ -14,6 +14,19 @@ Two backends, both fail closed (no isolation available -> nothing runs):
 The command's stdout+stderr go to ONE file in the scratch dir whose size is
 capped by RLIMIT_FSIZE (jail) or read back truncated (both), so a test that
 prints gigabytes cannot exhaust the worker's memory.
+
+Disk (jail): the scratch dir is a size-capped tmpfs when the worker may mount
+one (root with CAP_SYS_ADMIN); otherwise a quota poll counts the scratch
+dir AND files the jailed processes hold open after deleting them (via
+/proc/<pid>/fd), and kills the run past the cap. Between two polls the
+hard bound is RLIMIT_FSIZE x RLIMIT_NOFILE x processes (8 MB x 64 x 17,
+about 8.5 GB with the defaults) for at most one poll interval; memfd is
+blocked by seccomp, so anonymous files do not escape the count.
+
+Result channel (jail): a pipe Ido drains, plus a per-run random nonce sent
+through a second pipe that the runner reads and closes before the test is
+imported. Records without the nonce are
+dropped (see docs/proof.md for what this does and does not stop).
 """
 
 from __future__ import annotations
@@ -22,10 +35,14 @@ import contextlib
 import json
 import logging
 import os
+import secrets
+import select
 import shutil
 import signal
+import stat as stat_mod
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -37,6 +54,7 @@ log = logging.getLogger(__name__)
 JAIL_SCRIPT = Path(__file__).with_name("_jail.py")
 EXIT_JAIL_FAILED = 125
 DOCKER_RESULT_NAME = "result.jsonl"  # under /ido-result in the container
+DOCKER_NONCE_NAME = "nonce"  # likewise; the runner deletes it before the test loads
 
 # read-only system paths a test runner needs (libraries, interpreter, TLS
 # config); none of them holds Ido secrets. Missing ones are skipped.
@@ -64,7 +82,8 @@ class SandboxLimits:
     timeout_s: float = 60.0
     memory_mb: int = 1024
     output_bytes: int = 64_000  # what the caller keeps of the combined output
-    file_bytes: int = 16 * 1024 * 1024  # largest file the command may write
+    file_bytes: int = 8 * 1024 * 1024  # largest file the command may write (RLIMIT_FSIZE)
+    open_files: int = 64  # descriptors per process (RLIMIT_NOFILE)
     disk_mb: int = 64  # everything in the scratch dir together
     max_files: int = 4096  # files + directories in the scratch dir
     max_processes: int = 16  # new processes/threads (RLIMIT_NPROC margin, cgroup pids)
@@ -93,6 +112,7 @@ class SandboxResult:
     error: str = ""  # sandbox could not run the command at all
     result: str = ""  # what the runner wrote to the Ido-owned result channel
     quota_exceeded: str = ""  # the scratch dir went over the disk / file cap
+    nonce: str = ""  # records on the result channel must carry it (runners.parse_records)
 
     @property
     def ran(self) -> bool:
@@ -137,13 +157,18 @@ def _split_jail_status(text: str) -> tuple[list[str], str, str]:
     return applied, failure, "\n".join(rest)
 
 
-def scratch_over_quota(scratch: Path, max_bytes: int, max_files: int) -> str:
+def scratch_over_quota(
+    scratch: Path, max_bytes: int, max_files: int, *, extra_bytes: int = 0
+) -> str:
     """'' while the scratch dir is within its caps, else what it exceeded.
 
     Counts every file at max(size, allocated blocks) and every entry;
     stops walking as soon as a cap is passed, so a flood of files costs the
-    worker at most max_files stat calls per check."""
-    used = 0
+    worker at most max_files stat calls per check. extra_bytes: what the
+    run holds outside the tree (open but deleted files, open_deleted_bytes)."""
+    used = extra_bytes
+    if used > max_bytes:
+        return f"more than {max_bytes // (1024 * 1024)} MB written (open, deleted files)"
     entries = 0
     for dirpath, dirnames, filenames in os.walk(scratch):
         for name in (*dirnames, *filenames):
@@ -158,6 +183,118 @@ def scratch_over_quota(scratch: Path, max_bytes: int, max_files: int) -> str:
             if used > max_bytes:
                 return f"more than {max_bytes // (1024 * 1024)} MB written to the scratch dir"
     return ""
+
+
+def _group_pids(pgid: int) -> list[int]:
+    """Processes in process group pgid (the jail cannot leave its group:
+    setsid / setpgid are blocked by seccomp)."""
+    out: list[int] = []
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return out
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat", "rb") as fh:
+                stat = fh.read()
+        except OSError:
+            continue
+        fields = stat[stat.rfind(b")") + 2 :].split()
+        if len(fields) > 2 and fields[2] == str(pgid).encode():
+            out.append(int(name))
+    return out
+
+
+def open_deleted_bytes(pids: list[int]) -> int:
+    """Bytes in regular files these processes hold open after unlinking them:
+    they no longer show in the scratch dir but still use its disk."""
+    seen: set[tuple[int, int]] = set()
+    total = 0
+    for pid in pids:
+        fd_dir = f"/proc/{pid}/fd"
+        try:
+            fds = os.listdir(fd_dir)
+        except OSError:
+            continue
+        for fd in fds:
+            path = f"{fd_dir}/{fd}"
+            try:
+                if not os.readlink(path).endswith(" (deleted)"):
+                    continue
+                st = os.stat(path)
+            except OSError:
+                continue
+            key = (st.st_dev, st.st_ino)
+            if key in seen or not stat_mod.S_ISREG(st.st_mode):
+                continue
+            seen.add(key)
+            total += max(st.st_size, st.st_blocks * 512)
+    return total
+
+
+_MS_NOSUID = 0x2
+_MS_NODEV = 0x4
+_MNT_DETACH = 0x2
+
+
+def _mount_tmpfs(path: Path, size_mb: int, uid: int, gid: int) -> str:
+    """Mount a size-capped tmpfs on path; '' on success, else why not.
+    Needs CAP_SYS_ADMIN (root in a normal container lacks it: then the
+    quota poll and rlimits are the cap)."""
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    opts = f"size={size_mb}m,nr_inodes=8192,mode=0700,uid={uid},gid={gid}".encode()
+    rc = libc.mount(b"tmpfs", str(path).encode(), b"tmpfs", _MS_NOSUID | _MS_NODEV, opts)
+    if rc != 0:
+        return os.strerror(ctypes.get_errno())
+    return ""
+
+
+def _umount(path: Path) -> None:
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.umount2(str(path).encode(), _MNT_DETACH)
+
+
+class _PipeReader:
+    """Drain the result pipe in a thread (a writer must never block on a full
+    pipe), keeping at most `cap` bytes."""
+
+    def __init__(self, fd: int, cap: int) -> None:
+        self.fd = fd
+        self.cap = cap
+        self.chunks: list[bytes] = []
+        self.kept = 0
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._run, name="ido-proof-result", daemon=True)
+        self.thread.start()
+
+    def _run(self) -> None:
+        while True:
+            ready, _, _ = select.select([self.fd], [], [], 0.1)
+            if not ready:
+                if self.stop.is_set():
+                    return
+                continue
+            try:
+                chunk = os.read(self.fd, 65536)
+            except OSError:
+                return
+            if not chunk:
+                return
+            if self.kept < self.cap:
+                keep = chunk[: self.cap - self.kept]
+                self.chunks.append(keep)
+                self.kept += len(keep)
+
+    def text(self) -> str:
+        self.stop.set()
+        self.thread.join(timeout=5)
+        return b"".join(self.chunks).decode("utf-8", errors="replace")
 
 
 def _make_cgroup(parent: str, limits: SandboxLimits) -> Path:
@@ -204,10 +341,14 @@ def run_jail(
 ) -> SandboxResult:
     """Run argv inside the local jail. `ro` paths are readable, `scratch` writable.
 
-    result_channel: open an Ido-owned file OUTSIDE every allowlisted path and
-    hand the command only its descriptor (env IDO_PROOF_RESULT_FD); what was
-    written there comes back as SandboxResult.result. The jail cannot open
-    that file by path, replace it or leave it behind in the scratch dir.
+    result_channel: hand the command the write end of a pipe Ido drains (env
+    IDO_PROOF_RESULT_FD) and the read end of a second pipe holding a random
+    per-run nonce (env IDO_PROOF_NONCE_FD). What was written comes back as
+    SandboxResult.result, the nonce as SandboxResult.nonce. Nothing in the
+    scratch dir is read as a result. The runner reads the nonce and closes
+    that pipe before the test is imported; records without it are dropped
+    (runners.parse_records), which is what stops a process that reopens the
+    result pipe through /proc/<runner pid>/fd.
     """
     opts = options or JailOptions(require_landlock=require_landlock)
     scratch.mkdir(parents=True, exist_ok=True)
@@ -233,7 +374,7 @@ def run_jail(
         "cpu_seconds": max(1, int(limits.timeout_s) + 1),
         "memory_bytes": limits.memory_mb * 1024 * 1024,
         "fsize_bytes": min(limits.file_bytes, limits.disk_mb * 1024 * 1024),
-        "nofile": 256,
+        "nofile": limits.open_files,
         "nproc_extra": limits.max_processes,
         "require_landlock": opts.require_landlock,
         "min_landlock_abi": opts.min_landlock_abi,
@@ -259,21 +400,38 @@ def run_jail(
     cfg_dir.mkdir()
     cfg_path = cfg_dir / "jail.json"
     out_path = scratch.parent / f".jailout-{uuid.uuid4().hex[:8]}.txt"
-    res_path = cfg_dir / "result.jsonl"
-    res_fd = -1
-    pass_fds: tuple[int, ...] = ()
+    child_fds: list[int] = []  # our copies of the descriptors the jail gets
+    reader: _PipeReader | None = None
+    nonce = ""
     if result_channel:
-        res_fd = os.open(res_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_CLOEXEC, 0o600)
-        env["IDO_PROOF_RESULT_FD"] = str(res_fd)
+        # a pipe, so the node runner can reopen it close-on-exec through
+        # /proc/self/fd (Landlock refuses that for a file) and close the
+        # inherited descriptor before any test process is spawned
+        res_read, res_write = os.pipe()
+        reader = _PipeReader(res_read, 256_000)
+        nonce_read, nonce_write = os.pipe()
+        nonce = secrets.token_hex(16)
+        os.write(nonce_write, nonce.encode("ascii"))
+        os.close(nonce_write)
+        child_fds = [res_write, nonce_read]
+        env["IDO_PROOF_RESULT_FD"] = str(res_write)
+        env["IDO_PROOF_NONCE_FD"] = str(nonce_read)
         cfg["env"] = env
-        cfg["keep_fds"] = [res_fd]
-        pass_fds = (res_fd,)
-    cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+        cfg["keep_fds"] = list(child_fds)
+    isolation_extra: list[str] = []
+    tmpfs = False
     start = time.monotonic()
     timed_out = False
     quota = ""
     max_disk = limits.disk_mb * 1024 * 1024
     try:
+        cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+        if os.geteuid() == 0:  # a hard cap when the worker may mount (CAP_SYS_ADMIN)
+            owner = opts.uid if opts.uid is not None else 0
+            group = opts.gid if opts.gid is not None else owner
+            if not _mount_tmpfs(scratch, limits.disk_mb, owner, group):
+                tmpfs = True
+                isolation_extra.append(f"tmpfs-scratch-{limits.disk_mb}mb")
         with out_path.open("wb") as out:
             proc = subprocess.Popen(  # noqa: S603 - argv list, no shell
                 [sys.executable, "-I", str(JAIL_SCRIPT), str(cfg_path), "--", *argv],
@@ -284,12 +442,13 @@ def run_jail(
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
                 close_fds=True,
-                pass_fds=pass_fds,
+                pass_fds=tuple(child_fds),
             )
-            if res_fd >= 0:
-                os.close(res_fd)  # the child holds its own copy
-                res_fd = -1
+            for fd in child_fds:  # the child holds its own copies
+                os.close(fd)
+            child_fds = []
             deadline = start + limits.timeout_s
+            polls = 0
             while True:
                 try:
                     proc.wait(timeout=max(0.0, min(limits.poll_s, deadline - time.monotonic())))
@@ -299,7 +458,10 @@ def run_jail(
                 if time.monotonic() >= deadline:
                     timed_out = True
                     break
-                quota = scratch_over_quota(scratch, max_disk, limits.max_files)
+                polls += 1
+                # open-but-deleted files every ~5 polls: a /proc scan per poll is costly
+                hidden = open_deleted_bytes(_group_pids(proc.pid)) if polls % 5 == 0 else 0
+                quota = scratch_over_quota(scratch, max_disk, limits.max_files, extra_bytes=hidden)
                 if quota:
                     break
             # the whole group goes either way: no orphan survives the run
@@ -310,10 +472,15 @@ def run_jail(
         if not quota:
             quota = scratch_over_quota(scratch, max_disk, limits.max_files)
         raw = _read_capped(out_path, limits.output_bytes + 4096)
-        result_text = _read_capped(res_path, 256_000) if result_channel else ""
+        result_text = reader.text() if reader is not None else ""
     finally:
-        if res_fd >= 0:
-            os.close(res_fd)
+        for fd in child_fds:
+            os.close(fd)
+        if reader is not None:
+            reader.text()  # stops the thread (no-op when it already ended)
+            os.close(reader.fd)
+        if tmpfs:
+            _umount(scratch)
         if cgroup is not None:
             _remove_cgroup(cgroup)
         shutil.rmtree(cfg_dir, ignore_errors=True)
@@ -333,6 +500,7 @@ def run_jail(
         output = output[: limits.output_bytes] + "\n[... output truncated ...]"
     if "rlimits" in applied:
         applied.append(f"scratch-quota-{limits.disk_mb}mb")
+        applied += isolation_extra
     return SandboxResult(
         backend="jail",
         returncode=None if (timed_out or quota) else proc.returncode,
@@ -342,6 +510,7 @@ def run_jail(
         isolation=applied,
         result=result_text,
         quota_exceeded=quota,
+        nonce=nonce,
     )
 
 
@@ -363,6 +532,12 @@ def run_docker(
     /ido-result whose file comes back as SandboxResult.result."""
     scratch.mkdir(parents=True, exist_ok=True)
     os.chmod(scratch, 0o777)  # the container runs as nobody
+    # the runner reads the nonce and deletes the file before the test loads
+    nonce = secrets.token_hex(16)
+    nonce_file = scratch / DOCKER_NONCE_NAME
+    nonce_file.write_text(nonce, encoding="ascii")
+    nonce_file.chmod(0o644)
+    env = {**env, "IDO_PROOF_NONCE_PATH": f"/ido-result/{DOCKER_NONCE_NAME}"}
     name = f"ido-proof-{uuid.uuid4().hex[:12]}"
     cmd = [
         docker_bin,
@@ -456,6 +631,7 @@ def run_docker(
         duration_s=round(time.monotonic() - start, 3),
         isolation=["container", "network-none", "read-only", "cap-drop-all", "tmpfs-scratch"],
         result=result_text,
+        nonce=nonce,
     )
 
 

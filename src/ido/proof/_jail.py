@@ -21,11 +21,13 @@ every process it starts inherit all of it:
 4. seccomp: socket(2) fails with EACCES for every address family (no
    network, no unix sockets such as /var/run/docker.sock), and ptrace,
    process_vm_readv/writev, io_uring, bpf, perf_event_open, keyrings,
-   setsid, setpgid and setns fail with EPERM. So does every call that
-   changes file METADATA (chmod, chown, xattrs, utimes: Landlock does not
+   setsid, setpgid, setns, memfd_create and memfd_secret fail with EPERM
+   (a memfd is under neither the scratch quota nor RLIMIT_AS). So does
+   every call that changes file METADATA (chmod, chown, xattrs, utimes: Landlock does not
    cover them, so without this a test could chmod a file it cannot open),
    kill() with a negative pid (-1 = everything this uid may signal, -pgid =
-   another process group), pidfd_send_signal, rt_(tg)sigqueueinfo, and
+   another process group), pidfd_send_signal, pidfd_getfd,
+   rt_(tg)sigqueueinfo, and
    unshare/clone with CLONE_NEWUSER; clone3 gets ENOSYS (libc falls back
    to clone, whose flags seccomp can check).
 
@@ -106,8 +108,13 @@ _DENY_COMMON = (
     "fremovexattr",
     "removexattrat",
     "utimensat",
+    # anonymous memory files: not under the scratch quota, not under
+    # RLIMIT_AS (a memfd's pages are not in the address space until mapped)
+    "memfd_create",
+    "memfd_secret",
     # signals with a queued payload / to a pidfd: nothing in a test needs them
     "pidfd_send_signal",
+    "pidfd_getfd",  # copying another process's descriptor (the result channel)
     "rt_sigqueueinfo",
     "rt_tgsigqueueinfo",
 )
@@ -146,7 +153,10 @@ _ARCH = {
             "fremovexattr": 16,
             "removexattrat": 466,
             "utimensat": 88,
+            "memfd_create": 279,
+            "memfd_secret": 447,
             "pidfd_send_signal": 424,
+            "pidfd_getfd": 438,
             "rt_sigqueueinfo": 138,
             "rt_tgsigqueueinfo": 240,
             "kill": 129,
@@ -191,7 +201,10 @@ _ARCH = {
             "utimes": 235,
             "utimensat": 280,
             "futimesat": 261,
+            "memfd_create": 319,
+            "memfd_secret": 447,
             "pidfd_send_signal": 424,
+            "pidfd_getfd": 438,
             "rt_sigqueueinfo": 129,
             "rt_tgsigqueueinfo": 297,
             "kill": 62,
@@ -385,8 +398,8 @@ def apply_rlimits(cfg: dict) -> None:
     cap(resource.RLIMIT_CPU, int(cfg.get("cpu_seconds", 60)))
     if cfg.get("memory_bytes"):
         cap(resource.RLIMIT_AS, int(cfg["memory_bytes"]))
-    cap(resource.RLIMIT_FSIZE, int(cfg.get("fsize_bytes", 16 * 1024 * 1024)))
-    cap(resource.RLIMIT_NOFILE, int(cfg.get("nofile", 256)))
+    cap(resource.RLIMIT_FSIZE, int(cfg.get("fsize_bytes", 8 * 1024 * 1024)))
+    cap(resource.RLIMIT_NOFILE, int(cfg.get("nofile", 64)))
     # RLIMIT_NPROC counts every thread of this uid, so the cap is "what
     # already runs + a small margin": a fork bomb stops after the margin
     cap(resource.RLIMIT_NPROC, _uid_thread_count() + int(cfg.get("nproc_extra", 16)))
