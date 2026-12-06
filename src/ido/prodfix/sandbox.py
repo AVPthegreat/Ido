@@ -1,80 +1,67 @@
-"""Minimal sandbox for running a repository's tests and a generated regression test.
+"""Run a regression test or a repository's tests in the shared jail, fail closed.
 
-Model-generated test code is untrusted (the error message it was written from
-can carry user input, so a prompt injection is possible). Every run gets:
+Model-generated test code is untrusted (the error message it was written
+from can carry user input, so a prompt injection is possible), and so is
+the repository's own test code. Every prodfix execution goes through the
+SAME locked jail as proof-carrying findings (ido.proof.sandbox.run_jail,
+ido/proof/_jail.py); there is no second, weaker sandbox. It does not need
+user or network namespaces (many hosts, this one included, forbid them):
 
-  - a fresh temp directory holding only the repository at one commit
-    (extracted from GitHub's tarball: regular files only, no links, no
-    absolute or `..` paths, size and file-count caps)
-  - an EMPTY environment except PATH, HOME (inside the temp dir), LANG and
-    PYTHONPATH: no IDO_* settings, no tokens, no keys
-  - rlimits: CPU seconds, address space, max file size, no core dumps
-  - a wall-clock timeout that kills the whole process group
-  - network: a kernel network namespace via `unshare -rn` (also a new PID
-    namespace with its own /proc, so the worker's environment is not
-    visible) when the host allows unprivileged user namespaces. When it does
-    not, IDO_PRODFIX_SANDBOX_REQUIRE_NETNS=true (the default) REFUSES to run:
-    no proof, so no auto-merge, but the PR is still opened for a human. With
-    it set to false, the run falls back to "process" isolation: a Python
-    socket guard (sitecustomize) that blocks inet connections, plus the
-    worker marking itself non-dumpable so its /proc environ is unreadable.
-    That fallback is best effort (native code can bypass it, and files the
-    worker user can read stay readable); use it on demo hosts only.
+  - Landlock (ABI >= IDO_PROOF_MIN_LANDLOCK_ABI, default 6): the repository
+    copy, the interpreter and system libraries are READ-ONLY; one fresh
+    scratch directory (HOME / TMPDIR) is the only writable place. /proc is
+    limited to the jail's own /proc/self, so the worker's
+    /proc/<pid>/environ (API keys, tokens) cannot be opened, and neither can
+    .env files or keys anywhere on the host.
+  - seccomp: socket(2) fails for every address family, so no network for
+    Python, node, native code, subprocesses or ctypes alike; ptrace,
+    process_vm_*, setsid, setpgid, kill(-1 / -pgid), new user namespaces
+    and file-metadata changes fail too.
+  - rlimits: CPU seconds, address space, file size, open files, no core
+    dumps, and RLIMIT_NPROC (what the uid already runs + a small margin:
+    a fork bomb stops there); optional cgroup v2 leaf (memory.max,
+    pids.max) when IDO_PROOF_CGROUP_PARENT is set.
+  - a scrubbed environment: PATH, HOME/TMPDIR (the scratch dir), LANG,
+    PYTHONPATH (the repository), PYTHONDONTWRITEBYTECODE. No IDO_* setting,
+    token or key is passed.
+  - the test runs in its own session; setsid/setpgid are denied, so it
+    cannot leave the process group, and at the deadline the whole group is
+    killed (and the cgroup, when configured). A CPU-rlimit kill counts as
+    a timeout too.
 
-When the proof job's container sandbox (demo-day P0-1) lands on main, this
-module is the one place to swap.
+Fail closed: when the jail cannot be set up on this host (no Landlock, an
+ABI below the minimum, not Linux), SandboxUnavailable is raised and NOTHING
+runs: no proof, so no auto-merge, but the PR is still opened for a human.
+Landlock is always required here, whatever IDO_PROOF_REQUIRE_LANDLOCK says.
 """
 
 from __future__ import annotations
 
 import io
 import logging
-import os
-import resource
 import shutil
 import signal
-import subprocess
 import sys
 import tarfile
-from collections.abc import Callable
-from contextlib import suppress
+import uuid
 from dataclasses import dataclass
-from functools import lru_cache
-from pathlib import Path, PurePosixPath
+from pathlib import Path
+
+from ido.fixes.paths import repo_path_problem
+from ido.proof.runners import _venv_paths
+from ido.proof.sandbox import JailOptions, SandboxLimits, jail_probe, run_jail
 
 logger = logging.getLogger("ido.prodfix.sandbox")
 
 MAX_FILES = 20_000
 MAX_EXTRACTED_BYTES = 300 * 1024 * 1024
 OUTPUT_CAP = 20_000
-
-_SOCKET_GUARD = '''\
-"""Ido sandbox: block network connections from Python (best effort)."""
-import socket as _s
-
-_orig_connect = _s.socket.connect
-_orig_connect_ex = _s.socket.connect_ex
-
-
-def _blocked(self, *a, **k):
-    if self.family == getattr(_s, "AF_UNIX", None):
-        return _orig_connect(self, *a, **k)
-    raise OSError(101, "network disabled in the Ido sandbox")
-
-
-def _blocked_ex(self, *a, **k):
-    if self.family == getattr(_s, "AF_UNIX", None):
-        return _orig_connect_ex(self, *a, **k)
-    return 101
-
-
-_s.socket.connect = _blocked
-_s.socket.connect_ex = _blocked_ex
-'''
+# directories an executable outside the repo may come from (all read-only in the jail)
+_SYSTEM_BIN_ROOTS = (Path("/usr"), Path("/bin"))
 
 
 class SandboxUnavailable(RuntimeError):
-    """The required isolation is not available on this host."""
+    """The jail cannot run on this host (fail closed: nothing was executed)."""
 
 
 @dataclass(frozen=True)
@@ -82,34 +69,89 @@ class RunResult:
     returncode: int
     output: str
     timed_out: bool
-    isolation: str  # netns | process
+    isolation: str  # the jail layers actually applied, comma-separated
 
     @property
     def passed(self) -> bool:
         return self.returncode == 0 and not self.timed_out
 
 
+@dataclass(frozen=True)
+class SandboxConfig:
+    timeout_s: float = 120.0
+    memory_mb: int = 1024
+    disk_mb: int = 64
+    max_processes: int = 16
+    min_landlock_abi: int = 6
+    cgroup_parent: str = ""
+    uid: int | None = None
+    gid: int | None = None
+    python: str = ""  # interpreter with pytest; empty = the worker's own
+    node: str = "node"
+
+    @classmethod
+    def from_settings(cls, s: object) -> SandboxConfig:
+        g = getattr  # Settings, kept loose so tests can pass a namespace
+        return cls(
+            timeout_s=max(5.0, float(g(s, "prodfix_sandbox_timeout_seconds", 120))),
+            memory_mb=max(128, int(g(s, "prodfix_sandbox_memory_mb", 1024))),
+            disk_mb=max(4, int(g(s, "proof_disk_mb", 64))),
+            max_processes=max(4, int(g(s, "proof_max_processes", 16))),
+            min_landlock_abi=max(1, int(g(s, "proof_min_landlock_abi", 6))),
+            cgroup_parent=str(g(s, "proof_cgroup_parent", "") or "").strip(),
+            uid=g(s, "proof_jail_uid", None),
+            gid=g(s, "proof_jail_gid", None),
+            python=str(g(s, "proof_python", "") or ""),
+            node=str(g(s, "proof_node", "node") or "node"),
+        )
+
+    def jail_options(self) -> JailOptions:
+        # Landlock is not optional for prodfix: without it the jail could
+        # read the worker's /proc environ and every file the uid can read
+        return JailOptions(
+            require_landlock=True,
+            min_landlock_abi=self.min_landlock_abi,
+            uid=self.uid,
+            gid=self.gid,
+            cgroup_parent=self.cgroup_parent,
+        )
+
+    def limits(self) -> SandboxLimits:
+        return SandboxLimits(
+            timeout_s=self.timeout_s,
+            memory_mb=self.memory_mb,
+            output_bytes=OUTPUT_CAP,
+            disk_mb=self.disk_mb,
+            max_processes=self.max_processes,
+        )
+
+
 def safe_extract(data: bytes, dest: Path) -> None:
     """Extract a GitHub tarball (one top-level dir) into dest, stripping that dir.
 
     Only regular files and directories; anything else (symlinks, hard links,
-    devices) is skipped. Absolute paths and `..` raise ValueError.
+    devices) is skipped. Unsafe paths (absolute, '..', .git) raise ValueError.
     """
     total = 0
     count = 0
+    base = dest.resolve()
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tar:
         for member in tar:
-            parts = PurePosixPath(member.name).parts
-            if len(parts) <= 1:
+            parts = member.name.split("/", 1)
+            if len(parts) < 2 or not parts[1].strip("/"):
                 continue  # the top-level directory itself (or a pax header)
-            rel = PurePosixPath(*parts[1:])
-            if rel.is_absolute() or ".." in rel.parts or member.name.startswith("/"):
+            rel = parts[1].rstrip("/")
+            if member.name.startswith("/") or ".." in rel.split("/"):
                 raise ValueError(f"unsafe path in tarball: {member.name!r}")
-            target = dest / rel
+            if not (member.isdir() or member.isfile()):
+                continue
+            if repo_path_problem(rel) is not None:
+                continue  # odd names (spaces, .git, ...) are not needed to run tests
+            target = base / rel
+            if not target.resolve().is_relative_to(base):
+                raise ValueError(f"unsafe path in tarball: {member.name!r}")
             if member.isdir():
                 target.mkdir(parents=True, exist_ok=True)
-                continue
-            if not member.isfile():
                 continue
             count += 1
             total += member.size
@@ -119,120 +161,91 @@ def safe_extract(data: bytes, dest: Path) -> None:
             if src is None:
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            with open(target, "wb") as out:
+            with src, open(target, "wb") as out:
                 shutil.copyfileobj(src, out)
             if member.mode & 0o111:
                 target.chmod(0o755)
 
 
-@lru_cache(maxsize=1)
-def netns_available() -> bool:
-    """True when `unshare -rn` (unprivileged user + network namespace) works here."""
-    exe = shutil.which("unshare")
-    if exe is None:
-        return False
-    try:
-        run = subprocess.run(
-            [exe, "-rn", "--pid", "--fork", "--mount-proc", "true"],
-            capture_output=True,
-            timeout=10,
-            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return run.returncode == 0
+def sandbox_problem(cfg: SandboxConfig) -> str:
+    """'' when the jail works on this host, else why not (cached per options)."""
+    return jail_probe(True, cfg.jail_options())
 
 
-def _make_non_dumpable() -> None:
-    """Hide this (worker) process's /proc/<pid>/environ from same-uid children."""
-    try:
-        import ctypes
+def _resolve_argv(argv: list[str], cfg: SandboxConfig) -> tuple[list[str], list[Path]]:
+    """Absolute argv[0] (the jail execs it directly) + the extra read-only
+    paths it needs. Raises ValueError for a program the jail must not run."""
+    prog = argv[0]
+    if prog in ("python", "python3"):
+        python = cfg.python or sys.executable
+        exe = shutil.which(python) or python
+        return [exe, *argv[1:]], [Path(p) for p in _venv_paths(exe)]
+    if prog == "pytest":  # the console script would need its venv's bin dir on PATH
+        python = cfg.python or sys.executable
+        exe = shutil.which(python) or python
+        return [exe, "-m", "pytest", *argv[1:]], [Path(p) for p in _venv_paths(exe)]
+    if prog == "node":
+        exe = shutil.which(cfg.node) or cfg.node
+        return [exe, *argv[1:]], [Path(exe).resolve().parent.parent]
+    found = shutil.which(prog, path="/usr/local/bin:/usr/bin:/bin")
+    if found is None:
+        raise ValueError(f"{prog!r} is not an allowed test program")
+    real = Path(found).resolve()
+    if not any(real.is_relative_to(r) for r in _SYSTEM_BIN_ROOTS):
+        raise ValueError(f"{prog!r} resolves outside the system directories")
+    return [str(real), *argv[1:]], []
 
-        libc = ctypes.CDLL(None, use_errno=True)
-        libc.prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE = 4
-    except Exception:  # noqa: BLE001 - not Linux / no libc: nothing more to do
-        logger.debug("prctl(PR_SET_DUMPABLE) unavailable")
 
+def run_sandboxed(argv: list[str], repo: Path, *, cfg: SandboxConfig) -> RunResult:
+    """Run argv with cwd = repo (read-only) inside the jail.
 
-def _limits(cpu_seconds: int, memory_mb: int) -> Callable[[], None]:
-    def apply() -> None:
-        resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds))
-        mem = memory_mb * 1024 * 1024
-        resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (64 * 1024 * 1024, 64 * 1024 * 1024))
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-
-    return apply
-
-
-def run_sandboxed(
-    argv: list[str],
-    cwd: Path,
-    *,
-    timeout: int,
-    memory_mb: int,
-    require_netns: bool,
-) -> RunResult:
-    """Run argv in cwd under the sandbox. Raises SandboxUnavailable (fail closed)."""
+    A fresh scratch dir is created NEXT TO repo for this one run (the caller
+    gives every run its own parent directory). Raises SandboxUnavailable
+    when the jail is not available (fail closed) and ValueError for an
+    unknown program."""
     if not argv:
         raise ValueError("empty command")
-    # "python" means the worker's interpreter (it has pytest); never a PATH lookup
-    argv = [
-        sys.executable if a in ("python", "python3") and i == 0 else a for i, a in enumerate(argv)
-    ]
-    use_netns = netns_available()
-    if not use_netns and require_netns:
-        raise SandboxUnavailable(
-            "no network namespace on this host (IDO_PRODFIX_SANDBOX_REQUIRE_NETNS=true)"
-        )
-    home = cwd / ".ido-sandbox-home"
-    guard_dir = cwd / ".ido-sandbox-site"
-    home.mkdir(exist_ok=True)
-    guard_dir.mkdir(exist_ok=True)
-    (guard_dir / "sitecustomize.py").write_text(_SOCKET_GUARD, encoding="utf-8")
+    problem = sandbox_problem(cfg)
+    if problem:
+        raise SandboxUnavailable(f"the sandbox jail is unavailable: {problem}")
+    full_argv, extra_ro = _resolve_argv(argv, cfg)
+    scratch = repo.parent / f"scratch-{uuid.uuid4().hex[:8]}"
+    scratch.mkdir()
     env = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
-        "HOME": str(home),
+        "HOME": str(scratch),
+        "TMPDIR": str(scratch),
         "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "CI": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
-        "PYTHONPATH": f"{guard_dir}{os.pathsep}{cwd}",
-        "NO_PROXY": "*",
-        "http_proxy": "http://127.0.0.1:9",
-        "https_proxy": "http://127.0.0.1:9",
+        "PYTHONPATH": str(repo),
+        "PYTEST_ADDOPTS": "-p no:cacheprovider",
     }
-    if use_netns:
-        unshare = shutil.which("unshare") or "unshare"
-        argv = [unshare, "-rn", "--pid", "--fork", "--mount-proc", *argv]
-    else:
-        _make_non_dumpable()
-    isolation = "netns" if use_netns else "process"
-    proc = subprocess.Popen(  # noqa: S603 - argv list, no shell, scrubbed env
-        argv,
-        cwd=cwd,
+    res = run_jail(
+        full_argv,
+        cwd=repo,
+        ro=[repo, *extra_ro],
+        scratch=scratch,
         env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-        preexec_fn=_limits(timeout, memory_mb),  # noqa: PLW1509 - rlimits need it
+        limits=cfg.limits(),
+        options=cfg.jail_options(),
     )
-    try:
-        out, _ = proc.communicate(timeout=timeout)
-        timed_out = False
-    except subprocess.TimeoutExpired:
-        with suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGKILL)
-        out, _ = proc.communicate()
-        timed_out = True
+    if not res.ran:
+        raise SandboxUnavailable(res.error)
+    timed_out = res.timed_out
+    rc = res.returncode
     # the CPU rlimit (= the timeout) may fire just before the wall clock does
-    if proc.returncode in (-signal.SIGKILL, -signal.SIGXCPU):
+    if rc in (-signal.SIGKILL, -signal.SIGXCPU):
         timed_out = True
-    text = (out or b"").decode("utf-8", errors="replace")
+    text = res.output
+    if res.quota_exceeded:
+        text += f"\n[sandbox: {res.quota_exceeded}]"
     if len(text) > OUTPUT_CAP:
         text = text[:2000] + "\n...[truncated]...\n" + text[-(OUTPUT_CAP - 2100) :]
     return RunResult(
-        returncode=proc.returncode if proc.returncode is not None else -1,
+        returncode=rc if rc is not None else -1,
         output=text,
         timed_out=timed_out,
-        isolation=isolation,
+        isolation=",".join(res.isolation) or "jail",
     )

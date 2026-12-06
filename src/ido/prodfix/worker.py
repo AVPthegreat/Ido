@@ -14,11 +14,14 @@
   8. ALWAYS open the PR from a new ido/fix/prod-* branch (never a user
      branch); all gates green so far -> wait for CI, else leave it for a human
 
-`run_prodfix_merge_check(incident_id)` (scheduled) re-reads the kill switch and
-the repo's opt-in LIVE, checks the PR head is still Ido's commit, folds the CI
-checks, and merges (squash, pinned to the head sha) only when everything is
-green. Every merge writes the audit log, comments the evidence on the PR and
-pushes a ready revert branch with a one-click "open revert PR" link.
+`run_prodfix_merge_check(incident_id)` (scheduled) re-reads the kill switch
+(database, live) and the repo's opt-in, checks the PR head is still Ido's
+commit, folds the REQUIRED CI checks, and only when everything is green
+re-reads the kill switch, the PR head and the checks once more right before
+the merge call, which is pinned to the head sha (GitHub refuses a head that
+moved). Every merge writes the audit log, comments the evidence on the PR
+and pushes a ready revert branch (the merged patch reverse-applied) with a
+one-click "open revert PR" link.
 """
 
 from __future__ import annotations
@@ -36,18 +39,27 @@ from ido.audit.service import audit
 from ido.core.config import Settings, get_settings
 from ido.db.models import Repository
 from ido.db.models_prodfix import IncidentStatus, ProductionIncident
+from ido.fixes.paths import repo_path_problem
 from ido.fixes.push import push_files_branch
 from ido.fixes.service import apply_preview
-from ido.fixes.worker import normalize_patch, validate_patch
+from ido.fixes.worker import normalize_patch, reverse_apply, validate_patch
 from ido.github.client import GitHubError
 from ido.github.sanitize import sanitize_comment
 from ido.llm.prompts import load_prompt
 from ido.prodfix.confidence import Signals, explain, score
 from ido.prodfix.config import ProdfixRepoConfig, load_prodfix_config
 from ido.prodfix.events import Frame
+from ido.prodfix.killswitch import kill_switch_state
 from ido.prodfix.locate import MappedFrame, Suspect, find_suspect, map_frames
-from ido.prodfix.policy import Gate, StaticFacts, ci_state, static_gates
+from ido.prodfix.policy import (
+    Gate,
+    StaticFacts,
+    auto_merge_path_problem,
+    ci_state,
+    static_gates,
+)
 from ido.prodfix.prove import Proof, Runner, default_runner, prove_fix
+from ido.prodfix.sandbox import SandboxConfig
 from ido.prodfix.schema import FixVerdict, ProdFixOutput
 
 logger = logging.getLogger("ido.prodfix.worker")
@@ -56,7 +68,6 @@ ACTOR = "ido-prodfix"
 MAX_TEST_LINES = 300
 # the error message often carries end-user input: keep only what diagnosis needs
 MAX_PROMPT_MESSAGE = 500
-_TEST_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,250}$")
 
 
 def _now() -> datetime:
@@ -78,9 +89,14 @@ def changed_lines(patch: str) -> int:
     )
 
 
+def test_lines(code: str) -> int:
+    """Lines the regression test adds to the diff (every one is a + line)."""
+    return len(code.splitlines())
+
+
 def check_test_path(path: str, cfg: ProdfixRepoConfig) -> str | None:
     """Why the generated test path is unacceptable, or None."""
-    if not _TEST_PATH.match(path) or ".." in path.split("/") or path.startswith("/"):
+    if repo_path_problem(path):
         return "the test path is not a plain relative path"
     name = path.rsplit("/", 1)[-1]
     if not (path.endswith((".py", ".js", ".mjs", ".cjs")) and "test" in name.lower()):
@@ -155,6 +171,10 @@ def process_incident(
     target = out.file_path.strip() or _patch_path(patch)
     if not target:
         return _fail(session, incident, "the patch names no file", evidence)
+    # model-chosen: validated before it is used to read, patch or write anything
+    path_problem = repo_path_problem(target)
+    if path_problem:
+        return _fail(session, incident, f"refused fix path: {path_problem}", evidence)
 
     # 4. validate against the fix base (the default branch head)
     try:
@@ -219,17 +239,32 @@ def process_incident(
         regression_proven=proof.regression_proven,
         existing_tests_passed=proof.existing_tests == "passed",
         verifier_agrees=verdict.agrees,
-        changed_lines=changed_lines(patch),
+        # the whole diff Ido would merge: the fix AND the regression test
+        changed_lines=changed_lines(patch) + test_lines(out.test_code),
         frames_only=target in {m.path for m in mapped},
         risky_paths=risky,
         model_confidence=out.confidence,
     )
     confidence = score(signals)
-    gates = static_gates(_facts(settings, cfg, confidence, signals, base_matches_deploy))
+    required = _required_checks(gh, repo, repository.default_branch, cfg)
+    gates = static_gates(
+        _facts(
+            session,
+            settings,
+            repo,
+            cfg,
+            confidence,
+            signals,
+            base_matches_deploy,
+            touched,
+            required,
+        )
+    )
     evidence["signals"] = signals.to_dict()
     evidence["fix_path"] = target
     evidence["test_path"] = test_path
     evidence["patch"] = patch
+    evidence["test_code"] = out.test_code[:20_000]
     incident.confidence = confidence
 
     # 8. ALWAYS open the PR (new ido/fix/prod-* branch from the base)
@@ -292,22 +327,43 @@ def process_incident(
     return incident.status
 
 
+def _required_checks(gh: Any, repo: str, branch: str, cfg: ProdfixRepoConfig) -> tuple[str, ...]:
+    """Named required checks: .ido.yml prodfix.required_checks plus branch
+    protection (both, when both exist). Empty = never auto-merged."""
+    names = set(cfg.required_checks)
+    try:
+        names.update(gh.required_checks(repo, branch) or [])
+    except Exception:  # noqa: BLE001 - unreadable protection adds nothing
+        logger.warning("could not read branch protection of %s", repo)
+    return tuple(sorted(n for n in names if n))
+
+
 def _facts(
+    session: Session,
     settings: Settings,
+    repo: str,
     cfg: ProdfixRepoConfig,
     confidence: float,
     signals: Signals,
     base_matches_deploy: bool,
+    touched: list[str],
+    required: tuple[str, ...],
 ) -> StaticFacts:
+    switch = kill_switch_state(session, settings, repo)
+    problems = tuple(p for p in (auto_merge_path_problem(t) for t in touched) if p)
     return StaticFacts(
-        kill_switch=settings.prodfix_kill_switch,
+        kill_switch=switch.engaged,
+        kill_switch_detail=switch.detail,
         opted_in=cfg.auto_merge,
         confidence=confidence,
         threshold=settings.prodfix_auto_merge_threshold,
+        frames_only=signals.frames_only,
+        path_problems=problems,
         risky_paths=signals.risky_paths,
         changed_lines=signals.changed_lines,
         max_diff_lines=settings.prodfix_auto_merge_max_diff_lines,
         base_matches_deploy=base_matches_deploy,
+        required_checks=required,
     )
 
 
@@ -528,54 +584,66 @@ def merge_check(
     signals = Signals(
         **{**evidence["signals"], "risky_paths": tuple(evidence["signals"]["risky_paths"])}
     )
+    touched = [str(evidence.get("fix_path") or ""), str(evidence.get("test_path") or "")]
 
-    # live: kill switch, threshold and diff limit from settings, opt-in from the default branch
+    # live: kill switch (database), threshold and limits from settings,
+    # opt-in and required checks from the default branch
     cfg = load_prodfix_config(github, repo, repository.default_branch)
+    required = _required_checks(github, repo, repository.default_branch, cfg)
     base_matches = next(
         (g["ok"] for g in incident.decision.get("gates", []) if g["name"] == "base_matches_deploy"),
         False,
     )
-    gates = static_gates(
-        _facts(settings, cfg, float(incident.confidence or 0), signals, base_matches)
-    )
-    blocked = [g for g in gates if not g.ok]
-    if blocked:
+
+    def gates_now() -> list[Gate]:
+        return static_gates(
+            _facts(
+                session,
+                settings,
+                repo,
+                cfg,
+                float(incident.confidence or 0),
+                signals,
+                base_matches,
+                touched,
+                required,
+            )
+        )
+
+    gates = gates_now()
+    if any(not g.ok for g in gates):
         return _to_human(session, incident, github, gates, "a merge gate no longer holds")
 
-    try:
-        pull = github.get_pull(repo, number) or {}
-    except Exception as exc:  # noqa: BLE001 - unknown state never merges
-        return _to_human(session, incident, github, gates, f"could not read the PR: {exc}")
-    if pull.get("state") != "open" or pull.get("merged"):
-        return _to_human(
-            session, incident, github, gates, "the PR is no longer open", comment=False
-        )
-    head = str((pull.get("head") or {}).get("sha") or "")
-    if head != incident.fix_commit_sha:
-        return _to_human(
-            session,
-            incident,
-            github,
-            gates,
-            "the fix branch changed after Ido's proof (new commits are not proven)",
-        )
-
-    required = cfg.required_checks or github.required_checks(repo, repository.default_branch) or []
-    ci = ci_state(github.check_runs(repo, head), github.commit_statuses(repo, head), list(required))
-    gates.append(Gate("ci_green", ci.state == "green", ci.detail))
-    if ci.state in ("pending", "none"):
+    state = _pr_and_ci(github, repo, number, incident.fix_commit_sha, required)
+    if state.problem:
+        return _to_human(session, incident, github, gates, state.problem, comment=state.comment)
+    gates.append(Gate("ci_green", state.ci.state == "green", state.ci.detail))
+    if state.ci.state in ("pending", "none"):
         opened = incident.pr_opened_at or now
-        if now - opened >= timedelta(minutes=settings.prodfix_ci_wait_minutes):
+        if state.ci.state == "none" or now - opened >= timedelta(
+            minutes=settings.prodfix_ci_wait_minutes
+        ):
             why = (
-                "no CI checks reported"
-                if ci.state == "none"
+                state.ci.detail
+                if state.ci.state == "none"
                 else f"CI did not finish within {settings.prodfix_ci_wait_minutes} minutes"
             )
             return _to_human(session, incident, github, gates, why)
         _schedule_merge_check(session, incident, settings.prodfix_ci_poll_seconds)
         return incident.status
-    if ci.state == "red":
-        return _to_human(session, incident, github, gates, f"CI is red ({ci.detail})")
+    if state.ci.state == "red":
+        return _to_human(session, incident, github, gates, f"CI is red ({state.ci.detail})")
+
+    # immediately before merging: the kill switch, the PR head and the checks
+    # once more (each may have changed while we were reading)
+    final = gates_now()
+    if any(not g.ok for g in final):
+        return _to_human(session, incident, github, final, "a merge gate changed just before merge")
+    again = _pr_and_ci(github, repo, number, incident.fix_commit_sha, required)
+    if again.problem or again.ci.state != "green":
+        why = again.problem or f"CI changed just before merge ({again.ci.detail})"
+        return _to_human(session, incident, github, gates, why, comment=again.comment)
+    head = incident.fix_commit_sha
 
     # every gate holds: merge, pinned to the proven head sha
     try:
@@ -608,14 +676,43 @@ def merge_check(
             "confidence": incident.confidence,
             "signals": signals.to_dict(),
             "gates": [g.to_dict() for g in gates],
-            "ci": ci.detail,
+            "ci": again.ci.detail,
+            "required_checks": list(required),
             "revert_branch": incident.revert_branch,
-            "kill_switch": settings.prodfix_kill_switch,
         },
     )
     session.commit()
     _comment(github, repo, number, _merged_comment(incident, repository, gates, revert_note))
     return incident.status
+
+
+@dataclass
+class _PrState:
+    problem: str = ""  # why it must not merge (PR closed, head moved, unreadable)
+    comment: bool = True
+    ci: Any = None
+
+
+def _pr_and_ci(
+    github: Any, repo: str, number: int, expected_head: str, required: tuple[str, ...]
+) -> _PrState:
+    """The PR must be open with Ido's commit as head; then fold the required checks."""
+    try:
+        pull = github.get_pull(repo, number) or {}
+    except Exception as exc:  # noqa: BLE001 - unknown state never merges
+        return _PrState(f"could not read the PR: {exc}")
+    if pull.get("state") != "open" or pull.get("merged"):
+        return _PrState("the PR is no longer open", comment=False)
+    head = str((pull.get("head") or {}).get("sha") or "")
+    if not head or head != expected_head:
+        return _PrState("the fix branch changed after Ido's proof (new commits are not proven)")
+    try:
+        ci = ci_state(
+            github.check_runs(repo, head), github.commit_statuses(repo, head), list(required)
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _PrState(f"could not read the CI checks: {exc}")
+    return _PrState(ci=ci)
 
 
 def _push_revert_branch(
@@ -625,27 +722,44 @@ def _push_revert_branch(
     github: Any,
     settings: Settings,
 ) -> str:
-    """A ready branch that undoes the fix (file restored, test removed). Never merged by Ido."""
+    """A ready branch that undoes the fix. Never merged by Ido.
+
+    The merged patch is REVERSE-APPLIED to the file as it is in the merge
+    commit, so changes others made to that file since Ido's fix base stay;
+    the regression test is removed only if it is still exactly Ido's. When
+    the patch no longer reverses cleanly, no branch is pushed and the
+    comment says to revert the merge commit by hand."""
     evidence = incident.evidence or {}
     target, test_path = evidence.get("fix_path"), evidence.get("test_path")
-    if not incident.merge_sha or not target or not test_path:
+    patch = str(evidence.get("patch") or "")
+    if not incident.merge_sha or not target or not test_path or not patch:
         return "no revert branch (merge sha unknown)"
+    sha = incident.merge_sha[:12]
+    repo = incident.repository_full_name
     try:
-        original = github.get_file_contents(
-            incident.repository_full_name, target, ref=incident.base_sha
-        )
+        merged_content = github.get_file_contents(repo, target, ref=incident.merge_sha)
+        reverted = reverse_apply(patch, target, merged_content)
+        if reverted is None:
+            return f"the fix no longer reverses cleanly on {sha}; revert merge commit {sha} by hand"
+        files: dict[str, str | None] = {target: reverted}
+        try:
+            merged_test = github.get_file_contents(repo, test_path, ref=incident.merge_sha)
+        except GitHubError:
+            merged_test = None
+        test_code = str(evidence.get("test_code") or "")
+        if merged_test is not None and (not test_code or merged_test == test_code):
+            files[test_path] = None
         _sha, branch = push_files_branch(
             github,
-            repo_full_name=incident.repository_full_name,
+            repo_full_name=repo,
             base_sha=incident.merge_sha,
             branch=f"{settings.fix_branch_prefix}revert-{incident.external_key.lower()}",
-            files={target: original, test_path: None},
+            files=files,
             message=f"Revert Ido production fix {incident.external_key}",
             prefix=settings.fix_branch_prefix,
         )
     except Exception as exc:  # noqa: BLE001 - the merge stands; say how to revert by hand
         logger.warning("revert branch for %s failed: %s", incident.external_key, exc)
-        sha = incident.merge_sha[:12]
         return f"the revert branch could not be created; revert merge {sha} by hand"
     incident.revert_branch = branch
     return ""
@@ -774,11 +888,7 @@ def run_prodfix(incident_id: str) -> None:
             github=build_fix_github_client(session, repository),
             fix_llm=BudgetedClient(router.for_role("fix"), guard, "fix"),
             verify_llm=BudgetedClient(router.for_role("verifier"), guard, "verifier"),
-            runner=default_runner(
-                timeout=settings.prodfix_sandbox_timeout_seconds,
-                memory_mb=settings.prodfix_sandbox_memory_mb,
-                require_netns=settings.prodfix_sandbox_require_netns,
-            ),
+            runner=default_runner(SandboxConfig.from_settings(settings)),
         )
         try:
             process_incident(session, incident, repository, deps)

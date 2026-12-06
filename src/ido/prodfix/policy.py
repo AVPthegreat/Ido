@@ -1,24 +1,106 @@
 """Merge policy: a fix PR is ALWAYS opened; auto-merge only when every gate holds.
 
-Gates (all must pass; docs/prodfix.md "Merge policy"):
-  kill_switch_off      IDO_PRODFIX_KILL_SWITCH is false (read live at merge time)
+Gates (all must pass; docs/prodfix.md "Merge policy"). Each is a HARD gate:
+no score, however high, can make up for one that fails.
+
+  kill_switch_off      the live kill switch (database, ido.prodfix.killswitch)
+                       and the env hard-off IDO_PRODFIX_KILL_SWITCH are off;
+                       read on every merge decision
   repo_opted_in        `.ido.yml` prodfix.auto_merge: true on the default branch
   confidence           score >= IDO_PRODFIX_AUTO_MERGE_THRESHOLD (default 0.90)
+  fix_in_stack_frames  the fixed file is one of the files the production
+                       stack trace mapped to
+  source_files_only    every touched path (fix AND test) is an application
+                       source file: an allowlisted extension, and not a
+                       script, build file, CI file, hook, dotfile, package
+                       manifest, lockfile or test-runner config
+                       (auto_merge_path_problem)
   no_risky_paths       no touched path matches the risky globs
-  diff_small           fix changed lines <= IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES
+  diff_small           fix changed lines + regression test lines
+                       <= IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES
   base_matches_deploy  the fixed file is the same at the deployed sha and at
                        the fix base (otherwise the proof ran on other code)
-  ci_green             the required CI checks on the fix PR head all passed
-                       (checked by the merge check, after the PR is opened)
+  required_checks      the repository names its required CI checks (.ido.yml
+                       prodfix.required_checks and/or branch protection);
+                       none named = never auto-merged
+  ci_green             every required check on the fix PR head concluded
+                       "success" (skipped / neutral are NOT a pass); checked
+                       by the merge check, and again right before merging
   pr_untouched         the PR is open and its head is still Ido's own commit
-                       (checked at merge time; GitHub also re-checks the sha)
+                       (checked at merge time; the merge call is pinned to
+                       that sha, so GitHub rejects a head that moved)
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from pathlib import PurePosixPath
 
-SUCCESS_CONCLUSIONS = {"success", "neutral", "skipped"}
+# only "success" counts: a skipped or neutral required check did not run the tests
+SUCCESS_CONCLUSIONS = frozenset({"success"})
+
+# application source extensions Ido may auto-merge; everything else (shell,
+# YAML, JSON, TOML, lockfiles, Dockerfile, Makefile, ...) needs a human
+AUTO_MERGE_SUFFIXES = frozenset(
+    {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".java", ".rb", ".php", ".rs"}
+)
+# directories whose files run as tooling, at build time or in CI, not as the app
+TOOLING_DIRS = frozenset(
+    {
+        "scripts",
+        "script",
+        "bin",
+        "ci",
+        "hooks",
+        "githooks",
+        "build",
+        "deploy",
+        "infra",
+        "docker",
+        "vendor",
+        "node_modules",
+        "third_party",
+        "tools",
+    }
+)
+# source-suffixed files that are really build / packaging / test-runner config
+TOOLING_FILES = frozenset(
+    {
+        "setup.py",
+        "conftest.py",
+        "noxfile.py",
+        "fabfile.py",
+        "tasks.py",
+        "manage.py",
+        "sitecustomize.py",
+        "usercustomize.py",
+        "build.rs",
+        "gulpfile.js",
+        "gruntfile.js",
+        "jakefile.js",
+        "rakefile.rb",
+    }
+)
+_CONFIG_MARKERS = (".config.", ".conf.", "rc.js", "rc.cjs", "rc.mjs", "rc.ts")
+
+
+def auto_merge_path_problem(path: str) -> str | None:
+    """Why Ido must never auto-merge a change to `path`, or None."""
+    p = PurePosixPath(path)
+    parts = [x.lower() for x in p.parts]
+    if not parts:
+        return "empty path"
+    if any(x.startswith(".") for x in parts):
+        return f"{path} is a dotfile or under a dot-directory (CI, hooks, tool config)"
+    if any(x in TOOLING_DIRS for x in parts[:-1]):
+        return f"{path} is under a tooling directory"
+    name = parts[-1]
+    suffix = PurePosixPath(name).suffix
+    if suffix not in AUTO_MERGE_SUFFIXES:
+        return f"{path} is not an application source file ({suffix or 'no extension'})"
+    if name in TOOLING_FILES or any(m in name for m in _CONFIG_MARKERS):
+        return f"{path} is a build, packaging or test-runner file"
+    return None
 
 
 @dataclass(frozen=True)
@@ -34,13 +116,17 @@ class Gate:
 @dataclass(frozen=True)
 class StaticFacts:
     kill_switch: bool
+    kill_switch_detail: str
     opted_in: bool
     confidence: float
     threshold: float
+    frames_only: bool
+    path_problems: tuple[str, ...]
     risky_paths: tuple[str, ...]
     changed_lines: int
     max_diff_lines: int
     base_matches_deploy: bool
+    required_checks: tuple[str, ...]
 
 
 def static_gates(f: StaticFacts) -> list[Gate]:
@@ -49,7 +135,9 @@ def static_gates(f: StaticFacts) -> list[Gate]:
         Gate(
             "kill_switch_off",
             not f.kill_switch,
-            "auto-merge is disabled globally (kill switch)" if f.kill_switch else "off",
+            (f.kill_switch_detail or "auto-merge is disabled (kill switch)")
+            if f.kill_switch
+            else "off",
         ),
         Gate(
             "repo_opted_in",
@@ -62,6 +150,18 @@ def static_gates(f: StaticFacts) -> list[Gate]:
             f"{f.confidence:.2f} vs threshold {f.threshold:.2f}",
         ),
         Gate(
+            "fix_in_stack_frames",
+            f.frames_only,
+            "the fixed file is in the mapped stack trace"
+            if f.frames_only
+            else "the fix touches a file that is not in the production stack trace",
+        ),
+        Gate(
+            "source_files_only",
+            not f.path_problems,
+            "application source files only" if not f.path_problems else "; ".join(f.path_problems),
+        ),
+        Gate(
             "no_risky_paths",
             not f.risky_paths,
             "none" if not f.risky_paths else "touches " + ", ".join(f.risky_paths),
@@ -69,7 +169,7 @@ def static_gates(f: StaticFacts) -> list[Gate]:
         Gate(
             "diff_small",
             f.changed_lines <= f.max_diff_lines,
-            f"{f.changed_lines} changed lines vs limit {f.max_diff_lines}",
+            f"{f.changed_lines} changed lines (fix + test) vs limit {f.max_diff_lines}",
         ),
         Gate(
             "base_matches_deploy",
@@ -77,6 +177,14 @@ def static_gates(f: StaticFacts) -> list[Gate]:
             "same file at deploy and at fix base"
             if f.base_matches_deploy
             else "the file changed since the deployed commit",
+        ),
+        Gate(
+            "required_checks",
+            bool(f.required_checks),
+            "required: " + ", ".join(f.required_checks)
+            if f.required_checks
+            else "no required CI checks are configured (prodfix.required_checks or branch "
+            "protection): never auto-merged",
         ),
     ]
 
@@ -88,11 +196,11 @@ class CiState:
 
 
 def ci_state(runs: list[dict], statuses: list[dict], required: list[str]) -> CiState:
-    """Fold check runs + commit statuses into one state.
+    """Fold check runs + commit statuses into one state for the REQUIRED names.
 
-    With `required` names, only those count, and a required name not reported
-    yet is pending. Without them, every reported check counts, and no checks
-    at all is `none` (never green: a repo without CI can not be auto-merged).
+    Only the named checks count; one not reported yet is pending. No names =
+    `none`, which is never green. A required check that completed with any
+    conclusion but "success" (also skipped / neutral) is a failure.
     """
     results: dict[str, str] = {}
     for run in runs:
@@ -102,21 +210,21 @@ def ci_state(runs: list[dict], statuses: list[dict], required: list[str]) -> CiS
         elif run.get("conclusion") in SUCCESS_CONCLUSIONS:
             res = "pass"
         else:
-            res = "fail"
+            res = "fail:" + str(run.get("conclusion") or "unknown")
         # several runs of one name (re-runs): any failure or pending wins
         prev = results.get(name)
         results[name] = res if prev in (None, "pass") else prev
     for st in statuses:
         name = str(st.get("context") or "")
         state = st.get("state")
-        res = "pass" if state == "success" else "pending" if state == "pending" else "fail"
+        res = "pass" if state == "success" else "pending" if state == "pending" else f"fail:{state}"
         prev = results.get(name)
         results[name] = res if prev in (None, "pass") else prev
 
-    names = required or sorted(results)
+    names = sorted({n for n in required if n})
     if not names:
-        return CiState("none", "no CI checks reported")
-    failed = [n for n in names if results.get(n) == "fail"]
+        return CiState("none", "no required CI checks are configured")
+    failed = [f"{n} ({results[n][5:]})" for n in names if results.get(n, "").startswith("fail")]
     pending = [n for n in names if results.get(n) in (None, "pending")]
     if failed:
         return CiState("red", "failed: " + ", ".join(failed))

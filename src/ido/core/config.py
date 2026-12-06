@@ -166,30 +166,44 @@ class Settings(BaseSettings):
 
     # Production error -> fix PR -> guarded auto-merge (src/ido/prodfix,
     # docs/prodfix.md). Everything is OFF by default. The intake endpoint
-    # answers 404 until IDO_PRODFIX_ENABLED=true AND a webhook secret is set.
+    # answers 404 until IDO_PRODFIX_ENABLED=true AND IDO_PRODFIX_SECRETS_KEY is
+    # set; each repository then needs its own key (`ido prodfix keys create`).
     prodfix_enabled: bool = False  # env: IDO_PRODFIX_ENABLED
-    # HMAC-SHA256 shared secret for POST /api/webhooks/errors (never logged)
-    prodfix_webhook_secret: str = ""  # env: IDO_PRODFIX_WEBHOOK_SECRET
+    # Master key that encrypts the per-repository webhook secrets at rest
+    # (Fernet; any random string of 32+ characters). Never logged.
+    prodfix_secrets_key: str = ""  # env: IDO_PRODFIX_SECRETS_KEY
     prodfix_max_body_bytes: int = 256 * 1024  # env: IDO_PRODFIX_MAX_BODY_BYTES
-    prodfix_rate_limit_per_minute: int = 60  # env: IDO_PRODFIX_RATE_LIMIT_PER_MINUTE (per IP)
+    # a signed delivery older (or newer) than this is refused as a replay
+    prodfix_signature_max_age_seconds: int = 300  # env: IDO_PRODFIX_SIGNATURE_MAX_AGE_SECONDS
+    # rate limits, counted only AFTER the signature checks out
+    prodfix_rate_limit_per_minute: int = 60  # env: IDO_PRODFIX_RATE_LIMIT_PER_MINUTE (per key)
+    # all repositories of one installation together
+    # env: IDO_PRODFIX_RATE_LIMIT_PER_INSTALLATION_MINUTE
+    prodfix_rate_limit_per_installation_minute: int = 120
+    # Optional pre-auth per-IP limit. Only applied when the reverse proxy sets
+    # this header to the real client address (e.g. "x-real-ip"); the socket
+    # peer is the proxy, so keying on it would let one sender lock out all.
+    prodfix_trusted_ip_header: str = ""  # env: IDO_PRODFIX_TRUSTED_IP_HEADER
+    prodfix_ip_rate_limit_per_minute: int = 120  # env: IDO_PRODFIX_IP_RATE_LIMIT_PER_MINUTE
     # distinct new errors per repository per UTC day that may start a fix job
     prodfix_max_fixes_per_repo_day: int = 5  # env: IDO_PRODFIX_MAX_FIXES_PER_REPO_DAY
-    # Global kill switch: true = Ido never auto-merges, whatever any repo says.
-    # Read live at merge time, so flipping it stops merges already waiting on CI.
+    # Hard off: true = Ido never auto-merges. The LIVE switch is the database
+    # (`ido prodfix kill-switch on`, POST /api/admin/prodfix/kill-switch), read
+    # on every merge decision; this env var only adds an off that needs a restart.
     prodfix_kill_switch: bool = False  # env: IDO_PRODFIX_KILL_SWITCH
     prodfix_auto_merge_threshold: float = 0.90  # env: IDO_PRODFIX_AUTO_MERGE_THRESHOLD
-    # changed (+/-) lines of the fix itself (the added regression test is not counted)
-    prodfix_auto_merge_max_diff_lines: int = 30  # env: IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES
+    # changed (+/-) lines of the fix PLUS the lines of the added regression test
+    prodfix_auto_merge_max_diff_lines: int = 60  # env: IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES
     # how long the merge check waits for required CI checks before handing to a human
     prodfix_ci_wait_minutes: int = 30  # env: IDO_PRODFIX_CI_WAIT_MINUTES
     prodfix_ci_poll_seconds: int = 60  # env: IDO_PRODFIX_CI_POLL_SECONDS
-    # Sandbox for the regression test (src/ido/prodfix/sandbox.py)
+    # Sandbox for the regression test and the repo's tests: the shared
+    # Landlock + seccomp jail (ido.proof.sandbox), fail closed. Host-level jail
+    # settings (min Landlock ABI, cgroup parent, separate uid, process and
+    # scratch caps) are the IDO_PROOF_* ones; Landlock is always required here.
     prodfix_sandbox_timeout_seconds: int = 120  # env: IDO_PRODFIX_SANDBOX_TIMEOUT_SECONDS
     prodfix_sandbox_memory_mb: int = 1024  # env: IDO_PRODFIX_SANDBOX_MEMORY_MB
     prodfix_tarball_max_bytes: int = 50 * 1024 * 1024  # env: IDO_PRODFIX_TARBALL_MAX_BYTES
-    # true: refuse to run tests unless a kernel network namespace is available
-    # (`unshare -rn`); false: fall back to the in-process socket guard
-    prodfix_sandbox_require_netns: bool = False  # env: IDO_PRODFIX_SANDBOX_REQUIRE_NETNS
 
     # Budget & resource caps (BR-009 cost constraint; enforced in
     # ido.llm.budget). When a cap is hit the review degrades to static-only

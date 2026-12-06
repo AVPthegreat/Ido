@@ -157,9 +157,10 @@ def main() -> None:
     eval_compare.add_argument("a", help="older run JSON")
     eval_compare.add_argument("b", help="newer run JSON")
 
-    from ido import cli_access
+    from ido import cli_access, cli_prodfix
 
     cli_access.register(sub)
+    cli_prodfix.register(sub)
     mcp_cmd = sub.add_parser(
         "mcp", help="Ido's MCP context server (for Claude Code / Desktop or any MCP client)"
     )
@@ -168,7 +169,7 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    if cli_access.dispatch(args):
+    if cli_access.dispatch(args) or cli_prodfix.dispatch(args):
         return
     if args.command == "check-config":
         from ido.core.config import get_settings

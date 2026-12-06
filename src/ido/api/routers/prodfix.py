@@ -1,12 +1,21 @@
-"""POST /api/webhooks/errors — production error intake (docs/prodfix.md).
+"""POST /api/webhooks/errors/{key_id} — production error intake (docs/prodfix.md).
+
+Each repository has its own signing key (ido.prodfix.keys); the key id is in
+the URL and the repository comes from the key, never from the body.
 
 Order is load-bearing, cheapest and safest checks first:
-  1. feature flag + secret configured (else 404: the endpoint does not exist)
-  2. per-IP rate limit (429)
+  1. feature flag + master secrets key configured (else 404: no endpoint)
+  2. optional pre-auth per-IP limit, ONLY when a trusted proxy header names
+     the real client (IDO_PRODFIX_TRUSTED_IP_HEADER); the socket peer behind
+     a proxy is the proxy, and limiting it would let anyone lock out everyone
   3. size limit on the declared AND the actual body (413)
-  4. HMAC signature over the raw bytes, before any parsing (401)
-  5. parse + validate (400)
-  6. dedupe by fingerprint; per-repo daily cap; enqueue the fix job (202)
+  4. key lookup, timestamp window, HMAC over the raw bytes, all before any
+     parsing (401)
+  5. per-key and per-installation limits, counted only for signed requests
+     (429), so unsigned noise cannot use up a sender's budget
+  6. replay cache: one signature is accepted once per window (409)
+  7. parse + validate; a body naming another repository is refused (400)
+  8. dedupe by fingerprint; per-repo daily cap; enqueue the fix job (202)
 """
 
 from __future__ import annotations
@@ -22,66 +31,98 @@ from ido.api.deps import get_session
 from ido.api.v1.ratelimit import SlidingWindowLimiter
 from ido.core.config import get_settings
 from ido.prodfix.events import EventError, parse_event
-from ido.prodfix.intake import record_error, verify
+from ido.prodfix.intake import record_error
+from ido.prodfix.keys import ReplayCache, cipher, resolve_key, touch, verify_signature
 
 logger = logging.getLogger("ido.api.prodfix")
 
 router = APIRouter()
 limiter = SlidingWindowLimiter()
+replays = ReplayCache()
 
 
-def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+def _trusted_client_ip(request: Request, header: str) -> str | None:
+    """The real client address from the configured proxy header, else None."""
+    if not header:
+        return None
+    value = (request.headers.get(header) or "").split(",")[0].strip()
+    return value[:64] or None
 
 
-@router.post("/api/webhooks/errors", response_model=None)
+def _limited(key: str, limit: int) -> JSONResponse | None:
+    retry = limiter.hit(key, max(1, limit))
+    if retry is None:
+        return None
+    return JSONResponse(
+        status_code=429,
+        content={"error": "rate limited"},
+        headers={"Retry-After": str(int(retry) + 1)},
+    )
+
+
+@router.post("/api/webhooks/errors/{key_id}", response_model=None)
 async def production_error_webhook(
-    request: Request, session: Session = Depends(get_session)
+    key_id: str, request: Request, session: Session = Depends(get_session)
 ) -> JSONResponse:
-    settings = get_settings()
-    if not settings.prodfix_enabled or not settings.prodfix_webhook_secret:
+    try:
+        return await _handle(key_id, request, session)
+    finally:
         session.close()
+
+
+async def _handle(key_id: str, request: Request, session: Session) -> JSONResponse:
+    settings = get_settings()
+    if not settings.prodfix_enabled or cipher(settings.prodfix_secrets_key) is None:
         return JSONResponse(status_code=404, content={"error": "not found"})
 
-    retry = limiter.hit(f"ip:{_client_ip(request)}", settings.prodfix_rate_limit_per_minute)
-    if retry is not None:
-        session.close()
-        return JSONResponse(
-            status_code=429,
-            content={"error": "rate limited"},
-            headers={"Retry-After": str(int(retry) + 1)},
-        )
+    ip = _trusted_client_ip(request, settings.prodfix_trusted_ip_header)
+    if ip is not None:
+        limited = _limited(f"ip:{ip}", settings.prodfix_ip_rate_limit_per_minute)
+        if limited is not None:
+            return limited
 
     cap = settings.prodfix_max_body_bytes
     declared = request.headers.get("content-length")
     if declared is not None and (not declared.isdigit() or int(declared) > cap):
-        session.close()
         return JSONResponse(status_code=413, content={"error": f"body over {cap} bytes"})
     raw = b""
     async for chunk in request.stream():
         raw += chunk
         if len(raw) > cap:  # chunked bodies have no content-length
-            session.close()
             return JSONResponse(status_code=413, content={"error": f"body over {cap} bytes"})
 
-    if not verify(
-        settings.prodfix_webhook_secret,
-        raw,
-        request.headers.get("x-ido-signature"),
-        request.headers.get("sentry-hook-signature"),
-    ):
-        session.close()
+    key = resolve_key(session, key_id, master_key=settings.prodfix_secrets_key)
+    # unknown, expired and badly signed all look the same to the sender
+    if key is None:
         return JSONResponse(status_code=401, content={"error": "bad signature"})
+    check = verify_signature(
+        key.secret,
+        raw,
+        {k.lower(): v for k, v in request.headers.items()},
+        max_age=settings.prodfix_signature_max_age_seconds,
+    )
+    if not check.ok:
+        return JSONResponse(status_code=401, content={"error": "bad signature"})
+    for bucket, limit in (
+        (f"key:{key.key_id}", settings.prodfix_rate_limit_per_minute),
+        (f"inst:{key.installation_id}", settings.prodfix_rate_limit_per_installation_minute),
+    ):
+        limited = _limited(bucket, limit)
+        if limited is not None:
+            return limited
+
+    replay_key = f"{key.key_id}:{check.signature}"
+    if not replays.first_time(replay_key):
+        return JSONResponse(status_code=409, content={"error": "replayed delivery"})
 
     try:
-        err = parse_event(json.loads(raw), repo_hint=request.query_params.get("repo", ""))
+        err = parse_event(json.loads(raw), repository=key.repository)
     except (json.JSONDecodeError, UnicodeDecodeError):
-        session.close()
         return JSONResponse(status_code=400, content={"error": "invalid json"})
     except EventError as exc:
-        session.close()
         return JSONResponse(status_code=400, content={"error": str(exc)})
 
+    touch(session, key.key_id)
     result = record_error(session, err, max_per_repo_day=settings.prodfix_max_fixes_per_repo_day)
     incident = result.incident
     body = {"status": result.status, "incident": incident.external_key}
@@ -93,10 +134,11 @@ async def production_error_webhook(
     try:
         enqueue_prodfix(str(incident.id))
     except Exception:
-        # nothing will work on it: mark it so a retry of the webhook is not
-        # swallowed as a duplicate of a job that never ran
+        # nothing will work on it: drop the row so a retry of the webhook is
+        # not swallowed as a duplicate of a job that never ran
         logger.exception("prodfix enqueue failed for %s", incident.external_key)
         session.delete(incident)
         session.commit()
+        replays.forget(replay_key)  # the sender's retry of this delivery must get through
         return JSONResponse(status_code=503, content={"error": "queue unavailable, retry"})
     return JSONResponse(status_code=202, content=body)

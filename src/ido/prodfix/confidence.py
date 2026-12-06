@@ -1,30 +1,35 @@
 """Confidence score for a production fix: concrete signals, fixed weights.
 
-The model's own rating is ONE small input (5%). Everything else is a fact Ido
-measured itself. Weights (sum to 1.0; docs/prodfix.md "Confidence"):
+Every weighted signal is a fact Ido measured itself. The fix model's own
+rating is RECORDED (audit, PR table) but has weight 0: a model that says
+"I'm sure" must not be able to lift a fix over the threshold. Weights (sum to
+1.0; docs/prodfix.md "Confidence"):
 
   signal              weight  value
   regression_proven    0.40   1 if the generated test FAILED before the fix
                               (with the production error type in its output)
-                              and PASSED after it, else 0
+                              and PASSED after it, each run on a fresh copy
+                              of the repository, else 0
   existing_tests       0.15   1 if the repo's own test command passed after
                               the fix; 0 if it failed OR no command is set
   verifier_agrees      0.15   1 if an independent verifier call agrees the fix
                               addresses the root cause, else 0
-  small_fix            0.10   1 at <= 10 changed lines, falling linearly to 0
-                              at 60 changed lines
+  small_fix            0.10   1 at <= 20 changed lines (fix + regression test),
+                              falling linearly to 0 at 80
   frames_only          0.10   1 if the fix touches only files in the stack trace
-  no_risky_paths       0.05   1 if no touched path is risky (migrations, auth,
-                              payments, config); risky paths also block merge
-  model_self_rating    0.05   the fix model's own confidence, clamped to 0..1
+  no_risky_paths       0.10   1 if no touched path is risky (migrations, auth,
+                              payments, config)
+  model_self_rating    0.00   the fix model's own confidence: shown, not counted
 
 Consequences, by construction:
   - without a proven regression test the score is at most 0.60;
   - without the repo's tests or without the verifier it is at most 0.85;
   so the default 0.90 threshold needs: proof + repo tests + verifier, and
-  then most of small/frames/risk. These weights are priors, not yet fitted:
-  every decision stores its signal vector in the audit log so they can be
-  calibrated against what humans later revert (docs/prodfix.md).
+  then most of small/frames/risk. frames_only and no_risky_paths are ALSO
+  hard merge gates (ido.prodfix.policy), so the score never decides them
+  alone. These weights are priors, not yet fitted: every decision stores its
+  signal vector in the audit log so they can be calibrated against what
+  humans later revert (docs/prodfix.md).
 """
 
 from __future__ import annotations
@@ -37,12 +42,12 @@ WEIGHTS: dict[str, float] = {
     "verifier_agrees": 0.15,
     "small_fix": 0.10,
     "frames_only": 0.10,
-    "no_risky_paths": 0.05,
-    "model_self_rating": 0.05,
+    "no_risky_paths": 0.10,
+    "model_self_rating": 0.0,  # recorded only: the model cannot raise its own score
 }
 
-SMALL_FULL = 10  # changed lines that still count as fully "small"
-SMALL_ZERO = 60  # changed lines at which "small" reaches 0
+SMALL_FULL = 20  # changed lines (fix + test) that still count as fully "small"
+SMALL_ZERO = 80  # changed lines at which "small" reaches 0
 
 
 @dataclass(frozen=True)

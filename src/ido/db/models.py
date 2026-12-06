@@ -451,4 +451,8 @@ from ido.db.models_human import (  # noqa: E402,F401
 from ido.db.models_outcomes import FindingOutcome  # noqa: E402,F401
 
 # Production error -> fix PR -> guarded auto-merge (src/ido/prodfix).
-from ido.db.models_prodfix import ProductionIncident  # noqa: E402,F401
+from ido.db.models_prodfix import (  # noqa: E402,F401
+    ProdfixKillSwitch,
+    ProdfixWebhookKey,
+    ProductionIncident,
+)

@@ -7,10 +7,10 @@ Two input shapes are accepted (docs/prodfix.md "Intake"):
    plugin webhook). The exception is `event.exception.values[-1]` (Sentry
    puts the primary exception last) and its frames are oldest-first, so the
    crash site is the LAST frame. Sentry does not know the GitHub repository:
-   it comes from `?repo=owner/name` on the webhook URL.
+   it comes from the webhook key in the URL (see parse_event).
 
 2. Generic: a minimal JSON body:
-       {"repository": "owner/name", "error_type": "ZeroDivisionError",
+       {"error_type": "ZeroDivisionError",
         "message": "division by zero", "release": "<commit sha>",
         "environment": "production",
         "frames": [{"file": "app/pricing.py", "line": 12, "function": "total"}]}
@@ -228,15 +228,21 @@ def _parse_generic(body: dict, repository: str) -> ProductionError:
     )
 
 
-def parse_event(body: Any, *, repo_hint: str = "") -> ProductionError:
-    """One normalized error from a decoded webhook body. Raises EventError."""
+def parse_event(body: Any, *, repository: str) -> ProductionError:
+    """One normalized error from a decoded webhook body. Raises EventError.
+
+    `repository` comes from the webhook key the delivery was signed with
+    (ido.prodfix.keys), never from the body: a body that names a different
+    repository is refused instead of being filed against either one."""
     if not isinstance(body, dict):
         raise EventError("body must be a JSON object")
-    repository = _s(body.get("repository") or repo_hint).strip()
-    if isinstance(body.get("repository"), dict):  # {"full_name": ...}
-        repository = _s(body["repository"].get("full_name") or repo_hint).strip()
     if not _REPO_RE.match(repository):
-        raise EventError("repository must be 'owner/name' (body field or ?repo=)")
+        raise EventError("repository must be 'owner/name'")
+    named = body.get("repository")
+    if isinstance(named, dict):  # {"full_name": ...}
+        named = named.get("full_name")
+    if named and _s(named).strip().lower() != repository.lower():
+        raise EventError("the body names another repository than this webhook key")
     event = _sentry_event(body)
     err = (
         _parse_sentry(event, repository) if event is not None else _parse_generic(body, repository)

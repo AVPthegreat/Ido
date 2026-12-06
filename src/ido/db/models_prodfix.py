@@ -78,3 +78,45 @@ class ProductionIncident(Base):
     updated_at: Mapped[datetime] = mapped_column(
         default=_now, server_default=sa.func.now(), onupdate=_now
     )
+
+
+class ProdfixWebhookKey(Base):
+    """One signing secret per repository (docs/prodfix.md "Intake").
+
+    The sender posts to /api/webhooks/errors/<key_id>; the repository a
+    delivery is about comes from THIS row, never from the body. The secret
+    itself is stored encrypted (Fernet, key derived from
+    IDO_PRODFIX_SECRETS_KEY; HMAC needs the raw secret, so it cannot be a
+    one-way hash like API keys). `expires_at` set = revoked or rotated out
+    (a rotation may leave the old secret valid for a short grace period).
+    """
+
+    __tablename__ = "prodfix_webhook_keys"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key_id: Mapped[str] = mapped_column(sa.Text, unique=True, index=True)  # pfk_xxxxxxxxxxxx
+    repository_full_name: Mapped[str] = mapped_column(sa.Text, index=True)
+    installation_id: Mapped[int] = mapped_column(sa.Integer, index=True)  # installations.id
+    secret_encrypted: Mapped[str] = mapped_column(sa.Text)
+    created_by: Mapped[str] = mapped_column(sa.Text, default="")
+    created_at: Mapped[datetime] = mapped_column(default=_now, server_default=sa.func.now())
+    expires_at: Mapped[datetime | None] = mapped_column(default=None)
+    last_used_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class ProdfixKillSwitch(Base):
+    """Live auto-merge kill switch, read on EVERY merge decision.
+
+    scope "global" stops every auto-merge; scope "owner/name" one repository.
+    The env var IDO_PRODFIX_KILL_SWITCH is an additional hard off.
+    """
+
+    __tablename__ = "prodfix_kill_switches"
+
+    scope: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    engaged: Mapped[bool] = mapped_column(sa.Boolean, default=False)
+    reason: Mapped[str] = mapped_column(sa.Text, default="")
+    updated_by: Mapped[str] = mapped_column(sa.Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        default=_now, server_default=sa.func.now(), onupdate=_now
+    )

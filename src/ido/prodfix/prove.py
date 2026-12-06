@@ -1,11 +1,21 @@
 """Prove a fix: the regression test must fail before it and pass after it.
 
-Steps, each in the sandbox, on the repository at the fix base commit:
+Steps, each in the jail (ido.prodfix.sandbox), on the repository at the fix
+base commit:
   1. add the generated test, run it on the UNFIXED code: it must fail, and its
      output must name the production error type (it reproduces THAT error,
      not an import error or a typo in the test)
   2. apply the fix, run the test again: it must pass
   3. if the repo configured a test command, run it on the fixed code
+
+Every run gets its OWN freshly extracted copy of the repository (made
+read-only, plus the jail's Landlock rule) and its own empty scratch dir. So
+nothing one run writes can be seen by the next: a test cannot drop a marker
+on its first run and pass on its second to fake "fails before, passes after".
+
+Model-chosen paths (the fix target, the test file) are validated and joined
+with ido.fixes.paths.safe_join: relative, no '..', inside the copy, no
+symlink on the way.
 """
 
 from __future__ import annotations
@@ -16,7 +26,15 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from ido.prodfix.sandbox import RunResult, SandboxUnavailable, run_sandboxed, safe_extract
+from ido.fixes.paths import safe_join
+from ido.prodfix.sandbox import (
+    RunResult,
+    SandboxConfig,
+    SandboxUnavailable,
+    run_sandboxed,
+    safe_extract,
+)
+from ido.proof.snapshot import make_read_only, remove_tree
 
 logger = logging.getLogger("ido.prodfix.prove")
 
@@ -57,13 +75,35 @@ def regression_command(test_path: str) -> list[str] | None:
     return None
 
 
-def default_runner(*, timeout: int, memory_mb: int, require_netns: bool) -> Runner:
+def default_runner(cfg: SandboxConfig) -> Runner:
     def run(argv: list[str], cwd: Path) -> RunResult:
-        return run_sandboxed(
-            argv, cwd, timeout=timeout, memory_mb=memory_mb, require_netns=require_netns
-        )
+        return run_sandboxed(argv, cwd, cfg=cfg)
 
     return run
+
+
+class _Unpack(Exception):
+    pass
+
+
+def _fresh_tree(tarball: bytes, parent: Path, files: dict[str, str]) -> Path:
+    """A new read-only copy of the repository with `files` written into it."""
+    parent.mkdir()
+    root = parent / "repo"
+    root.mkdir()
+    try:
+        safe_extract(tarball, root)
+    except (ValueError, OSError) as exc:
+        raise _Unpack(f"repository could not be unpacked: {exc}") from exc
+    for rel, content in files.items():
+        try:
+            target = safe_join(root, rel)
+        except ValueError as exc:
+            raise _Unpack(f"refused path: {exc}") from exc
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    make_read_only(root)
+    return root
 
 
 def prove_fix(
@@ -83,18 +123,15 @@ def prove_fix(
         proof.note = f"no runner for {test_path!r} (python and javascript tests are supported)"
         return proof
     with tempfile.TemporaryDirectory(prefix="ido-prodfix-") as tmp:
-        root = Path(tmp) / "repo"
-        root.mkdir()
+        runs = Path(tmp)
+        runs.chmod(0o711)  # a separate jail uid (IDO_PROOF_JAIL_UID) must traverse it
+        counter = iter(range(1, 100))
+
+        def tree(files: dict[str, str]) -> Path:
+            return _fresh_tree(tarball, runs / f"run-{next(counter)}", files)
+
         try:
-            safe_extract(tarball, root)
-        except (ValueError, OSError) as exc:
-            proof.note = f"repository could not be unpacked: {exc}"[:300]
-            return proof
-        test_file = root / test_path
-        test_file.parent.mkdir(parents=True, exist_ok=True)
-        test_file.write_text(test_code, encoding="utf-8")
-        try:
-            before = runner(cmd, root)
+            before = runner(cmd, tree({test_path: test_code}))
             proof.ran = True
             proof.isolation = before.isolation
             proof.before_output = before.output
@@ -105,8 +142,7 @@ def prove_fix(
                 f"before fix: exit {before.returncode}" + (" (timeout)" if before.timed_out else "")
             )
 
-            (root / fix_path).write_text(fixed_content, encoding="utf-8")
-            after = runner(cmd, root)
+            after = runner(cmd, tree({test_path: test_code, fix_path: fixed_content}))
             proof.after_output = after.output
             proof.passed_after = after.passed
             proof.steps.append(
@@ -114,13 +150,19 @@ def prove_fix(
             )
 
             if test_command:
-                tests = runner(test_command, root)
+                tests = runner(test_command, tree({test_path: test_code, fix_path: fixed_content}))
                 proof.tests_output = tests.output
                 proof.existing_tests = "passed" if tests.passed else "failed"
                 proof.steps.append(f"repo tests: exit {tests.returncode}")
+        except _Unpack as exc:
+            proof.ran = False
+            proof.note = str(exc)[:300]
         except SandboxUnavailable as exc:
             proof.ran = False
-            proof.note = str(exc)
-        except OSError as exc:  # the command does not exist, rlimit refused, ...
+            proof.note = str(exc)[:300]
+        except (OSError, ValueError) as exc:  # the program is refused / does not exist
             proof.note = f"sandbox run failed: {exc}"[:300]
+        finally:
+            for child in runs.iterdir():
+                remove_tree(child)  # read-only copies: restore write bits first
     return proof

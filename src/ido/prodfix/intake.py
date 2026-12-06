@@ -1,16 +1,11 @@
-"""Intake: signature check, dedupe by fingerprint, per-repo daily cap.
+"""Intake: dedupe by fingerprint, per-repo daily cap.
 
-Signatures (HMAC-SHA256 over the RAW body, constant-time compare):
-  - `X-Ido-Signature: sha256=<hex>`  (generic senders; same scheme as GitHub)
-  - `Sentry-Hook-Signature: <hex>`   (Sentry integration webhooks)
-The secret is read from settings (IDO_PRODFIX_WEBHOOK_SECRET) and never logged
-or echoed.
+Signature checks and the per-repository keys live in ido.prodfix.keys; the
+HTTP order of checks is in ido.api.routers.prodfix.
 """
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -27,21 +22,6 @@ from ido.prodfix.events import ProductionError
 logger = logging.getLogger("ido.prodfix.intake")
 
 ACTOR = "ido-prodfix"
-
-
-def sign(secret: str, body: bytes) -> str:
-    """The `X-Ido-Signature` value for a body (tests, the demo sender)."""
-    return "sha256=" + hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
-
-
-def verify(secret: str, body: bytes, ido_sig: str | None, sentry_sig: str | None) -> bool:
-    """True only for a valid signature in one of the two accepted headers."""
-    if not secret:
-        return False
-    digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
-    if ido_sig and hmac.compare_digest("sha256=" + digest, ido_sig.strip()):
-        return True
-    return bool(sentry_sig) and hmac.compare_digest(digest, (sentry_sig or "").strip())
 
 
 @dataclass

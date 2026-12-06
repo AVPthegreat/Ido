@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import sys
 import tarfile
 from pathlib import Path
 
@@ -16,7 +15,7 @@ from ido.prodfix import sandbox
 from ido.prodfix.confidence import WEIGHTS, Signals, score, small_fix_value
 from ido.prodfix.config import parse_prodfix_config
 from ido.prodfix.events import EventError, extract_sha, parse_event, parse_traceback
-from ido.prodfix.intake import sign, verify
+from ido.prodfix.keys import sign, sign_sentry, verify_signature
 from ido.prodfix.locate import candidate_paths, find_suspect, map_frames
 from ido.prodfix.policy import StaticFacts, ci_state, static_gates
 from ido.prodfix.prove import prove_fix, regression_command
@@ -62,7 +61,8 @@ class TestEvents:
                 "error_type": "ZeroDivisionError",
                 "stacktrace": PY_TB,
                 "release": "web@3f2a1bc",
-            }
+            },
+            repository="a/b",
         )
         assert err.release_sha == "3f2a1bc"
         assert err.app_frames[0].file.endswith("pricing.py")
@@ -95,7 +95,7 @@ class TestEvents:
                 }
             }
         }
-        err = parse_event(body, repo_hint="o/r")
+        err = parse_event(body, repository="o/r")
         assert err.source == "sentry" and err.error_type == "ValueError"
         assert err.release_sha == "a" * 40
         assert err.frames[0].file == "web/views.py" and err.frames[0].in_app
@@ -114,14 +114,20 @@ class TestEvents:
             "frames": [{"file": "x.py", "line": 9, "function": "f"}],
         }
         other = {**base, "error_type": "KeyError"}
-        assert parse_event(base).fingerprint() == parse_event(moved).fingerprint()
-        assert parse_event(base).fingerprint() != parse_event(other).fingerprint()
+
+        def fp(body: dict) -> str:
+            return parse_event(body, repository="a/b").fingerprint()
+
+        assert fp(base) == fp(moved)
+        assert fp(base) != fp(other)
 
     @pytest.mark.parametrize(
         "body",
         [
             [],
-            {"error_type": "E", "frames": [{"file": "x.py", "line": 1}]},  # no repo
+            # the body names another repository than the key's
+            {"repository": "c/d", "frames": [{"file": "x.py", "line": 1}]},
+            {"repository": {"full_name": "c/d"}, "frames": [{"file": "x.py", "line": 1}]},
             {"repository": "../../etc", "frames": [{"file": "x.py", "line": 1}]},
             {"repository": "a/b", "frames": [{"file": "x.py", "line": 0}]},
             {"repository": "a/b", "frames": [{"file": "site-packages/x.py", "line": 1}]},
@@ -130,7 +136,7 @@ class TestEvents:
     )
     def test_unusable_bodies_raise(self, body) -> None:
         with pytest.raises(EventError):
-            parse_event(body)
+            parse_event(body, repository="a/b")
 
     def test_extract_sha(self) -> None:
         assert extract_sha("") == ""
@@ -142,15 +148,55 @@ class TestEvents:
 
 
 class TestSignature:
-    def test_ido_and_sentry_headers(self) -> None:
+    NOW = 1_800_000_000
+
+    def _h(self, headers: dict[str, str]) -> dict[str, str]:
+        return {k.lower(): v for k, v in headers.items()}
+
+    def test_ido_scheme_signs_timestamp_and_raw_body(self) -> None:
         body = b'{"a":1}'
-        sig = sign("s3cret", body)
-        assert verify("s3cret", body, sig, None)
-        assert verify("s3cret", body, None, sig.removeprefix("sha256="))
-        assert not verify("s3cret", body + b" ", sig, None)
-        assert not verify("other", body, sig, None)
-        assert not verify("s3cret", body, None, None)
-        assert not verify("", body, sign("", body), None)  # no secret: always refuse
+        h = self._h(sign("s3cret", body, self.NOW))
+        assert verify_signature("s3cret", body, h, now=self.NOW).ok
+        assert not verify_signature("s3cret", body + b" ", h, now=self.NOW).ok
+        assert not verify_signature("other", body, h, now=self.NOW).ok
+        assert not verify_signature("s3cret", body, {}, now=self.NOW).ok
+        assert not verify_signature("", body, self._h(sign("", body, self.NOW))).ok
+
+    def test_timestamp_window_is_five_minutes(self) -> None:
+        body = b"{}"
+        h = self._h(sign("s3cret", body, self.NOW))
+        assert verify_signature("s3cret", body, h, now=self.NOW + 299).ok
+        assert not verify_signature("s3cret", body, h, now=self.NOW + 301).ok  # replay
+        assert not verify_signature("s3cret", body, h, now=self.NOW - 301).ok  # future-dated
+
+    def test_timestamp_is_inside_the_mac(self) -> None:
+        body = b"{}"
+        h = self._h(sign("s3cret", body, self.NOW))
+        h["x-ido-timestamp"] = str(self.NOW + 200)  # re-dated capture
+        assert not verify_signature("s3cret", body, h, now=self.NOW + 200).ok
+
+    def test_missing_timestamp_refused(self) -> None:
+        body = b"{}"
+        h = self._h(sign("s3cret", body, self.NOW))
+        del h["x-ido-timestamp"]
+        assert not verify_signature("s3cret", body, h, now=self.NOW).ok
+
+    def test_sentry_scheme(self) -> None:
+        body = b'{"a":1}'
+        h = self._h(sign_sentry("s3cret", body, self.NOW))
+        assert verify_signature("s3cret", body, h, now=self.NOW).ok
+        assert not verify_signature("s3cret", body, h, now=self.NOW + 400).ok
+        del h["sentry-hook-timestamp"]
+        assert not verify_signature("s3cret", body, h, now=self.NOW).ok
+
+    def test_replay_cache(self) -> None:
+        from ido.prodfix.keys import ReplayCache
+
+        cache = ReplayCache(window=60)
+        assert cache.first_time("k:sig")
+        assert not cache.first_time("k:sig")
+        cache.forget("k:sig")
+        assert cache.first_time("k:sig")
 
 
 # --- confidence ---------------------------------------------------------------------
@@ -184,7 +230,7 @@ class TestConfidence:
         assert score(_signals(existing_tests_passed=False)) < 0.90
         assert score(_signals(verifier_agrees=False)) < 0.90
 
-    def test_model_self_rating_alone_is_worth_little(self) -> None:
+    def test_model_self_rating_counts_for_nothing(self) -> None:
         nothing = _signals(
             regression_proven=False,
             existing_tests_passed=False,
@@ -194,12 +240,21 @@ class TestConfidence:
             risky_paths=("x",),
             model_confidence=1.0,
         )
-        assert score(nothing) == pytest.approx(0.05)
+        assert score(nothing) == 0.0
+
+    def test_model_self_rating_cannot_lift_a_score_to_the_threshold(self) -> None:
+        # review finding: 0.86 measured + "I'm sure" used to reach 0.91
+        almost = dict(changed_lines=74, risky_paths=())  # measured score just over 0.90
+        low = score(_signals(**almost, model_confidence=0.0))  # type: ignore[arg-type]
+        high = score(_signals(**almost, model_confidence=1.0))  # type: ignore[arg-type]
+        assert low == high
+        assert score(_signals(verifier_agrees=False, model_confidence=1.0)) < 0.90
+        assert WEIGHTS["model_self_rating"] == 0.0
 
     def test_small_fix_curve(self) -> None:
-        assert small_fix_value(10) == 1.0
-        assert small_fix_value(35) == pytest.approx(0.5)
-        assert small_fix_value(60) == 0.0
+        assert small_fix_value(20) == 1.0
+        assert small_fix_value(50) == pytest.approx(0.5)
+        assert small_fix_value(80) == 0.0
 
 
 # --- policy ---------------------------------------------------------------------------
@@ -208,13 +263,17 @@ class TestConfidence:
 def _facts(**kw) -> StaticFacts:
     base = dict(
         kill_switch=False,
+        kill_switch_detail="",
         opted_in=True,
         confidence=0.95,
         threshold=0.9,
+        frames_only=True,
+        path_problems=(),
         risky_paths=(),
         changed_lines=3,
         max_diff_lines=30,
         base_matches_deploy=True,
+        required_checks=("ci",),
     )
     base.update(kw)
     return StaticFacts(**base)  # type: ignore[arg-type]
@@ -233,11 +292,24 @@ class TestPolicy:
             ({"risky_paths": ("db/migrations/1.py",)}, "no_risky_paths"),
             ({"changed_lines": 31}, "diff_small"),
             ({"base_matches_deploy": False}, "base_matches_deploy"),
+            ({"frames_only": False}, "fix_in_stack_frames"),
+            ({"path_problems": ("Makefile is not source",)}, "source_files_only"),
+            ({"required_checks": ()}, "required_checks"),
         ],
     )
     def test_each_gate_blocks_alone(self, change, gate) -> None:
         failed = [g.name for g in static_gates(_facts(**change)) if not g.ok]
         assert failed == [gate]
+
+    def test_no_required_names_is_never_green(self) -> None:
+        ok = {"name": "ci", "status": "completed", "conclusion": "success"}
+        assert ci_state([ok], [], []).state == "none"  # reported, but nothing is required
+
+    @pytest.mark.parametrize("conclusion", ["skipped", "neutral", "cancelled", "stale"])
+    def test_skipped_or_neutral_required_check_is_not_a_pass(self, conclusion) -> None:
+        run = {"name": "ci", "status": "completed", "conclusion": conclusion}
+        state = ci_state([run], [], ["ci"])
+        assert state.state == "red" and conclusion in state.detail
 
     def test_ci_state(self) -> None:
         ok = {"name": "ci", "status": "completed", "conclusion": "success"}
@@ -245,10 +317,10 @@ class TestPolicy:
         running = {"name": "ci", "status": "in_progress"}
         assert ci_state([ok], [], ["ci"]).state == "green"
         assert ci_state([ok, bad], [], ["ci"]).state == "red"  # a failed re-run counts
-        assert ci_state([running], [], []).state == "pending"
+        assert ci_state([running], [], ["ci"]).state == "pending"
         assert ci_state([], [], []).state == "none"
         assert ci_state([ok], [], ["ci", "deploy-preview"]).state == "pending"
-        assert ci_state([], [{"context": "legacy", "state": "error"}], []).state == "red"
+        assert ci_state([], [{"context": "legacy", "state": "error"}], ["legacy"]).state == "red"
         assert (
             ci_state([], [{"context": "legacy", "state": "success"}], ["legacy"]).state == "green"
         )
@@ -446,19 +518,64 @@ class TestSandbox:
         with pytest.raises(ValueError):
             sandbox.safe_extract(_tar([bad], {"top/../../escape.py": b"x"}), tmp_path)
 
+    def test_safe_extract_skips_dot_git(self, tmp_path: Path) -> None:
+        f = tarfile.TarInfo("top/.git/config")
+        sandbox.safe_extract(_tar([f], {"top/.git/config": b"x"}), tmp_path)
+        assert not (tmp_path / ".git").exists()
+
+
+# --- the shared jail (real runs; this host has Landlock but no user namespaces) ----------
+
+JAIL = sandbox.SandboxConfig(timeout_s=30, memory_mb=1024)
+needs_jail = pytest.mark.skipif(
+    bool(sandbox.sandbox_problem(JAIL)), reason="the Landlock jail is unavailable on this host"
+)
+
+
+def _repo_dir(tmp_path: Path) -> Path:
+    """A run directory shaped like prove_fix makes them: <run>/repo."""
+    run = tmp_path / "run-1"
+    (run / "repo").mkdir(parents=True)
+    return run / "repo"
+
+
+def _py(tmp_path: Path, code: str, cfg: sandbox.SandboxConfig = JAIL) -> sandbox.RunResult:
+    return sandbox.run_sandboxed(["python", "-c", code], _repo_dir(tmp_path), cfg=cfg)
+
+
+@needs_jail
+class TestJail:
+    def test_runs_in_the_jail_with_landlock_and_seccomp(self, tmp_path: Path) -> None:
+        r = _py(tmp_path, "print('hi')")
+        assert r.passed, r.output
+        assert "seccomp" in r.isolation and "landlock" in r.isolation and "rlimits" in r.isolation
+
     def test_env_is_scrubbed(self, tmp_path: Path, monkeypatch) -> None:
         monkeypatch.setenv("IDO_LLM_API_KEY", "sk-should-never-leak")
-        r = sandbox.run_sandboxed(
-            [sys.executable, "-c", "import os; print(sorted(os.environ))"],
-            tmp_path,
-            timeout=30,
-            memory_mb=1024,
-            require_netns=False,
-        )
-        assert r.passed
+        r = _py(tmp_path, "import os; print(sorted(os.environ))")
+        assert r.passed, r.output
         assert "IDO_LLM_API_KEY" not in r.output and "sk-should" not in r.output
 
-    def test_network_is_blocked(self, tmp_path: Path) -> None:
+    def test_parent_proc_environ_is_unreadable(self, tmp_path: Path, monkeypatch) -> None:
+        # review finding: /proc/<parent>/environ leaked the worker's keys
+        monkeypatch.setenv("IDO_TEST_PARENT_SECRET", "parent-secret-value")
+        import os
+
+        code = (
+            "import os\n"
+            f"pid = {os.getpid()}\n"
+            "paths = (f'/proc/{pid}/environ', f'/proc/{os.getppid()}/environ', '/proc/1/environ')\n"
+            "for path in paths:\n"
+            "    try:\n"
+            "        print(open(path, 'rb').read()[:200])\n"
+            "    except OSError as e:\n"
+            "        print('DENIED', type(e).__name__)\n"
+        )
+        r = _py(tmp_path, code)
+        assert "parent-secret-value" not in r.output
+        assert r.output.count("DENIED") == 3, r.output
+
+    def test_python_network_is_blocked(self, tmp_path: Path) -> None:
         code = (
             "import socket\n"
             "try:\n"
@@ -467,30 +584,118 @@ class TestSandbox:
             "except OSError as e:\n"
             "    print('BLOCKED', e)\n"
         )
-        r = sandbox.run_sandboxed(
-            ["python", "-c", code], tmp_path, timeout=30, memory_mb=1024, require_netns=False
-        )
+        r = _py(tmp_path, code)
         assert "BLOCKED" in r.output and "CONNECTED" not in r.output
 
-    def test_timeout_kills(self, tmp_path: Path) -> None:
-        r = sandbox.run_sandboxed(
-            ["python", "-c", "while True: pass"],
-            tmp_path,
-            timeout=2,
-            memory_mb=1024,
-            require_netns=False,
+    def test_ctypes_and_subprocess_cannot_open_a_socket(self, tmp_path: Path) -> None:
+        # review finding: the old guard was a Python monkeypatch; native code bypassed it
+        code = (
+            "import ctypes, subprocess, sys\n"
+            "libc = ctypes.CDLL(None, use_errno=True)\n"
+            "print('CTYPES', libc.socket(2, 1, 0), ctypes.get_errno())\n"
+            "child = 'import socket; socket.socket()'\n"
+            "p = subprocess.run([sys.executable, '-c', child], capture_output=True, text=True)\n"
+            "print('CHILD', p.returncode, 'PermissionError' in p.stderr)\n"
         )
+        r = _py(tmp_path, code)
+        assert "CTYPES -1 13" in r.output, r.output  # EACCES
+        assert "CHILD 1 True" in r.output, r.output
+
+    def test_node_has_no_network(self, tmp_path: Path) -> None:
+        import shutil as _sh
+
+        if _sh.which("node") is None:
+            pytest.skip("node not installed")
+        js = (
+            "const net = require('net');"
+            "const s = net.connect(53, '1.1.1.1');"
+            "s.on('connect', () => { console.log('CONNECTED'); process.exit(0); });"
+            "s.on('error', e => { console.log('BLOCKED', e.code); process.exit(3); });"
+        )
+        r = sandbox.run_sandboxed(["node", "-e", js], _repo_dir(tmp_path), cfg=JAIL)
+        assert "CONNECTED" not in r.output and not r.passed, r.output
+
+    def test_repo_is_read_only_and_home_is_scratch(self, tmp_path: Path) -> None:
+        code = (
+            "import os\n"
+            "try:\n"
+            "    open('marker', 'w').write('x')\n"
+            "    print('WROTE-REPO')\n"
+            "except OSError:\n"
+            "    print('REPO-RO')\n"
+            "open(os.path.join(os.environ['HOME'], 'ok'), 'w').write('x')\n"
+            "print('HOME-OK')\n"
+        )
+        r = _py(tmp_path, code)
+        assert "REPO-RO" in r.output and "HOME-OK" in r.output, r.output
+
+    def test_setsid_cannot_escape_the_group_kill(self, tmp_path: Path) -> None:
+        # review finding: a child that called setsid() survived killpg
+        # the jail's own process already leads a session, so test a forked child
+        code = (
+            "import os\n"
+            "r, w = os.pipe()\n"
+            "if os.fork() == 0:\n"
+            "    try:\n"
+            "        os.setsid(); os.write(w, b'ESCAPED')\n"
+            "    except OSError as e:\n"
+            "        os.write(w, f'DENIED {e.errno}'.encode())\n"
+            "    os._exit(0)\n"
+            "os.wait(); print(os.read(r, 100).decode())\n"
+        )
+        r = _py(tmp_path, code)
+        assert "DENIED 1" in r.output and "ESCAPED" not in r.output, r.output
+
+    def test_fork_bomb_stops_at_nproc(self, tmp_path: Path) -> None:
+        code = (
+            "import os\n"
+            "n = 0\n"
+            "try:\n"
+            "    for _ in range(500):\n"
+            "        if os.fork() == 0:\n"
+            "            import time; time.sleep(5); os._exit(0)\n"
+            "        n += 1\n"
+            "except OSError as e:\n"
+            "    print('LIMIT', n, e.errno)\n"
+        )
+        cfg = sandbox.SandboxConfig(timeout_s=20, memory_mb=1024, max_processes=8)
+        r = _py(tmp_path, code, cfg)
+        assert "LIMIT" in r.output, r.output
+        assert int(r.output.split("LIMIT", 1)[1].split()[0]) <= 8
+
+    def test_timeout_kills(self, tmp_path: Path) -> None:
+        cfg = sandbox.SandboxConfig(timeout_s=5, memory_mb=1024)
+        r = _py(tmp_path, "while True: pass", cfg)
         assert r.timed_out and not r.passed
 
-    def test_require_netns_fails_closed(self, tmp_path: Path, monkeypatch) -> None:
-        monkeypatch.setattr(sandbox, "netns_available", lambda: False)
+    def test_unknown_program_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError):
+            sandbox.run_sandboxed(["no-such-tool-xyz"], _repo_dir(tmp_path), cfg=JAIL)
+
+
+class TestJailFailsClosed:
+    def test_unavailable_jail_runs_nothing(self, tmp_path: Path, monkeypatch) -> None:
+        monkeypatch.setattr(sandbox, "sandbox_problem", lambda cfg: "landlock not available")
+        marker = tmp_path / "ran"
         with pytest.raises(sandbox.SandboxUnavailable):
             sandbox.run_sandboxed(
-                ["python", "-c", "0"], tmp_path, timeout=5, memory_mb=256, require_netns=True
+                ["python", "-c", f"open({str(marker)!r}, 'w')"], _repo_dir(tmp_path), cfg=JAIL
             )
+        assert not marker.exists()
 
-    def test_proof_without_netns_is_not_proven(self, monkeypatch) -> None:
-        monkeypatch.setattr(sandbox, "netns_available", lambda: False)
+    def test_landlock_is_always_required(self) -> None:
+        from types import SimpleNamespace
+
+        cfg = sandbox.SandboxConfig.from_settings(SimpleNamespace(proof_require_landlock=False))
+        assert cfg.jail_options().require_landlock is True
+
+    def test_no_netns_setting_left(self) -> None:
+        from ido.core.config import Settings
+
+        assert not any("netns" in name for name in Settings.model_fields)
+
+    def test_proof_without_the_jail_is_not_proven(self, monkeypatch) -> None:
+        monkeypatch.setattr(sandbox, "sandbox_problem", lambda cfg: "landlock not available")
         from ido.prodfix.prove import default_runner
 
         f = tarfile.TarInfo("top/m.py")
@@ -502,6 +707,7 @@ class TestSandbox:
             test_code="def test_x():\n    assert 1\n",
             error_type="E",
             test_command=[],
-            runner=default_runner(timeout=5, memory_mb=256, require_netns=True),
+            runner=default_runner(JAIL),
         )
-        assert not proof.regression_proven and "network namespace" in proof.note
+        assert not proof.ran and not proof.regression_proven
+        assert "unavailable" in proof.note
