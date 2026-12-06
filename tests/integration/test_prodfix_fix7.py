@@ -32,6 +32,7 @@ import pytest
 
 from ido.db.models_prodfix import IncidentStatus
 from ido.prodfix.config import PRODFIX_JOB_TIMEOUT_SECONDS
+from ido.prodfix.crashsite import CrashSite, innermost_repo_frame
 from ido.prodfix.events import parse_event
 from ido.prodfix.prove import (
     GENERIC_ERROR_TYPES,
@@ -39,12 +40,11 @@ from ido.prodfix.prove import (
     _vet_on_both,
     production_type_problem,
     prove_fix,
-    raised_from_repo,
     type_matches,
 )
 from ido.prodfix.sandbox import RunResult, SandboxConfig, sandbox_problem
 from ido.prodfix.worker import Deps, merge_check, process_incident, proven_from, vet_deadline
-from ido.proof.runners import RunRecord
+from ido.proof.runners import RunRecord, StackFrame
 from ido.proof.stage import tree_fingerprint
 from ido.proof.vet import IndexDeadline, RepoIndex
 from tests.integration import test_prodfix_flow as flow
@@ -61,6 +61,7 @@ from tests.integration.test_prodfix_flow import (
     _repo,
     _scripted_runner,
     _setenv,
+    passed,
     repro_records,
 )
 
@@ -89,6 +90,8 @@ def _tarball(files: dict[str, str]) -> bytes:
 
 
 SHOP = _tarball({"shop/__init__.py": "", "shop/pricing.py": PRICING})
+# the production crash frame of GENERIC_ERROR, mapped to the repository (fix 8)
+CRASH = CrashSite("shop/pricing.py", 3, "average_order_value", PRICING)
 
 
 def _rec(qualname: str, frames: list[str], *, exc_type: str = "") -> RunRecord:
@@ -109,8 +112,9 @@ def _prove_with(records_for, *, error_type: str = "ZeroDivisionError", before_rc
         calls.append(1)
         if len(calls) == 1:
             return RunResult(before_rc, "E   ZeroDivisionError", False, "jail", records_for(cwd))
-        return RunResult(0, "1 passed", False, "jail")
+        return passed(isolation="jail")
 
+    kw.setdefault("crash", CRASH)
     return prove_fix(
         SHOP,
         fix_path="shop/pricing.py",
@@ -174,18 +178,26 @@ class TestProductionType:
 
 
 class TestRaisedFromRepo:
-    def test_needs_a_repo_frame_after_the_test(self, tmp_path: Path) -> None:
-        t, src = str(tmp_path / TEST_PATH), str(tmp_path / "shop/pricing.py")
-        lib = "/usr/lib/python3/json/decoder.py"
-        assert raised_from_repo(_rec("x.E", [t, src]), tmp_path, TEST_PATH) == "shop/pricing.py"
-        assert raised_from_repo(_rec("x.E", [t, src, lib]), tmp_path, TEST_PATH)
-        assert raised_from_repo(_rec("x.E", [t]), tmp_path, TEST_PATH) == ""  # the test raised it
+    """The fix 7 rule, now on the innermost-first stack (ido.prodfix.crashsite)."""
+
+    def test_needs_a_repo_frame_inside_the_test(self, tmp_path: Path) -> None:
+        t = StackFrame(str(tmp_path / TEST_PATH), 5, "test_x")
+        src = StackFrame(str(tmp_path / "shop/pricing.py"), 3, "average_order_value")
+        lib = StackFrame("/usr/lib/python3/json/decoder.py", 1, "decode")
+
+        def where(*stack: StackFrame) -> str:
+            found = innermost_repo_frame(list(stack), tmp_path, TEST_PATH, javascript=False)
+            return "" if isinstance(found, str) else found[1]
+
+        assert where(src, t) == "shop/pricing.py"
+        assert where(lib, src, t) == "shop/pricing.py"
+        assert where(t) == ""  # the test raised it
         # a callback from the test, called by repository code, raised it
-        assert raised_from_repo(_rec("x.E", [t, src, t]), tmp_path, TEST_PATH) == ""
-        assert raised_from_repo(_rec("x.E", [src]), tmp_path, TEST_PATH) == ""  # no test frame
-        assert raised_from_repo(_rec("x.E", [t, lib]), tmp_path, TEST_PATH) == ""
-        outside = str(tmp_path.parent / "elsewhere.py")
-        assert raised_from_repo(_rec("x.E", [t, outside]), tmp_path, TEST_PATH) == ""
+        assert where(t, src, t) == ""
+        assert where(src) == ""  # no test frame
+        assert where(lib, t) == ""
+        outside = StackFrame(str(tmp_path.parent / "elsewhere.py"), 1, "f")
+        assert where(outside, t) == ""
 
 
 class TestReproducesError:
@@ -193,7 +205,7 @@ class TestReproducesError:
         proof = _prove_with(lambda cwd: repro_records(cwd))
         assert proof.reproduces_error and proof.regression_proven
         assert proof.raised == "builtins.ZeroDivisionError"
-        assert proof.raised_from == "shop/pricing.py"
+        assert proof.raised_from == "shop/pricing.py:3 in average_order_value"
 
     def test_type_name_in_the_output_alone_is_not_enough(self) -> None:
         proof = _prove_with(lambda cwd: ())  # output says ZeroDivisionError, no records
@@ -272,13 +284,14 @@ class TestRealJail:
             error_type=error_type,
             test_command=[],
             runner=default_runner(JAIL),
+            crash=CrashSite("shop/charge.py", 6, "charge", CHARGE),
         )
 
     def test_custom_type_from_repo_code_is_proven(self) -> None:
         proof = self._prove("shop.errors.PaymentError")
         assert proof.reproduces_error, (proof.raised, proof.before_output)
         assert proof.raised == "shop.errors.PaymentError"
-        assert proof.raised_from == "shop/charge.py"
+        assert proof.raised_from == "shop/charge.py:6 in charge"
         assert proof.regression_proven and proof.test_vetted, proof.vet_problem
 
     def test_wrong_module_is_not_proven(self) -> None:

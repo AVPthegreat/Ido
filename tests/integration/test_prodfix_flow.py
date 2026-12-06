@@ -27,7 +27,7 @@ from ido.prodfix.keys import create_key, sign, sign_sentry
 from ido.prodfix.prove import default_runner
 from ido.prodfix.sandbox import RunResult, SandboxConfig, sandbox_problem
 from ido.prodfix.worker import Deps, merge_check, process_incident
-from ido.proof.runners import RunRecord
+from ido.proof.runners import RunRecord, StackFrame
 
 REPO = "acme/shop"
 BASE = "b" * 40
@@ -190,12 +190,21 @@ def repro_records(
     qualname: str = "builtins.ZeroDivisionError",
     test: str = "tests/test_prodfix_pricing.py",
     source: str = "shop/pricing.py",
+    line: int = 3,
+    function: str = "average_order_value",
 ) -> tuple[RunRecord, ...]:
     """The records Ido's runner writes when the test calls into `source` and
-    the exception comes out of it (what a real reproduction looks like)."""
+    the exception comes out of it (what a real reproduction looks like): by
+    default the production crash site, shop/pricing.py:3 in
+    average_order_value. The stack is innermost first."""
     frames = ["/usr/lib/python3/_pytest/python.py", str(cwd / test)]
+    stack = [
+        StackFrame(str(cwd / test), 5, "test_empty_orders_do_not_crash"),
+        StackFrame("/usr/lib/python3/_pytest/python.py", 159, "pytest_pyfunc_call"),
+    ]
     if source:
         frames.append(str(cwd / source))
+        stack.insert(0, StackFrame(str(cwd / source), line, function))
     return (
         RunRecord(
             test=f"{test}::test_x",
@@ -205,8 +214,20 @@ def repro_records(
             exc_qualname=qualname,
             message="division by zero",
             frames=frames,
+            stack=stack,
         ),
     )
+
+
+PASS_RECORDS = (
+    RunRecord(test="tests/test_prodfix_pricing.py::test_x", phase="call", outcome="passed"),
+)
+
+
+def passed(output: str = "1 passed", isolation: str = "process") -> RunResult:
+    """A clean pass as Ido's runner reports it: exit 0 plus a nonce-checked
+    passing call record (exit 0 alone is not passed_after)."""
+    return RunResult(0, output, False, isolation, PASS_RECORDS, nonce_checked=True)
 
 
 def _scripted_runner(before_rc: int = 1, after_rc: int = 0, tests_rc: int = 0, **repro):  # noqa: ANN003
@@ -219,7 +240,7 @@ def _scripted_runner(before_rc: int = 1, after_rc: int = 0, tests_rc: int = 0, *
             records = repro_records(cwd, **repro) if before_rc else ()
             return RunResult(before_rc, "E   ZeroDivisionError", False, "process", records)
         if n == 2:
-            return RunResult(after_rc, "1 passed", False, "process")
+            return passed() if after_rc == 0 else RunResult(after_rc, "1 failed", False, "process")
         return RunResult(tests_rc, "2 passed", False, "process")
 
     run.calls = calls  # type: ignore[attr-defined]

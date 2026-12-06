@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 from ido.db.models_prodfix import IncidentStatus
+from ido.prodfix.crashsite import CrashSite
 from ido.prodfix.prove import VET_VERSION, prove_fix
 from ido.prodfix.sandbox import RunResult
 from ido.prodfix.worker import merge_check, proven_from
@@ -40,6 +41,7 @@ from tests.integration.test_prodfix_flow import (
     _ops,
     _scripted_runner,
     _setenv,
+    passed,
     repro_records,
 )
 
@@ -78,7 +80,7 @@ def _prove(*, fixed: str = FIXED, test_code: str = REGRESSION_TEST, runner=None)
             return RunResult(
                 1, "E   ZeroDivisionError: division by zero", False, "process", repro_records(cwd)
             )
-        return RunResult(0, "1 passed", False, "process")
+        return passed()
 
     proof = prove_fix(
         SHOP,
@@ -89,6 +91,7 @@ def _prove(*, fixed: str = FIXED, test_code: str = REGRESSION_TEST, runner=None)
         error_type="ZeroDivisionError",
         test_command=[],
         runner=runner or record,
+        crash=CrashSite("shop/pricing.py", 3, "average_order_value", PRICING),
     )
     return proof, seen
 
