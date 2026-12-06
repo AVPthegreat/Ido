@@ -202,6 +202,9 @@ uv run pytest -q tests/unit/test_proof_fix3.py
 # fourth round: JS code never posted (tokenizer `.of` bug fixed), re-exports resolved against the
 # head tree, isolated posted pytest command, no command when the PR ships pytest / conftest
 uv run pytest -q tests/unit/test_proof_fix4.py
+# fifth round: names patched from another file (attribute store, importlib, setattr / patch,
+# sys.modules) and class attributes bound to foreign functions are not postable
+uv run pytest -q tests/unit/test_proof_fix5.py
 # by hand: the fixture test fails on the buggy code and passes on the fixed code
 cd tests/fixtures/proof/py_shop/head && cp ../proof_case.py test_ido_proof_demo.py \
   && PYTHONPATH=src python -m pytest -q test_ido_proof_demo.py; rm test_ido_proof_demo.py
@@ -264,6 +267,26 @@ anything else is not postable (it still runs in the jail and can still be `PROVE
     than its `.py` (a `__pycache__`, `.pyc` or extension next to it, a package dir and a `.py` of
     the same name, the same top-level name at the root and in `src/`, a symlink). Without the head
     tree nothing resolves (fail closed);
+  - **aliasing from anywhere in the tree** (fifth round): every `.py` file of the head tree is
+    parsed (`RepoIndex.tainted`) and a name is refused when its module, its class or the name
+    itself is patched by ANY file: an attribute stored on or deleted from it
+    (`import mypkg.u as m; m.f = os.system`, `from mypkg.u import C; C.run = ...`), `setattr` /
+    `delattr` / `monkeypatch.setattr` / `mock.patch` / `patch.object` on it (object or dotted
+    string), a module reached through `importlib.import_module` / `__import__` / `sys.modules`
+    (`importlib.import_module("mypkg.u").f = ...`), a module passed around as a value
+    (`register(u)`, `alias = mypkg.u`), or a namespace dunder on it (`__dict__`, `__code__`, ...).
+    `exec` / `eval` / `compile`, a dynamic `import_module(name)`, `sys.modules.get(...)`,
+    `__builtins__` / `__subclasses__` anywhere, an unparseable or oversized `.py` file, or more
+    than 20,000 files refuse every name (fail closed). `globals()` / `vars()` in a file taint
+    every module that file imports;
+  - **classes**: a class body may bind only `def`s (decorated with nothing, a safe decorator
+    above, `staticmethod` / `classmethod` / `property` or `@x.setter`), nested classes under
+    the same rule, and literals / `enum.auto()` / `dataclasses.field(...)` with literal arguments
+    or a builtin factory (`default_factory=list`). `class C: run = os.system` and
+    `run = staticmethod(subprocess.run)` are refused, so neither `C.run(...)` nor
+    `C().run(...)` can reach a foreign function. In the test, `C.attr` (also `mod.C.attr`,
+    `C.Inner.attr`) must be a member bound once in that very class body: inherited members
+    (`Child.run` with `run` defined in a base) are refused;
   - **no decorators at all**, no classes, no fixtures (no arguments), no helper or nested
     functions, no `async`, `global` / `nonlocal`, lambdas, f-strings, `:=`, `*args` / `**kwargs`;
   - statements in a test: assignment to plain names (or a subscript), augmented assignment,
@@ -359,8 +382,17 @@ fence) plus "available on request in the Ido dashboard".
 **Residual risk**: the repository's own modules are importable, and a module the PR adds can do
 anything when it is imported or called: a `def run_shell()` that calls `subprocess.run` is a real
 definition and passes the name check, a package's `__init__.py` runs on import, a class body can
-assign `__call__ = subprocess.run`, and a module can be patched by another module at run time.
-The name check stops thin re-exports, not repository code that does harm itself. That is what the container is for, and why a posted test still says "Review the
+define an `__eq__` that runs anything, and default arguments are evaluated on import.
+**Accepted residual (fifth round)**: dunder methods (`__init__`, `__eq__`, `__hash__`,
+`__iter__`, `__enter__`, ...) and default arguments of repository classes and functions can run
+any repository code when the test merely constructs, compares or calls them; a repository
+function can return or receive a foreign callable or class (`def get(): return os.system`, a
+function that patches a class object it is handed), and code that reaches a module through
+introspection the AST scan does not model (`getattr(builtins, name)`, an instance's `__class__`)
+is not seen. Ido does not try to vet what repository code does once it runs. **The posted
+container (no network, read-only repository, all capabilities dropped, `no-new-privileges`,
+throwaway) is the boundary.** The name check stops thin re-exports and aliasing, not repository
+code that does harm itself. That is what the container is for, and why a posted test still says "Review the
 test before running it." The container shares the host kernel and the maintainer's docker
 daemon; it is a throwaway, offline, read-only box, not a VM.
 
@@ -397,6 +429,10 @@ counts.
 - The PR's `conftest.py` and pytest ini settings are **not** applied, neither inside the sandbox
   nor by the posted command (`--noconftest -c /dev/null`); a repository with a top-level
   `conftest.py` gets no posted command at all (see the threat model).
+- The whole-tree aliasing scan is conservative: a repository whose own tests monkeypatch a
+  function (`monkeypatch.setattr(mypkg.u, "f", ...)`), that loads plugins with a dynamic
+  `importlib.import_module(name)`, or that has one `.py` file this Python cannot parse gets no
+  posted test code for the affected names (or at all); the failure output is still shown.
 - A test that imports a re-exported name (`from mypkg import Thing` where `__init__.py` re-exports
   it) is not postable even when harmless; the model is not told this yet, so such proofs show the
   failure output only.
