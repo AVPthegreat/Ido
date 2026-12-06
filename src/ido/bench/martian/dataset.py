@@ -18,6 +18,7 @@ review it unchanged.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shutil
@@ -204,29 +205,43 @@ def _file_entry(f: dict) -> dict:
 def _read_blobs(clone: Path, sha: str, paths: list[str], *, run: CommandRunner) -> dict[str, str]:
     """Full text of the regular files among `paths` at `sha`.
 
-    `git ls-tree -l` lists type and size up front, so only blobs are read:
-    a submodule (gitlink) or directory never is (reading a gitlink with
-    `git show` would lazily fetch and print a whole commit). Oversized files,
-    binaries and anything past MAX_CASE_BYTES keep their patch only.
+    `git ls-tree` (trees are local after the blob:none fetch) gives each
+    entry's type and object id; only blobs are kept, so a submodule (gitlink)
+    or directory is never read (reading a gitlink with `git show` would lazily
+    fetch and print a whole commit). The needed blobs then come down in ONE
+    fetch instead of one lazy round trip each. Oversized files, binaries and
+    anything past MAX_CASE_BYTES keep their patch only.
     """
     if not paths:
         return {}
-    listing = run(["git", "ls-tree", "-l", "-z", sha, "--", *paths], clone)
-    out: dict[str, str] = {}
-    total = 0
+    listing = run(["git", "ls-tree", "-z", sha, "--", *paths], clone)
+    blobs: list[tuple[str, str]] = []  # (oid, path)
     for entry in listing.split("\0"):
         if "\t" not in entry:
             continue
         meta, path = entry.split("\t", 1)
         parts = meta.split()
-        if len(parts) != 4 or parts[1] != "blob" or not parts[3].isdigit():
-            continue  # gitlink (commit), tree, or malformed
-        size = int(parts[3])
-        if size > MAX_FILE_BYTES or total + size > MAX_CASE_BYTES:
-            continue
+        if len(parts) == 3 and parts[1] == "blob":
+            blobs.append((parts[2], path))
+    for i in range(0, len(blobs), 200):
+        oids = [oid for oid, _ in blobs[i : i + 200]]
+        # on failure, cat-file below falls back to git's lazy fetch per blob
+        with contextlib.suppress(subprocess.CalledProcessError):
+            run(
+                ["git", "-c", "fetch.negotiationAlgorithm=noop", "fetch", "-q", "--no-tags",
+                 "--no-write-fetch-head", "--recurse-submodules=no", "--filter=blob:none",
+                 "origin", *oids],
+                clone,
+            )  # fmt: skip
+    out: dict[str, str] = {}
+    total = 0
+    for oid, path in blobs:
         try:
-            text = run(["git", "cat-file", "blob", parts[2]], clone)
-        except (subprocess.CalledProcessError, UnicodeDecodeError):
+            size = int(run(["git", "cat-file", "-s", oid], clone).strip())
+            if size > MAX_FILE_BYTES or total + size > MAX_CASE_BYTES:
+                continue
+            text = run(["git", "cat-file", "blob", oid], clone)
+        except (subprocess.CalledProcessError, UnicodeDecodeError, ValueError):
             continue  # binary or not fetchable
         out[path] = text
         total += size

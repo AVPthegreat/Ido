@@ -152,6 +152,7 @@ class FakeRunner:
         undecodable: set[tuple[str, str]] | None = None,
     ) -> None:
         self.gitlinks = gitlinks or set()
+        self.blob_fetches: list[list[str]] = []
         self.undecodable = undecodable or set()
         self.api = api or {}
         self.blobs = blobs or {}
@@ -180,17 +181,21 @@ class FakeRunner:
                 shutil.copytree(src, cwd / "offline")
             (cwd / ".git").mkdir(exist_ok=True)
         if sub == "ls-tree":
-            sha = argv[4]
+            sha = argv[3]
             rows = []
-            for path in argv[6:]:
+            for path in argv[5:]:
                 if (sha, path) in self.blobs:
-                    size = len(self.blobs[(sha, path)].encode())
-                    rows.append(f"100644 blob {sha}|{path} {size}\t{path}")
+                    rows.append(f"100644 blob {sha}|{path}\t{path}")
                 elif (sha, path) in self.gitlinks:
-                    rows.append(f"160000 commit {'c' * 40}       -\t{path}")
+                    rows.append(f"160000 commit {'c' * 40}\t{path}")
             return "\0".join(rows) + ("\0" if rows else "")
-        if sub == "cat-file" and argv[2] == "blob":
+        if sub == "-c":  # the batched blob fetch
+            self.blob_fetches.append(argv[argv.index("origin") + 1 :])
+            return ""
+        if sub == "cat-file":
             sha, path = argv[3].split("|", 1)
+            if argv[2] == "-s":
+                return f"{len(self.blobs[(sha, path)].encode())}\n"
             if (sha, path) in self.undecodable:
                 raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "binary")
             return self.blobs[(sha, path)]

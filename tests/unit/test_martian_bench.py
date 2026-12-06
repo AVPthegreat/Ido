@@ -431,6 +431,9 @@ def test_fetch_case_never_reads_submodules_binaries_or_past_case_cap(
     assert "sub-repo" not in case["head_files"] and "logo.png" not in case["head_files"]
     assert "app.py" in case["head_files"]
     assert not any(c[0][:2] == ["git", "show"] for c in runner.calls)
+    # blobs come down in one batched fetch per commit side, never the gitlink
+    assert len(runner.blob_fetches) == 2
+    assert all("c" * 40 not in oids for oids in runner.blob_fetches)
     # per-commit cap: only what fits is kept
     monkeypatch.setattr(dataset, "MAX_CASE_BYTES", 10)
     case = json.loads(dataset.fetch_case(pr, tmp_path / "d", run=runner, force=True).read_text())
