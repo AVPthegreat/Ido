@@ -68,6 +68,7 @@ from ido.prodfix.policy import (
     auto_merge_path_problem,
     ci_state,
     fix_target_problem,
+    language_problem,
     patch_construct_problems,
     static_gates,
 )
@@ -521,6 +522,7 @@ def _facts(
         constructs_checked=shape.get("checked") is True
         and shape.get("version") == CONSTRUCTS_VERSION,
         construct_problems=tuple(str(p) for p in shape.get("problems") or ()),
+        language_problem=language_problem(touched),
         regression_proven=proven,
         proven_detail=proven_detail,
         test_vetted=vetted,

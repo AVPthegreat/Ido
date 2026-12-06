@@ -55,10 +55,27 @@ function openChannel() {
 
 const FRAME = /(?:file:\/\/)?(?<![\w:.])(\/[^\s()'"]+?):\d+:\d+/g;
 
+// A message (or name) with a line break followed by "at" could put a fake
+// `at fn (file:line:col)` line where V8's frames start: such an error has
+// no trustworthy stack at all.
+const FAKE_FRAME = /\n\s*at\s/;
+
+// The frame lines of err.stack, or [] when they cannot be trusted. V8 starts
+// err.stack with the header `Name: message`; the message's own lines are
+// part of it, so 1 + (newlines in the message) lines are dropped before any
+// `at ...` line is read. Only a real Error instance has a V8 stack.
+export function stackLines(err) {
+  if (!(err instanceof Error)) return [];
+  const message = String(err.message ?? '');
+  const name = String(err.name ?? '');
+  if (FAKE_FRAME.test(message) || FAKE_FRAME.test(name)) return [];
+  const header = 1 + (message.match(/\n/g) ?? []).length;
+  return String(err.stack ?? '').split('\n').slice(header);
+}
+
 function frames(err) {
-  const stack = String(err?.stack ?? '');
   const found = [];
-  for (const m of stack.matchAll(FRAME)) found.push(m[1]);
+  for (const m of stackLines(err).join('\n').matchAll(FRAME)) found.push(m[1]);
   return found.slice(-30);
 }
 
@@ -72,7 +89,7 @@ const LOCATION = /^(?:file:\/\/)?(.+?):(\d+):\d+$/;
 
 export function stackOf(err) {
   const out = [];
-  for (const raw of String(err?.stack ?? '').split('\n')) {
+  for (const raw of stackLines(err)) {
     const m = STACK_LINE.exec(raw);
     if (!m) continue;
     const fn = m[1] ?? '';

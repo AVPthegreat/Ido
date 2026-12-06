@@ -7,6 +7,14 @@ no score, however high, can make up for one that fails.
                        and the env hard-off IDO_PRODFIX_KILL_SWITCH are off;
                        read on every merge decision
   repo_opted_in        `.ido.yml` prodfix.auto_merge: true on the default branch
+  language_auto_merge_allowed
+                       the fix AND its regression test are Python (.py).
+                       A JavaScript / TypeScript fix still gets a PR with its
+                       proof result, but never auto-merges, whatever the
+                       confidence: a V8 stack is text (err.stack) that the
+                       test itself can shape, so the crash-site binding of a
+                       JS reproduction cannot be made unforgeable
+                       (language_problem)
   trusted_origin       the error was delivered through the endpoint and its
                        signature checked out with the repository's own key,
                        AND it comes from a known server-side SDK / platform.
@@ -135,6 +143,28 @@ TOOLING_FILES = frozenset(
     }
 )
 _CONFIG_MARKERS = (".config.", ".conf.", "rc.js", "rc.cjs", "rc.mjs", "rc.ts")
+
+
+# the only languages whose fixes may auto-merge: the crash-site binding reads
+# Python tracebacks from the interpreter's own frame objects, which a test
+# cannot rewrite. V8 builds err.stack as text (message first), so a JS test
+# can shape what looks like its crash frame (docs/prodfix.md)
+AUTO_MERGE_LANGUAGE_SUFFIXES = frozenset({".py"})
+
+
+def language_problem(paths: list[str] | tuple[str, ...]) -> str | None:
+    """Why these touched paths (fix, test) may not auto-merge on language, or None."""
+    if not paths:
+        return "no touched paths: the language was not checked"
+    allowed = AUTO_MERGE_LANGUAGE_SUFFIXES
+    others = [p for p in paths if PurePosixPath(p).suffix.lower() not in allowed]
+    if others:
+        return (
+            "auto-merge is Python only; "
+            + ", ".join(others[:3])
+            + " is not Python (a PR with its proof result, a human decides)"
+        )
+    return None
 
 
 def auto_merge_path_problem(path: str) -> str | None:
@@ -333,6 +363,8 @@ class StaticFacts:
     fix_target_problem: str | None = "the fix target was not checked"
     constructs_checked: bool = False
     construct_problems: tuple[str, ...] = ()
+    # fix 9: auto-merge is Python only (fail closed when not checked)
+    language_problem: str | None = "the language was not checked"
 
 
 def static_gates(f: StaticFacts) -> list[Gate]:
@@ -349,6 +381,11 @@ def static_gates(f: StaticFacts) -> list[Gate]:
             "repo_opted_in",
             f.opted_in,
             "opted in" if f.opted_in else "repository has not set prodfix.auto_merge: true",
+        ),
+        Gate(
+            "language_auto_merge_allowed",
+            f.language_problem is None,
+            f.language_problem or "Python fix and test",
         ),
         Gate(
             "trusted_origin",

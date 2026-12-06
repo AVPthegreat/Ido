@@ -86,11 +86,12 @@ logger = logging.getLogger("ido.prodfix.prove")
 
 Runner = Callable[[list[str], Path], RunResult]
 
-# 3: fix 8 (the raise site is bound to the production crash site;
-# passed_after needs a passing call record). 2: fix 7 (structured records,
-# the generic-type refusal, the index time budget). 1 (or none): the
+# 4: fix 9 (Python: the exact crash line; JS stacks drop the message
+# header and refuse forged "at" lines). 3: fix 8 (the raise site is bound to
+# the production crash site; passed_after needs a passing call record).
+# 2: fix 7 (structured records, the generic-type refusal, the index time budget). 1 (or none): the
 # output-substring rule.
-VET_VERSION = 3
+VET_VERSION = 4
 
 # production types too generic to show THE error was reproduced
 GENERIC_ERROR_TYPES = frozenset(

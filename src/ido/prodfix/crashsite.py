@@ -13,11 +13,15 @@ production one did:
   fixture directory (TEST_TREE_DIRS) and not named like a test;
 - it is in the production crash frame's file, in a function of the same
   name;
+- Python: it is the production crash frame EXACTLY: the same line once the
+  production line is mapped to the fix base (the test runs on the fix base).
+  A raise elsewhere in the same function does not count;
 - after the fix, its line and the production crash line both lie inside
-  that one function's range. Lines are mapped through the changes first:
-  deployed sha -> fix base (when they differ) -> fixed file (when the fix
-  changed the crash file; a changed line maps to the start of its
-  replacement).
+  that one function's range (for JavaScript this range is the whole check:
+  a JavaScript fix is never auto-merged, the binding only labels its PR).
+  Lines are mapped through the changes first: deployed sha -> fix base
+  (when they differ) -> fixed file (when the fix changed the crash file; a
+  changed line maps to the start of its replacement).
 
 Anything that cannot be decided (no production frame, a frame that does not
 map, a function whose range cannot be found) is a `problem`: not reproduced,
@@ -126,13 +130,20 @@ def map_line(old: str, new: str, line: int) -> int | None:
     if not 1 <= line <= max(len(a), 1):
         return None
     i = line - 1
-    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-        if i1 <= i < i2 or (i1 == i2 == i):
+    ops = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    # the opcode that covers line i itself wins; an insertion right before
+    # it (a guard added just above the crash line) only stands in when no
+    # other opcode covers i (the line past the end of `old`)
+    for tag, i1, i2, j1, j2 in ops:
+        if i1 <= i < i2:
             if tag == "equal":
                 return j1 + (i - i1) + 1
             if j2 > j1:
                 return j1 + 1
             return max(j1, 1)
+    for _tag, i1, i2, j1, _j2 in ops:
+        if i1 == i2 == i:
+            return j1 + 1
     return None
 
 
@@ -175,7 +186,11 @@ def _js_decl(function: str) -> re.Pattern[str]:
 
 def _close_brace(text: str, start: int) -> int | None:
     """Offset of the brace closing the first `{` at or after `start`,
-    skipping strings, template literals and comments."""
+    skipping strings, template literals and comments.
+
+    None (no range: PR only) for an expression-bodied arrow and for any
+    other `/` outside strings and comments: a regex literal can hold quotes
+    and braces, and telling one from a division needs a real parser."""
     depth, i, n, opened = 0, start, len(text), False
     while i < n:
         c = text[i]
@@ -189,6 +204,8 @@ def _close_brace(text: str, start: int) -> int | None:
         elif text.startswith("/*", i):
             end = text.find("*/", i + 2)
             i = n if end < 0 else end + 1
+        elif c == "/":
+            return None  # a regex literal or a division: cannot tell, refuse
         elif c == "{":
             depth, opened = depth + 1, True
         elif c == "}":
@@ -269,6 +286,15 @@ def bind(
     prod_line = _strict_map(crash.content, base, crash.line)
     if prod_line is None:
         return Binding(False, where, "the production crash line does not map to the fix base")
+    if not javascript and frame.line != prod_line:
+        # Python: the exact crash frame or nothing. A raise elsewhere in the
+        # same function is another failure, even of the same type
+        return Binding(
+            False,
+            where,
+            f"raised at line {frame.line}, the production crash is at line {prod_line} "
+            f"of {want} (both at the fix base): not the crash line",
+        )
     fixed = fixed_content if rel == fix_path else base
     prod_after = map_line(base, fixed, prod_line)
     test_after = map_line(base, fixed, frame.line)
