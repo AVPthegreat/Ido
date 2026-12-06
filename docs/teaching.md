@@ -96,7 +96,9 @@ removes **every** code block, whatever its length (fenced with ``` or ~~~, GitHu
 ```suggestion blocks included, in a quote or indented), from every model-written part: the title,
 the explanation, the hint, the verifier's note, the pull request summary and the finding stored for
 the dashboard, replacing it with a short note (indented code at any depth counts, list-nested
-included). Inline code is allowed only to name an API or idea (`parameterised queries`): at most 2
+included). Fences are recognised with CommonMark's rules, the same ones GitHub uses: a line that
+starts with a code span (```` ```x``` is the API ````) opens nothing, and a closer has nothing
+after it. Inline code is allowed only to name an API or idea (`parameterised queries`): at most 2
 spans per field, 40 characters each, and never a span that assigns to or calls a name from the
 flagged line (`MAX_RETRIES = 2`, `range(0, n)`); in the title and the hint a span may not contain
 `(`, `=`, `;` or `{` or be longer than 20 characters. Longer or extra spans are removed. Spans are

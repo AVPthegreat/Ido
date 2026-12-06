@@ -110,7 +110,14 @@ code) is sanitized on its own before it is placed (`src/ido/github/sanitize.py`)
   nothing after it) and every block is emitted again with Ido's own backtick fence, longer than
   any backtick run inside it. A model fence is never passed through, so no "closing" line can
   turn the rest of the block into live markdown. An unterminated fence runs to the end of the
-  text and is closed.
+  text and is closed. A field cut by `sanitize_comment` that ends exactly on a fence's closing
+  line keeps that line raw (escaped as text it would leave the fence open).
+- **Layout fences are unique per comment.** Every fence the review layout writes (evidence,
+  fix code, proof test, command and output) is one backtick longer than the longest backtick
+  run anywhere else in the comment (three at least): `format_inline_comment` lays the comment
+  out once with placeholder fences to measure, then for real. No fence in model text can close
+  a layout fence. Model text, the fix and the proof have runs of more than 16 backticks
+  shortened first, so layout fences stay short (at most 18 backticks).
 - **Outside code**: raw HTML, HTML comments, images, links and bare URLs are removed; `[` and
   `<` are backslash-escaped, so no link, reference link, footnote or HTML can form; every `@`
   followed by a letter or digit (users, `@org/team`, `&#64;` entities) gets a zero-width joiner
@@ -138,8 +145,8 @@ code) is sanitized on its own before it is placed (`src/ido/github/sanitize.py`)
   from check details that carry model-chosen paths (`+++ b/<path>`), git stderr and parser
   messages, so it goes through `one_line(reason, 400)`; keys go through `code_span()`, the
   title through `one_line()`, and the patch sits in a backtick fence longer than any run in it.
-- **Long backtick runs are shortened.** In evidence quotes and paths (both modes, summary
-  links included) a run of more than 16 backticks becomes `` `×N `` (`shorten_backtick_runs()`),
+- **Long backtick runs are shortened.** In evidence quotes, paths, titles (`one_line()`), the
+  review-mode explanation, fix, verifier note and proof (both modes, summary links included) a run of more than 16 backticks becomes `` `×N `` (`shorten_backtick_runs()`),
   so a quote can never need a fence or span hundreds of characters long. Long paths are
   shortened from the start (`…/module.py`).
 - **Never a hard slice.** The teaching comment is built within its 4,000-character budget
@@ -165,6 +172,14 @@ code) is sanitized on its own before it is placed (`src/ido/github/sanitize.py`)
   render safe and fit 4,000 characters. A 3,000-seed run found three more bugs, now fixed
   with regression tests: the teaching span cap paired backticks with a regex that disagreed
   with CommonMark, the indented-tilde fence above, and a bare `www.` left by a cut.
+  `tests/unit/test_fence_fuzz.py` is a seeded property test over every untrusted field (path,
+  title, quotes, explanation, fix/hint, verifier note, proof) in review mode, teaching mode
+  and the teaching summary filter: 300 seeds in CI (`IDO_FENCE_FUZZ_SEEDS=3000` locally, 0
+  failures). It found two leaks, now fixed with named regression tests: the teaching checker
+  took a line starting with a code span (```` ```x``` is the API ````) for a fence opener (and
+  a closer with text after it for a closer), so it paired that line with a real fence and
+  left the block's body live; and a cut ending exactly on a closing fence left the fence open,
+  to be closed by the next bare layout fence.
 
 ## Check run (APPROVAL P0-5)
 
