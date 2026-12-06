@@ -8,6 +8,11 @@ base commit:
   2. apply the fix, run the test again: it must pass
   3. if the repo configured a test command, run it on the fixed code
 
+Before step 1 the test is vetted (ido.prodfix.testvet: dd-proof's
+allowlist, and no reading of the fixed file's source). A test that fails
+vetting still runs, so the PR shows what it does, but `test_vetted` is false
+and the merge policy never auto-merges it.
+
 Every run gets its OWN freshly extracted copy of the repository (made
 read-only, plus the jail's Landlock rule) and its own empty scratch dir. So
 nothing one run writes can be seen by the next: a test cannot drop a marker
@@ -34,7 +39,9 @@ from ido.prodfix.sandbox import (
     run_sandboxed,
     safe_extract,
 )
+from ido.prodfix.testvet import vet_regression_test
 from ido.proof.snapshot import make_read_only, remove_tree
+from ido.proof.vet import repo_python_modules
 
 logger = logging.getLogger("ido.prodfix.prove")
 
@@ -49,6 +56,8 @@ class Proof:
     passed_after: bool = False
     existing_tests: str = "not_configured"  # not_configured | passed | failed
     isolation: str = ""
+    test_vetted: bool = False  # passed ido.prodfix.testvet (allowlist, no source reading)
+    vet_problem: str = ""
     note: str = ""
     before_output: str = ""
     after_output: str = ""
@@ -131,7 +140,15 @@ def prove_fix(
             return _fresh_tree(tarball, runs / f"run-{next(counter)}", files)
 
         try:
-            before = runner(cmd, tree({test_path: test_code}))
+            first = tree({test_path: test_code})
+            proof.vet_problem = vet_regression_test(
+                test_code,
+                test_path=test_path,
+                fix_path=fix_path,
+                repo_modules=repo_python_modules(first),
+            )[:300]
+            proof.test_vetted = not proof.vet_problem
+            before = runner(cmd, first)
             proof.ran = True
             proof.isolation = before.isolation
             proof.before_output = before.output

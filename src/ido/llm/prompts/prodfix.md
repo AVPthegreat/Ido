@@ -20,8 +20,14 @@ Produce:
    ERROR TYPE (let the exception propagate; do not catch it and do not
    assert on its name). After the fix it must pass. The test imports the
    application code by its repository path (the repository root is on the
-   import path). No network, no environment variables, no sleeps, no files
-   outside a temp dir.
+   import path; for JavaScript a `tests/<name>.test.js` file using
+   `node:test` and `node:assert`, importing the code by a relative path).
+   Test BEHAVIOUR only: never read the fixed file's source or its path, no
+   `open`, `inspect`, `__file__`, `toString`, string concatenation of
+   functions. Import only the repository's own modules and pytest,
+   unittest, math, decimal, fractions, datetime, json, re, collections,
+   itertools, functools, dataclasses, typing, enum, string. No network, no
+   environment variables, no sleeps, no files.
 4. `file_path`: the path your patch changes.
 5. `confidence`: 0..1, how sure you are that the patch fixes the root cause
    without changing other behaviour.
