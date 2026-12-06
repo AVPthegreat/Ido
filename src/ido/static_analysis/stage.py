@@ -149,7 +149,12 @@ def _run_moneyguard(
     from ido.moneyguard.guard import run_moneyguard
 
     try:
-        result = run_moneyguard(files, fetch)
+        result = run_moneyguard(
+            files,
+            fetch,
+            time_budget_s=settings.moneyguard_time_budget_s,
+            max_file_bytes=settings.static_max_file_bytes,
+        )
     except Exception as exc:  # noqa: BLE001 - the guard must not fail the review
         log.exception("money guard crashed")
         report.runs.append(ToolRun(tool="moneyguard", status="failed", error=type(exc).__name__))
@@ -205,7 +210,7 @@ def persist_static(
     """
     key_by_fp: dict[str, str] = {}
     if fusion is not None:
-        for g in fusion.static:
+        for g in [*fusion.static, *fusion.candidates]:
             row = rows.get(g.external_key)
             if row is not None:
                 row.evidence = {**(row.evidence or {}), "provenance": g.provenance}

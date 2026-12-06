@@ -10,8 +10,11 @@ Reported numbers:
   recall            expected findings found / expected findings
   case_recall       positive cases with every expected finding found
   false_alarm_rate  negative cases with at least one finding / negative cases
+  trusted_false_alarm_cases  of those, cases with a finding from a HIGH-confidence
+                    rule, which posts without the verifier
   extra_findings    findings on positive cases that were not expected
-  risk_accuracy     cases whose money/data risk level matches the label
+  risk_accuracy     cases whose money/data risk level matches the label (the
+                    level if the verifier confirmed every candidate finding)
 
 Usage:
   uv run python -m ido.moneyguard.eval [--dataset DIR] [--json OUT]
@@ -65,6 +68,7 @@ class CaseResult:
     missed: list[Expect]
     extra: list[tuple[str, int]]
     risk: str
+    trusted: list[tuple[str, int]] = field(default_factory=list)  # skip the verifier
 
     @property
     def ok(self) -> bool:
@@ -154,8 +158,15 @@ def run_case(case: Case) -> CaseResult:
             used.add(idx)
             matched.append(exp)
     extra = [f for i, f in enumerate(found) if i not in used]
+    trusted = [(f.rule_id, f.line_start) for f in result.findings if f.authoritative]
     return CaseResult(
-        case=case, found=found, matched=matched, missed=missed, extra=extra, risk=result.risk.level
+        case=case,
+        found=found,
+        matched=matched,
+        missed=missed,
+        extra=extra,
+        risk=result.risk.potential_level,
+        trusted=trusted,
     )
 
 
@@ -175,6 +186,8 @@ def summarize(results: list[CaseResult]) -> dict[str, Any]:
         "case_recall": round(sum(1 for r in pos if r.ok) / len(pos), 4) if pos else 0.0,
         "false_alarm_cases": len(false_alarms),
         "false_alarm_rate": round(len(false_alarms) / len(neg), 4) if neg else 0.0,
+        # clean cases with a finding that would post without the verifier
+        "trusted_false_alarm_cases": sum(1 for r in neg if r.trusted),
         "extra_findings_on_positives": sum(len(r.extra) for r in pos),
         "risk_accuracy": (
             round(sum(1 for r in results if r.risk == r.case.risk) / len(results), 4)
@@ -218,6 +231,8 @@ def render(summary: dict[str, Any]) -> str:
         f"  case recall: {summary['case_recall']:.1%}",
         f"  false-alarm rate: {summary['false_alarm_rate']:.1%} "
         f"({summary['false_alarm_cases']}/{summary['negative_cases']} clean cases flagged)",
+        f"  of which posted without the verifier (trusted rules): "
+        f"{summary['trusted_false_alarm_cases']}/{summary['negative_cases']}",
         f"  extra findings on positive cases: {summary['extra_findings_on_positives']}",
         f"  risk level accuracy: {summary['risk_accuracy']:.1%}",
     ]

@@ -241,6 +241,10 @@ class Settings(BaseSettings):
     # money or schema code. Off by default.
     moneyguard_enabled: bool = False  # env: IDO_MONEYGUARD_ENABLED
     moneyguard_model_pass: bool = True  # env: IDO_MONEYGUARD_MODEL_PASS (needs the guard on)
+    # wall-clock cap for the guard's line rules per review; it stops cleanly
+    # and the risk line says how many files were not checked. Head files over
+    # static_max_file_bytes and lines over 2 KB are never scanned.
+    moneyguard_time_budget_s: float = 5.0  # env: IDO_MONEYGUARD_TIME_BUDGET_S
 
     # Ops
     admin_token: str = ""

@@ -6,11 +6,23 @@ through the same diff placement, fusion, gate records, storage and inline
 posting as Semgrep's, plus a per-PR `MoneyRisk` (none / low / high) for the
 summary comment.
 
-Risk levels:
-  high  at least one high or critical money/data finding on the changed lines
-  low   medium findings only, or the PR touches money or migration code and
-        the rules found nothing (the model pass still looks at it)
+Trust: a finding of a HIGH-confidence rule (drop column, retry without an
+idempotency key, ...) is authoritative like a Semgrep finding and skips the
+verifier. Every other rule's finding is a *candidate*: the multi pipeline
+sends it through G0, the G2 verifier and the judge like an agent finding;
+the single pipeline (no verifier) stores it unposted and the reviewer sees it
+as a hint. See `needs_verifier()`.
+
+Risk levels (authoritative findings only; candidates count once posted):
+  high  at least one high or critical authoritative finding on changed lines
+  low   other findings or candidates, or the PR touches money or migration
+        code and the rules found nothing (the model pass still looks at it)
   none  nothing money- or schema-related changed
+
+Cost bounds: files the chunker never reviews (lockfiles, vendored, generated,
+minified) are skipped, as are head files over `max_file_bytes` and changed
+lines over `MAX_LINE_CHARS`; the whole run stops at `time_budget_s` and the
+risk line says so.
 """
 
 from __future__ import annotations
@@ -18,17 +30,21 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from ido.db.models import FindingSeverity
+from ido.github.sanitize import code_span, one_line
+from ido.review.chunking import skip_reason
 from ido.review.diffmodel import FileDiff
 from ido.static_analysis.analyzer import place_in_diff
 from ido.static_analysis.models import StaticFinding, ToolRun
 
-from .rules import Hit, RuleSet, load_rules, scan_text
+from .rules import Hit, RuleSet, ScanTimeout, load_rules, scan_text
 
 TOOL = "moneyguard"
+DEFAULT_TIME_BUDGET_S = 5.0
+DEFAULT_MAX_FILE_BYTES = 512_000
 RiskLevel = Literal["none", "low", "high"]
 
 # a changed line or path that makes the PR "money relevant" (risk low, and the
@@ -48,7 +64,13 @@ class MoneyRisk:
     other: int = 0
     reasons: list[str] = field(default_factory=list)  # rule titles, most severe first
     relevant_files: list[str] = field(default_factory=list)
-    model_findings: int = 0  # posted findings of the "money" specialist (multi only)
+    model_findings: int = 0  # posted money findings that went through the verifier
+    candidates: int = 0  # findings of lower-confidence rules, sent to the verifier
+    candidate_high: int = 0  # of which high or critical
+    too_big: int = 0  # files over max_file_bytes, not scanned
+    timed_out: bool = False  # the time budget stopped the run
+    unchecked: int = 0  # files not scanned because of the time budget
+    budget_s: float = 0.0
 
     def escalate_with_model(self, high: int, other: int) -> MoneyRisk:
         """Fold the money specialist's posted findings into the level."""
@@ -57,29 +79,53 @@ class MoneyRisk:
             level = "high"
         elif other and level == "none":
             level = "low"
-        return MoneyRisk(
-            level=level,
-            high=self.high,
-            other=self.other,
-            reasons=list(self.reasons),
-            relevant_files=list(self.relevant_files),
-            model_findings=high + other,
-        )
+        return replace(self, level=level, reasons=list(self.reasons), model_findings=high + other)
 
-    def line(self) -> str:
-        """The summary line, e.g. '**Money/data risk: HIGH** · 2 finding(s): ...'."""
+    @property
+    def potential_level(self) -> RiskLevel:
+        """The level if the verifier confirmed every candidate (the eval's
+        measure of the rules alone, which run without model calls)."""
+        return "high" if self.candidate_high else self.level
+
+    def line(self, *, verifier: bool = True) -> str:
+        """The summary line, e.g. '**Money/data risk: HIGH** · 2 finding(s): ...'.
+
+        Trusted layout text: rule titles go through `one_line()` and PR paths
+        through `code_span()`, so a path with backticks or `@team` in it can
+        neither break out of its code span nor ping anyone.
+        """
         head = f"**Money/data risk: {self.level.upper()}**"
         n = self.high + self.other
         if n:
             shown = "; ".join(self.reasons[:3])
             more = f" (+{len(self.reasons) - 3} more)" if len(self.reasons) > 3 else ""
             head += f" · {n} money/data finding(s) on changed lines: {shown}{more}."
-        elif self.level == "low":
-            head += " · money or schema code changed; no rule fired."
+        elif not self.candidates and not self.model_findings:
+            if self.level == "none":
+                head += " · no payment, money or migration code changed."
+            else:
+                head += " · money or schema code changed; no rule fired."
         else:
-            head += " · no payment, money or migration code changed."
+            head += " ·"
+        if self.candidates:
+            head += (
+                f" {self.candidates} possible money/data issue(s) from lower-confidence"
+                " rules went to the verifier."
+                if verifier
+                else f" {self.candidates} possible money/data issue(s) from lower-confidence"
+                " rules were shown to the reviewer as hints, not posted on their own."
+            )
         if self.model_findings:
-            head += f" The money reviewer added {self.model_findings} finding(s)."
+            head += f" The money review confirmed {self.model_findings} finding(s)."
+        elif self.candidates and verifier:
+            head += " None confirmed."
+        if self.too_big:
+            head += f" {self.too_big} file(s) over the size limit were not checked."
+        if self.timed_out:
+            head += (
+                f" Stopped at the {self.budget_s:g} s time budget;"
+                f" {self.unchecked} file(s) not checked."
+            )
         return head
 
     def to_dict(self) -> dict:
@@ -90,6 +136,11 @@ class MoneyRisk:
             "reasons": self.reasons,
             "relevant_files": self.relevant_files[:20],
             "model_findings": self.model_findings,
+            "candidates": self.candidates,
+            "candidate_high": self.candidate_high,
+            "too_big": self.too_big,
+            "timed_out": self.timed_out,
+            "unchecked": self.unchecked,
         }
 
 
@@ -156,19 +207,41 @@ def _to_finding(path: str, hit: Hit, version: str) -> StaticFinding:
     )
 
 
+def needs_verifier(f: StaticFinding) -> bool:
+    """A money-guard finding of a rule below HIGH confidence: a candidate for
+    the verifier, never posted as an authoritative static finding."""
+    return f.needs_verifier
+
+
+def reason_label(f: StaticFinding) -> str:
+    """'Title (`path:line`)' built safely from a PR path."""
+    return f"{one_line(f.title, 120)} ({code_span(f'{f.file_path}:{f.line_start}', 160)})"
+
+
 def grade(findings: list[StaticFinding], relevant_files: list[str]) -> MoneyRisk:
     reportable = [f for f in findings if f.reportable]
-    reportable.sort(key=lambda f: (0 if f.severity in _HIGH else 1, f.file_path, f.line_start))
-    high = sum(1 for f in reportable if f.severity in _HIGH)
-    other = len(reportable) - high
+    trusted = [f for f in reportable if not needs_verifier(f)]
+    trusted.sort(key=lambda f: (0 if f.severity in _HIGH else 1, f.file_path, f.line_start))
+    high = sum(1 for f in trusted if f.severity in _HIGH)
+    other = len(trusted) - high
+    candidates = len(reportable) - len(trusted)
+    candidate_high = sum(1 for f in reportable if needs_verifier(f) and f.severity in _HIGH)
     reasons: list[str] = []
-    for f in reportable:
-        label = f"{f.title} (`{f.file_path}:{f.line_start}`)"
+    for f in trusted:
+        label = reason_label(f)
         if label not in reasons:
             reasons.append(label)
-    level: RiskLevel = "high" if high else ("low" if other or relevant_files else "none")
+    level: RiskLevel = (
+        "high" if high else ("low" if other or candidates or relevant_files else "none")
+    )
     return MoneyRisk(
-        level=level, high=high, other=other, reasons=reasons, relevant_files=relevant_files
+        level=level,
+        high=high,
+        other=other,
+        reasons=reasons,
+        relevant_files=relevant_files,
+        candidates=candidates,
+        candidate_high=candidate_high,
     )
 
 
@@ -185,18 +258,36 @@ def run_moneyguard(
     fetch: Callable[[str], str] | None = None,
     *,
     ruleset: RuleSet | None = None,
+    time_budget_s: float = DEFAULT_TIME_BUDGET_S,
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+    clock: Callable[[], float] = time.monotonic,
 ) -> MoneyGuardResult:
-    """Run every money rule on the changed lines of the PR's files."""
-    started = time.monotonic()
+    """Run every money rule on the changed lines of the PR's files.
+
+    Stops cleanly at `time_budget_s` (findings so far are kept, the risk line
+    and the tool run say how many files were not checked).
+    """
+    started = clock()
+    deadline = started + max(0.0, time_budget_s)
     rs = ruleset or load_rules()
     raw: list[StaticFinding] = []
     relevant: list[str] = []
-    for fdiff in files:
-        if fdiff.status == "removed" or not fdiff.hunks:
-            continue
+    too_big = 0
+    timed_out = False
+    todo = [
+        f
+        for f in files
+        if f.status != "removed" and f.hunks and skip_reason(f.new_path, f.raw) is None
+    ]
+    done = 0
+    for fdiff in todo:
+        if clock() > deadline:
+            timed_out = True
+            break
         if is_money_relevant(fdiff, rs):
             relevant.append(fdiff.new_path)
         if not any(r.applies_to(fdiff.new_path) for r in rs.rules):
+            done += 1
             continue
         text = ""
         if fetch is not None:
@@ -206,14 +297,39 @@ def run_moneyguard(
                 text = ""
         if not text:
             text = new_side_text(fdiff)
-        hits = scan_text(fdiff.new_path, text, fdiff.all_changed_new_lines(), rs)
+        if len(text.encode("utf-8", "ignore")) > max_file_bytes:
+            too_big += 1
+            done += 1
+            continue
+        try:
+            hits = scan_text(
+                fdiff.new_path, text, fdiff.all_changed_new_lines(), rs, deadline=deadline
+            )
+        except ScanTimeout as stop:
+            hits = stop.hits
+            timed_out = True
         raw += [_to_finding(fdiff.new_path, h, rs.version) for h in hits]
+        if timed_out:
+            break
+        done += 1
     placed = place_in_diff(raw, files)
+    unchecked = len(todo) - done
+    errors = []
+    if timed_out:
+        errors.append(f"time budget {time_budget_s:g}s reached; {unchecked} file(s) not checked")
+    if too_big:
+        errors.append(f"{too_big} file(s) over {max_file_bytes} bytes skipped")
     run = ToolRun(
         tool=TOOL,
         status="ok",
         version=rs.version,
-        duration_s=time.monotonic() - started,
+        duration_s=clock() - started,
         raw_findings=len(raw),
+        error="; ".join(errors),
     )
-    return MoneyGuardResult(run=run, findings=placed, risk=grade(placed, relevant))
+    risk = grade(placed, relevant)
+    risk.too_big = too_big
+    risk.timed_out = timed_out
+    risk.unchecked = unchecked
+    risk.budget_s = time_budget_s
+    return MoneyGuardResult(run=run, findings=placed, risk=risk)
