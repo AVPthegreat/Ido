@@ -160,6 +160,9 @@ def main() -> None:
     from ido import cli_access
 
     cli_access.register(sub)
+    from ido import cli_martian
+
+    cli_martian.register(sub)
     mcp_cmd = sub.add_parser(
         "mcp", help="Ido's MCP context server (for Claude Code / Desktop or any MCP client)"
     )
@@ -169,6 +172,8 @@ def main() -> None:
     args = parser.parse_args()
 
     if cli_access.dispatch(args):
+        return
+    if cli_martian.dispatch(args):
         return
     if args.command == "check-config":
         from ido.core.config import get_settings
