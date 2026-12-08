@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from ido.core.config import get_settings
 from ido.db.models import AuditEvent, Finding, LlmSpend, ReviewJob
+from ido.github import render_guard
 
 _LATENCY_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0)
 _CONFIDENCE_BUCKETS = (0.2, 0.4, 0.55, 0.7, 0.8, 0.9, 1.0)
@@ -97,6 +98,7 @@ def render_metrics(session: Session) -> str:
 
     s = get_settings()
     lines = HTTP.render()
+    lines += render_guard.metric_lines()
 
     lines += [
         "# HELP ido_review_jobs Review jobs by status.",

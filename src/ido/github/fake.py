@@ -5,6 +5,8 @@ Scripted data + recorded calls, same interface as GitHubClient.
 
 from __future__ import annotations
 
+from ido.github.render_guard import guard, guard_commit_message, guard_title
+
 
 class FakeGitHubClient:
     def __init__(
@@ -72,8 +74,11 @@ class FakeGitHubClient:
                 "op": "post_review",
                 "repo": repo_full_name,
                 "number": number,
-                "body": body,
-                "comments": comments,
+                # the same render guard as GitHubClient, so tests see what GitHub gets
+                "body": guard(body, where="review_summary"),
+                "comments": [
+                    {**c, "body": guard(c["body"], where="inline_comment")} for c in comments
+                ],
                 "event": event,
             }
         )
@@ -83,7 +88,12 @@ class FakeGitHubClient:
 
     def post_issue_comment(self, repo_full_name: str, number: int, body: str) -> dict:
         self.calls.append(
-            {"op": "post_issue_comment", "repo": repo_full_name, "number": number, "body": body}
+            {
+                "op": "post_issue_comment",
+                "repo": repo_full_name,
+                "number": number,
+                "body": guard(body, where="issue_comment"),
+            }
         )
         return {"id": 42424243}
 
@@ -147,7 +157,7 @@ class FakeGitHubClient:
             {
                 "op": "create_commit",
                 "repo": repo_full_name,
-                "message": message,
+                "message": guard_commit_message(message),
                 "tree": tree,
                 "parents": parents,
             }
@@ -174,10 +184,10 @@ class FakeGitHubClient:
             {
                 "op": "create_pull",
                 "repo": repo_full_name,
-                "title": title,
+                "title": guard_title(title, where="pull_title"),
                 "head": head,
                 "base": base,
-                "body": body,
+                "body": guard(body, where="pull_body"),
             }
         )
         return {"number": 99, "html_url": f"https://github.com/{repo_full_name}/pull/99"}

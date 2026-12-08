@@ -19,7 +19,16 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ido.github.sanitize import MAX_COMMENT_CHARS, sanitize_comment
+from ido.github.render_guard import fence_untrusted, guard
+from ido.github.sanitize import (
+    MAX_COMMENT_CHARS,
+    _closes,
+    _match_open,
+    code_spans,
+    escape_table_pipes,
+    paragraphs,
+    sanitize_comment,
+)
 from ido.teaching.config import _LINK_RE, TeachingConfig
 from ido.teaching.glossary import Concept, classify, glossary
 
@@ -35,8 +44,39 @@ WITHHELD_NOTE = (
 )
 PROMPT_VERSION = "teach-v2"
 
-_FENCE_RE = re.compile(r"^\s{0,3}(?:>\s?)*\s{0,3}(`{3,}|~{3,})")
+# one blockquote marker: up to three spaces, ">", and one optional space
+_QUOTE_MARK_RE = re.compile(r" {0,3}> ?")
+
+
+def quote_depth(line: str) -> tuple[int, str]:
+    """(number of blockquote markers, the rest of the line)."""
+    depth, rest = 0, line
+    while (m := _QUOTE_MARK_RE.match(rest)) is not None:
+        depth, rest = depth + 1, rest[m.end() :]
+    return depth, rest
+
+
+def _inside(line: str, depth: int) -> str | None:
+    """``line`` without exactly ``depth`` blockquote markers, or None when it has
+    fewer: the blockquote (and any fence opened in it) ended before this line."""
+    rest = line
+    for _ in range(depth):
+        m = _QUOTE_MARK_RE.match(rest)
+        if m is None:
+            return None
+        rest = rest[m.end() :]
+    return rest
+
+
 _INDENTED_RE = re.compile(r"^(?: {4,}|\t+)\S")
+
+
+def _break_paragraph(out: list[str]) -> None:
+    """End the paragraph before a removed block: a fence ended it, so the text
+    around the block must stay separate paragraphs (joined, their backticks and
+    lines would pair differently from what the sanitizer matched)."""
+    if out and out[-1].strip():
+        out.append("")
 
 
 @dataclass
@@ -55,29 +95,47 @@ def withhold_code(text: str, *, max_lines: int = MAX_CODE_LINES) -> CheckResult:
     """
     if not text:
         return CheckResult(text or "")
-    lines = text.splitlines()
+    # tabs as the renderer counts them (4 columns); nothing else changes here: the
+    # zero-width joiners the sanitizer put after # and @ must stay
+    lines = [ln.expandtabs(4) for ln in text.splitlines()]
     out: list[str] = []
     removed_blocks = removed_lines = 0
     i = 0
     while i < len(lines):
         line = lines[i]
-        m = _FENCE_RE.match(line)
-        if m:
-            marker = m.group(1)
-            j = i + 1
+        # fences matched with the sanitizer's CommonMark rules, at the line's own
+        # quote depth: a fence opened at depth d is closed only by a closer at
+        # depth d, or ended by a line with fewer markers; at depth 0 "> ```" is
+        # content, not a closer (reading it as one left the rest of the block live)
+        depth, rest = quote_depth(line)
+        opened = _match_open(rest)
+        if opened is not None:
+            marker = opened[0]
+            j, end = i + 1, None
             while j < len(lines):
-                close = _FENCE_RE.match(lines[j])
-                if close and close.group(1)[0] == marker[0] and len(close.group(1)) >= len(marker):
+                inner_line = _inside(lines[j], depth)
+                if inner_line is None:  # the quote ended: so did the fence (not consumed)
+                    end = j
+                    break
+                if _closes(inner_line, marker):
+                    end = j + 1
                     break
                 j += 1
+            if end is None:  # unterminated: runs to the end of the text
+                end = j
             inner = lines[i + 1 : j]
-            if len([x for x in inner if x.strip()]) > max_lines:
+            if not any(x.strip() for x in inner):
+                # an empty block shows nothing: dropped, so no bare fence is left
+                # for cap_inline to read as a code span (leaving one opener behind)
+                _break_paragraph(out)
+            elif len([x for x in inner if x.strip()]) > max_lines:
                 removed_blocks += 1
                 removed_lines += len(inner)
-                out.append(WITHHELD_NOTE)
+                _break_paragraph(out)
+                out += [WITHHELD_NOTE, ""]
             else:
-                out.extend(lines[i : j + 1])
-            i = j + 1
+                out.extend(lines[i:end])
+            i = end
             continue
         if _INDENTED_RE.match(line) and (not out or not out[-1].strip()):
             j = i
@@ -95,10 +153,9 @@ def withhold_code(text: str, *, max_lines: int = MAX_CODE_LINES) -> CheckResult:
             continue
         out.append(line)
         i += 1
+    while out and not out[-1].strip():
+        out.pop()
     return CheckResult("\n".join(out), removed_blocks, removed_lines)
-
-
-_SPAN_RE = re.compile(r"(`+)(.+?)\1")
 
 
 STRICT_SPAN_CHARS = 20
@@ -130,23 +187,41 @@ def cap_inline(
     `strict` (titles and hints): also no span longer than STRICT_SPAN_CHARS or
     containing ( = ; {. Every other span is removed. Returns (text, removed)."""
     kept = removed = 0
-
-    def one(m: re.Match[str]) -> str:
-        nonlocal kept, removed
-        body = m.group(2).strip()
-        ok = (
-            kept < MAX_INLINE_SPANS
-            and len(body) <= MAX_INLINE_CHARS
-            and not _edits_flagged_line(body, idents)
-            and not (strict and (len(body) > STRICT_SPAN_CHARS or _STRICT_SPAN_BAD.search(body)))
-        )
-        if ok:
-            kept += 1
-            return m.group(0)
-        removed += 1
-        return INLINE_NOTE
-
-    return _SPAN_RE.sub(one, text or ""), removed
+    lines = (text or "").split("\n")
+    # matched per paragraph, as the renderer and the sanitizer do: a span found
+    # across a blank line would remove text between paragraphs and re-pair the rest
+    out: list[str] = []
+    done = 0
+    for start, end in paragraphs(lines):
+        out += lines[done:start]
+        para = "\n".join(lines[start:end])
+        parts: list[str] = []
+        pos = 0
+        for s, e in code_spans(para):
+            span = para[s:e]
+            ticks = len(span) - len(span.lstrip("`"))
+            body = span[ticks : len(span) - ticks].strip()
+            ok = (
+                kept < MAX_INLINE_SPANS
+                and len(body) <= MAX_INLINE_CHARS
+                and not _edits_flagged_line(body, idents)
+                and not (
+                    strict and (len(body) > STRICT_SPAN_CHARS or _STRICT_SPAN_BAD.search(body))
+                )
+            )
+            parts.append(para[pos:s])
+            if ok:
+                kept += 1
+                parts.append(span)
+            else:
+                removed += 1
+                parts.append(INLINE_NOTE)
+            pos = e
+        parts.append(para[pos:])
+        out.append("".join(parts))
+        done = end
+    out += lines[done:]
+    return "\n".join(out), removed
 
 
 def teaching_text(
@@ -286,14 +361,17 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
     then the whole body passes it again as a last line of defence.
     """
     d = g.draft
-    sev = d.severity.value if hasattr(d.severity, "value") else str(d.severity)
-    cat = d.category.value if hasattr(d.category, "value") else str(d.category)
-    icon = _SEVERITY_ICON.get(sev, "•")
+    from ido.review.poster import _label, fenced, footer
+
+    icon, sev, cat = _label(g)
     concept = concept_for(g)
     title_prefix = "Possible issue — " if g.soften else ""
     idents = flagged_identifiers(d.evidence)
     description, _ = checked(d.description, 1500, idents=idents)
-    title, _ = checked(d.title, 200, strict=True, idents=idents)
+    # one line before sanitizing (as one_line does): a fence kept verbatim by
+    # the sanitizer and then joined onto the heading line would render live
+    title, _ = checked(" ".join(d.title.split()), 200, strict=True, idents=idents)
+    title = escape_table_pipes(" ".join(title.split()))
     lines = [f"**{icon} {sev.upper()} · {cat}** — {title_prefix}{title}"]
     link = concept_link(concept.id, t)
     concept_line = f"**Concept: {concept.title}.** {concept.summary}"
@@ -302,25 +380,41 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
         concept_line += f" [Learn more]({link})"
     lines += ["", concept_line, "", "**Why this matters**", description]
     if d.evidence:
-        quoted = "\n".join(f"> {sanitize_comment(e, max_chars=300)}" for e in d.evidence[:4])
-        lines += ["", f"> **Where**\n{quoted}"]
+        from ido.review.poster import blockquote
+
+        quotes = [sanitize_comment(e, max_chars=300) for e in d.evidence[:4]]
+        lines += ["", blockquote("> **Where**", quotes)]
+    just = ""
     if g.verifier.get("justification"):
         just, _ = checked(str(g.verifier["justification"]), 400, idents=idents)
         lines += ["", f"**Verifier**: {just}"]
     hint, _ = checked(d.suggested_fix, 600, strict=True, idents=idents)
-    if hint.replace(WITHHELD_NOTE, "").replace(INLINE_NOTE, "").strip(" .\n*"):
+    hint_shown = bool(hint.replace(WITHHELD_NOTE, "").replace(INLINE_NOTE, "").strip(" .\n*"))
+    if hint_shown:
         lines += ["", f"**Hint**: {hint}"]
     else:  # no hint, or the "hint" was the fix and was withheld: ask the concept's question
         lines += ["", f"**Think about it**: {concept.question}"]
-    from ido.review.poster import _verdict_label
+    teaching_note = (
+        f"*Teaching mode: Ido explains and hints; it does not write the fix. {reveal_note(t)}*"
+    )
+    lines += ["", teaching_note, "", footer(g)]
+    body = withhold_code("\n".join(lines)).text[:MAX_COMMENT_CHARS]
 
-    lines += [
-        "",
-        f"*Teaching mode: Ido explains and hints; it does not write the fix. {reveal_note(t)}*",
-    ]
-    lines += ["", f"*{g.external_key} · confidence {d.confidence:.2f} · {_verdict_label(g)}*"]
-    body = withhold_code("\n".join(lines)).text
-    return body[:MAX_COMMENT_CHARS]
+    def safe() -> str:
+        """Every untrusted field in a code block, each still checked (no fix code)."""
+        out = [f"**{icon} {sev.upper()} · {cat}**", "", fence_untrusted(title, 200)]
+        out += ["", concept_line, *fenced("Why this matters", description, 1500)]
+        for e in d.evidence[:4]:
+            out += fenced("Where", e, 300)
+        if g.verifier.get("justification"):
+            out += fenced("Verifier", just, 400)
+        if hint_shown:
+            out += fenced("Hint", hint, 600)
+        else:
+            out += ["", f"**Think about it**: {concept.question}"]
+        return "\n".join([*out, "", teaching_note, "", footer(g)])
+
+    return guard(body, [link] if link else [], fallback=safe, where="teaching_comment")
 
 
 def teaching_summary_note(t: TeachingConfig, concepts: list[str]) -> str:
