@@ -94,8 +94,11 @@ relies on regexes agreeing with the renderer:
    Inline code spans (6.1) by a linear scanner (`code_spans`) that handles
    backslash escapes; it is tested against markdown-it on random strings.
    Spans are matched per paragraph, and a paragraph whose span crosses a line
-   end keeps none. Kept fences and spans are verbatim: `` `@property` ``,
+   end keeps none. Kept spans are verbatim: `` `@property` ``,
    `` `p = &buf;` ``, `` `#123` ``, `` `www.example.com` `` are untouched.
+   A kept fence's content is verbatim too, but the block is re-fenced with
+   Ido's own backtick fence, longer than any backtick run inside it, with
+   only a plain language word as info string (from PR #40).
 3. *Everything else is neutralised over the whole text*, not line by line
    (HTML and link definitions can span lines): HTML tags dropped and every
    other `<` escaped (no tag, comment or autolink can form); `[label](url)`
@@ -108,13 +111,29 @@ relies on regexes agreeing with the renderer:
    escaped, so nothing deleted, cut or joined later can re-pair backticks.
    Then the per-line allowlist (headings, lists, quotes, rules, text) and no
    text line may open a fence.
-4. *Verify.* The output is parsed with the guard's check. If anything would
+4. *Verify.* The output is parsed with the guard's check, with no HTML
+   allowed at all (not even the layout's `<details>`: a 3000-seed fuzz of the
+   merged layout found a mis-paired code span that let a model-written
+   `<details>` through when the layout tags were allowed). If anything would
    render live, the text is sanitized again with code spans, then fences,
-   treated as plain text.
+   treated as plain text. Fence tracking splits lines on `\n` only, as
+   CommonMark does (`str.splitlines` also splits on U+2028).
 
 Every pattern is linear and input is capped at 16× the output limit before
 any of them runs (100 KB of `<!--`, `![` or `[` used to take over 8 s; now
 under 0.2 s).
+
+*Added from PR #40 on top of v3 (integration, December 2026):* runs of more
+than 16 backticks in text are shortened (`` `×262 ``), so a hostile run
+cannot inflate a fence or span; a line of only `=` or `-` under a text line
+is escaped (no setext heading); a cut that ends on a fence's closing line
+keeps it; every layout fence of a review comment (evidence, fix code, proof
+test, command, output) is one backtick longer than any run anywhere else in
+the comment; `_cap` cuts at a line and closes only the `<details>` blocks
+the layout opened (`layout_details_open`: a quoted `<details>` is content).
+Where #40 and #43 did the same thing, the stricter rule was kept (mentions
+removed rather than joined, any `GH-N` neutralised, `&lt;`/`&gt;` kept
+because `<` is escaped to `&lt;`).
 
 **Render guard (the safety net).** `render_guard.guard(body, trusted_links)`
 parses the *final* body with markdown-it-py (CommonMark + linkify, tables,
@@ -133,11 +152,29 @@ code block under a fixed note. Each fallback logs a warning and increments
 `/metrics` for the API process, and in the worker logs).
 
 The guard runs in the formatters (`format_inline_comment`, teaching
-comments, `format_summary`, each with its structured fallback) *and* inside
-both GitHub clients' write methods (`post_review` summary and every inline
-body, `post_issue_comment`, `create_pull` body; PR titles get
-`guard_title`; git commit messages get `guard_commit_message`), so a new
-posting path cannot skip it.
+comments, `format_summary`, the proof edits `with_proof_result` and
+`with_proofs_final`, each with its structured fallback) *and* inside both
+GitHub clients' write methods, so a new posting path cannot skip it:
+
+| Client method | Who writes | Guard |
+|---|---|---|
+| `post_review` (summary and every inline body) | review pipelines (#40 layout, #41 money line) | `guard` |
+| `post_issue_comment` | fixes, resolution commands, review jobs, prodfix (#39) | `guard` |
+| `update_review` | proof job: the summary's final count (#38) | `guard` |
+| `update_review_comment`, `reply_to_review_comment` | proof job: PROVEN / not proven (#38) | `guard` |
+| `create_check_run` (title, summary, text, annotations) | check run (#40) | `guard_check_output` |
+| `create_pull` (title, body) | fix PRs, prodfix PRs (#39) | `guard_title`, `guard` |
+| `create_commit` | fix and prodfix commits | `guard_commit_message` |
+| `merge_pull` (squash commit title **and** message) | prodfix auto-merge (#39) | `guard_commit_message` |
+
+A body that leaves a formatter carries its trusted links (`Guarded`); code
+that edits it later must keep them: teaching mode's summary note re-guards
+with the summary's links, the proof job's summary edit keeps the summary's
+own blob links (`own_blob_links`), the proof job's comment edit keeps a
+teaching comment's concept link (`own_concept_links`: only the layout's own
+concept line, a glossary concept, an https link ending in its id), prodfix's
+auto-merge comment trusts its revert link. The only HTML the layout writes is `<details>`, `<summary>` and
+the proof marker `<!-- ido-proof -->`.
 
 **Commit messages and PR bodies cannot close issues.** GitHub closes an issue
 when a merged commit message or PR body says `fixes #12`, `Closes
@@ -146,6 +183,11 @@ message uses `guard_title(finding.title)` (the title is model-written) and
 names the requester without `@`; `create_commit` in both clients runs
 `guard_commit_message`, which makes every line title-plain and breaks any
 closing keyword still followed by a reference (`render_guard.CLOSING_REF`).
+`merge_pull` always sends `commit_message` (Ido's own fixed text,
+`prodfix.worker.merge_commit_message`) next to `commit_title`: without it
+GitHub fills a squash commit's body from the PR description, which quotes the
+production error, so `fixes #12` in an error message could close issue #12.
+The fake client records the message and refuses an empty one.
 The only other commit Ido writes from untrusted text is the fix benchmark's
 local scratch repository (`bench/pragent.py`), which is never pushed.
 `tests/unit/test_render_guard.py` asserts both, with an AST check that any
@@ -153,9 +195,9 @@ new client method sending a body calls the guard. There is no flag: a safety
 net that is off by default protects nobody.
 
 *Layout:* titles pass `one_line()`; a multi-line block goes on its own
-paragraph after its label (`labelled()`); evidence quotes prefix every line
-with `> ` and are separated by a blank `>` line (adjacent, two quotes are
-one paragraph and their backticks pair across). Teaching mode's
+paragraph after its label (`labelled()`); review evidence is one layout
+fence (`docs/comments.md`), teaching evidence one list item per quote in an
+inline code span. Teaching mode's
 `withhold_code` reads each line's blockquote depth (a fence opened at depth
 0 is not closed by `> ```` `) and keeps the text around a removed block in
 separate paragraphs; `cap_inline` matches spans per paragraph with the same
@@ -321,3 +363,34 @@ Guide: [billing.md](billing.md).
 Known gaps: a review that failed after a model call still counts; a repository transferred to
 another organisation's installation takes its review history with it (as on GitHub); members of an
 uninstalled team keep read access to its past reviews.
+
+## 8. Proof-carrying findings: running PR code (off by default)
+
+With `IDO_PROOF_ENABLED=true` **and** `proof: true` in a repository's `.ido.yml`
+(default branch only), Ido executes code from the pull request: a model-written
+test against the PR head. That code is hostile by assumption. It runs only in
+the proof sandbox ([proof.md](proof.md#the-sandbox)), which fails closed:
+
+- clean environment (no `IDO_*`, keys or tokens);
+- Landlock ABI 6+ (older kernels fail closed): read-only repo copy +
+  interpreter + system libraries, one writable scratch dir;
+  `/proc/<worker>/environ`, `.env`, keys and the docker socket cannot be
+  opened; TCP bind/connect denied; signals cannot leave the jail;
+- seccomp: no `socket(2)` at all, no ptrace / process_vm / io_uring / bpf /
+  keyrings / setsid / setpgid / setns, no file-metadata changes (chmod, chown,
+  xattrs, utimes: Landlock does not cover them), no `kill(-1)` / `kill(-pgid)`,
+  no new user namespaces;
+- CPU, wall-clock, memory, file-size, open-file and process limits, a 64 MB
+  scratch quota, optionally a cgroup and a separate uid; the whole process
+  group is killed at the deadline; output is size-capped;
+- if any layer cannot be applied, nothing runs (the finding is `skipped`).
+
+A model-written test is vetted before it runs (no subprocess, network,
+environment, eval or paths outside the repo) because a PROVEN test is posted
+for maintainers to run; the comment says to review it first. PROVEN also needs
+a control run: the same test must pass on the base commit. See the threat
+model in [proof.md](proof.md#threat-model).
+
+The test code and runner output are model/PR-controlled text: the comment
+shows the test only inside a code fence (a test containing a fence is not
+shown) and every other field goes through `sanitize_comment`.

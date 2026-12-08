@@ -157,9 +157,13 @@ def main() -> None:
     eval_compare.add_argument("a", help="older run JSON")
     eval_compare.add_argument("b", help="newer run JSON")
 
-    from ido import cli_access
+    from ido import cli_access, cli_prodfix
 
     cli_access.register(sub)
+    cli_prodfix.register(sub)
+    from ido import cli_martian
+
+    cli_martian.register(sub)
     mcp_cmd = sub.add_parser(
         "mcp", help="Ido's MCP context server (for Claude Code / Desktop or any MCP client)"
     )
@@ -168,7 +172,9 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    if cli_access.dispatch(args):
+    if cli_access.dispatch(args) or cli_prodfix.dispatch(args):
+        return
+    if cli_martian.dispatch(args):
         return
     if args.command == "check-config":
         from ido.core.config import get_settings
@@ -198,6 +204,14 @@ def main() -> None:
             f"${settings.max_usd_per_month:.2f}/month, "
             f"${settings.max_usd_per_installation_day:.2f}/installation/day"
         )
+        print(f"proof.enabled         = {settings.proof_enabled}")
+        if settings.proof_enabled:
+            from ido.proof.jobs import proof_queue_name, proof_worker_warning
+
+            print(f"proof.queue           = {proof_queue_name(settings)}")
+            warning = proof_worker_warning(settings)
+            if warning:
+                print(f"WARNING: {warning}")
 
     elif args.command == "review-local":
         from ido.review.local import run_local_review

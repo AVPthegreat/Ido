@@ -1,0 +1,9 @@
+{
+  "name": "store-api",
+  "version": "1.4.0",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "prisma db push --accept-data-loss && node dist/server.js",
+    "test": "vitest run"
+  }
+}

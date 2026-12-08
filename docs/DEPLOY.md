@@ -58,7 +58,7 @@ organisation that owns the demo repository).
 | Contents | Read-only | read file contents at the head commit for Semgrep/CodeQL and context. Use **Read and write** only if you will demo the fix flow (`/ido approve` creates a branch and a fix PR) |
 | Issues | Read and write | PR conversation comments are issue comments: `/ido dismiss ...` replies and the summary notes |
 | Metadata | Read-only | mandatory |
-| Checks | No access | Ido does not create check runs (the spec makes this optional; it is not built) |
+| Checks | Read and write | only with `IDO_CHECK_RUN_ENABLED=true`: one "Ido" check run per review ([docs/comments.md](comments.md#check-run-approval-p0-5)). Leave at No access if the check run is off |
 
 **Subscribe to events:** `Pull request`, `Issue comment`. The `installation` and
 `installation_repositories` events are delivered to every App automatically; Ido uses them to
@@ -113,10 +113,16 @@ sudo docker compose --env-file /etc/ido/ido.env \
 |---|---|---|
 | `migrate` | one-shot `alembic upgrade heads`, runs before api/worker | none |
 | `api` | FastAPI (Uvicorn), HEALTHCHECK on `/healthz` | `127.0.0.1:8000` only |
-| `worker` | RQ worker on queues `review,fix` | none |
+| `worker` | RQ worker on queues `review,fix` (never takes proof jobs) | none |
+| `proof-worker` | only with `--profile proof`: RQ worker on queue `proof` (proof-carrying findings, [proof.md](proof.md)) | none |
 | `postgres` | Postgres 16, volume `pgdata` | none |
 | `redis` | Redis 7 with AOF, volume `redisdata` | none |
 | `web` | Caddy 2.10 + the dashboard build; TLS, security headers, `/api` proxy | 80, 443 (public) |
+
+Proof-carrying findings are off by default. To switch them on, set `IDO_PROOF_ENABLED=true` in
+`/etc/ido/ido.env` and add `--profile proof` to the `up` command above: that starts the extra
+`proof-worker`. Proof jobs wait on the `proof` queue and only that worker takes them, so a proof
+that holds a worker for up to about 7 minutes never delays a review.
 
 Caddy does not expose `/metrics` publicly; scrape it on the host with the admin token
 (`curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/metrics`).

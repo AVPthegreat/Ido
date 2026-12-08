@@ -406,7 +406,7 @@ def _post_failure_note(session: Session, job: ReviewJob) -> None:
     """One polite PR note per (PR, commit) — 'at most once' via audit check."""
     from ido.db.models import AuditEvent
     from ido.github.client import GitHubClient
-    from ido.github.sanitize import sanitize_comment
+    from ido.github.sanitize import code_span, sanitize_comment
 
     pr = session.get(PullRequest, job.pull_request_id)
     if pr is None:
@@ -433,7 +433,7 @@ def _post_failure_note(session: Session, job: ReviewJob) -> None:
     )
     body = sanitize_comment(
         "Ido could not complete this review after several attempts "
-        f"(`{job.error or 'unknown error'}`). No findings were posted.\n\n"
+        f"({code_span(job.error or 'unknown error', 300)}). No findings were posted.\n\n"
         "Re-request with a new push, or comment `/ido review` once available."
     )
     github.post_issue_comment(repo.full_name, pr.number, body)

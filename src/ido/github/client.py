@@ -16,7 +16,12 @@ import httpx
 
 from ido.github.auth import GITHUB_API, get_token_source
 from ido.github.backoff import request_with_backoff
-from ido.github.render_guard import guard, guard_commit_message, guard_title
+from ido.github.render_guard import (
+    guard,
+    guard_check_output,
+    guard_commit_message,
+    guard_title,
+)
 
 # bounded one-shot reads (repository context): a few threads shared by the
 # worker; an abandoned call keeps its thread only until httpx's own timeout
@@ -259,6 +264,71 @@ class GitHubClient:
             is_write=True,
         )
 
+    def create_check_run(
+        self,
+        repo_full_name: str,
+        *,
+        name: str,
+        head_sha: str,
+        conclusion: str,
+        output: dict,
+        external_id: str = "",
+    ) -> dict:
+        """A completed check run on `head_sha` (GitHub App only: needs checks:write)."""
+        body: dict = {
+            "name": name,
+            "head_sha": head_sha,
+            "status": "completed",
+            "conclusion": conclusion,
+            "output": guard_check_output(output),
+        }
+        if external_id:
+            body["external_id"] = external_id
+        return self._request_json(
+            "POST", f"/repos/{repo_full_name}/check-runs", json_body=body, is_write=True
+        )
+
+    def list_review_comments(self, repo_full_name: str, number: int, review_id: int) -> list[dict]:
+        """The inline comments of one posted review (proof results edit them)."""
+        out: list[dict] = []
+        for page in range(1, 4):
+            batch = self._request_json(
+                "GET",
+                f"/repos/{repo_full_name}/pulls/{number}/reviews/{review_id}/comments"
+                f"?per_page=100&page={page}",
+            )
+            out.extend(batch)
+            if len(batch) < 100:
+                break
+        return out
+
+    def update_review(self, repo_full_name: str, number: int, review_id: int, body: str) -> dict:
+        """Edit the summary body of a posted review (the proof job's final count)."""
+        return self._request_json(
+            "PUT",
+            f"/repos/{repo_full_name}/pulls/{number}/reviews/{review_id}",
+            json_body={"body": guard(body, where="review_summary_edit")},
+            is_write=True,
+        )
+
+    def update_review_comment(self, repo_full_name: str, comment_id: int, body: str) -> dict:
+        return self._request_json(
+            "PATCH",
+            f"/repos/{repo_full_name}/pulls/comments/{comment_id}",
+            json_body={"body": guard(body, where="inline_comment_edit")},
+            is_write=True,
+        )
+
+    def reply_to_review_comment(
+        self, repo_full_name: str, number: int, comment_id: int, body: str
+    ) -> dict:
+        return self._request_json(
+            "POST",
+            f"/repos/{repo_full_name}/pulls/{number}/comments/{comment_id}/replies",
+            json_body={"body": guard(body, where="comment_reply")},
+            is_write=True,
+        )
+
     def post_issue_comment(self, repo_full_name: str, number: int, body: str) -> dict:
         return self._request_json(
             "POST",
@@ -281,6 +351,34 @@ class GitHubClient:
 
     def get_commit(self, repo_full_name: str, sha: str) -> dict:
         return self._request_json("GET", f"/repos/{repo_full_name}/git/commits/{sha}")
+
+    def get_tarball(self, repo_full_name: str, ref: str, *, max_bytes: int) -> bytes:
+        """The repository at `ref` as a gzipped tarball (proof-carrying findings).
+
+        GitHub answers with a redirect to codeload; httpx drops the
+        Authorization header on that cross-origin hop. The download stops
+        with GitHubError(413) once it passes `max_bytes`.
+        """
+        from urllib.parse import quote
+
+        url = f"{self.base_url}/repos/{repo_full_name}/tarball/{quote(ref, safe='')}"
+        chunks: list[bytes] = []
+        size = 0
+        with self.http.stream(
+            "GET",
+            url,
+            headers=self._headers(),
+            follow_redirects=True,
+            timeout=httpx.Timeout(60.0),
+        ) as resp:
+            if resp.status_code >= 400:
+                raise GitHubError(resp.status_code, "tarball download failed")
+            for chunk in resp.iter_bytes():
+                size += len(chunk)
+                if size > max_bytes:
+                    raise GitHubError(413, f"repository archive exceeds {max_bytes} bytes")
+                chunks.append(chunk)
+        return b"".join(chunks)
 
     def get_tree(self, repo_full_name: str, tree_sha: str) -> list[dict]:
         """One tree level: entries with path, mode, type, sha (fix pushes keep file modes)."""
@@ -354,3 +452,128 @@ class GitHubClient:
             "GET", f"/repos/{repo_full_name}/collaborators/{username}/permission"
         )
         return data.get("permission", "none")
+
+    # --- production-error fixes (ido.prodfix) ------------------------------
+
+    def get_branch_head(self, repo_full_name: str, branch: str) -> str:
+        from urllib.parse import quote
+
+        data = self._request_json(
+            "GET", f"/repos/{repo_full_name}/branches/{quote(branch, safe='')}"
+        )
+        return str((data.get("commit") or {}).get("sha") or "")
+
+    def blame_line(self, repo_full_name: str, sha: str, path: str, line: int) -> str:
+        """The commit that last changed `path:line` at `sha` (GraphQL blame), or ""."""
+        owner, name = repo_full_name.split("/", 1)
+        query = (
+            "query($owner:String!,$name:String!,$sha:GitObjectID!,$path:String!){"
+            "repository(owner:$owner,name:$name){object(oid:$sha){... on Commit{"
+            "blame(path:$path){ranges{startingLine endingLine commit{oid}}}}}}}"
+        )
+        data = self._request_json(
+            "POST",
+            "/graphql",
+            json_body={
+                "query": query,
+                "variables": {"owner": owner, "name": name, "sha": sha, "path": path},
+            },
+        )
+        obj = ((data.get("data") or {}).get("repository") or {}).get("object") or {}
+        for rng in (obj.get("blame") or {}).get("ranges") or []:
+            if int(rng.get("startingLine", 0)) <= line <= int(rng.get("endingLine", 0)):
+                return str((rng.get("commit") or {}).get("oid") or "")
+        return ""
+
+    def list_commits(
+        self, repo_full_name: str, *, sha: str, path: str = "", per_page: int = 5
+    ) -> list[dict]:
+        from urllib.parse import quote
+
+        query = f"?sha={quote(sha, safe='')}&per_page={per_page}"
+        if path:
+            query += f"&path={quote(path, safe='/')}"
+        return list(self._request_json("GET", f"/repos/{repo_full_name}/commits{query}"))
+
+    def commit_pulls(self, repo_full_name: str, sha: str) -> list[dict]:
+        """Pull requests that contain the commit (the merged PR that shipped it)."""
+        return list(self._request_json("GET", f"/repos/{repo_full_name}/commits/{sha}/pulls"))
+
+    def check_runs(self, repo_full_name: str, sha: str) -> list[dict]:
+        data = self._request_json(
+            "GET", f"/repos/{repo_full_name}/commits/{sha}/check-runs?per_page=100"
+        )
+        return list(data.get("check_runs") or [])
+
+    def commit_statuses(self, repo_full_name: str, sha: str) -> list[dict]:
+        """Legacy commit statuses (combined view: the latest state per context)."""
+        data = self._request_json("GET", f"/repos/{repo_full_name}/commits/{sha}/status")
+        return list(data.get("statuses") or [])
+
+    def required_checks(self, repo_full_name: str, branch: str) -> list[str] | None:
+        """Required status check names from branch protection; None when unreadable
+        (no protection, or the App lacks the administration permission)."""
+        from urllib.parse import quote
+
+        resp = self._request(
+            "GET",
+            f"/repos/{repo_full_name}/branches/{quote(branch, safe='')}"
+            "/protection/required_status_checks",
+        )
+        if resp.status_code >= 400:
+            return None
+        data = resp.json()
+        names = list(data.get("contexts") or [])
+        names += [c.get("context", "") for c in data.get("checks") or [] if c.get("context")]
+        return sorted(set(names))
+
+    def merge_pull(
+        self,
+        repo_full_name: str,
+        number: int,
+        *,
+        sha: str,
+        method: str,
+        title: str,
+        message: str,
+    ) -> dict:
+        """Merge only if the PR head is still exactly `sha` (GitHub answers 409 if not).
+
+        The title and message become the merge commit's message. Both are always
+        sent: without ``commit_message`` GitHub fills the body itself (for a
+        squash, from the PR description), which could close an issue. Like
+        every commit message neither can close or cross-reference an issue
+        (``guard_commit_message``)."""
+        commit_title = guard_commit_message(title, where="merge_commit_title")
+        commit_message = guard_commit_message(message, where="merge_commit_message")
+        return self._request_json(
+            "PUT",
+            f"/repos/{repo_full_name}/pulls/{number}/merge",
+            json_body={
+                "sha": sha,
+                "merge_method": method,
+                "commit_title": commit_title,
+                "commit_message": commit_message,
+            },
+            is_write=True,
+        )
+
+    def download_tarball(self, repo_full_name: str, sha: str, *, max_bytes: int) -> bytes:
+        """The repository at `sha` as a .tar.gz, streamed with a hard size cap.
+
+        GitHub redirects to codeload.github.com; httpx drops the Authorization
+        header on that cross-origin redirect (the redirect URL carries its own
+        short-lived token).
+        """
+        url = f"{self.base_url}/repos/{repo_full_name}/tarball/{sha}"
+        buf = bytearray()
+        with self.http.stream(
+            "GET", url, headers=self._headers(), follow_redirects=True, timeout=60
+        ) as resp:
+            if resp.status_code >= 400:
+                raise GitHubError(resp.status_code, "tarball download failed")
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > max_bytes:
+                    raise GitHubError(413, f"repository tarball over {max_bytes} bytes")
+        return bytes(buf)

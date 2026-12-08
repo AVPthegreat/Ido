@@ -154,6 +154,9 @@ class TestPipelineFlow:
         nitpick = by_title["Missing docstring on run"]
         assert good.gate_status == "passed" and good.comment_id is not None
         assert bad_anchor.gate_status == "rejected" and bad_anchor.comment_id is None
+        # each posted finding records its own inline comment id (proof edits use it)
+        (posted,) = fake_gh.review_comments[review.comment_id]
+        assert good.inline_comment_id == posted["id"] and bad_anchor.inline_comment_id is None
         assert nitpick.gate_status == "rejected"
         assert bad_anchor.gate_reason == {"rejection": "lines outside changed hunk"}
 
@@ -174,7 +177,7 @@ class TestPipelineFlow:
         assert post["comments"][0]["path"] == "src/retry.py"
         assert post["comments"][0]["line"] == 3
         assert "MAX_RETRIES" in post["comments"][0]["body"]
-        assert "HIGH · correctness" in post["comments"][0]["body"]
+        assert "🟠 **High** · `correctness`" in post["comments"][0]["body"]
 
         # audit trail: every step of Section 3 present, in order
         actions = [a.action for a in db_session.scalars(select(AuditEvent).order_by(AuditEvent.id))]

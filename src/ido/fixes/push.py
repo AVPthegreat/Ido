@@ -107,3 +107,57 @@ def delete_fix_branch(
         logger.warning("could not delete orphan fix branch %s", branch)
         return False
     return True
+
+
+def push_files_branch(
+    github: GitHubClient | FakeGitHubClient,
+    *,
+    repo_full_name: str,
+    base_sha: str,
+    branch: str,
+    files: dict[str, str | None],
+    message: str,
+    prefix: str,
+) -> tuple[str, str]:
+    """Create a NEW `prefix*` branch at base_sha with several file changes.
+
+    `files` maps path -> new text, or None to delete the file. An existing
+    file keeps its git mode (file_mode raises on symlinks/submodules); a new
+    file is a regular 100644 file. Like push_patch_branch this only ever
+    creates a fresh ref under the fix prefix: an existing ref raises (422) and
+    is never updated, so a developer's branch can never be written.
+    Returns (commit sha, branch).
+    """
+    if not prefix or not branch.startswith(prefix):
+        raise IdoError(f"refusing to create {branch!r}: outside the fix prefix {prefix!r}")
+    base_commit = github.get_commit(repo_full_name, base_sha)
+    base_tree = base_commit.get("tree", {}).get("sha", "")
+    entries: list[dict] = []
+    for path, content in sorted(files.items()):
+        try:
+            mode = file_mode(github, repo_full_name, base_tree, path)
+        except IdoError:
+            if content is None:
+                raise
+            # only a path that does not exist at all may become a new file
+            # (never write a regular file over a symlink or a submodule)
+            try:
+                github.get_file_contents(repo_full_name, path, ref=base_sha)
+            except GitHubError as exc:
+                if exc.status != 404:
+                    raise
+            else:
+                raise IdoError(f"{path}: exists at the fix base but is not a regular file")
+            mode = "100644"  # a new file
+        if content is None:
+            entries.append({"path": path, "mode": mode, "type": "blob", "sha": None})
+            continue
+        blob_sha = github.create_blob(repo_full_name, content)
+        entries.append({"path": path, "mode": mode, "type": "blob", "sha": blob_sha})
+    tree = github.create_tree(repo_full_name, base_tree=base_tree, entries=entries)
+    commit = github.create_commit(
+        repo_full_name, message=message, tree=tree["sha"], parents=[base_sha]
+    )
+    github.create_ref(repo_full_name, f"refs/heads/{branch}", commit["sha"])
+    logger.info("pushed fix branch %s at %s", branch, commit["sha"])
+    return commit["sha"], branch

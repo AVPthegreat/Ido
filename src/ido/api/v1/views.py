@@ -28,6 +28,8 @@ from ido.api.v1.schemas import (
     InstallationOut,
     JobOut,
     Pagination,
+    ProofOut,
+    ProofRunnerOut,
     Provenance,
     PullRequestOut,
     RepoRef,
@@ -52,7 +54,7 @@ from ido.db.models import (
 from ido.db.models_human import FindingState, FindingStatus, Resolution
 from ido.teaching.review import visible_suggested_fix
 
-STATIC_TOOLS = {"semgrep", "codeql"}
+STATIC_TOOLS = {"semgrep", "codeql", "moneyguard"}
 
 # The spec's three agent types; Ido's specialists map onto them.
 AGENT_TYPE_BY_CATEGORY = {
@@ -661,7 +663,7 @@ def _tool_name(f: Finding) -> str | None:
     return None
 
 
-_TOOL_LABELS = {"semgrep": "Semgrep", "codeql": "CodeQL"}
+_TOOL_LABELS = {"semgrep": "Semgrep", "codeql": "CodeQL", "moneyguard": "Ido money guard"}
 
 
 def _static_meta(ev: Any) -> list[dict[str, Any]]:
@@ -685,6 +687,45 @@ def _contributors(ev: dict[str, Any]) -> list[str]:
         out.append(f"{_TOOL_LABELS.get(tool, tool)} ({detail})")
     out += [str(a) for a in (prov or {}).get("agents", []) if a]
     return out
+
+
+def proof_out(f: Finding) -> ProofOut | None:
+    """The finding's proof (ido.proof), or None when no proof was attempted."""
+    status = f.proof_status
+    if status not in ("proven", "not_proven", "error", "skipped"):
+        return None
+    p = f.proof if isinstance(f.proof, dict) else {}
+    runner = p.get("runner") if isinstance(p.get("runner"), dict) else None
+
+    def opt(key: str) -> str | None:
+        value = p.get(key)
+        return str(value) if value not in (None, "") else None
+
+    return ProofOut(
+        status=status,  # type: ignore[arg-type]  # checked against the literal above
+        reason=str(p.get("reason", "")),
+        language=opt("language"),
+        test_file=opt("test_file"),
+        test_code=opt("test_code"),
+        shareable=p["shareable"] if isinstance(p.get("shareable"), bool) else None,
+        vet_reason=opt("vet_reason"),
+        grammar_ok=p["grammar_ok"] if isinstance(p.get("grammar_ok"), bool) else None,
+        grammar_reason=opt("grammar_reason"),
+        command_withheld=opt("command_withheld"),
+        command=opt("command"),
+        expected_exception=opt("expected_exception"),
+        head_sha=opt("head_sha"),
+        runner=ProofRunnerOut(
+            backend=runner.get("backend"),
+            isolation=[str(x) for x in runner.get("isolation") or []],
+            returncode=runner.get("returncode"),
+            timed_out=bool(runner.get("timed_out")),
+            duration_s=runner.get("duration_s"),
+            output=str(runner.get("output", "")),
+        )
+        if runner
+        else None,
+    )
 
 
 def provenance(f: Finding, review: Review | None) -> Provenance:
@@ -830,6 +871,7 @@ def findings_out(session: Session, findings: Sequence[Finding]) -> list[FindingO
                     GateCheckOut(name=c.check_name, result=c.result, detail=c.detail or {})
                     for c in checks.get(f.id, [])
                 ],
+                proof=proof_out(f),
                 comment_posted=f.comment_id is not None,
                 status=state.status if state else FindingStatus.open.value,  # type: ignore[arg-type]
                 last_resolution=resolution_out(last) if last else None,

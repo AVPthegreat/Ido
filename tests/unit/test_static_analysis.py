@@ -459,15 +459,16 @@ class TestFusion:
         assert "app.py:13" in block and "ido.python.sql-injection" in block
 
     def test_summary_mentions_static(self) -> None:
+        # a clean PR is one line + receipt (P0-4); the static line rides with a caveat
         text = format_summary(
             postable=[],
             rejected_count=0,
-            truncated=False,
             skipped=[],
             injection_flag=False,
             model_summary="",
             prompt_version="v1",
             model_id="m",
             static_line="Static analysis: Semgrep 1.180.0. 0 finding(s) on changed lines.",
+            truncated=True,
         )
         assert "Static analysis: Semgrep 1.180.0" in text

@@ -15,6 +15,8 @@ the model advises, code disposes.
 
 from __future__ import annotations
 
+import time
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -39,6 +41,7 @@ from ido.llm.router import ModelRouter
 from ido.llm.schema import LLMUsage, TriageOutput
 from ido.mcp.enrich import maybe_enrich
 from ido.repo_config import RepoConfig
+from ido.review.check_run import publish_check_run
 from ido.review.context import build_context
 from ido.review.diffmodel import parse_files
 from ido.review.pipeline import (
@@ -48,9 +51,22 @@ from ido.review.pipeline import (
     _apply_reanchor,
     _kill_switch_skip,
 )
-from ido.review.poster import format_inline_comment, format_summary, post_review
+from ido.review.poster import (
+    Receipt,
+    format_inline_comment,
+    format_summary,
+    inline_comment_ids,
+    post_review,
+    receipt_model,
+)
 from ido.security.injection import scan as scan_injection
-from ido.static_analysis.fusion import fuse
+from ido.static_analysis.fusion import (
+    candidate_drafts,
+    fuse,
+    guard_provenance,
+    unverified_candidates,
+)
+from ido.static_analysis.models import StaticFinding
 from ido.static_analysis.stage import persist_static, run_static_stage
 from ido.verify.gate import CheckRecord, GatedFinding, run_gate
 from ido.verify.repeats import Repeat, apply_repeat_suppression, still_open_lines
@@ -83,6 +99,7 @@ def run_multi_pipeline(
     from ido.review.triage import TriageResult, run_triage, selected_specialists
     from ido.verify.verifier import run_verifier
 
+    started = time.monotonic()
     settings = get_settings()
     cfg = repo_config or RepoConfig()
     result = PipelineResult()
@@ -390,6 +407,12 @@ def run_multi_pipeline(
             roles = selected_specialists(triage, ctx)
             # a category turned off in .ido.yml: its specialist is not run (no cost)
             roles = [r for r in roles if cfg.category_allowed(r)]
+            # money and data-loss guard: the focused "money" specialist runs on
+            # PRs that touch money or schema code (ido.moneyguard.model)
+            if ctx.money_focus and roles:
+                from ido.moneyguard.model import ROLE as MONEY_ROLE
+
+                roles.append(MONEY_ROLE)
         except (BudgetExceeded, LLMError) as exc:
             triage = TriageResult(
                 output=TriageOutput(pr_type="code"),
@@ -460,6 +483,20 @@ def run_multi_pipeline(
     drafts = []
     for agent in specialist_results.values():
         drafts.extend(agent.output.findings)
+    # money-guard candidates (lower-confidence rules): verified like agent
+    # findings (G0 -> G2 -> judge) when the AI review ran; otherwise stored
+    # unposted, never trusted (static_analysis/fusion.py)
+    guard_of: dict[int, StaticFinding] = {}
+    guard_unverified: list[GatedFinding] = []
+    if specialist_results:
+        part_of = chunk_plan.chunk_of() if chunk_plan is not None else {}
+        for draft, sf in candidate_drafts(static_report):
+            drafts.append(draft)
+            guard_of[id(draft)] = sf
+            if chunk_plan is not None and sf.file_path in part_of:
+                chunk_of_draft[id(draft)] = part_of[sf.file_path]
+    else:
+        guard_unverified = unverified_candidates(static_report, static_files)
     injection_flag = triage.output.injection_flag or any(
         a.output.injection_flag for a in specialist_results.values()
     )
@@ -535,12 +572,21 @@ def run_multi_pipeline(
     # -- STATIC/LLM FUSION: static findings are authoritative (they skip G2 and
     # the judge); LLM findings on the same line + class fold into them
     role_of = {id(d): role for role, a in specialist_results.items() for d in a.output.findings}
+    for g in gate.gated:
+        guard_sf = guard_of.get(id(g.draft))
+        if guard_sf is not None:
+            role_of[id(g.draft)] = "money"
+            g.provenance = guard_provenance(guard_sf)
+    gate.gated.extend(guard_unverified)
+    guard_gated = [g for g in gate.gated if id(g.draft) in guard_of] + guard_unverified
+    money_keys = {g.external_key for g in gate.gated if role_of.get(id(g.draft)) == "money"}
     fusion = fuse(
         gate,
         static_report,
         static_files,
         agent_of=lambda g: f"{role_of.get(id(g.draft), 'LLM').capitalize()} agent",
     )
+    fusion.candidates = guard_gated
     if fusion.static or fusion.merges:
         audit(
             session,
@@ -926,6 +972,35 @@ def run_multi_pipeline(
     result.stored_findings = len(gate.gated)
     result.rejected_findings = len(gate.rejected) - len(repeats)
 
+    # -- PROOF: a failing test for each serious posted finding (ido.proof) ---------
+    # A posting review never waits on a proof: the comment goes out first and
+    # the proofs run after it as their own queued job (ido.proof.jobs), which
+    # edits each comment when its proof finishes. A review that posts nothing
+    # (review-local, the bench) has no comment to wait on: proofs run here.
+    from ido.proof.jobs import pending_count, schedule_proofs
+    from ido.proof.stage import run_proof_stage
+
+    base_sha_for_proof = pr_data.get("base", {}).get("sha") or pull_request.base_sha or ""
+    proofs_pending = pending_count(settings, cfg, posted) if post else 0
+    if not post:
+        proof_meta = run_proof_stage(
+            session,
+            job_id=job.id,
+            repo_full_name=repo_full_name,
+            github=github,
+            head_sha=head_sha,
+            base_sha=base_sha_for_proof,
+            findings=posted,
+            rows=rows,
+            client=router.for_role("proof"),
+            cfg=cfg,
+            settings=settings,
+            time_left=time_left,
+        )
+        if proof_meta.get("enabled"):
+            review.models = {**review.models, "proof": proof_meta}
+    checkpoint()
+
     total_usage: dict = {"models": []}
     usage_sources = [triage.usage]
     usage_sources.extend(a.usage for a in specialist_results.values())
@@ -953,8 +1028,22 @@ def run_multi_pipeline(
     def compose_summary(now_posted: list[GatedFinding]) -> str:
         return teaching.finish_summary(cfg, _summary(now_posted), now_posted)
 
+    run_cost = sum(u.cost_usd for u in usage_sources)
+    run_models = receipt_model([u.model for u in usage_sources])
+
+    def receipt(now_posted: list[GatedFinding]) -> Receipt:
+        return Receipt(
+            findings=len(now_posted),
+            cost_usd=budget.summary()["cost_usd"] if budget is not None else run_cost,
+            model=run_models,
+            seconds=time.monotonic() - started,
+        )
+
     def _summary(now_posted: list[GatedFinding]) -> str:
         return format_summary(
+            receipt=receipt(now_posted),
+            repo_full_name=repo_full_name,
+            head_sha=head_sha,
             categories_off_note=categories_off_note(cfg),
             postable=now_posted,
             rejected_count=result.rejected_findings,
@@ -974,8 +1063,10 @@ def run_multi_pipeline(
             model_id=(judge_result.usage.model if judge_result else "multi"),
             degraded_note=degraded_note,
             static_line=static_report.summary_line(),
+            money_line=static_report.money_line(*_money_counts(now_posted, money_keys)),
             still_open=merge_still_open(still_open_lines(repeats), plan.carried),
             scope_note=plan.note,
+            proofs_pending=proofs_pending,
         )
 
     summary = compose_summary(posted)
@@ -1120,15 +1211,67 @@ def run_multi_pipeline(
                 "pipeline": "multi",
             },
         )
+        # The review is on GitHub now: record it before anything else can fail,
+        # so an RQ retry finds it (the "already posted" check) and never posts twice.
+        job.status = JobStatus.succeeded.value
+        session.commit()
+        # each finding's own comment id, so the proof job edits by id (never
+        # by reading a footer back out of a comment that model text is part of)
+        ids = inline_comment_ids(
+            github,
+            repo_full_name=repo_full_name,
+            pr_number=pull_request.number,
+            review_id=outcome.review_id or 0,
+            posted=posted_inline,
+        )
+        for key, comment_id in ids.items():
+            if key in rows:
+                rows[key].inline_comment_id = comment_id
+        session.commit()
+        publish_check_run(  # never raises
+            session,
+            github,
+            job=job,
+            repo_full_name=repo_full_name,
+            head_sha=head_sha,
+            postable=posted,
+            receipt=lambda: receipt(posted),
+            enabled=settings.check_run_enabled,
+            fail_on=settings.check_run_fail_on,
+        )
     else:
         review.status = ReviewStatus.failed.value
     job.status = JobStatus.succeeded.value
     session.commit()
 
+    if outcome.posted:
+        # proofs run after the comment, as their own job (never delays it)
+        schedule_proofs(
+            session,
+            review=review,
+            job_id=job.id,
+            findings=posted,
+            cfg=cfg,
+            settings=settings,
+            head_sha=head_sha,
+            base_sha=base_sha_for_proof,
+        )
+
     result.posted = outcome.posted
     result.posted_inline = len(posted_inline)
     result.summary = summary
     return result
+
+
+def _money_counts(posted: list[GatedFinding], money_keys: set[str]) -> tuple[int, int]:
+    """(high, other) posted findings that came from the money specialist."""
+    mine = [g for g in posted if g.external_key in money_keys]
+    high = sum(
+        1
+        for g in mine
+        if str(getattr(g.draft.severity, "value", g.draft.severity)) in ("critical", "high")
+    )
+    return high, len(mine) - high
 
 
 def _models_meta(triage, specialist_results, verifier_result, judge_result) -> dict:

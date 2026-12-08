@@ -6,6 +6,7 @@ Ops/debug/demo surface only — no product dashboard (plan Section 5).
 from __future__ import annotations
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -230,3 +231,76 @@ def regenerate_preview(fix_id: str, session: Session = Depends(get_session)) -> 
         raise HTTPException(status_code=503, detail="queue unavailable") from None
     session.commit()
     return {"status": "enqueued", "fix_id": str(fix.id), "fix_key": fix.external_key}
+
+
+# --- production fixes: kill switch + webhook key rotation (docs/prodfix.md) ---------
+
+
+class KillSwitchRequest(BaseModel):
+    engaged: bool
+    repository: str | None = Field(default=None, max_length=200)  # None = global
+    reason: str = Field(default="", max_length=300)
+
+
+@router.get("/api/admin/prodfix/kill-switch")
+def prodfix_kill_switch_status(session: Session = Depends(get_session)) -> dict:
+    from ido.prodfix.killswitch import list_switches
+
+    return {
+        "env_hard_off": get_settings().prodfix_kill_switch,
+        "switches": [
+            {"scope": r.scope, "engaged": r.engaged, "reason": r.reason, "by": r.updated_by}
+            for r in list_switches(session)
+        ],
+    }
+
+
+@router.post("/api/admin/prodfix/kill-switch")
+def prodfix_kill_switch_set(
+    body: KillSwitchRequest, session: Session = Depends(get_session)
+) -> dict:
+    from ido.prodfix.killswitch import set_kill_switch
+
+    row = set_kill_switch(
+        session,
+        engaged=body.engaged,
+        actor="admin-token",
+        repository=body.repository,
+        reason=body.reason,
+    )
+    session.commit()
+    return {"scope": row.scope, "engaged": row.engaged}
+
+
+class RotateKeyRequest(BaseModel):
+    repository: str = Field(min_length=3, max_length=200)
+    grace_minutes: int = Field(default=0, ge=0, le=1440)
+    # generates the secret, so only "ido" (a Sentry key imports Sentry's
+    # client secret: use the CLI). None = the scheme of the active key.
+    scheme: Literal["ido"] | None = None
+
+
+@router.post("/api/admin/prodfix/keys/rotate")
+def prodfix_rotate_key(body: RotateKeyRequest, session: Session = Depends(get_session)) -> dict:
+    """New signing key for the repository (the secret is in this answer only)."""
+    from ido.prodfix.keys import WebhookKeyError, rotate_key
+
+    try:
+        row, secret = rotate_key(
+            session,
+            body.repository,
+            master_key=get_settings().prodfix_secrets_key,
+            actor="admin-token",
+            grace_minutes=body.grace_minutes,
+            scheme=body.scheme,
+        )
+    except WebhookKeyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    session.commit()
+    return {
+        "key_id": row.key_id,
+        "repository": row.repository_full_name,
+        "scheme": row.scheme,
+        "url_path": f"/api/webhooks/errors/{row.key_id}",
+        "secret": secret,
+    }

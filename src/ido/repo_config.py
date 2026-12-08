@@ -56,6 +56,10 @@ class RepoConfig:
     max_review_chunks: int | None = None
     # teaching mode for student pull requests (ido.teaching); None = review mode
     teaching: TeachingConfig | None = None
+    # proof-carrying findings (ido.proof): this repository opts in to running
+    # model-written tests against its PR heads in a sandbox. Default off; the
+    # server switch IDO_PROOF_ENABLED must be on as well.
+    proof: bool = False
     # .ido.yml could not be read (an error other than 404): teaching mode then
     # falls back to the repository's last known settings (fail closed)
     load_failed: bool = False
@@ -92,6 +96,7 @@ class RepoConfig:
             "repo_context": self.repo_context,
             "chunked_review": self.chunked_review,
             "max_review_chunks": self.max_review_chunks,
+            "proof": self.proof,
             "mode": "teaching" if self.teaching is not None else "review",
             **({"teaching": self.teaching.to_dict()} if self.teaching is not None else {}),
         }
@@ -204,6 +209,14 @@ def parse_repo_config(raw: str | None) -> RepoConfig:
         cfg.max_review_chunks = chunks
     else:
         cfg.issues.append("max_review_chunks must be an int in 1..50")
+
+    proof = data.get("proof")
+    if proof is None:
+        pass
+    elif isinstance(proof, bool):
+        cfg.proof = proof
+    else:
+        cfg.issues.append("proof must be a boolean")
 
     cfg.teaching = parse_teaching(data, cfg.issues)
 

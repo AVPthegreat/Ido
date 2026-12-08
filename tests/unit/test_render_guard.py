@@ -259,6 +259,82 @@ def test_every_post_goes_through_the_guard(module: str, monkeypatch: pytest.Monk
     assert posted[2]["body"] == "GUARDED[P]" and posted[2]["title"] == "TITLE[T]"
 
 
+# every GitHubClient method that writes text GitHub renders (integration of
+# #43 with #40's check run; later demo-day branches add theirs here)
+WRITERS = [
+    "create_check_run",
+    "create_commit",
+    "create_pull",
+    "merge_pull",  # #39 prodfix: the squash commit title
+    "post_issue_comment",
+    "post_review",
+    "reply_to_review_comment",  # #38 proof
+    "update_review",  # #38 proof: the summary's final count
+    "update_review_comment",  # #38 proof: PROVEN / not proven edits
+]
+
+
+_HOSTILE_OUTPUT = {
+    "title": "2 issues @victim #12",
+    "summary": "<img src=x> @victim [x](https://evil.example)",
+    "text": "see #12",
+    "annotations": [{"path": "a.py", "title": "@victim", "message": "fixes #3\n@team https://e.x"}],
+}
+
+
+def _assert_check_output_safe(out: dict) -> None:
+    assert check(out["summary"]) == [] and check(out["text"]) == []
+    assert check(out["title"]) == []
+    ann = out["annotations"][0]
+    assert check(ann["title"]) == [] and check(ann["message"]) == []
+    assert not CLOSING_REF.search(ann["message"])
+    assert ann["path"] == "a.py"
+
+
+def test_check_run_output_goes_through_the_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeGitHubClient()
+    fake.create_check_run(
+        "o/r", name="Ido", head_sha="s", conclusion="neutral", output=_HOSTILE_OUTPUT
+    )
+    _assert_check_output_safe(fake.calls[-1]["output"])
+
+    sent: list[Any] = []
+
+    def fake_request(_method: str, _path: str, *, json_body: Any = None, **__: Any) -> dict:
+        sent.append(json_body)
+        return {}
+
+    real = GitHubClient(pat_token="t")
+    monkeypatch.setattr(real, "_request_json", fake_request)
+    real.create_check_run(
+        "o/r", name="Ido", head_sha="s", conclusion="neutral", output=_HOSTILE_OUTPUT
+    )
+    _assert_check_output_safe(sent[0]["output"])
+
+
+def test_merge_commit_title_cannot_close_an_issue(monkeypatch: pytest.MonkeyPatch) -> None:
+    title = "Ido prod fix: fixes #12 for @victim (closes owner/repo#3)"
+    fake = FakeGitHubClient()
+    fake.merge_pull("o/r", 5, sha="s", method="squash", title=title, message=title)
+    sent: list[Any] = []
+
+    def fake_request(_method: str, _path: str, *, json_body: Any = None, **__: Any) -> dict:
+        sent.append(json_body)
+        return {}
+
+    real = GitHubClient(pat_token="t")
+    monkeypatch.setattr(real, "_request_json", fake_request)
+    real.merge_pull("o/r", 5, sha="s", method="squash", title=title, message=title)
+    for out in (
+        fake.calls[-1]["title"],
+        fake.calls[-1]["message"],
+        sent[0]["commit_title"],
+        sent[0]["commit_message"],
+    ):
+        assert not CLOSING_REF.search(out) and check(out) == []
+        assert out.startswith("Ido prod fix")
+
+
 def test_no_other_write_carries_a_body() -> None:
     """A new client method that sends a "body" or "title" must call the guard too:
     every method of GitHubClient whose JSON has such a key calls guard/guard_title,
@@ -277,15 +353,22 @@ def test_no_other_write_carries_a_body() -> None:
             for k in node.keys
             if isinstance(k, ast.Constant)
         }
-        if keys & {"body", "title", "comments"}:
+        if keys & {"body", "title", "comments", "output", "message", "commit_title"}:
             writers.append(fn.name)
             calls = {
                 n.func.id
                 for n in ast.walk(fn)
                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
             }
-            assert calls & {"guard", "guard_title", "_guarded_comments"}, fn.name
-    assert sorted(writers) == ["create_pull", "post_issue_comment", "post_review"]
+            guards = {
+                "guard",
+                "guard_title",
+                "guard_commit_message",
+                "guard_check_output",
+                "_guarded_comments",
+            }
+            assert calls & guards, fn.name
+    assert sorted(writers) == WRITERS
     for path in SRC.rglob("*.py"):
         if path.name in ("client.py", "fake.py") and path.parent.name == "github":
             continue
@@ -444,7 +527,11 @@ def test_normal_comments_render_unchanged(text: str) -> None:
     assert sanitize_comment(text) == text
     g = _finding(description=text, suggested_fix=text, evidence=["p = buf"], justification=text)
     body = format_inline_comment(g)
-    assert body.count(text) == 3, body  # description, verifier, suggested fix, verbatim
+    if "```" not in text:  # description, verifier, suggested fix, verbatim
+        assert body.count(text) == 3, body
+    else:  # the fix's code goes in a layout fence longer than any run in the comment (#40)
+        assert body.count(text) == 2, body
+        assert body.count(text.splitlines()[-2]) == 3, body
     assert _safe(body) == []
     summary = _summary(model_summary=text)
     assert text in summary and _safe(summary) == []
@@ -632,7 +719,7 @@ def test_summary_fallback_keeps_layout() -> None:
             prompt_version="v",
             model_id="m",
         )
-    assert out.startswith("## Ido review") and "**1 high**" in out
+    assert out.startswith("### 🔍 Ido review") and "🟠 1 high" in out
     assert "```\nLooks fine @victim\n```" in out
     assert check(out) == []
 
@@ -649,9 +736,9 @@ def test_inline_fallback_keeps_layout(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(render_guard, "check", first_fails)
     out = format_inline_comment(_finding(description="Bad @victim", evidence=["q <b>"]))
-    assert out.startswith("**⚠️ HIGH · security**")
+    assert out.startswith("🟠 **High**")
     assert "```\nBad @victim\n```" in out and "```\nq <b>\n```" in out
-    assert out.rstrip().endswith("verified by G0*")
+    assert out.rstrip().endswith("verified by G0\n```")
     assert check(out) == []
 
 

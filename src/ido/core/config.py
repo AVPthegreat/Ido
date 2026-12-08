@@ -7,7 +7,9 @@ or to a key in a local .env file. Secrets are never hardcoded; see .env.example.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -61,6 +63,7 @@ class Settings(BaseSettings):
     llm_model_verifier: str = "anthropic/claude-sonnet-5-5"
     llm_model_judge: str = "anthropic/claude-haiku-5-5"
     llm_model_fix: str = "anthropic/claude-sonnet-5-5"
+    llm_model_proof: str = "anthropic/claude-sonnet-5-5"  # writes proof tests (ido.proof)
     # Optional JSON price overrides in USD per 1M tokens, e.g.
     # {"anthropic/claude-haiku-5-5": {"input": 0.10, "output": 0.50}}.
     # Without an override, LiteLLM's price map is used; unknown models are
@@ -89,6 +92,12 @@ class Settings(BaseSettings):
     # real_v2 tuning split), 0.55 for the original ones. A set value wins.
     review_min_confidence: float | None = None  # env: IDO_REVIEW_MIN_CONFIDENCE
     review_max_inline_comments: int = 8
+    # GitHub check run per review (review/check_run.py, docs/comments.md).
+    # Off by default: the GitHub App needs the "Checks: read and write"
+    # permission. fail_on = lowest severity that makes the check "failure"
+    # (critical | high | medium | low | never); below it the check is "neutral".
+    check_run_enabled: bool = False  # env: IDO_CHECK_RUN_ENABLED
+    check_run_fail_on: Literal["critical", "high", "medium", "low", "never"] = "critical"
     # G0: reject findings whose quoted evidence is not in the changed hunks
     review_require_evidence: bool = True
     # G0 policy: "v1" original; "v2" clamps an anchor that spills outside its
@@ -163,6 +172,65 @@ class Settings(BaseSettings):
     fix_preview_days: int = 7  # preview approval window
     fix_branch_prefix: str = "ido/fix/"  # the ONLY refs Ido ever creates
 
+    # Production error -> fix PR -> guarded auto-merge (src/ido/prodfix,
+    # docs/prodfix.md). Everything is OFF by default. The intake endpoint
+    # answers 404 until IDO_PRODFIX_ENABLED=true AND IDO_PRODFIX_SECRETS_KEY is
+    # set; each repository then needs its own key (`ido prodfix keys create`).
+    prodfix_enabled: bool = False  # env: IDO_PRODFIX_ENABLED
+    # Master key that encrypts the per-repository webhook secrets at rest
+    # (Fernet; any random string of 32+ characters). Never logged.
+    prodfix_secrets_key: str = ""  # env: IDO_PRODFIX_SECRETS_KEY
+    prodfix_max_body_bytes: int = 256 * 1024  # env: IDO_PRODFIX_MAX_BODY_BYTES
+    # a signed delivery older (or newer) than this is refused as a replay
+    prodfix_signature_max_age_seconds: int = 300  # env: IDO_PRODFIX_SIGNATURE_MAX_AGE_SECONDS
+    # rate limits, counted only AFTER the signature checks out
+    prodfix_rate_limit_per_minute: int = 60  # env: IDO_PRODFIX_RATE_LIMIT_PER_MINUTE (per key)
+    # all repositories of one installation together
+    # env: IDO_PRODFIX_RATE_LIMIT_PER_INSTALLATION_MINUTE
+    prodfix_rate_limit_per_installation_minute: int = 120
+    # Optional pre-auth per-IP limit. Only applied when the reverse proxy sets
+    # this header to the real client address (e.g. "x-real-ip"); the socket
+    # peer is the proxy, so keying on it would let one sender lock out all.
+    prodfix_trusted_ip_header: str = ""  # env: IDO_PRODFIX_TRUSTED_IP_HEADER
+    prodfix_ip_rate_limit_per_minute: int = 120  # env: IDO_PRODFIX_IP_RATE_LIMIT_PER_MINUTE
+    # distinct new errors per repository per UTC day that may start a fix job
+    prodfix_max_fixes_per_repo_day: int = 5  # env: IDO_PRODFIX_MAX_FIXES_PER_REPO_DAY
+    # Hard off: true = Ido never auto-merges. The LIVE switch is the database
+    # (`ido prodfix kill-switch on`, POST /api/admin/prodfix/kill-switch), read
+    # on every merge decision; this env var only adds an off that needs a restart.
+    prodfix_kill_switch: bool = False  # env: IDO_PRODFIX_KILL_SWITCH
+    prodfix_auto_merge_threshold: float = 0.90  # env: IDO_PRODFIX_AUTO_MERGE_THRESHOLD
+    # changed (+/-) lines of the fix PLUS the lines of the added regression test
+    prodfix_auto_merge_max_diff_lines: int = 60  # env: IDO_PRODFIX_AUTO_MERGE_MAX_DIFF_LINES
+    # how long the merge check waits for required CI checks before handing to a human
+    prodfix_ci_wait_minutes: int = 30  # env: IDO_PRODFIX_CI_WAIT_MINUTES
+    prodfix_ci_poll_seconds: int = 60  # env: IDO_PRODFIX_CI_POLL_SECONDS
+    # who may produce a required check: comma-separated GitHub App slugs or
+    # numeric app ids (check runs) and commit-status creator logins. A
+    # same-name check from any other app is ignored. .ido.yml
+    # prodfix.required_check_apps replaces this list for one repository.
+    prodfix_required_check_apps: str = "github-actions"  # env: IDO_PRODFIX_REQUIRED_CHECK_APPS
+    # webhook replay cache (shared by every API worker, in Redis). The TTL
+    # actually used is prodfix_replay_ttl_effective: never shorter than the
+    # signature window, or a captured delivery could be replayed after its
+    # cache entry expired while its timestamp is still accepted.
+    prodfix_replay_ttl_seconds: int = 600  # env: IDO_PRODFIX_REPLAY_TTL_SECONDS
+    # Errors that arrive through the Sentry integration NEVER auto-merge (a
+    # Sentry-scheme key; docs/prodfix.md "Origin"). There is no setting to
+    # lift that: the old IDO_PRODFIX_SENTRY_SERVER_PROJECTS allowlist was
+    # removed and is ignored if still set.
+    # An error's release may be at most this many commits behind the default
+    # branch head for auto-merge (and every frame file must be unchanged since
+    # it); older = PR only.
+    prodfix_release_max_behind: int = 50  # env: IDO_PRODFIX_RELEASE_MAX_BEHIND
+    # Sandbox for the regression test and the repo's tests: the shared
+    # Landlock + seccomp jail (ido.proof.sandbox), fail closed. Host-level jail
+    # settings (min Landlock ABI, cgroup parent, separate uid, process and
+    # scratch caps) are the IDO_PROOF_* ones; Landlock is always required here.
+    prodfix_sandbox_timeout_seconds: int = 120  # env: IDO_PRODFIX_SANDBOX_TIMEOUT_SECONDS
+    prodfix_sandbox_memory_mb: int = 1024  # env: IDO_PRODFIX_SANDBOX_MEMORY_MB
+    prodfix_tarball_max_bytes: int = 50 * 1024 * 1024  # env: IDO_PRODFIX_TARBALL_MAX_BYTES
+
     # Budget & resource caps (BR-009 cost constraint; enforced in
     # ido.llm.budget). When a cap is hit the review degrades to static-only
     # and says so on the PR; spend is recorded per call in llm_spend.
@@ -226,6 +294,73 @@ class Settings(BaseSettings):
     codeql_threads: int = 2
     codeql_ram_mb: int = 4096
     static_max_file_bytes: int = 512_000
+    # Money and data-loss guard (APPROVAL.md P0-3, ido.moneyguard): line rules
+    # for payment webhooks, double charges, float money, refunds, money
+    # endpoints without auth and destructive migrations, a per-PR "money/data
+    # risk" line on the summary, and a focused model pass (the "money"
+    # specialist in multi, a reviewer checklist in single) on PRs that touch
+    # money or schema code. Off by default.
+    moneyguard_enabled: bool = False  # env: IDO_MONEYGUARD_ENABLED
+    moneyguard_model_pass: bool = True  # env: IDO_MONEYGUARD_MODEL_PASS (needs the guard on)
+    # wall-clock cap for the guard's line rules per review; it stops cleanly
+    # and the risk line says how many files were not checked. Head files over
+    # static_max_file_bytes and lines over 2 KB are never scanned.
+    moneyguard_time_budget_s: float = 5.0  # env: IDO_MONEYGUARD_TIME_BUDGET_S
+
+    # Proof-carrying findings (ido.proof, docs/proof.md). OFF by default; a
+    # repository must ALSO opt in with `proof: true` in .ido.yml (read from the
+    # default branch, so a PR cannot switch it on). For each high/critical
+    # posted finding Ido asks the model for one failing test and runs it in a
+    # locked sandbox against the PR head and, as a control, the base commit; a
+    # test that fails on the head with the bug's exception and passes on the
+    # base marks the finding PROVEN.
+    proof_enabled: bool = False  # env: IDO_PROOF_ENABLED
+    proof_sandbox: str = "jail"  # env: IDO_PROOF_SANDBOX, jail | docker
+    proof_require_landlock: bool = True  # jail: refuse to run without file-system isolation
+    # jail: lowest Landlock ABI accepted (6 = Linux 6.12+: signals and abstract
+    # unix sockets scoped to the jail); below it proofs are skipped (fail closed)
+    proof_min_landlock_abi: int = 6  # env: IDO_PROOF_MIN_LANDLOCK_ABI
+    proof_disk_mb: int = 64  # env: IDO_PROOF_DISK_MB, total written to the scratch dir
+    proof_max_processes: int = 16  # env: IDO_PROOF_MAX_PROCESSES, new processes/threads
+    # jail: a delegated cgroup v2 directory (memory + pids in subtree_control);
+    # each run gets a leaf with memory.max / pids.max. Empty = rlimits only
+    proof_cgroup_parent: str = ""  # env: IDO_PROOF_CGROUP_PARENT
+    # jail: run tests as this separate uid:gid (the worker must run as root,
+    # e.g. the Docker image); empty = the worker's own uid
+    proof_jail_uid: int | None = None  # env: IDO_PROOF_JAIL_UID
+    proof_jail_gid: int | None = None  # env: IDO_PROOF_JAIL_GID
+    proof_timeout_seconds: float = 60.0  # env: IDO_PROOF_TIMEOUT_SECONDS, per test run
+    proof_memory_mb: int = 1024  # env: IDO_PROOF_MEMORY_MB
+    proof_output_bytes: int = 8000  # runner output kept on the finding
+    proof_max_attempts: int = 3  # env: IDO_PROOF_MAX_ATTEMPTS, findings proved per review
+    proof_max_usd_per_review: float = 0.10  # env: IDO_PROOF_MAX_USD_PER_REVIEW, model spend
+    proof_snapshot_max_mb: int = 50  # repository archive size cap
+    proof_python: str = ""  # interpreter with pytest; empty = the worker's own
+    proof_node: str = "node"
+    proof_docker_bin: str = "docker"
+    proof_docker_image_python: str = ""  # docker backend: an image with python + pytest
+    proof_docker_image_node: str = ""  # docker backend: e.g. node:22-alpine
+    # the image named in the POSTED "run it" command (a maintainer runs the test
+    # in a throwaway container: no network, read-only repository mount)
+    proof_posted_image_python: str = "ido-proof-python:3.12"  # env: IDO_PROOF_POSTED_IMAGE_PYTHON
+    proof_posted_image_node: str = "node:22-alpine"  # env: IDO_PROOF_POSTED_IMAGE_NODE
+    # Proofs never delay a review: the comment is posted first, then one proof
+    # job per review runs on this queue, served by its own worker
+    # (IDO_WORKER_QUEUES=proof; the review worker never takes it), within this
+    # time budget; a proof the budget cannot fit is not run and its finding
+    # stays exactly as posted.
+    proof_queue: str = "proof"  # env: IDO_PROOF_QUEUE (empty also means "proof")
+    proof_job_budget_seconds: float = 300.0  # env: IDO_PROOF_JOB_BUDGET_SECONDS
+    # Every Ido worker (review or proof) sweeps proof jobs that cannot finish
+    # any more (a killed worker's "running" row, a "queued" row no worker took)
+    # when it starts and then about this often (min 60 s; RQ runs it between
+    # jobs, so an idle worker sweeps at least every ~7 minutes).
+    proof_sweep_seconds: int = 300  # env: IDO_PROOF_SWEEP_SECONDS
+    # One sweep does bounded work: it closes at most this many rows and stops
+    # after this many seconds (the rest waits for the next sweep). Only a
+    # proof worker makes the GitHub edits; a review worker flips DB state only.
+    proof_sweep_max_rows: int = 20  # env: IDO_PROOF_SWEEP_MAX_ROWS
+    proof_sweep_max_seconds: float = 30.0  # env: IDO_PROOF_SWEEP_MAX_SECONDS
 
     # Ops
     admin_token: str = ""
@@ -261,6 +396,9 @@ class Settings(BaseSettings):
     # plan limits apply to it. Turning it on lets anyone who installs the App use
     # reviews (inside the Free plan), so it is the operator's decision.
     self_serve_enabled: bool = False  # env: IDO_SELF_SERVE_ENABLED
+    # `ido martian run` without --dry-run makes paid model calls (Ido's reviewers
+    # and Martian's judge): off by default, see docs/benchmark-martian.md
+    martian_bench_enabled: bool = False  # env: IDO_MARTIAN_BENCH_ENABLED
     invite_days: int = 14  # env: IDO_INVITE_DAYS, how long a teammate invite stays open
 
     # Billing (src/ido/billing). TEST MODE ONLY unless IDO_BILLING_LIVE=1: live
@@ -285,10 +423,32 @@ class Settings(BaseSettings):
     # IDO_GITHUB_OAUTH_DASHBOARD_URL, else comments carry no link.
     dashboard_public_url: str = ""  # env: IDO_DASHBOARD_PUBLIC_URL
 
+    @field_validator("prodfix_sandbox_timeout_seconds")
+    @classmethod
+    def _prodfix_sandbox_timeout_fits(cls, value: int) -> int:
+        """Refuse to start when the sandbox timeout leaves the prodfix job no
+        time (ido.prodfix.config.sandbox_timeout_problem)."""
+        from ido.prodfix.config import sandbox_timeout_problem  # light: no db / app imports
+
+        problem = sandbox_timeout_problem(float(value))
+        if problem:
+            raise ValueError(problem)
+        return value
+
     def review_deadline_seconds(self) -> float:
         """Seconds a review pipeline may run: a fraction (0.1-0.95) of the job timeout."""
         fraction = min(0.95, max(0.1, self.review_deadline_fraction))
         return self.job_timeout_seconds * fraction
+
+    def prodfix_replay_ttl_effective(self) -> int:
+        """Replay-cache TTL actually used: max(configured TTL, signature window).
+
+        A timestamp is accepted while |now - ts| <= max_age, so one captured
+        delivery stays acceptable for up to 2 * max_age (its timestamp may be
+        up to max_age in the future when first seen). The cache entry must
+        outlive that whole span, whatever IDO_PRODFIX_REPLAY_TTL_SECONDS says."""
+        window = 2 * max(0, int(self.prodfix_signature_max_age_seconds))
+        return max(1, int(self.prodfix_replay_ttl_seconds), window)
 
     def min_confidence_for(self, pipeline: str) -> float:
         """The G0 confidence floor for a pipeline ("single" or "multi")."""

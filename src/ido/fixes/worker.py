@@ -35,9 +35,10 @@ from ido.audit.service import audit
 from ido.core.config import get_settings
 from ido.db.models import Finding, FixRequest, FixStatus, PullRequest, Repository
 from ido.db.session import get_session_factory
+from ido.fixes.paths import repo_path_problem, safe_join
 from ido.github.client import GitHubClient
 from ido.github.fake import FakeGitHubClient
-from ido.github.sanitize import one_line
+from ido.github.sanitize import code_span, one_line
 from ido.llm.budget import BudgetedClient, BudgetExceeded, BudgetGuard
 from ido.llm.client import LLMClient
 from ido.llm.prompts import load_prompt
@@ -176,8 +177,7 @@ def _generate_preview(
             github,
             repo,
             pr,
-            f"Ido could not propose a fix for {finding.external_key}: {reason}. "
-            "Please fix it by hand. Nothing has been changed.",
+            format_no_fix_comment(finding.external_key, reason),
             action="fix_failed_comment",
             fix=fix,
         )
@@ -190,9 +190,7 @@ def _generate_preview(
             github,
             repo,
             pr,
-            # the details quote paths from the model's patch: untrusted text
-            f"Preview for {finding.external_key} failed validation: {one_line(reason, 500)}. "
-            "Nothing has been changed.",
+            format_validation_failed_comment(finding.external_key, reason),
             action="fix_failed_comment",
             fix=fix,
         )
@@ -206,19 +204,13 @@ def _generate_preview(
     ttl_days = settings.fix_preview_days
     fix.status = FixStatus.awaiting_approval.value
     fix.expires_at = datetime.now(UTC) + timedelta(days=ttl_days)
-    fence = preview_fence(patch)
-    body = (
-        f"**Ido fix preview {fix.external_key}** for `{finding.external_key}` "
-        f"({one_line(finding.title, 120)})\n\n"
-        f"{fence}diff\n{patch}\n{fence}\n\n"
-        f"{_checks_line(validation)}\n\n"
-        "This is a suggested fix: read it before approving. It was checked "
-        "mechanically (it applies, it stays in one file, it is small), not "
-        "tested.\n\n"
-        f"Reply `/ido approve {fix.external_key}` to create a fix PR, or "
-        f"`/ido reject {fix.external_key}`. "
-        f"**Nothing has been changed.** Preview expires in {ttl_days} days or "
-        "when the PR head moves."
+    body = format_preview_comment(
+        fix_key=fix.external_key,
+        finding_key=finding.external_key,
+        title=finding.title,
+        patch=patch,
+        checks=validation,
+        ttl_days=ttl_days,
     )
     resp = github.post_issue_comment(repo.full_name, pr.number, body)
     fix.comment_id = resp.get("id")
@@ -419,12 +411,71 @@ def preview_fence(patch: str) -> str:
 
 def _checks_line(checks: list[dict]) -> str:
     """Honest one-line summary for the preview comment (skips are named)."""
-    passed = [c["check"] for c in checks if c["result"] == "pass"]
+    passed = [one_line(c["check"], 40) for c in checks if c["result"] == "pass"]
     skipped = [c for c in checks if c["result"] == "skip"]
     line = f"Checks passed: {', '.join(passed)}."
     if skipped:
-        line += " Not checked: " + "; ".join(f"{c['check']} ({c['detail']})" for c in skipped) + "."
+        line += (
+            " Not checked: "
+            + "; ".join(
+                f"{one_line(c['check'], 40)} ({one_line(c['detail'], 200)})" for c in skipped
+            )
+            + "."
+        )
     return line
+
+
+# --- comment bodies -------------------------------------------------------------
+# Everything a model or a PR can influence goes through one_line / code_span /
+# a fence: a check's detail carries model-chosen paths (``+++ b/<path>``), git
+# stderr and parser messages, so a raw "@org/team", "#12" or "![x](url)" in a
+# path would go live in the comment. Covered by tests/unit/test_render_properties.py.
+
+_REASON_CHARS = 400
+
+
+def format_no_fix_comment(finding_key: str, reason: str) -> str:
+    """The fix model answered "no safe fix": tell the developer, change nothing."""
+    return (
+        f"Ido could not propose a fix for {code_span(finding_key, 40)}: "
+        f"{one_line(reason, _REASON_CHARS)}. "
+        "Please fix it by hand. Nothing has been changed."
+    )
+
+
+def format_validation_failed_comment(finding_key: str, reason: str) -> str:
+    """A proposed patch failed a check: name the checks, change nothing."""
+    return (
+        f"Preview for {code_span(finding_key, 40)} failed validation: "
+        f"{one_line(reason, _REASON_CHARS)}. "
+        "Nothing has been changed."
+    )
+
+
+def format_preview_comment(
+    *,
+    fix_key: str,
+    finding_key: str,
+    title: str,
+    patch: str,
+    checks: list[dict],
+    ttl_days: int,
+) -> str:
+    """The preview: the exact patch in a fence nothing inside it can close."""
+    fence = preview_fence(patch)
+    return (
+        f"**Ido fix preview {code_span(fix_key, 40)}** for {code_span(finding_key, 40)} "
+        f"({one_line(title, 120)})\n\n"  # one line: a fence mid-line opens nothing
+        f"{fence}diff\n{patch}\n{fence}\n\n"
+        f"{_checks_line(checks)}\n\n"
+        "This is a suggested fix: read it before approving. It was checked "
+        "mechanically (it applies, it stays in one file, it is small), not "
+        "tested.\n\n"
+        f"Reply {code_span(f'/ido approve {fix_key}', 60)} to create a fix PR, or "
+        f"{code_span(f'/ido reject {fix_key}', 60)}. "
+        f"**Nothing has been changed.** Preview expires in {ttl_days} days or "
+        "when the PR head moves."
+    )
 
 
 # --- validation chain --------------------------------------------------------
@@ -547,6 +598,12 @@ def validate_patch(
         checks.append({"check": "patch_size", "result": "fail", "detail": "empty patch"})
         return checks
 
+    # 0. the target path may be model-chosen: plain, relative, inside the repo
+    problem = repo_path_problem(expected_path)
+    if problem:
+        checks.append({"check": "path_safety", "result": "fail", "detail": problem})
+        return checks
+
     # 1. size caps
     lines = patch.count("\n") + 1
     if lines > max_lines:
@@ -586,12 +643,50 @@ def validate_patch(
     return checks
 
 
+def reverse_apply(patch: str, path: str, current: str) -> str | None:
+    """`current` with `patch` undone (`git apply -R`), or None when the patch
+    does not reverse cleanly (the lines it added changed since). Used to
+    revert a merged fix without throwing away anyone else's later edits."""
+    if repo_path_problem(path):
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+        target = safe_join(root, path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(current, encoding="utf-8", newline="\n")
+        (root / "merged.patch").write_text(patch, encoding="utf-8", newline="\n")
+        for extra in (["--check"], []):
+            run = subprocess.run(
+                [
+                    "git",
+                    "apply",
+                    "-R",
+                    "--unidiff-zero",
+                    *extra,
+                    "--whitespace=nowarn",
+                    "merged.patch",
+                ],
+                cwd=root,
+                capture_output=True,
+                text=True,
+            )
+            if run.returncode != 0:
+                return None
+        if not target.is_file():
+            return None
+        return target.read_text(encoding="utf-8")
+
+
 def _git_apply(patch: str, path: str, original: str) -> tuple[dict, str | None]:
     """`git apply --check` then apply; returns (check, patched text or None)."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
-        target = root / path
+        try:
+            target = safe_join(root, path)
+        except ValueError as exc:
+            return {"check": "git_apply_check", "result": "fail", "detail": str(exc)[:200]}, None
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(original, encoding="utf-8", newline="\n")
         (root / "candidate.patch").write_text(patch, encoding="utf-8", newline="\n")

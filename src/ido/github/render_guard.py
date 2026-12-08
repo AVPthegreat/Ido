@@ -7,7 +7,8 @@ not rewrite anything: it parses the *final* body the way GitHub will
 actually render. Outside code, a body is rejected when it contains:
 
 - raw HTML (``html_inline`` / ``html_block``), except the exact layout tags
-  ``<details>``, ``</details>``, ``<summary>`` and ``</summary>``, with no attributes;
+  ``<details>``, ``</details>``, ``<summary>`` and ``</summary>``, with no attributes,
+  and the proof marker ``<!-- ido-proof -->`` (PR #38);
 - a link or an image whose target is not one the layout built (``trusted_links``);
 - text with an ``@mention`` (or an e-mail address), a ``#N`` / ``owner/repo#N`` /
   ``GH-N`` reference, or a bare URL (``http://``, ``https://``, ``ftp://``, ``www.``,
@@ -21,6 +22,7 @@ or, failing that, the whole body inside one code block), counts it in
 API (shared with PR #40, which takes this file as is)::
 
     guard(body, trusted_links) -> body          # what the clients and formatters call
+    guard_title / guard_commit_message / guard_check_output   # titles, commits, check runs
     check(body, trusted_links) -> [Violation]   # the pure check, for tests and the sanitizer
     fence_untrusted(text) -> str                # a code block nothing in ``text`` can close
 """
@@ -42,7 +44,11 @@ logger = logging.getLogger(__name__)
 
 METRIC = "ido_comment_guard_fallback_total"
 # the only HTML the layout itself writes (PR #40's collapsed blocks)
-LAYOUT_TAGS = frozenset({"<details>", "</details>", "<summary>", "</summary>"})
+# and the proof marker #38's deferred proof job appends before its section (an
+# HTML comment: renders nothing; the sanitizer removes every tag from model text)
+LAYOUT_TAGS = frozenset(
+    {"<details>", "</details>", "<summary>", "</summary>", "<!-- ido-proof -->"}
+)
 # GitHub refuses comment bodies above 65536 characters; the plain fallback stays under it
 MAX_BODY_CHARS = 65_000
 PLAIN_NOTE = (
@@ -116,17 +122,19 @@ def _text_violations(text: str) -> list[Violation]:
     return out
 
 
-def _html_violations(content: str) -> list[Violation]:
+def _html_violations(content: str, allowed: frozenset[str] = LAYOUT_TAGS) -> list[Violation]:
     """Raw HTML: every tag must be a bare layout tag, and the text between tags
     (GitHub renders it, entities decoded) must pass the text rules."""
-    out = [Violation("html", tag[:80]) for tag in _TAG.findall(content) if tag not in LAYOUT_TAGS]
+    out = [Violation("html", tag[:80]) for tag in _TAG.findall(content) if tag not in allowed]
     rest = _TAG.sub(" ", content)
     if "<" in rest:  # an unterminated tag or comment: not something the layout writes
         out.append(Violation("html", rest[rest.index("<") :][:80]))
     return out + _text_violations(html.unescape(rest))
 
 
-def _inline_violations(children: Sequence[Token], trusted: frozenset[str]) -> list[Violation]:
+def _inline_violations(
+    children: Sequence[Token], trusted: frozenset[str], allowed: frozenset[str] = LAYOUT_TAGS
+) -> list[Violation]:
     out: list[Violation] = []
     run: list[str] = []  # adjacent text tokens render as one text node
     raw: list[str] = []  # the same, an escaped character standing for itself only
@@ -148,7 +156,7 @@ def _inline_violations(children: Sequence[Token], trusted: frozenset[str]) -> li
             continue
         flush()
         if tok.type == "html_inline":
-            if tok.content not in LAYOUT_TAGS:
+            if tok.content not in allowed:
                 out.append(Violation("html", tok.content[:80]))
         elif tok.type == "link_open":
             href = str(tok.attrs.get("href", ""))
@@ -159,14 +167,21 @@ def _inline_violations(children: Sequence[Token], trusted: frozenset[str]) -> li
             if src not in trusted:
                 out.append(Violation("image", src[:120]))
             if tok.children:  # the alt text renders too
-                out.extend(_inline_violations(tok.children, trusted))
+                out.extend(_inline_violations(tok.children, trusted, allowed))
         # code_inline is code; softbreak / hardbreak / emphasis tokens end a text node
     flush()
     return out
 
 
-def check(body: str, trusted_links: Iterable[str] = ()) -> list[Violation]:
-    """What would render live in ``body`` outside code and is not the layout's own."""
+def check(
+    body: str, trusted_links: Iterable[str] = (), *, allowed_tags: Iterable[str] = LAYOUT_TAGS
+) -> list[Violation]:
+    """What would render live in ``body`` outside code and is not the layout's own.
+
+    ``allowed_tags``: the raw HTML the body may carry (the layout's own tags by
+    default). The sanitizer checks model text with none: a ``<details>`` that
+    a mis-paired code span let out is model HTML, not layout."""
+    allowed = frozenset(allowed_tags)
     if len(body) > MAX_BODY_CHARS:
         return [Violation("size", str(len(body)))]
     md = _parser()
@@ -174,9 +189,9 @@ def check(body: str, trusted_links: Iterable[str] = ()) -> list[Violation]:
     out: list[Violation] = []
     for tok in md.parse(body):
         if tok.type == "html_block":
-            out.extend(_html_violations(tok.content))
+            out.extend(_html_violations(tok.content, allowed))
         elif tok.type == "inline" and tok.children:
-            out.extend(_inline_violations(tok.children, trusted))
+            out.extend(_inline_violations(tok.children, trusted, allowed))
         # fence and code_block tokens are code: nothing in them renders live
     return out
 
@@ -327,6 +342,35 @@ def guard_title(title: str, *, where: str = "title") -> str:
     for old, new in _TITLE_BREAKS:
         text = text.replace(old, new)
     return re.sub(r"(?<![A-Za-z0-9_])(GH)(?=-[0-9])", "\\1\u200d", text, flags=re.IGNORECASE)
+
+
+def guard_check_output(output: dict, *, where: str = "check_run") -> dict:
+    """A check run's ``output`` (PR #40's check run): ``title`` and every
+    annotation's ``title`` are plain titles, ``summary`` and ``text`` are
+    markdown bodies through ``guard``, every annotation ``message`` and
+    ``raw_details`` plain line by line. The check run page renders ``summary``
+    and ``text`` as markdown, so they get the same check as a comment."""
+    out = dict(output)
+    if "title" in out:
+        out["title"] = guard_title(str(out["title"]), where=f"{where}_title")
+    for key in ("summary", "text"):
+        if key in out:
+            out[key] = guard(out[key], where=f"{where}_{key}")
+    if "annotations" in out:
+        annotations = []
+        for a in out["annotations"]:
+            a = dict(a)
+            if "title" in a:
+                a["title"] = guard_title(str(a["title"]), where=f"{where}_annotation")
+            for key in ("message", "raw_details"):
+                if key in a:
+                    a[key] = "\n".join(
+                        guard_title(line, where=f"{where}_annotation")
+                        for line in _plain(str(a[key])).split("\n")
+                    )
+            annotations.append(a)
+        out["annotations"] = annotations
+    return out
 
 
 _CLOSING_WORD = re.compile(r"\b(c)(?=los)|\b(f)(?=ix)|\b(r)(?=esolv)", re.IGNORECASE)

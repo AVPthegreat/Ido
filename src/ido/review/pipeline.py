@@ -11,6 +11,7 @@ before posting, and one 422 re-anchor retry on the post itself.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
@@ -39,11 +40,18 @@ from ido.llm.router import ModelRouter
 from ido.mcp.enrich import maybe_enrich
 from ido.repo_config import RepoConfig
 from ido.review.agents import run_reviewer
+from ido.review.check_run import publish_check_run
 from ido.review.context import build_context
 from ido.review.diffmodel import parse_files
-from ido.review.poster import format_inline_comment, format_summary, post_review
+from ido.review.poster import (
+    Receipt,
+    format_inline_comment,
+    format_summary,
+    inline_comment_ids,
+    post_review,
+)
 from ido.security.injection import scan as scan_injection
-from ido.static_analysis.fusion import fuse
+from ido.static_analysis.fusion import fuse, unverified_candidates
 from ido.static_analysis.stage import persist_static, run_static_stage
 from ido.verify.gate import GatedFinding, run_gate
 from ido.verify.repeats import Repeat, apply_repeat_suppression, still_open_lines
@@ -222,10 +230,19 @@ def _run_single(
         usage_with_budget,
     )
 
+    started = time.monotonic()
     settings = get_settings()
     cfg = repo_config or RepoConfig()
     result = PipelineResult()
     repo_full_name = repository.full_name
+    # the pipeline's own deadline, well inside the RQ job timeout (the proof
+    # stage skips test runs that would not finish before it)
+    from ido.review.chunked import _clock
+
+    deadline = _clock() + settings.review_deadline_seconds()
+
+    def time_left() -> float:
+        return deadline - _clock()
 
     # -- kill switch: .ido.yml enabled: false -------------------------------
     if not cfg.enabled:
@@ -456,6 +473,10 @@ def _run_single(
     # static/LLM fusion: static findings are authoritative; matching LLM
     # findings fold into them (one comment, both sources credited)
     fusion = fuse(gate, static_report, static_files, agent_of=lambda _g: "Reviewer agent")
+    # money-guard candidates (lower-confidence rules) need the G2 verifier,
+    # which this pipeline does not run: stored unposted, never trusted
+    fusion.candidates = unverified_candidates(static_report, static_files)
+    gate.gated.extend(fusion.candidates)
     # .ido.yml skip_categories: stored with a visible check, never posted
     from ido.verify.repo_filters import apply_category_filter, categories_off_note
 
@@ -602,6 +623,37 @@ def _run_single(
     result.stored_findings = len(gate.gated)
     result.rejected_findings = len(gate.rejected) + len(severity_filtered) - len(repeats)
 
+    # -- proof: a failing test for each serious finding to post (ido.proof) --
+    # A posting review never waits on a proof: the comment goes out first and
+    # the proofs run after it as their own queued job (ido.proof.jobs), which
+    # edits each comment when its proof finishes. A review that posts nothing
+    # (review-local, the bench) has no comment to wait on: proofs run here.
+    from ido.proof.jobs import pending_count, schedule_proofs
+    from ido.proof.stage import run_proof_stage
+
+    base_sha_for_proof = pr_data.get("base", {}).get("sha") or pull_request.base_sha or ""
+    proofs_pending = pending_count(settings, cfg, postable[:max_inline]) if post else 0
+    if not post:
+        proof_meta = run_proof_stage(
+            session,
+            job_id=job.id,
+            repo_full_name=repo_full_name,
+            github=github,
+            head_sha=head_sha,
+            base_sha=base_sha_for_proof,
+            findings=postable[:max_inline],
+            rows=rows,
+            client=router.for_role("proof"),
+            cfg=cfg,
+            settings=settings,
+            time_left=time_left,
+        )
+        if proof_meta.get("enabled"):
+            review.models = {**review.models, "proof": proof_meta}
+    if budget is not None:
+        budget.flush(session)
+    session.commit()
+
     def build_inline(items: list[GatedFinding]) -> list[InlineComment]:
         return [
             (
@@ -617,8 +669,19 @@ def _run_single(
     def compose_summary(postable_now: list[GatedFinding]) -> str:
         return teaching.finish_summary(cfg, _summary(postable_now), postable_now)
 
+    def receipt(postable_now: list[GatedFinding]) -> Receipt:
+        return Receipt(
+            findings=len(postable_now),
+            cost_usd=budget.summary()["cost_usd"] if budget is not None else agent.usage.cost_usd,
+            model=agent.usage.model or "n/a",
+            seconds=time.monotonic() - started,
+        )
+
     def _summary(postable_now: list[GatedFinding]) -> str:
         return format_summary(
+            receipt=receipt(postable_now),
+            repo_full_name=repo_full_name,
+            head_sha=head_sha,
             categories_off_note=categories_off_note(cfg),
             postable=postable_now,
             rejected_count=result.rejected_findings,
@@ -634,8 +697,10 @@ def _run_single(
             model_id=agent.usage.model,
             degraded_note=degraded_note,
             static_line=static_report.summary_line(),
+            money_line=static_report.money_line(verifier=False),
             still_open=merge_still_open(still_open_lines(repeats), plan.carried),
             scope_note=plan.note,
+            proofs_pending=proofs_pending,
         )
 
     if not post:
@@ -767,11 +832,52 @@ def _run_single(
                 "commit_sha": head_sha,
             },
         )
+        # The review is on GitHub now: record it before anything else can fail,
+        # so an RQ retry finds it (the "already posted" check) and never posts twice.
+        job.status = JobStatus.succeeded.value
+        session.commit()
+        # each finding's own comment id, so the proof job edits by id (never
+        # by reading a footer back out of a comment that model text is part of)
+        ids = inline_comment_ids(
+            github,
+            repo_full_name=repo_full_name,
+            pr_number=pull_request.number,
+            review_id=outcome.review_id or 0,
+            posted=posted_inline,
+        )
+        for key, comment_id in ids.items():
+            if key in rows:
+                rows[key].inline_comment_id = comment_id
+        session.commit()
+        publish_check_run(  # never raises
+            session,
+            github,
+            job=job,
+            repo_full_name=repo_full_name,
+            head_sha=head_sha,
+            postable=postable,
+            receipt=lambda: receipt(postable),
+            enabled=settings.check_run_enabled,
+            fail_on=settings.check_run_fail_on,
+        )
     else:
         review.status = ReviewStatus.failed.value
     job.usage = usage_with_budget(agent.usage.cost_dict(), budget)
     job.status = JobStatus.succeeded.value
     session.commit()
+
+    if outcome.posted:
+        # proofs run after the comment, as their own job (never delays it)
+        schedule_proofs(
+            session,
+            review=review,
+            job_id=job.id,
+            findings=postable[:max_inline],
+            cfg=cfg,
+            settings=settings,
+            head_sha=head_sha,
+            base_sha=base_sha_for_proof,
+        )
 
     result.posted = outcome.posted
     result.posted_inline = len(posted_inline)

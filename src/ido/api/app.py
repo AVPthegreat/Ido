@@ -15,6 +15,7 @@ from ido.api.routers.admin import router as admin_router
 from ido.api.routers.bench import router as bench_router
 from ido.api.routers.health import router as health_router
 from ido.api.routers.ops import router as ops_router
+from ido.api.routers.prodfix import router as prodfix_router
 from ido.api.routers.webhooks import router as webhook_router
 from ido.api.security import install_security
 from ido.api.v1.errors import install_error_handlers
@@ -43,6 +44,7 @@ def create_app() -> FastAPI:
     )
     app.include_router(health_router)
     app.include_router(webhook_router)
+    app.include_router(prodfix_router)
     app.include_router(admin_router)
     app.include_router(ops_router)
     app.include_router(v1_router)

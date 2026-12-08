@@ -239,8 +239,19 @@ def _static_agent(finding: Any) -> str:
 
 
 def run_pipeline_case(
-    case: BenchCase, llm: RecordingLLM, uid: int, config: str, router: Any = None
+    case: BenchCase,
+    llm: RecordingLLM,
+    uid: int,
+    config: str,
+    router: Any = None,
+    *,
+    github: Any = None,
+    post: bool = False,
 ) -> CaseResult:
+    """Review one case through the real pipeline. `github` (default: a fresh
+    FakeGitHubClient for the case) and `post` let a caller capture the exact
+    review Ido would post (ido.bench.martian reads `github.calls`)."""
+    from ido.core.config import get_settings
     from ido.db.models import (
         AuditEvent,
         Finding,
@@ -284,9 +295,11 @@ def run_pipeline_case(
             pull_request=pr,
             repository=repo,
             llm=llm,
-            github=fake_github(case),
-            post=False,
-            repo_config=RepoConfig(),
+            github=github if github is not None else fake_github(case),
+            post=post,
+            # a bench case has no .ido.yml: IDO_PROOF_ENABLED alone opts the
+            # run in to proof-carrying findings (proven precision, metrics.py)
+            repo_config=RepoConfig(proof=get_settings().proof_enabled),
             router=router,
         )
         review = session.scalar(select(Review).where(Review.review_job_id == job.id))
@@ -355,6 +368,8 @@ def run_pipeline_case(
                     "title": r.title,
                     "agent": _static_agent(r) or _attribute(r, records),
                     "evidence": list((r.evidence or {}).get("quotes") or []),
+                    # proof-carrying findings: proven | not_proven | error | skipped | None
+                    "proof": r.proof_status,
                 }
             )
     except Exception as exc:  # noqa: BLE001 - a crashed case is a scored failure, not a crash

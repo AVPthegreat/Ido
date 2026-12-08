@@ -10,6 +10,7 @@ The full, always-current contract is the OpenAPI document the running API serves
 | GET | `/healthz` | process liveness, no I/O |
 | GET | `/readyz` | Postgres + Redis readiness (503 on failure), whether an LLM is configured, the pipeline |
 | POST | `/api/webhooks/github` (also `/api/v1/webhooks/github`) | GitHub webhooks, HMAC-verified on the raw body |
+| POST | `/api/webhooks/errors/{key_id}` | production errors (off by default): signed with that repository's own key, timestamped, the repository comes from the key ([prodfix.md](prodfix.md)) |
 | GET | `/api/eval/bench/latest` | the newest **measured** benchmark summary per configuration (`eval/results/bench/latest.json`); 404 before any run; fake-provider runs never appear |
 | GET | `/api/eval/real/summary` | the real-world benchmark (real_v1: 87 real pull requests from 52 open-source projects): headline numbers per run from `eval/results/real/summary.json`; 404 before any run |
 | GET | `/api/v1/concepts`, `/api/v1/concepts/{id}` | teaching mode's concept glossary (static teaching text, linked from PR comments) |
@@ -108,6 +109,11 @@ toolVersion, ruleId, pipeline, cwe, contributors, mergedInto}`. `contributors` l
 static/LLM fusion (for example `["Semgrep (ido.python.sql-injection.string-built-query, CWE-89)",
 "Security agent"]`); `mergedInto` marks an agent finding that was folded into a static finding.
 
+A finding's `proof` is `null` unless [proof-carrying findings](proof.md) ran on it; then it is
+`{status: "proven" | "not_proven" | "error" | "skipped", reason, language, testFile, testCode,
+command, expectedException, headSha, runner: {backend, isolation, returncode, timedOut, durationS,
+output}}`. `command` is the one line that reproduces the bug from the repository root.
+
 ## Acceptance tracking
 
 Every finding Ido posts inline gets one outcome (`src/ido/outcomes.py`, table `finding_outcomes`, migration
@@ -151,5 +157,7 @@ to what Ido observed. Details that keep "fixed" honest:
 | GET | `/api/admin/jobs/{id}`, `/api/admin/reviews/{id}` | job and review detail with every finding and gate result |
 | GET | `/api/admin/audit` | audit query (`action`, `entity_type`, `entity_id`, `actor`, `job_id`, `limit`) |
 | GET, POST | `/api/admin/fixes/{id}`, `/api/admin/fixes/{id}/regenerate-preview` | fix-flow status and preview rebuild |
+| GET, POST | `/api/admin/prodfix/kill-switch` | live auto-merge kill switch `{engaged, repository?, reason}` (global or one repository) |
+| POST | `/api/admin/prodfix/keys/rotate` | new webhook key for `{repository, grace_minutes}`; the secret is in this answer only |
 
 Every response carries `X-Request-ID` (accepted from the caller or generated).

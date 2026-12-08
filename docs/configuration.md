@@ -22,6 +22,7 @@ repo_context: false           # do not send code from outside the diff (definiti
 chunked_review: false         # big PRs: static analysis only instead of a review in parts
 max_review_chunks: 4          # big PRs: at most 4 parts get the AI review (may only tighten the server limit)
 mode: teaching                # tutor, not fixer, for student pull requests (docs/teaching.md)
+proof: true                   # prove high/critical findings with a failing test (docs/proof.md)
 ```
 
 | Key | Default | What it does |
@@ -38,6 +39,7 @@ mode: teaching                # tutor, not fixer, for student pull requests (doc
 | `repo_context` | server setting (`false`) | `false`: the agents see only the diff and the surrounding window, no code from other files. Can only turn the server setting off, never on. |
 | `chunked_review` | server setting (`true`) | `false`: a PR over the full-review limit gets static analysis only instead of a [review in parts](#big-pull-requests-chunked-review). Can only turn the server setting off. |
 | `max_review_chunks` | server setting (8) | 1-50. Parts of a big PR that get the AI review. Can only lower the server limit. |
+| `proof` | `false` | `true`: this repository opts in to [proof-carrying findings](proof.md): Ido writes a test for each high/critical finding and runs it in a sandbox against the PR head. Needs the server switch `IDO_PROOF_ENABLED=true` as well. |
 | `mode` | `review` | `teaching`: comments explain why, name and link a concept, give a hint instead of the fix (no code blocks); `/ido fix` needs a listed instructor (by GitHub account id). With `level`, `concepts_link_base`, `reveal_fix_after`, `instructors`, `batch`, `batches`. The organisation's `.github/.ido.yml` wins when it says `mode: teaching`. See [teaching.md](teaching.md). |
 
 ## `skip_categories`
@@ -307,6 +309,7 @@ Full guide: [billing.md](billing.md). Billing is TEST MODE ONLY unless `IDO_BILL
 | Variable | Default | Meaning |
 |---|---|---|
 | `IDO_SELF_SERVE_ENABLED` | `false` | every new GitHub App installation becomes a team whose installer is its admin; plan limits apply to those teams. Off: operator-run as before |
+| `IDO_MARTIAN_BENCH_ENABLED` | `false` | allows `ido martian run` without `--dry-run` (paid model calls for Ido's reviewers and Martian's judge, under `--max-usd`). See [benchmark-martian.md](benchmark-martian.md) |
 | `IDO_INVITE_DAYS` | `14` | how long a teammate invite stays open (1-90) |
 | `IDO_BILLING_LIVE` | `false` | allow live payment keys. Off: `rzp_live_*` / `sk_live_*` / `rk_live_*` keys are refused and that provider stays off. Turning it on is the founder's decision |
 | `IDO_RAZORPAY_KEY_ID` | empty | Razorpay key id (`rzp_test_...`) |
@@ -323,3 +326,31 @@ Full guide: [billing.md](billing.md). Billing is TEST MODE ONLY unless `IDO_BILL
 A provider is on only when all of its settings and `IDO_BILLING_RETURN_URL` are set. With none set,
 the dashboard says "Billing is not configured" and everything else works (Free plan limits still
 apply to self-serve teams). Plan limits live in the `plans` table, not in env.
+
+## Money and data-loss guard
+
+Server settings only (no `.ido.yml` key yet). See [moneyguard.md](moneyguard.md).
+
+| Server setting | Default | What it does |
+|---|---|---|
+| `IDO_MONEYGUARD_ENABLED` | `false` | `true`: money/data line rules on every PR, a "Money/data risk: none/low/high" line on the summary, and the focused model pass on PRs that touch money or schema code. |
+| `IDO_MONEYGUARD_MODEL_PASS` | `true` | With the guard on, `false` keeps the rules and the risk line but skips the money specialist (multi) and the reviewer checklist (single). |
+| `IDO_MONEYGUARD_TIME_BUDGET_S` | `5.0` | Wall-clock cap for the guard's line rules per review. It stops cleanly, keeps what it found and the risk line says how many files were not checked. Head files over `IDO_STATIC_MAX_FILE_BYTES` and changed lines over 2 KB are never scanned. |
+
+## `prodfix`: production errors (fix PRs and guarded auto-merge)
+
+Off unless the server sets `IDO_PRODFIX_ENABLED=true` and
+`IDO_PRODFIX_SECRETS_KEY`; each repository then needs its own webhook key
+(`ido prodfix keys create owner/name --scheme ido`; see docs/prodfix.md
+"Intake" for the one-scheme-per-key rule). Per repository:
+
+```yaml
+prodfix:
+  auto_merge: true                                  # default false
+  test_command: "python -m pytest -q -p no:cacheprovider tests"
+  required_checks: ["test"]                         # required: none named = no auto-merge
+  risky_paths: ["src/ledger/*"]                     # adds to the built-in list
+```
+
+Read from the default branch only. Everything else (the gates, the
+confidence formula, server settings, the kill switch): docs/prodfix.md.

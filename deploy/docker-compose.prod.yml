@@ -44,6 +44,13 @@ services:
       IDO_GITHUB_PRIVATE_KEY_PATH: /run/secrets/ido/github-app.pem
     logging: *logging
 
+  proof-worker:  # only with `--profile proof` (docs/proof.md)
+    volumes:
+      - ${IDO_KEYS_DIR:-/etc/ido/keys}:/run/secrets/ido:ro
+    environment:
+      IDO_GITHUB_PRIVATE_KEY_PATH: /run/secrets/ido/github-app.pem
+    logging: *logging
+
   migrate:
     logging: *logging
 

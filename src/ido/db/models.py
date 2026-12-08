@@ -215,6 +215,14 @@ class Finding(Base):
     gate_status: Mapped[str] = mapped_column(sa.Text, default=GateStatus.pending.value)
     gate_reason: Mapped[dict | None] = mapped_column(JSONVariant, default=None)
     comment_id: Mapped[int | None] = mapped_column(sa.BigInteger, default=None)
+    # the GitHub id of this finding's own inline comment, read right after the
+    # review posted it (migration proof_0003); the proof job edits by this id
+    inline_comment_id: Mapped[int | None] = mapped_column(sa.BigInteger, default=None)
+    # proof-carrying findings (ido.proof): None = no proof attempted;
+    # proven | not_proven | error | skipped. `proof` holds the test code, the
+    # reproduce command and the sandbox runner's output (migration proof_0001).
+    proof_status: Mapped[str | None] = mapped_column(sa.Text, default=None, index=True)
+    proof: Mapped[dict | None] = mapped_column(JSONVariant, default=None)
     created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
 
 
@@ -444,3 +452,10 @@ from ido.db.models_human import (  # noqa: E402,F401
 
 # Acceptance tracking (what happened to each posted finding).
 from ido.db.models_outcomes import FindingOutcome  # noqa: E402,F401
+
+# Production error -> fix PR -> guarded auto-merge (src/ido/prodfix).
+from ido.db.models_prodfix import (  # noqa: E402,F401
+    ProdfixKillSwitch,
+    ProdfixWebhookKey,
+    ProductionIncident,
+)

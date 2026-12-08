@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy.orm import Session
 
 from ido.db.models import CheckResult, Finding, GateCheck
+from ido.github.render_guard import guard
 from ido.teaching.comments import (
     PROMPT_VERSION,
     flagged_identifiers,
@@ -108,7 +109,11 @@ def finish_summary(cfg: RepoConfig, summary: str, posted: list[GatedFinding]) ->
         if concept is not None:
             names.append(concept.title)
     checked = withhold_code(summary).text
-    return f"{checked}\n\n*{teaching_summary_note(cfg.teaching, names)}*"
+    body = f"{checked}\n\n*{teaching_summary_note(cfg.teaching, names)}*"
+    # the summary's own blob links (trusted by format_summary's guard) stay
+    # trusted; a plain str concatenation would drop them (render_guard.Guarded)
+    links: frozenset[str] = getattr(summary, "trusted_links", frozenset())
+    return guard(body, links, where="teaching_summary")
 
 
 def visible_suggested_fix(finding: Finding) -> str:

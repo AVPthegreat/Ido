@@ -125,7 +125,7 @@ class TestTeachingReview:
         assert "**Why this matters**" in body
         # the "hint" was the full fix: withheld, the concept's guiding question instead
         assert "**Think about it**: Count by hand" in body
-        assert "> for i in range(0, MAX_RETRIES + 1):" in body  # still points at real code
+        assert "> - `for i in range(0, MAX_RETRIES + 1):`" in body  # still points at real code
         # the full fix the model wrote never reaches the student
         assert not has_long_code(body)
         assert "return task()" not in body and WITHHELD_NOTE in body
@@ -217,7 +217,7 @@ class TestTeachingReview:
         post, llm, repo = _single(db_session, "", monkeypatch)
         assert "Teaching mode" not in llm.calls[0]["system"]
         body = post["comments"][0]["body"]
-        assert "Concept:" not in body and "**Suggested fix**" in body
+        assert "Concept:" not in body and "**💡 Suggested fix**" in body
         assert "Teaching mode" not in post["body"]
         db_session.refresh(repo)
         assert "teaching" not in (repo.config or {})

@@ -109,6 +109,10 @@ class ReviewContext:
     # normal review, which then renders exactly as before.
     pr_overview: str = ""
     chunk_note: str = ""
+    # money and data-loss guard (ido.moneyguard): True when the guard is on and
+    # the PR touches money or schema code; turns on the focused model pass.
+    # Trusted: set by Ido's own rules, never from PR text
+    money_focus: bool = False
 
     @property
     def token_estimate(self) -> int:
