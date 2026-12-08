@@ -6,8 +6,8 @@
 2. The proof client never retries and has no fallback; the budget reserves
    its true worst case (first call + one repair re-ask): a slow model never
    pushes the job past its budget.
-3. Proof on with no worker on the proof queue: check-config, /readyz and
-   /metrics say so, and a "queued" row older than budget + grace is swept.
+3. Proof on with no worker on the proof queue: check-config and /metrics
+   say so (the public /readyz does not), and a "queued" row older than budget + grace is swept.
 4. Paused / switched off: the summary says the proofs were cancelled
    (tested in test_proof_fix7.TestPaused).
 5. After the last edit the PR head is read once more; if it moved, the
@@ -497,13 +497,19 @@ class TestNoProofWorker:
         assert "WARNING: IDO_PROOF_ENABLED is true but no worker listens" in out
         get_settings.cache_clear()
 
-    def test_readyz_warns(self, monkeypatch) -> None:
-        from ido.api.routers import health
+    def test_public_readyz_does_not_warn(self, monkeypatch) -> None:
+        """The warning is check-config's: the public /readyz names no setup."""
+        from fastapi.testclient import TestClient
+
+        from ido.api.app import create_app
+        from ido.api.deps import ComponentHealth, db_readiness, redis_readiness
 
         monkeypatch.setattr(jobs, "proof_worker_warning", lambda s: "no proof worker")
-        assert health._warnings() == ["no proof worker"]
-        monkeypatch.setattr(jobs, "proof_worker_warning", lambda s: "")
-        assert health._warnings() == []
+        app = create_app()
+        app.dependency_overrides[db_readiness] = lambda: ComponentHealth("postgres", True)
+        app.dependency_overrides[redis_readiness] = lambda: ComponentHealth("redis", True)
+        body = TestClient(app).get("/readyz").json()
+        assert body == {"status": "ok", "checks": {"postgres": "ok", "redis": "ok"}}
 
     def test_metrics_report_proof_workers(self, monkeypatch) -> None:
         from ido.api import metrics

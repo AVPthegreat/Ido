@@ -164,8 +164,14 @@ Upgrading an install that ran the older file (`--forwarded-allow-ips "*"`): the 
 
 ```bash
 curl -s https://ido.example.com/healthz          # {"status":"ok"}
-curl -s https://ido.example.com/readyz           # postgres ok, redis ok, llm configured / static only
+curl -s https://ido.example.com/readyz           # {"status":"ok","checks":{"postgres":"ok","redis":"ok"}}
+docker compose --env-file /etc/ido/ido.env -f docker-compose.yml -f deploy/docker-compose.prod.yml \
+  exec api ido check-config                      # the setup: LLM, pipeline, static_only, proof, WARNINGs
 ```
+
+`/readyz` is public: 200 or 503, and for a failed check only the exception type
+(`down: OperationalError`). The setup (LLM, pipeline, proof sandbox and runtime, warnings) is
+printed by `ido check-config` only, and the full Postgres / Redis error is in the `api` log.
 
 - GitHub App page > **Advanced > Recent Deliveries**: the `installation` delivery should show 200,
   and the repository appears on the dashboard's Repositories page as "Webhook active".
@@ -217,6 +223,51 @@ settings file, no GitHub App key, `IDO_HOSTNAME=:80` (plain HTTP) and `IDO_STATI
   with the image's Semgrep 1.180.0 finding three of the four planted bugs.
 
 Not tested: a real GitHub App, real TLS issuance, a real LLM call.
+
+## 9. Proofs under gVisor (optional)
+
+Proofs run untrusted, model-written tests. The docker backend can run them under gVisor
+(`runsc`, a user-space kernel) so a host-kernel bug is not enough to escape; what it does and
+does not protect against, and the speed cost, are in [proof.md](proof.md#gvisor-docker--runsc).
+It applies to a proof worker that runs with `IDO_PROOF_SANDBOX=docker` and can reach a docker
+daemon (the default Compose stack has no docker socket and uses the `jail`).
+
+**What it does not change: the docker socket.** A worker that can reach the docker daemon is
+effectively root on this host (it can start a privileged container with `/` mounted). runsc
+makes the test safer, but moving the worker from the `jail` to docker+runsc makes a compromise
+of the worker itself worse. Before giving it the socket, pick one: a socket proxy allowing only
+container create / start / attach / wait / kill / remove and `info` (no pulls, exec, volumes,
+privileged or host mounts); a rootless Docker daemon for the worker; or a dedicated worker host
+(or VM) with nothing else on it. Never mount the socket into the API or the review worker. See
+[proof.md](proof.md#gvisor-docker--runsc), "What it does not change".
+
+1. Install runsc on the docker host (see gvisor.dev, "Installation": the apt repository or the
+   release binary), then register it with Docker and reload the daemon. `reload` re-reads
+   `daemon.json` without restarting running containers:
+
+   ```bash
+   sudo runsc install            # adds "runsc" to /etc/docker/daemon.json
+   sudo systemctl reload docker
+   docker info --format '{{json .Runtimes}}'   # must list "runsc"
+   docker run --rm --runtime=runsc --network none alpine dmesg   # prints gVisor's boot lines
+   ```
+
+2. Set both variables for the proof worker in `/etc/ido/ido.env` and restart only that worker:
+
+   ```bash
+   IDO_PROOF_SANDBOX=docker
+   IDO_PROOF_DOCKER_RUNTIME=runsc
+   ```
+
+3. Check: `ido check-config` prints `proof.sandbox = docker, runtime runsc, gVisor`, then
+   `proof.runtime_check = ok (checked by the proof worker ...)` once the restarted proof worker
+   has reported (it checks at start; before that: `not checked yet`), and no `WARNING` about
+   the runtime. The API never runs docker: it shows what the worker stored in Redis. If the
+   worker reports `not installed` or `could not check`, its log has Docker's own message. An unknown value (anything but empty, `runc`, `runsc`) stops
+   Ido at start-up with `IDO_PROOF_DOCKER_RUNTIME must be empty, runc or runsc`. If runsc is
+   later removed, proofs are skipped ("sandbox unavailable"), never run under runc.
+
+To go back: unset `IDO_PROOF_DOCKER_RUNTIME` (Docker's default runtime, runc).
 
 ## Dashboard on Vercel: who can trigger a deploy
 The dashboard (`IDO-FE`) deploys to Vercel from `main`. On the current Vercel plan a deployment is **blocked** when the
