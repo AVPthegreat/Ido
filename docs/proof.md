@@ -36,7 +36,7 @@ RQ, only the review id on the queue, no retry):
   a proof job that holds its worker for up to about 7 minutes (budget + RQ grace) never delays
   another tenant's review. Without a proof worker the proof jobs wait on the queue (the
   reviews are posted and unaffected) and are swept as "did not finish" after the budget + 180 s
-  (see "No proof is ever stuck"). `ido check-config` and `/readyz` (`warnings`) say so when
+  (see "No proof is ever stuck"). `ido check-config` says so (`WARNING`) when
   `IDO_PROOF_ENABLED=true` and no worker listens on the proof queue, and `/metrics` exports
   `ido_proof_queue_workers` (alert on 0).
 - One job per review, within a time budget (`IDO_PROOF_JOB_BUDGET_SECONDS`, default 300 s; the
@@ -75,7 +75,7 @@ RQ, only the review id on the queue, no retry):
   sets that PR's summary line to "Proof tests did not finish". So a review worker never makes
   a GitHub call for a proof and stays free for reviews (chosen over doing the edits on every
   worker with a cap). If no proof worker runs, rows stay `swept` and the summary keeps
-  "running" until one starts (`ido check-config` and `/readyz` warn about the missing worker).
+  "running" until one starts (`ido check-config` warns about the missing worker).
   Each step handles at most `IDO_PROOF_SWEEP_MAX_ROWS` rows (default 20) and the whole sweep
   stops after `IDO_PROOF_SWEEP_MAX_SECONDS` (default 30); the rest waits for the next sweep.
   For a **suspended or removed installation, a removed tenant, or a repository removed from
@@ -386,9 +386,10 @@ result.
 at every maintenance step (`IDO_PROOF_SWEEP_SECONDS`) and before each proof job. It stores the
 result in Redis (`ok`, `missing` or `cannot-check`, with the time; never Docker's error text,
 which stays in the worker log). `ido check-config` prints it (`proof.runtime_check = ok
-(checked by the proof worker 3 min ago)`) and `/readyz` shows it under `info` and, unless it is
-`ok`, as a warning; neither runs docker. No report, or one older than 10 minutes (or two
-maintenance intervals, if longer), reads as `not checked yet (the proof worker reports it)`.
+(checked by the proof worker 3 min ago)`) and, unless it is `ok`, a `WARNING`; it never runs
+docker (one Redis read, 1 s timeouts). The public `/readyz` does not show it. No report, one
+older than 10 minutes (or two maintenance intervals, if longer), or one dated more than 60 s in
+the future, reads as `not checked yet (the proof worker reports it)`.
 `IDO_PROOF_DOCKER_RUNTIME` set while `IDO_PROOF_SANDBOX` is not `docker` is warned as ignored.
 `ido check-config` also prints the backend and runtime (`proof.sandbox = docker, runtime runsc,
 gVisor`).

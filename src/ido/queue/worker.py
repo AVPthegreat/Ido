@@ -60,7 +60,7 @@ class IdoWorker(Worker):
             return
         if serves_proof_queue(self, settings):
             # only the proof worker has docker: it reports the runtime check
-            # that /readyz and `ido check-config` show (they never run docker)
+            # that `ido check-config` shows (it never runs docker)
             from ido.proof.runtime_status import publish_runtime_check
 
             publish_runtime_check(settings, connection=self.connection)

@@ -194,6 +194,7 @@ def main() -> None:
         print(f"llm.model             = {settings.llm_model or '<unset>'}")
         print(f"admin_token           = {_mask(settings.admin_token)}")
         print(f"pipeline              = {settings.pipeline}")
+        print(f"static_only           = {settings.static_only}")
         from ido.llm.router import ROLES, model_for_role
 
         for role in ROLES:
@@ -210,14 +211,18 @@ def main() -> None:
         print(f"proof.sandbox         = {sandbox_label(settings)}")
         from ido.proof.stage import runtime_report
 
-        _, runtime_check = runtime_report(settings)
+        runtime = runtime_report(settings)  # one Redis read, shared with the warning
+        _, runtime_check = runtime
         if runtime_check:
             print(f"proof.runtime_check   = {runtime_check}")
         if settings.proof_enabled:
             from ido.proof.jobs import proof_queue_name, proof_worker_warning
 
             print(f"proof.queue           = {proof_queue_name(settings)}")
-            for warning in (proof_worker_warning(settings), proof_sandbox_warning(settings)):
+            for warning in (
+                proof_worker_warning(settings),
+                proof_sandbox_warning(settings, report=runtime),
+            ):
                 if warning:
                     print(f"WARNING: {warning}")
 

@@ -186,7 +186,7 @@ gate → poster, duplicate deliveries, bad-anchor rejection, audit trail.
 
 | Symptom | Fix |
 |---|---|
-| `readyz` says postgres down | Is `docker compose up -d postgres` running? Port 5432 free? |
+| `readyz` says postgres down (it shows only the exception type; the message is in the api log) | Is `docker compose up -d postgres` running? Port 5432 free? |
 | `readyz` says redis down | Same for redis; port 6379 free? |
 | Webhook 401 | Signature mismatch: `IDO_GITHUB_WEBHOOK_SECRET` must equal the App's webhook secret exactly |
 | Webhook 503 | `IDO_GITHUB_WEBHOOK_SECRET` not set — fail closed by design |

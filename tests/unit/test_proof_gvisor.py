@@ -4,7 +4,7 @@ No real docker: `docker run` and `docker info` are faked. What must hold:
 --runtime is on the command line only when a runtime is set; every other
 isolation flag is unchanged; an unknown runtime is refused when settings load;
 runsc missing from `docker info` means no proof runs (never a runc fallback);
-check-config and /readyz say so.
+check-config says so (the public /readyz names no setup).
 """
 
 from __future__ import annotations
@@ -186,6 +186,78 @@ class TestFailClosed:
     def test_runsc_present_is_available(self, monkeypatch) -> None:
         _fake_info(monkeypatch, WITH_RUNSC)
         assert sandbox_unavailable(ProofConfig(sandbox="docker", docker_runtime="runsc")) == ""
+
+    def test_redis_ok_never_overrides_fail_closed(self, monkeypatch, db_session) -> None:
+        """The worker's stored "ok" is for display only: the proof job asks
+        docker itself. docker info without runsc -> unavailable, and every
+        finding is skipped (no model call, no test run), never run under runc."""
+        import time
+
+        from ido.llm.client import FakeLLM
+        from ido.llm.schema import FindingDraft
+        from ido.proof import runtime_status
+        from ido.proof.stage import run_proof_stage
+        from ido.repo_config import RepoConfig
+        from ido.verify.gate import GatedFinding
+
+        conn = _FakeRedis()
+        conn.set(
+            runtime_status.status_key(_settings()),
+            json.dumps({"state": "ok", "runtime": "runsc", "checked_at": time.time()}),
+        )
+        monkeypatch.setattr(runtime_status, "_redis", lambda s: conn)
+        assert stage.runtime_report(_settings())[0] == "ok"
+        assert proof_sandbox_warning(_settings()) == ""
+
+        _fake_info(monkeypatch, RUNC_ONLY)
+        pc = ProofConfig.from_settings(_settings())
+        problem = sandbox_unavailable(pc)
+        assert "docker runtime 'runsc' is not installed" in problem
+
+        def ran(*a, **k):
+            pytest.fail("a proof ran although runsc is missing")
+
+        monkeypatch.setattr(stage, "run_test", ran)
+        monkeypatch.setattr(sandbox.subprocess, "Popen", ran)
+        llm = FakeLLM(selector=lambda call: pytest.fail("model called"))
+        findings = [
+            GatedFinding(
+                draft=FindingDraft(
+                    file_path=f"src/m{i}.py",
+                    line_start=3,
+                    line_end=3,
+                    category="security",
+                    severity=sev,
+                    title=f"bug {i}",
+                    description="d",
+                    evidence=["x"],
+                    confidence=0.9,
+                ),
+                external_key=f"F-{i}",
+                gate_status="passed",
+            )
+            for i, sev in enumerate(("critical", "high"))
+        ]
+        meta = run_proof_stage(
+            db_session,
+            job_id=None,
+            repo_full_name="org/r",
+            github=object(),
+            head_sha="h" * 40,
+            base_sha="b" * 40,
+            findings=findings,
+            rows={},
+            client=llm,
+            cfg=RepoConfig(proof=True),
+            settings=_settings(),
+        )
+        assert meta["candidates"] == 2
+        assert meta["skipped"] == 2 and meta["attempted"] == 0
+        assert meta["proven"] == meta["not_proven"] == meta["error"] == 0
+        assert "runsc" in meta["unavailable"]
+        for g in findings:
+            assert g.proof["status"] == "skipped"
+            assert g.proof["reason"].startswith("sandbox unavailable: docker runtime 'runsc'")
 
     def test_default_runtime_never_asks_docker(self, monkeypatch) -> None:
         calls: list = []
@@ -421,50 +493,114 @@ class TestVisible:
             "(set IDO_PROOF_SANDBOX=docker to use it)"
         )
 
-    def test_readyz_lists_it(self, monkeypatch) -> None:
-        from ido.api.routers import health
-        from ido.proof import jobs
-
-        monkeypatch.setattr(jobs, "proof_worker_warning", lambda s: "")
-        monkeypatch.setattr(stage, "proof_sandbox_warning", lambda s: "runsc missing")
-        assert health._warnings() == ["runsc missing"]
-
-    def test_readyz_never_runs_docker(self, monkeypatch) -> None:
-        """/readyz end to end with runsc configured: no docker call, only the
-        Redis read; the worker's state shows, Docker's text never does."""
+    def test_future_report_is_unknown(self, monkeypatch) -> None:
+        """A checked_at ahead of now (clock skew, bad write) must not read as
+        "0 min ago" for ever; up to 60 s of skew is tolerated."""
         import time
 
+        from ido.proof.runtime_status import read_runtime_status
+
+        _no_docker(monkeypatch)
+        conn = _FakeRedis()
+        self._report(conn, "ok", checked_at=time.time() + 3600)
+        assert stage.runtime_report(_settings(), connection=conn) == (
+            "unknown",
+            stage.NOT_CHECKED,
+        )
+        assert proof_sandbox_warning(_settings(), connection=conn).startswith(
+            "IDO_PROOF_DOCKER_RUNTIME=runsc: not checked yet"
+        )
+        self._report(conn, "ok", checked_at=1000.0 + 61)
+        assert read_runtime_status(_settings(), connection=conn, now=1000.0) is None
+        self._report(conn, "ok", checked_at=1000.0 + 30)
+        assert read_runtime_status(_settings(), connection=conn, now=1000.0) is not None
+
+    def test_one_lazy_client_for_the_process(self, monkeypatch) -> None:
+        """No new Redis client per call: one, created on first use, with the
+        1 s timeouts; a different IDO_REDIS_URL gets its own."""
+        import redis as redis_lib
+
+        from ido.proof import runtime_status
+
+        made: list[tuple[str, dict]] = []
+
+        def from_url(url, **kw):
+            made.append((url, kw))
+            return _FakeRedis()
+
+        monkeypatch.setattr(runtime_status, "_client", None)
+        monkeypatch.setattr(redis_lib.Redis, "from_url", from_url)
+        first = runtime_status._redis(_settings())
+        for _ in range(3):
+            stage.runtime_report(_settings())
+            proof_sandbox_warning(_settings())
+        assert runtime_status._redis(_settings()) is first
+        assert len(made) == 1
+        assert made[0][1] == {"socket_connect_timeout": 1, "socket_timeout": 1}
+        other = runtime_status._redis(_settings(redis_url="redis://other:6379/1"))
+        assert other is not first and len(made) == 2
+
+    def test_check_config_reads_redis_once(self, monkeypatch, capsys) -> None:
+        from ido.proof import runtime_status
+
+        _no_docker(monkeypatch)
+        reads: list[str] = []
+
+        class _Counting(_FakeRedis):
+            def get(self, key: str) -> str | None:
+                reads.append(key)
+                return super().get(key)
+
+        conn = _Counting()
+        monkeypatch.setattr(runtime_status, "_redis", lambda s: conn)
+        out = self._check_config(
+            monkeypatch,
+            capsys,
+            {
+                "IDO_PROOF_ENABLED": "true",
+                "IDO_PROOF_SANDBOX": "docker",
+                "IDO_PROOF_DOCKER_RUNTIME": "runsc",
+            },
+        )
+        assert "WARNING: IDO_PROOF_DOCKER_RUNTIME=runsc: not checked yet" in out
+        assert len(reads) == 1
+
+    def test_public_readyz_shows_no_proof_setup(self, monkeypatch) -> None:
+        """/readyz with runsc configured and reported missing: no docker call,
+        no Redis read of the report, and no sandbox setup or env var names
+        for anonymous callers (that is check-config's)."""
+        from fastapi import FastAPI
         from fastapi.testclient import TestClient
 
         from ido.api.deps import ComponentHealth, db_readiness, redis_readiness
         from ido.api.routers import health
         from ido.core.config import get_settings
-        from ido.proof import jobs, runtime_status
+        from ido.proof import runtime_status
 
         _no_docker(monkeypatch)
-        conn = _FakeRedis()
-        self._report(conn, "missing", checked_at=time.time())
-        monkeypatch.setattr(runtime_status, "_redis", lambda s: conn)
-        monkeypatch.setattr(jobs, "proof_worker_warning", lambda s: "")
+
+        def no_read(s):
+            pytest.fail("/readyz read the proof worker's report")
+
+        monkeypatch.setattr(runtime_status, "_redis", no_read)
         for key, value in {
             "IDO_PROOF_ENABLED": "true",
             "IDO_PROOF_SANDBOX": "docker",
             "IDO_PROOF_DOCKER_RUNTIME": "runsc",
         }.items():
             monkeypatch.setenv(key, value)
-        from fastapi import FastAPI
-
         app = FastAPI()
         app.include_router(health.router)
         app.dependency_overrides[db_readiness] = lambda: ComponentHealth("postgres", True)
         app.dependency_overrides[redis_readiness] = lambda: ComponentHealth("redis", True)
         get_settings.cache_clear()
         try:
-            body = TestClient(app).get("/readyz").json()
+            response = TestClient(app).get("/readyz")
         finally:
             get_settings.cache_clear()
-        assert body["info"]["proof_runtime_check"].startswith("not installed (checked by")
-        assert any("runsc: not installed" in w for w in body["warnings"])
+        assert response.json() == {"status": "ok", "checks": {"postgres": "ok", "redis": "ok"}}
+        for word in ("runsc", "IDO_", "sandbox", "proof"):
+            assert word not in response.text
 
     @pytest.mark.parametrize(
         ("env", "expected"),

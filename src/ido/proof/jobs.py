@@ -1205,7 +1205,7 @@ def proof_workers(settings: Settings, connection: object) -> int:
 
 def proof_worker_warning(settings: Settings, *, connection: object | None = None) -> str:
     """'' when proof is off or a worker serves the proof queue; otherwise the
-    warning `ido check-config` and /readyz show (queued proofs would wait,
+    warning `ido check-config` shows (queued proofs would wait,
     then be swept as "did not finish")."""
     if not settings.proof_enabled:
         return ""

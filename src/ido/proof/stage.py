@@ -236,13 +236,19 @@ def runtime_report(settings: Settings, *, connection: object | None = None) -> t
     return status.state, f"could not check ({when}; details in the proof worker log)"
 
 
-def proof_sandbox_warning(settings: Settings, *, connection: object | None = None) -> str:
+def proof_sandbox_warning(
+    settings: Settings,
+    *,
+    connection: object | None = None,
+    report: tuple[str, str] | None = None,
+) -> str:
     """'' unless proof is on and the sandbox settings will not work as
-    written; then the warning `ido check-config` and /readyz show:
+    written; then the warning `ido check-config` shows:
     IDO_PROOF_DOCKER_RUNTIME set for the jail backend (ignored), or a docker
     runtime the proof worker did not report as installed (proofs are skipped,
     never run under runc instead). Reads the worker's report from Redis;
-    never runs docker or the jail probe here."""
+    never runs docker or the jail probe here. report: runtime_report()'s
+    result when the caller already has it (one Redis read, not two)."""
     if not settings.proof_enabled:
         return ""
     pc = ProofConfig.from_settings(settings)
@@ -251,7 +257,7 @@ def proof_sandbox_warning(settings: Settings, *, connection: object | None = Non
             f"IDO_PROOF_DOCKER_RUNTIME={pc.docker_runtime} is ignored: the proof sandbox is "
             f"{pc.sandbox} (set IDO_PROOF_SANDBOX=docker to use it)"
         )
-    state, text = runtime_report(settings, connection=connection)
+    state, text = report if report is not None else runtime_report(settings, connection=connection)
     if state in ("", RUNTIME_OK):
         return ""
     return (

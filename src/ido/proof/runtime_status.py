@@ -3,16 +3,18 @@
 Only the proof worker has the docker CLI and socket, so only it can tell
 whether IDO_PROOF_DOCKER_RUNTIME (runsc) is installed. It checks when it
 starts, at every maintenance step and before each proof job, and stores the
-result here: state (ok | missing | cannot-check), runtime and time. /readyz
-and `ido check-config` only read that key (one Redis GET, 1 s timeouts): they
-never run docker. Docker's own error text is never stored; the worker logs it.
-A result older than stale_after_s() reads as unknown.
+result here: state (ok | missing | cannot-check), runtime and time.
+`ido check-config` only reads that key (one Redis GET, 1 s timeouts): it never
+runs docker. Docker's own error text is never stored; the worker logs it.
+A result older than stale_after_s(), or dated more than FUTURE_SKEW_S in the
+future (clock skew or a bad write), reads as unknown.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from dataclasses import dataclass
 
@@ -22,6 +24,7 @@ from ido.proof.sandbox import RUNTIME_CANNOT_CHECK, RUNTIME_MISSING, RUNTIME_OK
 log = logging.getLogger("ido.proof.runtime_status")
 
 STALE_AFTER_S = 600.0
+FUTURE_SKEW_S = 60.0  # a checked_at further ahead than this is not trusted
 _STATES = (RUNTIME_OK, RUNTIME_MISSING, RUNTIME_CANNOT_CHECK)
 
 
@@ -37,10 +40,25 @@ def stale_after_s(settings: Settings) -> float:
     return max(STALE_AFTER_S, 2.0 * max(60, int(settings.proof_sweep_seconds)))
 
 
-def _redis(settings: Settings) -> object:
-    import redis as redis_lib
+_client: tuple[str, object] | None = None  # (redis_url, client), created on first use
+_client_lock = threading.Lock()
 
-    return redis_lib.Redis.from_url(settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
+
+def _redis(settings: Settings) -> object:
+    """One process-wide client (1 s timeouts) for this key, created lazily and
+    replaced only if IDO_REDIS_URL changes; its pool is reused across calls."""
+    global _client
+    with _client_lock:
+        if _client is None or _client[0] != settings.redis_url:
+            import redis as redis_lib
+
+            _client = (
+                settings.redis_url,
+                redis_lib.Redis.from_url(
+                    settings.redis_url, socket_connect_timeout=1, socket_timeout=1
+                ),
+            )
+        return _client[1]
 
 
 @dataclass(frozen=True)
@@ -86,7 +104,7 @@ def read_runtime_status(
     settings: Settings, *, connection: object | None = None, now: float | None = None
 ) -> RuntimeStatus | None:
     """The worker's last check of the configured runtime, or None when there
-    is none, it is stale or for another runtime. Raises on Redis errors."""
+    is none, it is stale, dated in the future or for another runtime. Raises on Redis errors."""
     conn = connection if connection is not None else _redis(settings)
     raw = conn.get(status_key(settings))  # type: ignore[attr-defined]
     if not raw:
@@ -104,6 +122,9 @@ def read_runtime_status(
         return None
     if status.runtime != settings.proof_docker_runtime.strip():
         return None
-    if status.age_s(now) > stale_after_s(settings):
+    current = time.time() if now is None else now
+    if status.checked_at > current + FUTURE_SKEW_S:
+        return None  # from the future: would read as "0 min ago" forever
+    if status.age_s(current) > stale_after_s(settings):
         return None
     return status

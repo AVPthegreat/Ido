@@ -687,7 +687,7 @@ _RUNTIME_CHECK_TTL_S = 60.0
 _runtime_checks: dict[tuple[str, str], tuple[float, str, str]] = {}
 
 # what a runtime check found (stored in Redis by the proof worker, shown by
-# /readyz and `ido check-config`; never with Docker's own error text)
+# `ido check-config`; never with Docker's own error text)
 RUNTIME_OK = "ok"
 RUNTIME_MISSING = "missing"
 RUNTIME_CANNOT_CHECK = "cannot-check"

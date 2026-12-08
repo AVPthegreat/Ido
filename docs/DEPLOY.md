@@ -164,8 +164,14 @@ Upgrading an install that ran the older file (`--forwarded-allow-ips "*"`): the 
 
 ```bash
 curl -s https://ido.example.com/healthz          # {"status":"ok"}
-curl -s https://ido.example.com/readyz           # postgres ok, redis ok, llm configured / static only
+curl -s https://ido.example.com/readyz           # {"status":"ok","checks":{"postgres":"ok","redis":"ok"}}
+docker compose --env-file /etc/ido/ido.env -f docker-compose.yml -f deploy/docker-compose.prod.yml \
+  exec api ido check-config                      # the setup: LLM, pipeline, static_only, proof, WARNINGs
 ```
+
+`/readyz` is public: 200 or 503, and for a failed check only the exception type
+(`down: OperationalError`). The setup (LLM, pipeline, proof sandbox and runtime, warnings) is
+printed by `ido check-config` only, and the full Postgres / Redis error is in the `api` log.
 
 - GitHub App page > **Advanced > Recent Deliveries**: the `installation` delivery should show 200,
   and the repository appears on the dashboard's Repositories page as "Webhook active".
