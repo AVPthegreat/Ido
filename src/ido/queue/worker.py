@@ -11,6 +11,9 @@ parent process. A review worker only flips database state (it never calls
 GitHub, so it stays free for reviews); a worker that serves the proof queue
 also makes the GitHub edits ("did not finish" summary lines). With
 IDO_PAUSED the sweep does nothing (the kill switch means zero posts).
+
+A worker serving the proof queue also checks IDO_PROOF_DOCKER_RUNTIME in the
+same step and stores the result in Redis (ido.proof.runtime_status).
 """
 
 from __future__ import annotations
@@ -53,7 +56,15 @@ class IdoWorker(Worker):
     def run_maintenance_tasks(self) -> None:
         super().run_maintenance_tasks()
         settings = get_settings()
-        if not settings.proof_enabled or settings.paused:
+        if not settings.proof_enabled:
+            return
+        if serves_proof_queue(self, settings):
+            # only the proof worker has docker: it reports the runtime check
+            # that /readyz and `ido check-config` show (they never run docker)
+            from ido.proof.runtime_status import publish_runtime_check
+
+            publish_runtime_check(settings, connection=self.connection)
+        if settings.paused:
             return
         try:
             from ido.proof.jobs import sweep_now

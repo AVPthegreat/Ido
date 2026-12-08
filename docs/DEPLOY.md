@@ -226,6 +226,15 @@ does not protect against, and the speed cost, are in [proof.md](proof.md#gvisor-
 It applies to a proof worker that runs with `IDO_PROOF_SANDBOX=docker` and can reach a docker
 daemon (the default Compose stack has no docker socket and uses the `jail`).
 
+**What it does not change: the docker socket.** A worker that can reach the docker daemon is
+effectively root on this host (it can start a privileged container with `/` mounted). runsc
+makes the test safer, but moving the worker from the `jail` to docker+runsc makes a compromise
+of the worker itself worse. Before giving it the socket, pick one: a socket proxy allowing only
+container create / start / attach / wait / kill / remove and `info` (no pulls, exec, volumes,
+privileged or host mounts); a rootless Docker daemon for the worker; or a dedicated worker host
+(or VM) with nothing else on it. Never mount the socket into the API or the review worker. See
+[proof.md](proof.md#gvisor-docker--runsc), "What it does not change".
+
 1. Install runsc on the docker host (see gvisor.dev, "Installation": the apt repository or the
    release binary), then register it with Docker and reload the daemon. `reload` re-reads
    `daemon.json` without restarting running containers:
@@ -244,8 +253,11 @@ daemon (the default Compose stack has no docker socket and uses the `jail`).
    IDO_PROOF_DOCKER_RUNTIME=runsc
    ```
 
-3. Check: `ido check-config` prints `proof.sandbox = docker, runtime runsc, gVisor` and no
-   `WARNING` about the runtime. An unknown value (anything but empty, `runc`, `runsc`) stops
+3. Check: `ido check-config` prints `proof.sandbox = docker, runtime runsc, gVisor`, then
+   `proof.runtime_check = ok (checked by the proof worker ...)` once the restarted proof worker
+   has reported (it checks at start; before that: `not checked yet`), and no `WARNING` about
+   the runtime. The API never runs docker: it shows what the worker stored in Redis. If the
+   worker reports `not installed` or `could not check`, its log has Docker's own message. An unknown value (anything but empty, `runc`, `runsc`) stops
    Ido at start-up with `IDO_PROOF_DOCKER_RUNTIME must be empty, runc or runsc`. If runsc is
    later removed, proofs are skipped ("sandbox unavailable"), never run under runc.
 

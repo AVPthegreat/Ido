@@ -208,6 +208,11 @@ def main() -> None:
         from ido.proof.stage import proof_sandbox_warning, sandbox_label
 
         print(f"proof.sandbox         = {sandbox_label(settings)}")
+        from ido.proof.stage import runtime_report
+
+        _, runtime_check = runtime_report(settings)
+        if runtime_check:
+            print(f"proof.runtime_check   = {runtime_check}")
         if settings.proof_enabled:
             from ido.proof.jobs import proof_queue_name, proof_worker_warning
 

@@ -684,7 +684,13 @@ def jail_probe(require_landlock: bool = True, options: JailOptions | None = None
 
 
 _RUNTIME_CHECK_TTL_S = 60.0
-_runtime_checks: dict[tuple[str, str], tuple[float, str]] = {}
+_runtime_checks: dict[tuple[str, str], tuple[float, str, str]] = {}
+
+# what a runtime check found (stored in Redis by the proof worker, shown by
+# /readyz and `ido check-config`; never with Docker's own error text)
+RUNTIME_OK = "ok"
+RUNTIME_MISSING = "missing"
+RUNTIME_CANNOT_CHECK = "cannot-check"
 
 
 def docker_runtimes(docker_bin: str = "docker") -> set[str]:
@@ -715,30 +721,41 @@ def docker_runtimes(docker_bin: str = "docker") -> set[str]:
     return set(runtimes)
 
 
-def docker_runtime_problem(runtime: str, docker_bin: str = "docker") -> str:
-    """'' when Docker can run containers under `runtime` ("" = its default),
-    else why not. Fail closed: a runtime Docker does not list means no proof
-    runs, never a fallback to runc. Answers are kept 60 s (readyz, one call
-    per proof job), and a problem is logged once per change."""
+def docker_runtime_check(runtime: str, docker_bin: str = "docker") -> tuple[str, str]:
+    """(state, problem) for running containers under `runtime` ("" = Docker's
+    default): state is RUNTIME_OK (problem ''), RUNTIME_MISSING or
+    RUNTIME_CANNOT_CHECK. Fail closed: a runtime Docker does not list means
+    no proof runs, never a fallback to runc. Answers are kept 60 s (one call
+    per proof job and per worker maintenance), and a problem is logged once
+    per change."""
     if not runtime:
-        return ""
+        return RUNTIME_OK, ""
     key = (docker_bin, runtime)
     now = time.monotonic()
     cached = _runtime_checks.get(key)
     if cached is not None and now - cached[0] < _RUNTIME_CHECK_TTL_S:
-        return cached[1]
+        return cached[1], cached[2]
     try:
         listed = docker_runtimes(docker_bin)
     except RuntimeError as exc:
+        state = RUNTIME_CANNOT_CHECK
         problem = f"cannot check for docker runtime {runtime!r}: {exc}"
     else:
-        problem = (
-            ""
-            if runtime in listed
-            else f"docker runtime {runtime!r} is not installed (docker info lists "
-            f"{', '.join(sorted(listed)) or 'none'}); see docs/DEPLOY.md, gVisor"
-        )
-    if problem and (cached is None or cached[1] != problem):
+        if runtime in listed:
+            state, problem = RUNTIME_OK, ""
+        else:
+            state = RUNTIME_MISSING
+            problem = (
+                f"docker runtime {runtime!r} is not installed (docker info lists "
+                f"{', '.join(sorted(listed)) or 'none'}); see docs/DEPLOY.md, gVisor"
+            )
+    if problem and (cached is None or cached[2] != problem):
         log.warning("proof sandbox unavailable, proofs will be skipped: %s", problem)
-    _runtime_checks[key] = (now, problem)
-    return problem
+    _runtime_checks[key] = (now, state, problem)
+    return state, problem
+
+
+def docker_runtime_problem(runtime: str, docker_bin: str = "docker") -> str:
+    """'' when Docker can run containers under `runtime`, else why not (see
+    docker_runtime_check)."""
+    return docker_runtime_check(runtime, docker_bin)[1]

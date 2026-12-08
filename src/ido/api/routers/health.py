@@ -61,4 +61,12 @@ def _llm_info() -> dict[str, str]:
         llm = "off (IDO_STATIC_ONLY: Semgrep/CodeQL only)"
     else:
         llm = "configured" if configured else "not configured (IDO_LLM_API_KEY unset)"
-    return {"llm": llm, "pipeline": settings.pipeline}
+    info = {"llm": llm, "pipeline": settings.pipeline}
+    if settings.proof_enabled:
+        from ido.proof.stage import runtime_report
+
+        # the proof worker's last report from Redis: never runs docker here
+        _, runtime_check = runtime_report(settings)
+        if runtime_check:
+            info["proof_runtime_check"] = runtime_check
+    return info
