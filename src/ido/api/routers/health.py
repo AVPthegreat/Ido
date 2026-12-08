@@ -46,9 +46,10 @@ def readyz(
 def _warnings() -> list[str]:
     from ido.core.config import get_settings
     from ido.proof.jobs import proof_worker_warning
+    from ido.proof.stage import proof_sandbox_warning
 
-    warning = proof_worker_warning(get_settings())
-    return [warning] if warning else []
+    settings = get_settings()
+    return [w for w in (proof_worker_warning(settings), proof_sandbox_warning(settings)) if w]
 
 
 def _llm_info() -> dict[str, str]:

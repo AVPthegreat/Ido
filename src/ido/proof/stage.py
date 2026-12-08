@@ -70,6 +70,7 @@ from ido.proof.sandbox import (
     JailOptions,
     SandboxLimits,
     SandboxResult,
+    docker_runtime_problem,
     jail_probe,
     run_docker,
     run_jail,
@@ -109,6 +110,7 @@ class ProofConfig:
     python: str = ""
     node: str = "node"
     docker_bin: str = "docker"
+    docker_runtime: str = ""  # "" = Docker's default (runc), runsc = gVisor
     docker_image_python: str = ""
     docker_image_node: str = ""
     posted_image_python: str = DEFAULT_POSTED_IMAGE_PYTHON
@@ -135,6 +137,7 @@ class ProofConfig:
             python=s.proof_python,
             node=s.proof_node or "node",
             docker_bin=s.proof_docker_bin or "docker",
+            docker_runtime=s.proof_docker_runtime.strip(),
             docker_image_python=s.proof_docker_image_python,
             docker_image_node=s.proof_docker_image_node,
             posted_image_python=s.proof_posted_image_python,
@@ -187,8 +190,41 @@ def sandbox_unavailable(pc: ProofConfig) -> str:
     if pc.sandbox == "jail":
         return jail_probe(pc.require_landlock, pc.jail_options())
     if pc.sandbox == "docker":
-        return "" if shutil.which(pc.docker_bin) else f"docker CLI not found ({pc.docker_bin})"
+        if not shutil.which(pc.docker_bin):
+            return f"docker CLI not found ({pc.docker_bin})"
+        return docker_runtime_problem(pc.docker_runtime, pc.docker_bin)
     return f"unknown sandbox backend {pc.sandbox!r} (jail | docker)"
+
+
+def proof_sandbox_warning(settings: Settings) -> str:
+    """'' unless proof is on with the docker backend and a runtime Docker does
+    not offer here; then the warning `ido check-config` and /readyz show
+    (proofs are skipped, never run under runc instead). Only the docker
+    runtime is checked: the jail probe runs a real jail, too costly here."""
+    if not settings.proof_enabled:
+        return ""
+    pc = ProofConfig.from_settings(settings)
+    if pc.sandbox != "docker" or not pc.docker_runtime:
+        return ""
+    problem = docker_runtime_problem(pc.docker_runtime, pc.docker_bin)
+    if not problem:
+        return ""
+    return (
+        f"IDO_PROOF_DOCKER_RUNTIME={pc.docker_runtime} but {problem}: proofs are skipped "
+        "(fail closed). Checked from this process; the proof worker checks again before "
+        "each proof job."
+    )
+
+
+def sandbox_label(settings: Settings) -> str:
+    """The proof sandbox as `ido check-config` prints it."""
+    pc = ProofConfig.from_settings(settings)
+    if pc.sandbox != "docker":
+        return pc.sandbox
+    runtime = pc.docker_runtime or "default (runc)"
+    if pc.docker_runtime == "runsc":
+        runtime += ", gVisor"
+    return f"docker, runtime {runtime}"
 
 
 def severity_of(g: GatedFinding) -> str:
@@ -272,6 +308,7 @@ def run_test(
             env={**spec.env, "IDO_PROOF_RESULT_PATH": f"/ido-result/{DOCKER_RESULT_NAME}"},
             limits=pc.limits(),
             docker_bin=pc.docker_bin,
+            runtime=pc.docker_runtime,
         )
     else:
         spec = _spec(

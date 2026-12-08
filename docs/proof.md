@@ -232,6 +232,7 @@ Two switches, both off by default:
 | `IDO_PROOF_PYTHON` | the worker's Python | interpreter with pytest for Python proofs (the image ships `/opt/proof/bin/python`) |
 | `IDO_PROOF_NODE` | `node` | Node.js 22+ for JS/TS proofs (Node 24+ needs `IDO_PROOF_MEMORY_MB` of at least 1536: see "Node version and IDO_PROOF_MEMORY_MB") |
 | `IDO_PROOF_DOCKER_IMAGE_PYTHON` / `_NODE` | empty | docker backend: images to run in (e.g. `node:22-alpine`; the Python image needs pytest) |
+| `IDO_PROOF_DOCKER_RUNTIME` | empty | docker backend: the OCI runtime (`docker run --runtime=`). Empty = Docker's default (runc), `runc`, or `runsc` (gVisor, see below). Anything else: Ido refuses to start. `runsc` set but not listed by `docker info` = nothing runs |
 | `IDO_LLM_MODEL_PROOF` | `anthropic/claude-sonnet-5-5` | ProofAgent model |
 | `IDO_PROOF_JOB_BUDGET_SECONDS` | `300` | time budget of the proof job that runs after the review is posted (minimum 30) |
 | `IDO_PROOF_QUEUE` | `proof` | RQ queue of the proof job; served by a separate worker with `IDO_WORKER_QUEUES=proof`. Never put it in the review worker's queues |
@@ -330,6 +331,45 @@ capabilities dropped, `no-new-privileges`, user `nobody`, memory / CPU / pids li
 repository mounted read-only, `/tmp` and the scratch dir on tmpfs of `IDO_PROOF_DISK_MB`, the
 result channel a separate Ido-owned mount. Use it where the worker may run containers (not inside
 the default Compose deployment, which has no docker socket and should not get one).
+
+### gVisor: docker + runsc
+
+There is no separate `gvisor` backend: gVisor is the docker backend with
+`IDO_PROOF_SANDBOX=docker` and `IDO_PROOF_DOCKER_RUNTIME=runsc`. Every container flag above
+stays exactly as it is; Ido only adds `--runtime=runsc`. How to install it: [DEPLOY.md](DEPLOY.md#9-proofs-under-gvisor-optional).
+
+**What it adds.** With runc (and with the `jail`) the test's system calls go straight to the
+host kernel; seccomp and namespaces narrow them, but one exploitable kernel bug reachable from
+an allowed call is enough to leave the sandbox. Under runsc the test talks to gVisor's Sentry, a
+kernel written in Go that runs in user space; the Sentry itself uses a small, seccomp-filtered
+set of host calls. A Linux kernel bug in, say, a file-system or socket path is then a bug in a
+kernel the test does not reach. `dmesg` inside the container prints gVisor's own boot lines,
+which is the quick way to see it is on.
+
+**What it does not change.**
+- It is still Ido's container configuration: no network, read-only root and repository,
+  `nobody`, limits. A mistake there (a writable mount, a secret in an env var) is just as open
+  under gVisor.
+- A bug in gVisor itself, or in the host calls it does make, is still an escape path (smaller,
+  not zero). It is not a VM: same host, same docker daemon.
+- Side channels (CPU timing, Spectre-class) and resource exhaustion inside the limits are not
+  addressed.
+- It protects the worker from the test, not the result from the PR: what the threat model
+  below says about forged results applies unchanged.
+
+**Fail closed.** With `runsc` configured, the proof worker asks `docker info` before each proof
+job (the answer is kept 60 s). If runsc is not listed, or docker does not answer, every finding
+of the job is `skipped` with `sandbox unavailable: docker runtime 'runsc' is not installed ...`,
+the worker logs it, and `ido check-config` and `/readyz` show a warning. Ido never falls back
+to runc; and if runsc disappears between the check and the run, `docker run` itself refuses the
+unknown runtime and the run is an error, not a result. `ido check-config` prints the backend and
+runtime (`proof.sandbox = docker, runtime runsc, gVisor`).
+
+**Speed.** Each run pays for starting a Sentry (container start-up is slower than runc), and
+system calls and file I/O cost more, so import-heavy test runs (pytest collecting many modules)
+slow down most; CPU-bound code runs at about native speed. Measure on your host before demo
+traffic: the proof job budget (`IDO_PROOF_JOB_BUDGET_SECONDS`) is shared by every proof of a
+review, so a slower run means fewer findings proved per review, never a slower review.
 
 ### Node version and IDO_PROOF_MEMORY_MB
 

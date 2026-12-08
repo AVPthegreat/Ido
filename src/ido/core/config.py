@@ -12,6 +12,9 @@ from typing import Literal
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# IDO_PROOF_DOCKER_RUNTIME: "" = Docker's default (runc), runsc = gVisor
+PROOF_DOCKER_RUNTIMES = ("", "runc", "runsc")
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -338,6 +341,11 @@ class Settings(BaseSettings):
     proof_python: str = ""  # interpreter with pytest; empty = the worker's own
     proof_node: str = "node"
     proof_docker_bin: str = "docker"
+    # docker backend: the OCI runtime, passed as `docker run --runtime=<value>`.
+    # "" = Docker's default (runc); "runsc" = gVisor, a user-space kernel between
+    # the test and the host kernel. With runsc set and missing from `docker info`
+    # proofs are NOT run (fail closed, never a silent fallback to runc).
+    proof_docker_runtime: str = ""  # env: IDO_PROOF_DOCKER_RUNTIME, "" | runc | runsc
     proof_docker_image_python: str = ""  # docker backend: an image with python + pytest
     proof_docker_image_node: str = ""  # docker backend: e.g. node:22-alpine
     # the image named in the POSTED "run it" command (a maintainer runs the test
@@ -422,6 +430,18 @@ class Settings(BaseSettings):
     # repository sets no concepts_link_base. Empty: falls back to an absolute
     # IDO_GITHUB_OAUTH_DASHBOARD_URL, else comments carry no link.
     dashboard_public_url: str = ""  # env: IDO_DASHBOARD_PUBLIC_URL
+
+    @field_validator("proof_docker_runtime")
+    @classmethod
+    def _proof_docker_runtime_known(cls, value: str) -> str:
+        """Only Docker's default, runc or runsc (gVisor): any other runtime is
+        refused at load, never guessed at."""
+        value = value.strip()
+        if value not in PROOF_DOCKER_RUNTIMES:
+            raise ValueError(
+                f"IDO_PROOF_DOCKER_RUNTIME must be empty, runc or runsc, not {value!r}"
+            )
+        return value
 
     @field_validator("prodfix_sandbox_timeout_seconds")
     @classmethod

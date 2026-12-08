@@ -218,6 +218,39 @@ settings file, no GitHub App key, `IDO_HOSTNAME=:80` (plain HTTP) and `IDO_STATI
 
 Not tested: a real GitHub App, real TLS issuance, a real LLM call.
 
+## 9. Proofs under gVisor (optional)
+
+Proofs run untrusted, model-written tests. The docker backend can run them under gVisor
+(`runsc`, a user-space kernel) so a host-kernel bug is not enough to escape; what it does and
+does not protect against, and the speed cost, are in [proof.md](proof.md#gvisor-docker--runsc).
+It applies to a proof worker that runs with `IDO_PROOF_SANDBOX=docker` and can reach a docker
+daemon (the default Compose stack has no docker socket and uses the `jail`).
+
+1. Install runsc on the docker host (see gvisor.dev, "Installation": the apt repository or the
+   release binary), then register it with Docker and reload the daemon. `reload` re-reads
+   `daemon.json` without restarting running containers:
+
+   ```bash
+   sudo runsc install            # adds "runsc" to /etc/docker/daemon.json
+   sudo systemctl reload docker
+   docker info --format '{{json .Runtimes}}'   # must list "runsc"
+   docker run --rm --runtime=runsc --network none alpine dmesg   # prints gVisor's boot lines
+   ```
+
+2. Set both variables for the proof worker in `/etc/ido/ido.env` and restart only that worker:
+
+   ```bash
+   IDO_PROOF_SANDBOX=docker
+   IDO_PROOF_DOCKER_RUNTIME=runsc
+   ```
+
+3. Check: `ido check-config` prints `proof.sandbox = docker, runtime runsc, gVisor` and no
+   `WARNING` about the runtime. An unknown value (anything but empty, `runc`, `runsc`) stops
+   Ido at start-up with `IDO_PROOF_DOCKER_RUNTIME must be empty, runc or runsc`. If runsc is
+   later removed, proofs are skipped ("sandbox unavailable"), never run under runc.
+
+To go back: unset `IDO_PROOF_DOCKER_RUNTIME` (Docker's default runtime, runc).
+
 ## Dashboard on Vercel: who can trigger a deploy
 The dashboard (`IDO-FE`) deploys to Vercel from `main`. On the current Vercel plan a deployment is **blocked** when the
 commit's author is not a member of the Vercel project ("Git author ... must have access to the project on Vercel").
