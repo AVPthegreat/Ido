@@ -510,7 +510,9 @@ class TestTeachingSameRule:
         assert lines[2] == "> **Where** · `app/payments/webhook.py:42`"
         assert lines[4] == "> - `charge = create_charge(order, amount)`"
         body = "\n".join(lines)
-        assert body.index("**Where**") < body.index("Concept:") < body.index("Hint")
+        # the default hint carried a ```suggestion: withheld whole, the concept's question instead
+        assert body.index("**Where**") < body.index("Concept:") < body.index("Think about it")
+        assert "Hint" not in body and "idempotent on the webhook" not in body
 
     def test_floor_percent_no_decimal(self) -> None:
         body = self._body(confidence=0.999)

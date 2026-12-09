@@ -99,6 +99,16 @@ def main() -> None:
     demo.add_argument("--dir", default=None, help="Build the demo repo here (default: temp dir)")
     demo.add_argument("--out", default=None, help="Also write the markdown report to this file")
 
+    teach_demo = sub.add_parser(
+        "teaching-demo",
+        help="Offline teaching-mode showcase: student PRs -> tutor comments + faculty view "
+        "(canned model answers, temp database, no network)",
+    )
+    teach_demo.add_argument(
+        "--dir", default=None, help="Sample directory (default: examples/teaching-demo)"
+    )
+    teach_demo.add_argument("--json", action="store_true", help="Print JSON instead of text")
+
     eval_run = sub.add_parser(
         "eval", help="Benchmark Ido on the labelled known-bug PR dataset (spec BR-010)"
     )
@@ -267,6 +277,10 @@ def main() -> None:
         if args.out:
             Path(args.out).write_text(report, encoding="utf-8")
             print(f"\nreport written to {args.out}")
+    elif args.command == "teaching-demo":
+        from ido.teaching.showcase import main as teaching_demo
+
+        raise SystemExit(teaching_demo(args.dir, as_json=args.json))
     elif args.command == "eval" and args.action == "run":
         from ido.bench.runner import run_bench
 

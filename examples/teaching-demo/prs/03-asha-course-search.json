@@ -1,0 +1,30 @@
+{
+  "number": 14,
+  "title": "Search courses by code",
+  "author": {
+    "login": "demo-student-asha",
+    "id": 7101
+  },
+  "days_ago": 6,
+  "diff": "diff --git a/app/courses.py b/app/courses.py\nnew file mode 100644\n--- /dev/null\n+++ b/app/courses.py\n@@ -0,0 +1,3 @@\n+def find_course(conn, code):\n+    sql = f\"SELECT title FROM courses WHERE code = '{code}'\"\n+    return conn.execute(sql).fetchone()\n",
+  "model_answer": {
+    "summary": "The course search repeats the SQL-from-user-text pattern.",
+    "injection_flag": false,
+    "findings": [
+      {
+        "file_path": "app/courses.py",
+        "line_start": 2,
+        "line_end": 3,
+        "category": "security",
+        "severity": "high",
+        "title": "Course search puts the course code from the user into the SQL text",
+        "description": "The f-string copies the code into the query (CWE-89), the same pattern as in the student search. A crafted code can return or change any row.",
+        "evidence": [
+          "sql = f\"SELECT title FROM courses WHERE code = '{code}'\""
+        ],
+        "suggested_fix": "Replace the f-string on line 2 with a placeholder and pass code as a parameter: `conn.execute(\"SELECT title FROM courses WHERE code = ?\", (code,))`",
+        "confidence": 0.95
+      }
+    ]
+  }
+}
