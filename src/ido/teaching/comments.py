@@ -348,6 +348,130 @@ def reveal_note(t: TeachingConfig) -> str:
     )
 
 
+# A hint that tells the student which edit to make is the fix in words:
+# "replace cursor.execute(q) with ...", "on line 4, swap + 1 for - 1", a
+# plain-text diff, "... se badlo". Fail closed: text that reads like code or an
+# edit instruction is not shown (the hint is withheld whole; in the explanation
+# and the verifier's note the sentence is dropped).
+
+_SPAN_RE = re.compile(r"(`+)(.+?)\1", re.DOTALL)
+# inside a code span: an operator, or a call with arguments, is code, not a name
+_SPAN_CODE = re.compile(r"[=+*/%<>!&|^~;]|\(\s*[^)\s]|\s-|-\s|-\d|\d-|^-|-$|,\s*\)")
+# outside code spans
+_CODE_OUTSIDE = re.compile(
+    "|".join(
+        (
+            # a call with arguments: f(x), cursor.execute(q), obj.m ("x")
+            r"\b[A-Za-z_][\w.]*\((?!\s*\))",
+            r"\b[A-Za-z_]\w*[._][\w.]*\s+\((?!\s*\))",
+            # assignment / comparison / augmented assignment between operands
+            r"[\w)\]'\"]\s*(?:[=!<>]=|[-+*/%]=|=)\s*[\w(\['\"-]",
+            # arithmetic between operands (a hyphen in prose, f-string, is not)
+            r"[\w)\]]\s*\+\s*[\w(]",
+            r"[\w)\]]\s+[-*/%<>]\s+[\w(]",
+            r"[\w)\]]\s*-\s+\d|[\w)\]]\s+-\s*\d",
+            r"(?:^|\s)[-+]\s*\d",
+            r"->|=>|&&|\|\||::|;\s*$",
+            # a line of a plain-text diff
+            r"^\s*\+",
+            r"^\s*-\S",
+            # wording that hands over the edit
+            # "instead" hands over the edit; "instead of failing" describes the bug
+            r"\binstead\b(?!\s+of\s+(?:failing|raising|crashing|erroring|stopping|warning"
+            r"|complaining)\b)",
+            r"\bshould\s+(?:be|read|become|say|look\s+like)\b",
+            r"\b(?:change|swap|replace|replacing|rewrite|turn|convert|switch)\b"
+            r"[^.?!\n]{0,80}?\b(?:to|for|with|into)\b",
+            # other languages: Hinglish and common European edit verbs
+            r"\b(?:badlo|badal\s+do|badal\s+de|hatao|hata\s+do|likho|likh\s+do|lagao"
+            r"|daalo|daal\s+do|karo|kar\s+do|ki\s+jagah|ke\s+badle)\b",
+            r"\b(?:reemplaza|cambia|sustituye|en\s+lugar\s+de|remplace[rz]?|au\s+lieu\s+de"
+            r"|ersetze|ersetzen|statt|anstatt|substitua|troque)\b",
+        )
+    ),
+    re.IGNORECASE | re.MULTILINE,
+)
+_LINE_NO = re.compile(r"\b(?:lines?|l\.?)\s*\d+\b|\bline\s+(?:number\s+)?\d+", re.IGNORECASE)
+_EDIT_WORD = re.compile(
+    r"\b(?:replac\w*|chang\w*|rewrit\w*|swap\w*|edit\w*|delet\w*|remov\w*|add\w*"
+    r"|insert\w*|use|using|put|move|make|set|write|turn|should|must|needs?|becomes?"
+    r"|drop|fix|wrap|pass)\b",
+    re.IGNORECASE,
+)
+# a script other than Latin: Ido cannot check it, so it is not shown
+_OTHER_SCRIPT = re.compile(
+    r"[^\x00-\u024f\u2000-\u206f\u2190-\u21ff\u2600-\u27bf\ufe0f\U0001f300-\U0001faff]"
+)
+
+
+def fix_like(text: str) -> bool:
+    """True when ``text`` reads like code or tells the student which edit to make."""
+    text = text or ""
+    if _OTHER_SCRIPT.search(text):
+        return True
+    for m in _SPAN_RE.finditer(text):
+        if _SPAN_CODE.search(m.group(2).strip()):
+            return True
+    outside = _SPAN_RE.sub(" code ", text)
+    if _CODE_OUTSIDE.search(outside):
+        return True
+    return bool(_LINE_NO.search(outside) and _EDIT_WORD.search(outside))
+
+
+def hint_is_fix(raw: str, removed: int) -> bool:
+    """True when the model's hint carried code (the checker removed some) or
+    reads like code or an edit (`fix_like`); either way the hint is withheld
+    whole, so the words around a removed fix ("pass code as a parameter:")
+    never stay."""
+    return removed > 0 or fix_like(raw)
+
+
+_SENTENCE_END = re.compile(r"(?<=[.?!:])\s+(?=\S)")
+_FENCE_LINE = re.compile(r"^\s{0,3}(?:>\s?)*\s{0,3}(?:`{3,}|~{3,})")
+DROPPED_NOTE = "*(A sentence that spelled out the edit was removed.)*"
+
+
+def _sentences(line: str) -> list[str]:
+    out: list[str] = []
+    parts = _SENTENCE_END.split(line)
+    for p in parts:
+        # a code span split across two "sentences" stays together
+        if out and out[-1].count("`") % 2:
+            out[-1] += " " + p
+        else:
+            out.append(p)
+    return out
+
+
+def drop_fix_sentences(text: str) -> tuple[str, int]:
+    """``text`` without the sentences that read like code or an edit
+    (`fix_like`), and how many were dropped. Fenced blocks are left to the
+    checker, which removes every one of them."""
+    out: list[str] = []
+    dropped = 0
+    in_fence = False
+    for line in (text or "").splitlines():
+        if _FENCE_LINE.match(line):
+            in_fence = not in_fence
+            out.append(line)
+            continue
+        if in_fence or not line.strip():
+            out.append(line)
+            continue
+        indent = line[: len(line) - len(line.lstrip())]
+        kept = []
+        for sentence in _sentences(line.strip()):
+            if fix_like(sentence):
+                dropped += 1
+            else:
+                kept.append(sentence)
+        if kept:
+            out.append(indent + " ".join(kept))
+    if dropped:
+        out += ["", DROPPED_NOTE]
+    return "\n".join(out).strip("\n"), dropped
+
+
 def checked(
     text: str, limit: int, *, strict: bool = False, idents: frozenset[str] = frozenset()
 ) -> tuple[str, int]:
@@ -382,7 +506,7 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
     concept = concept_for(g)
     title_prefix = "Possible issue — " if g.soften else ""
     idents = flagged_identifiers(d.evidence)
-    description, _ = checked(d.description, 1500, idents=idents)
+    description, _ = checked(drop_fix_sentences(d.description)[0], 1500, idents=idents)
     # one line before sanitizing (as one_line does): a fence kept by the
     # sanitizer and then joined onto the heading line would render live
     title, _ = checked(" ".join(d.title.split()), 200, strict=True, idents=idents)
@@ -400,10 +524,14 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
     rest += ["", concept_line, "", "**Why this matters**", "", description]
     just = ""
     if g.verifier.get("justification"):
-        just, _ = checked(str(g.verifier["justification"]), 400, idents=idents)
-        rest += _labelled("Verifier", just)
-    hint, _ = checked(d.suggested_fix, 600, strict=True, idents=idents)
-    hint_shown = bool(hint.replace(WITHHELD_NOTE, "").replace(INLINE_NOTE, "").strip(" .\n*"))
+        kept, _ = drop_fix_sentences(str(g.verifier["justification"]))
+        if kept.replace(DROPPED_NOTE, "").strip():
+            just, _ = checked(kept, 400, idents=idents)
+            rest += _labelled("Verifier", just)
+    hint, hint_removed = checked(d.suggested_fix, 600, strict=True, idents=idents)
+    hint_shown = not hint_is_fix(d.suggested_fix, hint_removed) and bool(
+        hint.replace(WITHHELD_NOTE, "").replace(INLINE_NOTE, "").strip(" .\n*")
+    )
     if hint_shown:
         rest += _labelled("Hint", hint)
     else:  # no hint, or the "hint" was the fix and was withheld: ask the concept's question

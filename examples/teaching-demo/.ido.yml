@@ -1,0 +1,7 @@
+# The teaching settings this demo runs with. In a real college this goes in the
+# organisation's .github repository (.github/.ido.yml) so students cannot edit it.
+mode: teaching
+level: beginner
+reveal_fix_after: never
+instructors: ["id:9001"]
+batch: cse-2026-a
