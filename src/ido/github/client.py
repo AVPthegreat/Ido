@@ -288,6 +288,18 @@ class GitHubClient:
             "POST", f"/repos/{repo_full_name}/check-runs", json_body=body, is_write=True
         )
 
+    def update_check_run(self, repo_full_name: str, check_run_id: int, *, output: dict) -> dict:
+        """Edit an existing check run's title and summary (proof results).
+
+        Only `output` is sent: GitHub keeps the status and conclusion, so the
+        check is not re-run and its result does not change."""
+        return self._request_json(
+            "PATCH",
+            f"/repos/{repo_full_name}/check-runs/{int(check_run_id)}",
+            json_body={"output": guard_check_output(output)},
+            is_write=True,
+        )
+
     def list_review_comments(self, repo_full_name: str, number: int, review_id: int) -> list[dict]:
         """The inline comments of one posted review (proof results edit them)."""
         out: list[dict] = []

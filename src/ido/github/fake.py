@@ -29,9 +29,11 @@ class FakeGitHubClient:
         search_error: Exception | None = None,  # raised by every search_code call
         file_modes: dict[str, str] | None = None,  # path -> git mode (default 100644)
         check_run_error: Exception | None = None,  # raised by every create_check_run call
+        check_run_update_error: Exception | None = None,  # raised by every update_check_run
         update_comment_errors: list[Exception] | None = None,  # raised by update_review_comment
     ) -> None:
         self._check_run_error = check_run_error
+        self._check_run_update_error = check_run_update_error
         self._update_comment_errors = list(update_comment_errors or [])
         # posted inline comments: review id -> [{id, path, line, body}] (edits apply here)
         self.review_comments: dict[int, list[dict]] = {}
@@ -56,6 +58,8 @@ class FakeGitHubClient:
         self.commits_by_path: dict[str, list[dict]] = {}  # path -> commits, newest first
         self.pulls_by_commit: dict[str, list[dict]] = {}  # sha -> PRs containing it
         self.check_runs_by_sha: dict[str, list[dict]] = {}
+        # check runs this client created, by id, as they read NOW (after updates)
+        self.check_runs_created: dict[int, dict] = {}
         self.statuses_by_sha: dict[str, list[dict]] = {}
         self.required: list[str] | None = None  # branch protection required checks
         self.merge_error: Exception | None = None
@@ -183,7 +187,35 @@ class FakeGitHubClient:
         )
         if self._check_run_error is not None:
             raise self._check_run_error
+        self.check_runs_created[77777777] = {
+            "name": name,
+            "head_sha": head_sha,
+            "status": "completed",
+            "conclusion": conclusion,
+            "output": guard_check_output(output),
+        }
         return {"id": 77777777}
+
+    def update_check_run(self, repo_full_name: str, check_run_id: int, *, output: dict) -> dict:
+        """PATCH of the output only, like GitHubClient: conclusion untouched."""
+        guarded = guard_check_output(output)
+        self.calls.append(
+            {
+                "op": "update_check_run",
+                "repo": repo_full_name,
+                "id": check_run_id,
+                "output": guarded,
+            }
+        )
+        if self._check_run_update_error is not None:
+            raise self._check_run_update_error
+        run = self.check_runs_created.get(check_run_id)
+        if run is None:
+            from ido.github.client import GitHubError
+
+            raise GitHubError(404, "check run not found")
+        run["output"] = {**run["output"], **guarded}
+        return {"id": check_run_id, **run}
 
     def post_issue_comment(self, repo_full_name: str, number: int, body: str) -> dict:
         self.calls.append(

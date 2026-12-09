@@ -46,9 +46,12 @@ def test_a_off_by_one_is_proven(run) -> None:
     body = a.inline[0].body
     assert "Bulk discount starts one unit late" in body
     assert a.check and a.check["conclusion"] == "failure"
-    assert a.check["output"]["title"] == "Ido: 1 issue (1 high)"
+    # the proof job edits the SAME check run: one create, conclusion kept
+    assert a.check["output"]["title"].startswith("Ido: 1 issue, ")
     if JAIL_PROBLEM:
         pytest.skip(f"sandbox unavailable here: {JAIL_PROBLEM}")
+    assert a.check["output"]["title"] == "Ido: 1 issue, 1 proven"
+    assert a.check["output"]["summary"].startswith("**Proof tests: 1 of 1 proven.**")
     assert "✅ PROVEN" in body
     assert "def test_ten_units_get_the_ten_percent_tier" in body  # the test is attached
     assert "fails on the PR head" in body and "passes on the base" in body
@@ -69,6 +72,7 @@ def test_b_money_guard_says_high_on_the_exact_lines(run) -> None:
     assert "no idempotency" in b.bodies
     assert "ido.money.webhook-no-idempotency" in b.bodies
     assert b.check and b.check["conclusion"] == "failure"
+    assert b.check["output"]["title"].startswith("Ido: 3 issues, ")
 
 
 def test_c_clean_pr_is_one_line_and_a_receipt(run) -> None:
@@ -76,6 +80,8 @@ def test_c_clean_pr_is_one_line_and_a_receipt(run) -> None:
     assert c.inline == []
     lines = c.summary.splitlines()
     assert lines[0] == "✅ Ido found nothing worth your time in this PR."
+    # a harmless rename + docs PR: the money guard says NONE, not LOW
+    assert "**Money/data risk: NONE**" in c.summary
     m = RECEIPT_RE.match(lines[-1])
     assert m and m.group(1) == "0"
     assert c.check and (c.check["conclusion"], c.check["output"]["title"]) == (

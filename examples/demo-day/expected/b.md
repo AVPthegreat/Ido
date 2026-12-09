@@ -114,7 +114,9 @@ The webhook trusts every delivery and the migration loses data. (Canned demo ans
 *3 findings · cost $0.000 · model canned-demo (offline, no API calls) · <t>s*
 └────────────────────────────────────────
 ┌─ check run "Ido": failure
-Ido: 3 issues (3 high)
+Ido: 3 issues, 0 proven
+
+**Proof tests: 0 of 3 proven.** The findings stand as posted, without a failing test.
 
 | Severity | Count |
 |:--|:-:|

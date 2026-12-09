@@ -73,7 +73,9 @@ One real boundary bug in the new bulk-discount tiers. (Canned demo answer.)
 *1 finding · cost $0.000 · model canned-demo (offline, no API calls) · <t>s*
 └────────────────────────────────────────
 ┌─ check run "Ido": failure
-Ido: 1 issue (1 high)
+Ido: 1 issue, 1 proven
+
+**Proof tests: 1 of 1 proven.** Each proven finding's inline comment carries the failing test and the command to run it.
 
 | Severity | Count |
 |:--|:-:|

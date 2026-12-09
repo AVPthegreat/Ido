@@ -14,7 +14,7 @@ timeout 120 uv run ido demo-day --check    # exit 1 if the output drifted from e
 | `repo/` | the sample repository on `main`: cart maths (`shop/cart.py`), reports (`shop/reports.py`), orders, an Alembic migration, a browser cart (`web/cart.js`), tests, `.ido.yml` (proof and prodfix opted in) |
 | `prs/a-bulk-discount.patch` | (a) the tiers become a table and `>=` becomes `>`: 10 units get no discount. Proven by a failing test |
 | `prs/b-razorpay-webhook.patch` | (b) a Razorpay webhook with no idempotency or signature check + a migration that drops `users.legacy_wallet_balance`. Money/data risk HIGH |
-| `prs/c-rename-docs.patch` | (c) `fmt` renamed to `formatRupees` + a README section. One "nothing found" line and the receipt |
+| `prs/c-rename-docs.patch` | (c) `orders_on` renamed to `orders_for_day` + a README section on prices. One "nothing found" line and the receipt |
 | `prs/d-production-error.json` | (d) the production error: `ZeroDivisionError` at `shop/reports.py:11` on a day with no orders. A proven fix PR, merged after CI |
 | `expected/{a,b,c,d}.md` | the offline run's output for each, as GitHub receives it (finding/incident ids numbered, timings and host sandbox layers blanked) |
 

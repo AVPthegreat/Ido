@@ -1,10 +1,10 @@
 ──────────────────────────────────────────────────────────────────────────────
-PR (c) Rename fmt to formatRupees, document prices
+PR (c) Rename orders_on to orders_for_day, document prices
 ──────────────────────────────────────────────────────────────────────────────
 ┌─ review summary comment
 ✅ Ido found nothing worth your time in this PR.
 
-**Money/data risk: LOW** · money or schema code changed; no rule fired.
+**Money/data risk: NONE** · no payment, money or migration code changed.
 
 ---
 *0 findings · cost $0.000 · model canned-demo (offline, no API calls) · <t>s*

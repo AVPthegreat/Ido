@@ -49,7 +49,7 @@ SCENARIOS = ("a", "b", "c", "d")
 TITLES = {
     "a": "Cart: table-driven bulk discount tiers",
     "b": "Payments: Razorpay webhook + drop legacy wallet column",
-    "c": "Rename fmt to formatRupees, document prices",
+    "c": "Rename orders_on to orders_for_day, document prices",
     "d": "Production error: ZeroDivisionError in shop/reports.py",
 }
 PATCHES = {
@@ -441,7 +441,8 @@ def run_review_scenario(key: str, ex_dir: Path, clock: Callable[[], float]) -> S
     for comments in gh.review_comments.values():
         result.inline += [Comment(c["path"], int(c["line"]), c["body"]) for c in comments]
     result.summary = next(iter(gh.review_bodies.values()), "")
-    result.check = next((c for c in gh.calls if c["op"] == "create_check_run"), None)
+    # the check run as GitHub shows it NOW (after the proof job's edit)
+    result.check = next(iter(gh.check_runs_created.values()), None)
     return result
 
 

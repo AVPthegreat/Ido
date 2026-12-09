@@ -14,9 +14,9 @@ input, every expected output and the offline fallback already exist.
 
 | PR | What it plants | What the audience sees |
 |---|---|---|
-| (a) `Cart: table-driven bulk discount tiers` | `qty > min_units` instead of `>=`: 10 units get no discount | inline comment `✅ PROVEN`, with the failing test and the command to run it; check run red |
-| (b) `Payments: Razorpay webhook + drop legacy wallet column` | webhook with no idempotency and no signature check; migration `drop_column` | `**Money/data risk: HIGH**`, 3 inline comments on the exact lines; check run red |
-| (c) `Rename fmt to formatRupees, document prices` | nothing (rename + README) | one line, `✅ Ido found nothing worth your time in this PR.`, and the receipt; check run green |
+| (a) `Cart: table-driven bulk discount tiers` | `qty > min_units` instead of `>=`: 10 units get no discount | inline comment `✅ PROVEN`, with the failing test and the commands to run it; check run red, titled `Ido: 1 issue, 1 proven` once the proof job is done |
+| (b) `Payments: Razorpay webhook + drop legacy wallet column` | webhook with no idempotency and no signature check; migration `drop_column` | `**Money/data risk: HIGH**`, 3 inline comments on the exact lines; check run red (`Ido: 3 issues, 0 proven`: these findings come from the money guard and the verifier, not from a failing test) |
+| (c) `Rename orders_on to orders_for_day, document prices` | nothing (rename of a non-money helper + a README section) | `✅ Ido found nothing worth your time in this PR.`, `**Money/data risk: NONE**`, and the receipt; check run green |
 | (d) production `ZeroDivisionError` in `shop/reports.py:11` | a day with no orders | a fix PR with a regression test that failed before and passes after, every gate listed, merged by Ido once CI is green, one-click revert |
 
 ## 1. Offline run (any laptop, no network, no key)
@@ -109,13 +109,13 @@ except (d).
 
 | Time | Show | Say |
 |---|---|---|
-| 0:00 | PR (a), Files changed, the `✅ PROVEN` comment on `shop/cart.py:14` | "Every AI reviewer gives you opinions. Ido gives you proof. This bulk discount starts one unit late. Ido wrote this test, ran it in a sandbox: it fails on this PR and passes on main. You can run it yourself with this one command." |
-| 0:20 | PR (a) Checks tab: **Ido** red | "And it is a check, like CI." |
-| 0:25 | PR (b), the summary: `Money/data risk: HIGH`, the migration comment | "Payments and data loss get their own guard. A Razorpay webhook with no idempotency check charges twice on a retry; this migration drops a column with real balances in it. Exact lines." |
-| 0:45 | PR (c), the whole review is one line + the receipt | "And when your code is fine, Ido says one line and shows the bill: zero findings, cost, model." |
+| 0:00 | PR (a), Files changed, the `✅ PROVEN` comment on `shop/cart.py:14` | "Most AI reviewers give you an opinion. Ido gives you proof. This bulk discount starts one unit late. Ido wrote this test, ran it in a sandbox: it fails on this PR and passes on main. The comment has the commands to run it yourself, in a container with no network." |
+| 0:20 | PR (a) Checks tab: **Ido** red, `Ido: 1 issue, 1 proven` | "And it is a check, like CI. The same check run is updated when the proof finishes." |
+| 0:25 | PR (b), the summary: `Money/data risk: HIGH`, the migration comment | "Payments and data loss get their own guard. This Razorpay webhook never checks the signature, so anyone can mark an order paid, and it has no idempotency check, so a retried delivery is processed twice. This migration drops a wallet-balance column, and that data cannot come back. Exact lines." |
+| 0:45 | PR (c), the whole review: "nothing found", money risk NONE, the receipt | "And when your code is fine, Ido stays short and shows the bill: zero findings, cost, model." |
 | 0:55 | Send the error (section 4), switch to `kirana-shop-prod` PRs | "Now production. A day with no orders crashes the report." |
 | 1:05 | The fix PR: Proof, Confidence, Gates | "Ido found the line and the commit that caused it, wrote a two-line fix and a test that reproduces the crash, proved both in a sandbox, and every gate is green." |
-| 1:20 | **Merged by Ido** + the revert link (or the "blocked" gate, read aloud) | "CI green, merged, audited, one click to undo. Off by default, opt-in per repository." |
+| 1:20 | **Merged by Ido** + the revert link (or the "blocked" gate, read aloud) | "CI green, merged, audited, one click to undo. Auto-merge is off by default and each repository opts in." |
 
 ## 4. Sending the production error (stage, PR d)
 
@@ -152,7 +152,8 @@ Say only what is measured, with its source. Not measured yet (as of 9 Dec):
   APPROVAL.md P0-1 measurement on Martian's PRs is not done. Say "this finding is proven", not
   "our proven findings are 100% precise".
 - **No money-guard recall on real reverted PRs** (the APPROVAL.md P0-3 target is not done). What
-  exists: 100% recall on Ido's own 99-case set, **71% on the 10-case held-out set**
+  exists: 100% recall on Ido's own 99-case set (12.5% of its 40 clean cases flagged, 2 of
+  them by rules that post without the verifier), **71% on the 10-case held-out set**
   (`docs/moneyguard.md`). Quote the held-out number if asked.
 - **No prodfix success rate**: the flow is tested on planted bugs, not measured on real incidents.
 - **F1 0.79 / 0.88 are on Ido's own datasets**, not comparable with anyone's public number. Say so
@@ -160,6 +161,12 @@ Say only what is measured, with its source. Not measured yet (as of 9 Dec):
 - **Cost**: quote both, with the reason: $0.012 per review on the benchmark, $0.116 on 255 big
   real PRs (2 Dec run). The offline demo's `$0.000` is the canned model, not a price.
 - **False alarms**: "10% of clean PRs flagged" is from real_v2 (407 PRs); PR (c) staying silent is
-  one example, not a rate.
+  one example, not a rate. Its `NONE` comes from a staged PR whose code change touches no money
+  code (a README that mentions paise does not count since 9 Dec); renaming a real money helper
+  would read `LOW` ("money code changed; no rule fired"), by design.
+- **"PROVEN" is per finding, not per PR**: (b) has `0 proven`; its findings are rule and verifier
+  findings. Do not say "every finding comes with a test".
+- **The offline run's model answers are canned**: it shows what the machinery does with an answer,
+  not that the live model finds the same bugs.
 - Never say Ido "fixes production" directly: every fix goes through a PR, the repository's CI and
   the gates, with one-click revert.
