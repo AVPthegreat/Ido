@@ -29,6 +29,10 @@ WHERE p.repository_id IN (:visible)
   AND r.created_at >= :window_start
 ```
 
+Served by `ix_reviews_status_created` on `reviews (status, created_at)` (alembic
+`trust_0001`, built `CONCURRENTLY` on Postgres: no write lock). From `reviews.models` only
+two JSON fields are read, by path: `money_risk.level` and `proof.budget_stopped_keys`.
+
 ## 1. Findings and proof
 
 ### Findings posted
@@ -87,7 +91,12 @@ Strict on purpose: a proven finding a human DISMISSED counts against it, even th
 human verdicts and are left out. `null` while no proven finding has a human verdict;
 the page then says "no human verdict yet" (or "no proven findings").
 
-## 2. Silence on clean pull requests
+## 2. Pull requests with no inline comments
+
+Ido cannot tell, on your repositories, which pull requests were really clean, so the
+share below is **not** a false-alarm rate. The false-alarm rate on known-clean pull
+requests ("Clean PRs with a comment", `fpr_clean_prs`) is measured offline and shown in
+the Benchmarks block (section 5).
 
 ### Silence
 
@@ -99,12 +108,24 @@ silent_share = (reviewed - commented) / reviewed      (null when reviewed = 0)
 ```
 
 A pull request is silent when none of its posted reviews in the window carried an
-inline comment. "Reviews posted" is the count of posted reviews in the window.
+inline comment (a review can still list findings in its summary only, e.g. repeats or
+severities below the repository's threshold). "Reviews posted" is the count of posted
+reviews in the window.
 
 ### Nothing found
 
-Posted reviews in the window with zero inline comments. Such a review's summary is the
-one-line "Nothing found" verdict plus the receipt (`N findings · cost $x · model y · Ts`,
+Posted reviews in the window whose run kept no finding: no stored `findings` row with
+`gate_status = 'passed'` (gate- or verifier-rejected and verifier-uncertain findings are
+never posted). "No inline comment" is not used here: a finding listed only in the
+summary is still a finding.
+
+```sql
+nothing_found = posted reviews in the window
+              - count(DISTINCT r.id) over posted reviews in the window
+                JOIN findings f ON f.review_id = r.id AND f.gate_status = 'passed'
+```
+
+Such a review's summary is the one-line "Nothing found" verdict plus the receipt (`N findings · cost $x · model y · Ts`,
 `ido.review.poster.Receipt`). Reviews posted before the receipt shipped are
 counted too; their summary has no receipt line.
 
@@ -130,17 +151,27 @@ Usage page shows it.
 
 ### Time to first comment
 
-Per pull request: its **first ever** `review_posted` audit event, counted when that event
-is in the window; the time is from the enqueue of the job that posted it (the webhook
-reaching Ido) to the event.
+Per pull request reviewed in the window: its **first ever** `review_posted` audit event,
+counted when that event is in the window; the time is from Ido queueing the review job
+that posted it (`review_jobs.enqueued_at`) to the event. It is not measured from the pull
+request being opened. One query, bounded by the pull requests with a posted review in the
+window (never the whole audit log):
 
 ```sql
-SELECT j.pull_request_id, a.occurred_at, j.enqueued_at
-FROM audit_events a JOIN review_jobs j ON j.id = a.job_id
-JOIN pull_requests p ON p.id = j.pull_request_id
-WHERE a.action = 'review_posted' AND p.repository_id IN (:visible)
--- in Python: earliest occurred_at per pull request; keep it if >= :window_start;
--- minutes = occurred_at - enqueued_at; p50 / p90 by linear interpolation
+WITH firsts AS (
+  SELECT j.pull_request_id AS pr_id, min(a.occurred_at) AS first_at
+  FROM audit_events a JOIN review_jobs j ON j.id = a.job_id
+  WHERE a.action = 'review_posted'
+    AND j.pull_request_id IN (SELECT DISTINCT r.pull_request_id
+                              FROM <posted reviews in the window>)
+  GROUP BY j.pull_request_id
+  HAVING min(a.occurred_at) >= :window_start
+)
+SELECT f.pr_id, f.first_at, j.enqueued_at
+FROM firsts f JOIN review_jobs j ON j.pull_request_id = f.pr_id
+JOIN audit_events a ON a.job_id = j.id AND a.action = 'review_posted'
+                   AND a.occurred_at = f.first_at
+-- minutes = first_at - enqueued_at (one row per PR); p50 / p90 by linear interpolation
 ```
 
 Not measured (not stored, so not shown): time from the pull request being opened (the
@@ -153,13 +184,17 @@ PR may predate the installation), and time to the proof edit on a comment.
 Per pull request with a posted review in the window: the level stored on its latest
 posted review in the window that has one (`reviews.models.money_risk.level`, written by
 `ido.static_analysis.stage` when `IDO_MONEYGUARD_ENABLED=true`). Levels: `high`,
-`incomplete`, `low`, `none` (definitions in `docs/moneyguard.md`). "Checked" = pull
+`incomplete`, `low`, `none` (definitions in `docs/moneyguard.md`); any other stored
+value is counted as `other` ("Other / unknown" on the page), never folded into `none`.
+Only that one field is read (`models #>> '{money_risk,level}'` on Postgres,
+`json_extract` on SQLite), never the whole `models` JSON. "Checked" = pull
 requests with a level; reviewed pull requests without one ran without the guard.
 
 Known gap: this is the rule-graded level. On the multi pipeline the posted summary line
 can be raised by the money specialist's verified findings
 (`MoneyRisk.escalate_with_model`); that raised level is not stored separately, so a PR
-can read "HIGH" on GitHub and "low" here. It never goes the other way.
+can read "HIGH" on GitHub and "low" here. It never goes the other way. The page labels
+the High row "rules only; the posted summary may be higher".
 
 ## 5. Benchmarks
 

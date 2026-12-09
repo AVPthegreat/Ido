@@ -41,7 +41,7 @@ const EMPTY: Trust = {
   },
   silence: { reviewedPullRequests: 0, silentPullRequests: 0, silentShare: null, postedReviews: 0, nothingFoundReviews: 0 },
   cost: { aiReviews: 0, totalUsd: 0, medianUsd: null, timeToFirstComment: { count: 0, p50Minutes: null, p90Minutes: null } },
-  moneyGuard: { reviewedPullRequests: 0, checkedPullRequests: 0, byLevel: { high: 0, incomplete: 0, low: 0, none: 0 } },
+  moneyGuard: { reviewedPullRequests: 0, checkedPullRequests: 0, byLevel: { high: 0, incomplete: 0, low: 0, none: 0, other: 0 } },
 };
 
 const FULL: Trust = {
@@ -66,7 +66,7 @@ const FULL: Trust = {
   silence: { reviewedPullRequests: 4, silentPullRequests: 3, silentShare: 0.75, postedReviews: 5, nothingFoundReviews: 3 },
   // reviews ran, but no spend row and no review_posted event: "not measured", never 0
   cost: { aiReviews: 0, totalUsd: 0, medianUsd: null, timeToFirstComment: { count: 0, p50Minutes: null, p90Minutes: null } },
-  moneyGuard: { reviewedPullRequests: 4, checkedPullRequests: 2, byLevel: { high: 1, incomplete: 0, low: 1, none: 0 } },
+  moneyGuard: { reviewedPullRequests: 4, checkedPullRequests: 3, byLevel: { high: 1, incomplete: 0, low: 1, none: 0, other: 1 } },
 };
 
 describe("trust page", () => {
@@ -85,6 +85,16 @@ describe("trust page", () => {
     expect(screen.getAllByText("not measured")).toHaveLength(4); // median, p50, p90, and the h2h benchmark cost
     expect(screen.getByRole("row", { name: /Skipped: sandbox unavailable 1/ })).toBeTruthy();
     expect(screen.getByText("Run pending.")).toBeTruthy();
+    // block 2 says what it measures, and where the clean-PR false-alarm rate lives
+    expect(screen.getByRole("heading", { name: /Pull requests with no inline comments/ })).toBeTruthy();
+    expect(screen.queryByText(/Silence on clean pull requests/)).toBeNull();
+    expect(screen.getByText(/known-clean pull requests that still got a comment is in the Benchmarks block/)).toBeTruthy();
+    // time to first comment: from queueing the job, not the webhook or the PR opening
+    expect(screen.getByText(/from Ido queueing the review job that posted/)).toBeTruthy();
+    expect(screen.queryByText(/webhook reaching Ido/)).toBeNull();
+    // money guard: the rule level is labelled as such; unknown levels get their own row
+    expect(screen.getByRole("row", { name: /^High.*rules only; the posted summary may be higher.*1$/ })).toBeTruthy();
+    expect(screen.getByRole("row", { name: /^Other \/ unknown.*1$/ })).toBeTruthy();
     // every tile carries a source link
     expect(screen.getAllByRole("link", { name: /How it is counted/ }).length).toBeGreaterThanOrEqual(11);
 

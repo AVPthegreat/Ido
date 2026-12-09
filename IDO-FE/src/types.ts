@@ -722,6 +722,6 @@ export interface Trust {
   moneyGuard: {
     reviewedPullRequests: number;
     checkedPullRequests: number;
-    byLevel: { high: number; incomplete: number; low: number; none: number };
+    byLevel: { high: number; incomplete: number; low: number; none: number; other: number };
   };
 }

@@ -175,6 +175,8 @@ class Review(Base):
             postgresql_where=sa.text("status = 'posted'"),
             sqlite_where=sa.text("status = 'posted'"),
         ),
+        # the Trust page window scan (alembic trust_0001)
+        sa.Index("ix_reviews_status_created", "status", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

@@ -15,19 +15,27 @@ definition with its exact query; in short:
    verdict (RESOLVED, DISMISSED, FALSE_POSITIVE). Strict on purpose: a
    dismissed proven finding counts against it.
 2. silence: pull requests with a posted review in the window; "silent" ones
-   got zero inline comments in the window. "Nothing found" reviews: posted
-   reviews with zero inline comments (the summary is then the one-line
-   verdict plus the receipt).
+   got zero inline comments in the window (a review can still list findings
+   in its summary only). "Nothing found" reviews: posted reviews whose run
+   stored no finding that passed the gate (`findings.gate_status = passed`),
+   so the summary is the one-line verdict plus the receipt.
 3. cost and speed: model spend attributed to review jobs exactly like
    /stats/spend (one review = one job's calls in the window). Time to first
-   comment: per pull request, its first `review_posted` audit event (all
-   time) when that falls in the window, minus the enqueue time of the job
-   that posted it. Nothing else is measured; a value with no rows is null.
+   comment: per pull request reviewed in the window, its first
+   `review_posted` audit event (all time, one GROUP BY in SQL) when that falls
+   in the window, minus the enqueue time of the job that posted it (queueing
+   that job, not the PR opening). Nothing else is measured; a value with no
+   rows is null.
 4. money/data guard: per pull request, the level the guard stored on its
    latest posted review in the window that carries one
-   (`reviews.models.money_risk.level`; absent when the guard was off).
-   That is the rule-graded level; the summary line can be raised by the
-   money specialist's posted findings, which is not stored separately.
+   (`reviews.models.money_risk.level`; absent when the guard was off; a level
+   this page does not know is counted as `other`). That is the rule-graded
+   level; the summary line can be raised by the money specialist's posted
+   findings, which is not stored separately.
+
+Only the two JSON fields used (money level, budget-stopped proof keys) are
+read from `reviews.models`; alembic trust_0001 indexes reviews on
+(status, created_at) for the window scan.
 
 Tenant isolation: the repositories of `spend._visible_repos` (a key limited
 to some repositories sees only those; a student sees no class-wide numbers).
@@ -50,6 +58,7 @@ from ido.api.v1.views import chunks
 from ido.db.models import (
     AuditEvent,
     Finding,
+    GateStatus,
     LlmSpend,
     PullRequest,
     Review,
@@ -63,7 +72,7 @@ from ido.outcomes import HUMAN_OUTCOME
 
 MAX_DAYS = 365
 SERIOUS = ("critical", "high")
-RISK_LEVELS = ("high", "incomplete", "low", "none")
+RISK_LEVELS = ("high", "incomplete", "low", "none", "other")
 SKIP_REASONS = ("sandbox_unavailable", "budget", "no_runner", "other")
 
 
@@ -124,37 +133,45 @@ def trust_overview(session: Session, principal: Principal, *, days: int = 30) ->
             Review.created_at >= window_start,
         )
 
-        # --- posted reviews in the window: silence, money level, time-budget stops
+        # --- posted reviews in the window: silence, money level, time-budget stops.
+        # Only the two JSON fields used are selected, never the whole `models` blob.
+        level_col = Review.models[("money_risk", "level")].as_string()
+        stopped_col = Review.models[("proof", "budget_stopped_keys")]
         stopped_keys: set[str] = set()
-        for review_id, pr_id, created, models in session.execute(
-            select(Review.id, Review.pull_request_id, Review.created_at, Review.models)
+        for review_id, pr_id, created, level, stopped in session.execute(
+            select(Review.id, Review.pull_request_id, Review.created_at, level_col, stopped_col)
             .join(PullRequest, PullRequest.id == Review.pull_request_id)
             .where(*in_scope)
         ).all():
             posted_reviews += 1
             reviewed_prs.add(int(pr_id))
-            m = models if isinstance(models, dict) else {}
-            meta = m.get("proof")
-            if isinstance(meta, dict):
-                stopped_keys.update(str(k) for k in meta.get("budget_stopped_keys") or [])
-            risk = m.get("money_risk")
-            if isinstance(risk, dict):
-                level = str(risk.get("level") or "none")
+            if isinstance(stopped, list):
+                stopped_keys.update(str(k) for k in stopped)
+            if level is not None:  # None: the guard did not run on this review
                 prev = money_latest.get(int(pr_id))
                 if prev is None or (created, int(review_id)) > (prev[0], prev[1]):
-                    money_latest[int(pr_id)] = (created, int(review_id), level)
+                    money_latest[int(pr_id)] = (created, int(review_id), str(level))
 
-        commented_reviews: set[int] = set()
-        for review_id, pr_id in session.execute(
-            select(Review.id, Review.pull_request_id)
+        # silence: PRs that got an inline comment
+        for (pr_id,) in session.execute(
+            select(Review.pull_request_id)
             .join(PullRequest, PullRequest.id == Review.pull_request_id)
             .join(Finding, Finding.review_id == Review.id)
             .where(*in_scope, Finding.comment_id.is_not(None))
             .distinct()
         ).all():
-            commented_reviews.add(int(review_id))
             commented_prs.add(int(pr_id))
-        nothing_found = posted_reviews - len(commented_reviews)
+        # "nothing found": the run stored no finding that passed the gate
+        found_reviews = int(
+            session.scalar(
+                select(func.count(func.distinct(Review.id)))
+                .join(PullRequest, PullRequest.id == Review.pull_request_id)
+                .join(Finding, Finding.review_id == Review.id)
+                .where(*in_scope, Finding.gate_status == GateStatus.passed.value)
+            )
+            or 0
+        )
+        nothing_found = posted_reviews - found_reviews
 
         # --- findings posted, by severity and proof outcome, with human verdicts
         reason = Finding.proof["reason"].as_string()
@@ -222,35 +239,53 @@ def trust_overview(session: Session, principal: Principal, *, days: int = 30) ->
         ).all():
             review_costs.append(float(cost))
 
-        # --- time to first comment: each PR's first review_posted event (all time)
-        first: dict[int, tuple[datetime, datetime]] = {}
-        for pr_id, posted_at, enqueued in session.execute(
-            select(ReviewJob.pull_request_id, AuditEvent.occurred_at, ReviewJob.enqueued_at)
+        # --- time to first comment, in SQL: per PR reviewed in the window, its first
+        # review_posted event (all time) if that falls in the window. Bounded by the
+        # PRs with a posted review in the window, never the whole audit log.
+        window_prs = (
+            select(Review.pull_request_id)
+            .join(PullRequest, PullRequest.id == Review.pull_request_id)
+            .where(*in_scope)
+            .distinct()
+        )
+        firsts = (
+            select(
+                ReviewJob.pull_request_id.label("pr_id"),
+                func.min(AuditEvent.occurred_at).label("first_at"),
+            )
             .join(ReviewJob, ReviewJob.id == AuditEvent.job_id)
-            .join(PullRequest, PullRequest.id == ReviewJob.pull_request_id)
             .where(
                 AuditEvent.action == "review_posted",
-                PullRequest.repository_id.in_(repo_ids),
+                ReviewJob.pull_request_id.in_(window_prs),
+            )
+            .group_by(ReviewJob.pull_request_id)
+            .having(func.min(AuditEvent.occurred_at) >= window_start)
+            .subquery()
+        )
+        first: dict[int, tuple[datetime, datetime]] = {}
+        for pr_id, posted_at, enqueued in session.execute(
+            select(firsts.c.pr_id, firsts.c.first_at, ReviewJob.enqueued_at)
+            .join(ReviewJob, ReviewJob.pull_request_id == firsts.c.pr_id)
+            .join(
+                AuditEvent,
+                (AuditEvent.job_id == ReviewJob.id)
+                & (AuditEvent.action == "review_posted")
+                & (AuditEvent.occurred_at == firsts.c.first_at),
             )
         ).all():
             if posted_at is None or enqueued is None:
                 continue
             posted_at, enqueued = _naive(posted_at), _naive(enqueued)
-            seen = first.get(int(pr_id))
-            if seen is None or posted_at < seen[0]:
-                first[int(pr_id)] = (posted_at, enqueued)
+            first.setdefault(int(pr_id), (posted_at, enqueued))  # one row per PR
         for posted_at, enqueued in first.values():
-            if posted_at >= window_start:
-                first_comment_minutes.append(
-                    max(0.0, (posted_at - enqueued).total_seconds() / 60.0)
-                )
+            first_comment_minutes.append(max(0.0, (posted_at - enqueued).total_seconds() / 60.0))
 
     decided = sum(verdicts.values())
     reviewed = len(reviewed_prs)
     silent = reviewed - len(commented_prs & reviewed_prs)
     money_counts = {k: 0 for k in RISK_LEVELS}
     for _at, _rid, lvl in money_latest.values():
-        money_counts[lvl if lvl in money_counts else "none"] += 1
+        money_counts[lvl if lvl in money_counts else "other"] += 1
     n_cost = len(review_costs)
     return {
         "scope": "repositories" if scoped else "all",

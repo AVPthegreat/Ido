@@ -1,12 +1,18 @@
-"""GET /api/v1/stats/trust: aggregation, period filter, empty data, tenant isolation."""
+"""GET /api/v1/stats/trust: aggregation, period filter, empty data, tenant isolation,
+narrow JSON reads, bounded time-to-first-comment, the trust_0001 index."""
 
 from __future__ import annotations
 
+import importlib.util
+import re
 import uuid
 from datetime import timedelta
+from pathlib import Path
+
+from sqlalchemy import event, text
 
 from ido.api.v1.trust import skip_reason
-from ido.db.models import AuditEvent, Finding, LlmSpend, Review, utcnow_naive
+from ido.db.models import AuditEvent, Finding, LlmSpend, Review, ReviewJob, utcnow_naive
 from ido.db.models_human import FindingState
 from tests.integration.test_api_dashboard import _h, _job, _key, _pr, _repo, env  # noqa: F401
 
@@ -44,7 +50,7 @@ def _posted(s, pr, *, at=None, findings=(), money=None, proof_meta=None, cost=No
             line_start=1,
             line_end=1,
             title="t",
-            gate_status="passed",
+            gate_status=f.get("gate", "passed"),
             comment_id=99 if f.get("posted", True) else None,
             proof_status=f.get("proof_status"),
             proof={"status": f["proof_status"], "reason": f.get("reason", "")}
@@ -103,7 +109,13 @@ def test_empty_data(env) -> None:  # noqa: F811
     assert body["cost"]["medianUsd"] is None and body["cost"]["totalUsd"] == 0
     ttfc = body["cost"]["timeToFirstComment"]
     assert ttfc == {"count": 0, "p50Minutes": None, "p90Minutes": None}
-    assert body["moneyGuard"]["byLevel"] == {"high": 0, "incomplete": 0, "low": 0, "none": 0}
+    assert body["moneyGuard"]["byLevel"] == {
+        "high": 0,
+        "incomplete": 0,
+        "low": 0,
+        "none": 0,
+        "other": 0,
+    }
 
 
 def test_aggregation(env) -> None:  # noqa: F811
@@ -163,7 +175,7 @@ def test_aggregation(env) -> None:  # noqa: F811
 
     mg = body["moneyGuard"]
     assert mg["checkedPullRequests"] == 2  # pr2's latest review is "none"; pr3 not checked
-    assert mg["byLevel"] == {"high": 1, "incomplete": 0, "low": 0, "none": 1}
+    assert mg["byLevel"] == {"high": 1, "incomplete": 0, "low": 0, "none": 1, "other": 0}
 
 
 def test_period_filter(env) -> None:  # noqa: F811
@@ -237,7 +249,13 @@ def test_tenant_isolation(env) -> None:  # noqa: F811
     assert body["cost"]["totalUsd"] == 0.1 and body["cost"]["aiReviews"] == 1
     assert body["cost"]["timeToFirstComment"]["count"] == 1
     assert body["cost"]["timeToFirstComment"]["p50Minutes"] == 2.0
-    assert body["moneyGuard"]["byLevel"] == {"high": 0, "incomplete": 0, "low": 1, "none": 0}
+    assert body["moneyGuard"]["byLevel"] == {
+        "high": 0,
+        "incomplete": 0,
+        "low": 1,
+        "none": 0,
+        "other": 0,
+    }
     # a key for a repository with no rows sees nothing at all
     nobody = _key(s, "bob", "VIEWER", ["o/none"])
     empty = client.get(URL, headers=_h(nobody)).json()
@@ -245,3 +263,207 @@ def test_tenant_isolation(env) -> None:  # noqa: F811
     assert empty["silence"]["postedReviews"] == 0
     # no key: refused
     assert client.get(URL).status_code == 401
+
+
+def test_nothing_found_means_no_finding_passed_the_gate(env) -> None:  # noqa: F811
+    client, s = env
+    repo = _repo(s, "o/a", 1)
+    now = utcnow_naive()
+    # a finding that passed the gate but was listed in the summary only (no inline
+    # comment): the PR is silent, but the review did find something
+    _posted(s, _pr(s, repo, 1), at=now, findings=[{"severity": "low", "posted": False}])
+    # only a gate-rejected / verifier-uncertain finding: nothing found
+    _posted(
+        s,
+        _pr(s, repo, 2),
+        at=now,
+        findings=[
+            {"severity": "high", "posted": False, "gate": "rejected"},
+            {"severity": "high", "posted": False, "gate": "uncertain"},
+        ],
+    )
+    _posted(s, _pr(s, repo, 3), at=now)  # no findings at all: nothing found
+    s.commit()
+    sil = client.get(URL, headers=_h(_admin(s))).json()["silence"]
+    assert sil["postedReviews"] == 3
+    assert sil["silentPullRequests"] == 3  # no inline comment anywhere
+    assert sil["nothingFoundReviews"] == 2  # not 3: the summary-only finding counts
+
+
+def test_unknown_money_level_is_other(env) -> None:  # noqa: F811
+    client, s = env
+    repo = _repo(s, "o/a", 1)
+    now = utcnow_naive()
+    _posted(s, _pr(s, repo, 1), at=now, money="critical")  # not a level this page knows
+    _posted(s, _pr(s, repo, 2), at=now, money="low")
+    s.commit()
+    mg = client.get(URL, headers=_h(_admin(s))).json()["moneyGuard"]
+    assert mg["checkedPullRequests"] == 2
+    assert mg["byLevel"] == {"high": 0, "incomplete": 0, "low": 1, "none": 0, "other": 1}
+
+
+def test_reads_only_the_json_fields_it_uses(env) -> None:  # noqa: F811
+    client, s = env
+    repo = _repo(s, "o/a", 1)
+    _posted(
+        s,
+        _pr(s, repo, 1),
+        findings=[{"severity": "high", "key": "F-stop"}],
+        proof_meta={"enabled": True, "budget_stopped_keys": ["F-stop"], "big": "x" * 5000},
+        money="incomplete",
+    )
+    s.commit()
+    statements: list[str] = []
+
+    def grab(_conn, _cursor, statement, *_a) -> None:  # noqa: ANN001
+        statements.append(statement)
+
+    engine = s.get_bind()
+    event.listen(engine, "before_cursor_execute", grab)
+    try:
+        body = client.get(URL, headers=_h(_admin(s))).json()
+    finally:
+        event.remove(engine, "before_cursor_execute", grab)
+    assert body["findings"]["proof"]["timeBudgetStopped"] == 1
+    assert body["moneyGuard"]["byLevel"]["incomplete"] == 1
+    trust_sql = [x for x in statements if "reviews" in x and "pull_requests" in x]
+    assert trust_sql
+    for sql in trust_sql:
+        # every use of reviews.models is a JSON path extraction, never the whole blob
+        rest = re.sub(r"reviews\.models\s*(#>>?|,\s*(\?|%\(|'))", "", sql)
+        assert "reviews.models" not in rest, sql
+
+
+def test_time_to_first_comment_is_bounded_to_prs_reviewed_in_the_window(env) -> None:  # noqa: F811
+    client, s = env
+    repo = _repo(s, "o/a", 1)
+    now = utcnow_naive()
+    _posted(s, _pr(s, repo, 1), at=now - timedelta(hours=1), delay=6)
+    # a review_posted event for a PR whose review is not a posted one in the window
+    # (draft row): not read, even though the event itself is recent
+    other = _pr(s, repo, 2)
+    job = _job(s, other, at=now - timedelta(hours=2))
+    s.add(
+        Review(
+            review_job_id=job.id,
+            pull_request_id=other.id,
+            commit_sha="b" * 40,
+            models={},
+            status="draft",
+            created_at=now - timedelta(hours=2),
+        )
+    )
+    s.add(
+        AuditEvent(
+            actor="ido-worker",
+            action="review_posted",
+            entity_type="review",
+            entity_id="x",
+            job_id=job.id,
+            payload={},
+            occurred_at=now - timedelta(hours=1),
+        )
+    )
+    # a PR reviewed in the window that had two jobs posting at the same second:
+    # still one value
+    pr3 = _pr(s, repo, 3)
+    _posted(s, pr3, at=now - timedelta(hours=3), delay=30)
+    twin = _job(s, pr3, at=now - timedelta(hours=3))
+    s.add(
+        AuditEvent(
+            actor="ido-worker",
+            action="review_posted",
+            entity_type="review",
+            entity_id="y",
+            job_id=twin.id,
+            payload={},
+            occurred_at=now - timedelta(hours=3) + timedelta(minutes=30),
+        )
+    )
+    s.commit()
+    ttfc = client.get(URL, headers=_h(_admin(s))).json()["cost"]["timeToFirstComment"]
+    assert ttfc["count"] == 2
+    assert ttfc["p50Minutes"] == 18.0  # 6 and 30
+    assert s.query(ReviewJob).count() == 4
+
+
+def test_student_key_gets_zeros_for_its_own_only_repositories(env) -> None:  # noqa: F811
+    from ido.api.v1.auth import create_api_key, create_user
+    from ido.db.models_billing import Tenant, TenantMember
+
+    client, s = env
+    repo = _repo(s, "uni/cs101", 1)
+    _posted(
+        s,
+        _pr(s, repo, 1),
+        findings=[{"severity": "high", "proof_status": "proven", "human": "RESOLVED"}],
+        money="high",
+        cost=0.4,
+        delay=3,
+    )
+    tenant = Tenant(installation_id=repo.installation_id, name="uni")
+    s.add(tenant)
+    s.flush()
+    user = create_user(s, "alice", "VIEWER", [])  # self-serve: repos come from teams
+    s.add(TenantMember(tenant_id=tenant.id, user_id=user.id, role="student"))
+    s.commit()
+    _, token = create_api_key(s, user)
+    s.commit()
+    body = client.get(URL, headers=_h(token)).json()
+    assert body["scope"] == "repositories"
+    assert body["findings"]["posted"] == 0
+    assert body["findings"]["proof"]["serious"] == 0
+    assert body["silence"]["postedReviews"] == 0
+    assert body["silence"]["reviewedPullRequests"] == 0
+    assert body["cost"]["totalUsd"] == 0 and body["cost"]["aiReviews"] == 0
+    assert body["cost"]["timeToFirstComment"]["count"] == 0
+    assert body["moneyGuard"]["checkedPullRequests"] == 0
+    # the same team as a full member sees the class numbers
+    s.query(TenantMember).filter_by(user_id=user.id).update({"role": "member"})
+    s.commit()
+    full = client.get(URL, headers=_h(token)).json()
+    assert full["findings"]["posted"] == 1 and full["cost"]["totalUsd"] == 0.4
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _trust_migration():  # noqa: ANN202
+    path = ROOT / "alembic" / "versions" / "trust_0001_reviews_status_created_index.py"
+    spec = importlib.util.spec_from_file_location("trust_0001", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_trust_index_migration_upgrade_and_downgrade(db_session) -> None:
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    from ido.db.session import get_engine
+
+    module = _trust_migration()
+    assert module.down_revision == "proof_0003"
+
+    def run(step: str) -> None:
+        with get_engine().connect() as conn:
+            with Operations.context(MigrationContext.configure(conn)):
+                getattr(module, step)()
+            conn.commit()
+
+    def names() -> set[str]:
+        db_session.commit()
+        if db_session.get_bind().dialect.name == "postgresql":
+            sql = "SELECT indexname FROM pg_indexes WHERE tablename = 'reviews'"
+        else:
+            sql = "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'reviews'"
+        return {str(r[0]) for r in db_session.execute(text(sql))}
+
+    run("downgrade")  # the test schema comes from the models, which carry the index
+    assert module.INDEX not in names()
+    run("upgrade")
+    run("upgrade")  # idempotent (IF NOT EXISTS)
+    assert module.INDEX in names()
+    run("downgrade")
+    assert module.INDEX not in names()

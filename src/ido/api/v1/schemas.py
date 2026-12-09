@@ -768,6 +768,7 @@ class TrustMoneyLevels(ApiModel):
     incomplete: int
     low: int
     none: int
+    other: int  # a level this page does not know (a newer guard, or bad data)
 
 
 class TrustMoneyGuard(ApiModel):

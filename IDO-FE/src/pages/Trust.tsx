@@ -168,12 +168,12 @@ function Silence({ t }: { t: TrustData }) {
   return (
     <Block
       id="trust-silence"
-      title="2 · Silence on clean pull requests"
-      explain="A reviewer that comments on everything gets muted. When Ido finds nothing it posts one “Nothing found” line with a receipt (findings, cost, model, time) and no inline comments."
+      title="2 · Pull requests with no inline comments"
+      explain="A reviewer that comments on everything gets muted. When Ido finds nothing it posts one “Nothing found” line with a receipt (findings, cost, model, time) and no inline comments. Ido cannot tell here which of your pull requests were really clean, so this is not a false-alarm rate: the share of known-clean pull requests that still got a comment is in the Benchmarks block (5)."
     >
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Tile
-          label="Reviewed PRs with zero comments"
+          label="Pull requests with no inline comments"
           value={s.silentShare !== null ? pct(s.silentShare, 0) : "no reviews"}
           hint={`${s.silentPullRequests} of ${s.reviewedPullRequests} pull requests`}
           source={{ doc: "silence", page: { label: "Pull requests", to: href("/pulls") } }}
@@ -181,7 +181,7 @@ function Silence({ t }: { t: TrustData }) {
         <Tile
           label="“Nothing found” receipts"
           value={s.nothingFoundReviews}
-          hint={`Of ${s.postedReviews} posted reviews`}
+          hint={`Of ${s.postedReviews} posted reviews: the run kept no finding`}
           source={{ doc: "nothing-found" }}
         />
         <Tile
@@ -203,7 +203,7 @@ function Cost({ t }: { t: TrustData }) {
     <Block
       id="trust-cost"
       title="3 · Cost and speed"
-      explain="Model spend recorded per call and attributed to the review that made it. Time to first comment runs from the webhook reaching Ido to Ido's first review on the pull request."
+      explain="Model spend recorded per call and attributed to the review that made it. Time to first comment runs from Ido queueing the review job that posted the pull request's first review to that review being posted (not from the pull request being opened)."
     >
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Tile
@@ -257,10 +257,17 @@ function Money({ t }: { t: TrustData }) {
           caption={`Risk level of the ${m.checkedPullRequests} pull requests the guard checked (of ${m.reviewedPullRequests} reviewed)`}
           source="money-guard"
           rows={[
-            ["High", l.high, "a high or critical money/data finding on changed lines"],
+            [
+              "High",
+              l.high,
+              "a high or critical money/data finding on changed lines (rules only; the posted summary may be higher)",
+            ],
             ["Incomplete", l.incomplete, "some files were not checked (size or time limit)"],
             ["Low", l.low, "touches money or migration code, or a lower finding"],
             ["None", l.none, "nothing money- or schema-related changed"],
+            ...(l.other
+              ? [["Other / unknown", l.other, "a level this page does not know"] as [string, number, string]]
+              : []),
           ]}
         />
       )}
