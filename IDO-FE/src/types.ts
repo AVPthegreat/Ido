@@ -683,3 +683,45 @@ export interface Overview {
   spendTrackingSince: string | null;
   firstReviewAt: string | null;
 }
+
+/** GET /api/v1/stats/trust (docs/trust.md). */
+export interface Trust {
+  scope: "all" | "repositories";
+  days: number;
+  windowStartUtc: string;
+  generatedAtUtc: string;
+  findings: {
+    posted: number;
+    bySeverity: Record<string, number>;
+    proof: {
+      serious: number;
+      proven: number;
+      notProven: number;
+      error: number;
+      skipped: number;
+      timeBudgetStopped: number;
+      notAttempted: number;
+      skippedByReason: { sandboxUnavailable: number; budget: number; noRunner: number; other: number };
+      humanVerdicts: { accepted: number; dismissed: number; rejected: number; decided: number };
+      precision: number | null;
+    };
+  };
+  silence: {
+    reviewedPullRequests: number;
+    silentPullRequests: number;
+    silentShare: number | null;
+    postedReviews: number;
+    nothingFoundReviews: number;
+  };
+  cost: {
+    aiReviews: number;
+    totalUsd: number;
+    medianUsd: number | null;
+    timeToFirstComment: { count: number; p50Minutes: number | null; p90Minutes: number | null };
+  };
+  moneyGuard: {
+    reviewedPullRequests: number;
+    checkedPullRequests: number;
+    byLevel: { high: number; incomplete: number; low: number; none: number };
+  };
+}
