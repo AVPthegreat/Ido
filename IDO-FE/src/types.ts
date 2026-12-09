@@ -609,7 +609,38 @@ export interface TeachingOverview {
   repositories: { id: number; fullName: string; installationId: number; level: string; batch: string | null }[];
   options: { installations: { id: number; account: string }[]; repositories: string[]; batches: string[] };
   students: TeachingStudent[];
-  concepts: { concept: string; title: string; posted: number; students: number; repeatStudents: number }[];
+  concepts: {
+    concept: string;
+    title: string;
+    posted: number;
+    students: number;
+    repeatStudents: number;
+    /** students flagged for this concept in two or more pull requests */
+    repeatLogins: string[];
+  }[];
+  /** concepts ranked by how many students repeat them (at most 10) */
+  topRepeats: TeachingTopRepeat[];
+  /** one entry per UTC week (Monday start) of the window, oldest first, empty weeks included */
+  timeline: TeachingWeek[];
+}
+
+export interface TeachingTopRepeat {
+  concept: string;
+  title: string;
+  repeatStudents: number;
+  students: number;
+  posted: number;
+  logins: string[];
+}
+
+export interface TeachingWeek {
+  weekStartUtc: string;
+  posted: number;
+  /** findings on a concept the same student was already flagged for in an earlier pull request */
+  repeats: number;
+  pullRequests: number;
+  students: number;
+  topConcepts: { concept: string; title: string; posted: number }[];
 }
 
 // --- overview (GET /api/v1/stats/overview) -------------------------------------------

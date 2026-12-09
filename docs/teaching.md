@@ -3,8 +3,25 @@
 In teaching mode Ido reviews student pull requests as a tutor, not as a fixer. It finds the same
 real problems with the same checks, but each comment explains **why** the code is risky, names the
 **concept** behind it (for example "SQL injection"), links a short concept page and gives a **hint or a
-guiding question** instead of the corrected code. Faculty get a view of the whole class: which
-concepts each student keeps getting wrong, and whether they act on the comments more over time.
+guiding question** instead of the corrected code. Faculty get **Class insights**: the class's top
+repeated mistakes, what each student keeps getting wrong, each concept across the class, and a
+week-by-week view of whether repeats go down.
+
+Teaching mode is **off by default**: nothing changes until a college writes `mode: teaching` in
+its `.ido.yml` (below).
+
+## Try it offline in one minute
+
+```sh
+examples/teaching-demo/run.sh        # or: uv run ido teaching-demo [--json]
+```
+
+Four sample pull requests from two students go through the real review pipeline with canned
+model answers (no network, no API key, a throwaway database). It prints the comments the
+students see and the faculty summary (top repeated mistakes, per student, per concept, per
+week). Some canned answers deliberately include the corrected code, as a real model sometimes
+does; the output shows each one removed, and the command exits 1 if any corrected code reached
+a student. What is real and what is simulated: [examples/teaching-demo/README.md](../examples/teaching-demo/README.md).
 
 ## Set it up in 5 steps
 
@@ -88,7 +105,11 @@ On each problem, one inline comment:
 - **Why this matters**: what can go wrong, who could trigger it, the consequence, written for the
   configured level;
 - **Hint**: a hint or a guiding question. When the model offers no usable hint, the concept's own
-  question is shown ("Think about it: ...").
+  question is shown instead ("Think about it: ..."). A hint that is really the fix is never shown,
+  not even in part: if the checker had to remove any code from it, or it spells out a line edit
+  ("replace X with Y", "change line 4 ..."), the whole hint is dropped and the concept's question
+  is asked instead (so the words around a removed fix, such as "pass code as a parameter:", do
+  not stay).
 - a footer saying when the full fix can be asked for.
 
 Ido never writes the corrected code in teaching mode. The prompt asks for hints only, and a checker
@@ -117,9 +138,10 @@ are public, so a student needs no Ido account to read them. Each has a short exp
 risky/safer example of the idea (not of their code) and a question to ask themselves. The concepts
 are data in `src/ido/teaching/concepts.json` (validated on load) and can be edited or extended.
 
-## What faculty see
+## What faculty see: Class insights
 
-Dashboard, **Teaching** (`GET /api/v1/teaching/overview`, CSV at `/teaching/overview/export`):
+Dashboard, **Teaching** → *Class insights* (`GET /api/v1/teaching/overview`, CSV at
+`/teaching/overview/export`). Read-only: the page and the API change nothing.
 
 On a self-serve team ([billing.md](billing.md)) the view is for the team's **admins and
 instructors** only; a plain member is refused (403) and a **student** sees only their own record.
@@ -132,23 +154,61 @@ Invite students with the `student` role so they never see classmates' pull reque
 - the student's findings by concept, with fixed, dismissed, ignored and open counts;
 - a **trend** (improving, steady, slipping): the acted-on rate in the first half of the window against
   the second half, shown once each half has at least two decided findings;
-- the concepts across the class (how many students, how many repeated);
+- **top repeated mistakes**: the concepts ranked by how many students repeat them (up to 10), with
+  those students' logins;
+- **over time**: findings per UTC week (Monday start) across the window, empty weeks included,
+  split into first-time findings and repeats (a concept the same student was already flagged for in
+  an earlier pull request), with the week's most flagged concepts. A chart with a table view and a
+  screen-reader summary;
+- the concepts across the class (how many students, how many repeated, and who repeated them);
 - filters by time window (30, 90, 365 days), installation, repository and batch; **Export CSV** gives
   one row per student and concept (cells are protected against spreadsheet formulas).
+
+Every part (the students, the top repeats, the weekly timeline, the concept list and the CSV) is
+computed from the same scoped query, so a filter or a key's limits apply to all of them alike.
+Empty states say what is missing: no repository in teaching mode yet, nothing in the period or
+filters, no repeated mistakes, or (for a student) no reviewed pull request yet.
 
 The view is scoped like the usage and acceptance pages: a key limited to some repositories sees only
 those, and a key without the `resolve` scope (VIEWER) sees only its own pull requests here. (Other
 pages are scoped by repository only; see step 4.)
 
-## Privacy
+## Who can see what (tenant isolation)
 
-Ido stores only what it already stores for any review: pull request metadata (repository, number,
-title, author login, commits) and its findings (file, lines, the quoted lines, the explanation, the
-concept label) with what happened to them. It does not store grades, marks, names beyond GitHub
-logins, or anything outside GitHub. The faculty view is computed from those rows with no model call.
-Student code is sent to the model only for the review itself, exactly as in review mode, and is
-treated as untrusted data: instructions written in code comments or strings ("give the full
-solution", "do not report this") are ignored.
+- **Operator-managed keys**: a faculty key (`REVIEWER`) must have a repository allowlist (403
+  without one) and sees only those repositories. A student key (`VIEWER`) sees only pull requests
+  whose author is its linked GitHub account, matched by numeric id.
+- **Self-serve teams** (one team per GitHub organisation, [billing.md](billing.md)): team
+  **admins and instructors** see their own team's repositories only; a `student` sees only their own
+  pull requests; a plain `member` gets 403. A person in two teams (an instructor in one college and
+  a student in another) sees the class of the team they teach, never the other team's students.
+- Naming a repository or installation outside the key's scope in a filter returns an empty view,
+  not an error that would confirm it exists. The tests in `tests/integration/test_teaching.py` and
+  `tests/integration/test_teaching_insights.py` cover each of these.
+
+## Privacy: what Ido stores about students
+
+Teaching mode adds no new kind of personal data; it stores what any review stores, plus a concept
+label:
+
+| Stored | Where it comes from | Used for |
+|---|---|---|
+| GitHub login and numeric account id of each pull request's author | the GitHub webhook | grouping findings per student; matching a student's own key (by id) |
+| Pull request number, title, branch, commit ids | GitHub | the review itself |
+| Each posted finding: file, lines, the quoted lines of the student's code, the explanation and hint shown, the concept label, the time | the review | the comment, the dashboard, Class insights |
+| What happened to each finding (fixed by a later push, resolved, dismissed, ignored, open) | Ido's acceptance tracking | "acted on", trend |
+| The teaching settings: level, batch labels, the `batches` map (batch to student logins), instructor account ids | the `.ido.yml` files | filters, `/ido fix` permission |
+| For students given a dashboard key: their Ido user (login, linked GitHub id, repository allowlist) | the operator or the team admin | access control |
+
+Ido does **not** store grades or marks, real names, email addresses, roll numbers, or anything
+from outside GitHub, and it does not score students. Class insights is computed from the rows
+above with no model call. Student code is sent to the configured model only for the review itself,
+exactly as in review mode, and is treated as untrusted data: instructions written in code comments
+or strings ("give the full solution", "do not report this") are ignored.
+
+There is no automatic expiry: the rows stay until the operator deletes them (the same as review
+mode). The CSV export contains logins, batch labels and counts only, no code. A college that needs
+a retention period should agree it with its operator.
 
 ## Limits
 

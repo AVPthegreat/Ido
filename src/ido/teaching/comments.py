@@ -348,6 +348,24 @@ def reveal_note(t: TeachingConfig) -> str:
     )
 
 
+# A hint that tells the student which edit to make is the fix in words: "replace
+# the f-string with a placeholder", "change line 4 to ...". Fail closed: such a
+# hint is not shown and the concept's own question is asked instead.
+_EDIT_INSTRUCTION = re.compile(
+    r"\breplac(?:e|ing)\b[^.?!\n]{1,80}?\bwith\b"
+    r"|\b(?:replace|change|rewrite|swap|edit|delete|remove|add|insert|use)\b"
+    r"[^.?!\n]{0,80}?\blines?\s+\d+",
+    re.IGNORECASE,
+)
+
+
+def hint_is_fix(raw: str, removed: int) -> bool:
+    """True when the model's hint carried code (the checker removed some) or
+    spells out a line-specific edit; either way the hint is withheld whole, so
+    the words around a removed fix ("pass code as a parameter:") never stay."""
+    return removed > 0 or bool(_EDIT_INSTRUCTION.search(raw or ""))
+
+
 def checked(
     text: str, limit: int, *, strict: bool = False, idents: frozenset[str] = frozenset()
 ) -> tuple[str, int]:
@@ -402,8 +420,10 @@ def format_teaching_comment(g: GatedFinding, t: TeachingConfig) -> str:
     if g.verifier.get("justification"):
         just, _ = checked(str(g.verifier["justification"]), 400, idents=idents)
         rest += _labelled("Verifier", just)
-    hint, _ = checked(d.suggested_fix, 600, strict=True, idents=idents)
-    hint_shown = bool(hint.replace(WITHHELD_NOTE, "").replace(INLINE_NOTE, "").strip(" .\n*"))
+    hint, hint_removed = checked(d.suggested_fix, 600, strict=True, idents=idents)
+    hint_shown = not hint_is_fix(d.suggested_fix, hint_removed) and bool(
+        hint.replace(WITHHELD_NOTE, "").replace(INLINE_NOTE, "").strip(" .\n*")
+    )
     if hint_shown:
         rest += _labelled("Hint", hint)
     else:  # no hint, or the "hint" was the fix and was withheld: ask the concept's question

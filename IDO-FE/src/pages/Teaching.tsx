@@ -2,8 +2,17 @@ import { useState } from "react";
 import { Download, GraduationCap, Lock, TrendingDown, TrendingUp, Minus } from "lucide-react";
 import { ApiError, api, downloadTeachingCsv } from "../api";
 import { Empty, ErrorState, Loading, Note, PageHeader, Stat } from "../components/ui";
+import { ChartCard, Columns, MODE_COLOR, shortDay, type Series } from "../components/charts";
 import { href, navigate, useAsync, useRoute } from "../lib";
 import type { TeachingOverview, TeachingStudent } from "../types";
+
+// Repeat vs first-time findings per week. Checked with the dataviz validator on the dark
+// surface: CVD separation ΔE 28.6 and 3:1 contrast pass; first-time is the app's neutral
+// "other" grey on purpose (it is the baseline), and a legend plus a table view carry identity.
+const WEEK_SERIES: Series[] = [
+  { key: "first", label: "First time for that student", color: MODE_COLOR.staticOnlyOther },
+  { key: "repeats", label: "Repeat (same concept as an earlier PR)", color: "var(--violet)" },
+];
 
 const WINDOWS = [30, 90, 365] as const;
 
@@ -124,6 +133,94 @@ function StudentRow({ s }: { s: TeachingStudent }) {
         </tr>
       )}
     </>
+  );
+}
+
+/** The concepts most students keep getting wrong, with who repeats them. */
+function TopRepeats({ t }: { t: TeachingOverview }) {
+  const self = t.scope === "self";
+  return (
+    <section aria-labelledby="top-repeats" className="mt-10">
+      <h2 id="top-repeats" className="eyebrow mb-1">
+        {self ? "Your repeated mistakes" : "Top repeated mistakes"}
+      </h2>
+      <p className="mb-3 text-sm text-fg/80">
+        A concept counts as repeated when Ido flagged it in two or more of the same student's pull requests.
+      </p>
+      {t.topRepeats.length === 0 ? (
+        <p className="card p-4 text-sm text-fg/80">
+          No repeated mistakes in this period: no concept was flagged twice for the same student.
+        </p>
+      ) : (
+        <ol className="card divide-y divide-fg/10">
+          {t.topRepeats.map((r, i) => (
+            <li key={r.concept} className="flex flex-col gap-1 p-4 text-sm sm:flex-row sm:items-baseline sm:gap-4">
+              <span className="w-6 shrink-0 tabular-nums text-fg/80" aria-hidden>
+                {i + 1}.
+              </span>
+              <div className="min-w-0 flex-1">
+                <a className="link font-medium" href={href(`/concepts/${r.concept}`)}>
+                  {r.title}
+                </a>
+                <p className="mt-0.5 break-words text-xs text-fg/80">
+                  {self ? (
+                    "Flagged again in a later pull request."
+                  ) : (
+                    <>
+                      Repeated by: <span className="font-mono">{r.logins.join(", ")}</span>
+                    </>
+                  )}
+                </p>
+              </div>
+              <span className="tabular-nums text-fg/80">
+                {self
+                  ? `${r.posted} findings`
+                  : `${r.repeatStudents} of ${r.students} ${r.students === 1 ? "student" : "students"} · ${r.posted} findings`}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** Findings per UTC week, split into first-time and repeat. */
+function OverTime({ t }: { t: TeachingOverview }) {
+  const weeks = t.timeline;
+  const total = weeks.reduce((a, w) => a + w.posted, 0);
+  const repeats = weeks.reduce((a, w) => a + w.repeats, 0);
+  const busiest = weeks.reduce<(typeof weeks)[number] | null>((b, w) => (!b || w.posted > b.posted ? w : b), null);
+  const span = `${weeks.length} ${weeks.length === 1 ? "week" : "weeks"}`;
+  const summary =
+    total === 0
+      ? `No findings in the ${span} shown.`
+      : `${total} findings over ${span}, ${repeats} of them repeats. Busiest week: ${shortDay(
+          busiest?.weekStartUtc ?? "",
+        )} with ${busiest?.posted ?? 0}.`;
+  return (
+    <ChartCard
+      id="over-time"
+      title="Over time"
+      className="mt-10"
+      explain="Findings Ido posted each week (weeks start on Monday, UTC). Fewer repeats over time means the comments are being learned from."
+    >
+      <Columns
+        data={weeks.map((w) => ({
+          label: w.weekStartUtc,
+          values: { first: Math.max(0, w.posted - w.repeats), repeats: w.repeats },
+        }))}
+        series={WEEK_SERIES}
+        summary={summary}
+        firstColumn="Week of"
+      />
+      {busiest && busiest.posted > 0 && busiest.topConcepts.length > 0 && (
+        <p className="mt-2 text-xs text-fg/80">
+          Most flagged in the week of {shortDay(busiest.weekStartUtc)}:{" "}
+          {busiest.topConcepts.map((c) => c.title).join(", ")}.
+        </p>
+      )}
+    </ChartCard>
   );
 }
 
@@ -358,12 +455,19 @@ export function Teaching() {
     <>
       <PageHeader
         eyebrow="Teaching mode"
-        title="Students"
+        title={t?.scope === "self" ? "Your progress" : "Class insights"}
         description={
-          <>
-            In teaching mode Ido comments on student pull requests like a tutor. This page shows each student's weak
-            concepts, the mistakes they repeat, and whether they act on the comments more over time.
-          </>
+          t?.scope === "self" ? (
+            <>
+              The concepts Ido flagged on your own pull requests, the ones you repeated, and whether you act on the
+              comments more over time.
+            </>
+          ) : (
+            <>
+              In teaching mode Ido comments on student pull requests like a tutor. This page shows the class's top
+              repeated mistakes, each student's weak concepts, and whether they act on the comments more over time.
+            </>
+          )
         }
       >
         <div role="group" aria-label="Time window" className="flex items-center gap-1">
@@ -411,9 +515,16 @@ export function Teaching() {
           )}
           <TeachingExplainer hasData={t.options.repositories.length > 0} />
           {t.options.repositories.length === 0 ? (
-            <Empty title="No repository is in teaching mode yet" icon={GraduationCap}>
-              Follow the three steps above. A repository appears here after its first review in teaching mode.
-            </Empty>
+            t.scope === "self" ? (
+              <Empty title="None of your pull requests has been reviewed in teaching mode yet" icon={GraduationCap}>
+                Open a pull request in a class repository. Ido's comments appear on GitHub, and your progress appears
+                here.
+              </Empty>
+            ) : (
+              <Empty title="No repository is in teaching mode yet" icon={GraduationCap}>
+                Follow the three steps above. A repository appears here after its first review in teaching mode.
+              </Empty>
+            )
           ) : (
             <>
               <p className="mb-3 text-sm text-fg/80">
@@ -445,10 +556,14 @@ export function Teaching() {
                     />
                   </dl>
 
+                  <TopRepeats t={t} />
+                  <OverTime t={t} />
+
                   <section aria-labelledby="students" className="mt-10">
-                    <h2 id="students" className="eyebrow mb-3">
-                      Students
+                    <h2 id="students" className="eyebrow mb-1">
+                      Per student
                     </h2>
+                    <p className="mb-3 text-sm text-fg/80">Select a student to see every concept they were flagged for.</p>
                     <div className="card overflow-x-auto">
                       <table className="w-full min-w-[44rem] text-left text-sm">
                         <thead className="text-xs text-fg/80">
@@ -472,7 +587,7 @@ export function Teaching() {
 
                   <section aria-labelledby="concepts" className="mt-10">
                     <h2 id="concepts" className="eyebrow mb-3">
-                      Concepts across the class
+                      Per concept, across the class
                     </h2>
                     <ul className="card divide-y divide-fg/10">
                       {t.concepts.map((c) => (
@@ -481,8 +596,14 @@ export function Teaching() {
                             {c.title}
                           </a>
                           <span className="tabular-nums text-fg/80">
-                            {c.posted} findings · {c.students} students · {c.repeatStudents} repeated
+                            {c.posted} findings · {c.students} {c.students === 1 ? "student" : "students"} ·{" "}
+                            {c.repeatStudents} repeated
                           </span>
+                          {t.scope !== "self" && c.repeatLogins.length > 0 && (
+                            <span className="basis-full break-words text-xs text-fg/80">
+                              Repeated by <span className="font-mono">{c.repeatLogins.join(", ")}</span>
+                            </span>
+                          )}
                         </li>
                       ))}
                     </ul>

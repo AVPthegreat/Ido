@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "../App";
 import { setToken } from "../api";
 import { ME, mockFetch } from "./fixtures";
@@ -76,7 +76,23 @@ const OVERVIEW: TeachingOverview = {
       trend: "improving",
     },
   ],
-  concepts: [{ concept: "sql-injection", title: "SQL injection", posted: 2, students: 1, repeatStudents: 1 }],
+  concepts: [
+    { concept: "sql-injection", title: "SQL injection", posted: 2, students: 1, repeatStudents: 1, repeatLogins: ["alice"] },
+  ],
+  topRepeats: [
+    { concept: "sql-injection", title: "SQL injection", repeatStudents: 1, students: 1, posted: 2, logins: ["alice"] },
+  ],
+  timeline: [
+    { weekStartUtc: "2026-11-02", posted: 0, repeats: 0, pullRequests: 0, students: 0, topConcepts: [] },
+    {
+      weekStartUtc: "2026-11-09",
+      posted: 3,
+      repeats: 1,
+      pullRequests: 2,
+      students: 1,
+      topConcepts: [{ concept: "sql-injection", title: "SQL injection", posted: 2 }],
+    },
+  ],
 };
 
 function signedIn(handler: Parameters<typeof mockFetch>[0]) {
@@ -178,6 +194,74 @@ describe("faculty view", () => {
     );
     render(<App />);
     expect(await screen.findByText("No repository is in teaching mode yet")).toBeTruthy();
+  });
+
+  it("shows top repeated mistakes, who repeats them, and findings over time", async () => {
+    signedIn((url) => (url.pathname === "/api/v1/teaching/overview" ? { body: OVERVIEW } : undefined));
+    window.location.hash = "#/teaching";
+    render(<App />);
+    const top = (await screen.findByRole("heading", { name: "Top repeated mistakes" })).closest("section") as HTMLElement;
+    expect(screen.getByRole("heading", { name: "Class insights" })).toBeTruthy();
+    expect(within(top).getByRole("link", { name: "SQL injection" }).getAttribute("href")).toBe("#/concepts/sql-injection");
+    expect(within(top).getByText("alice")).toBeTruthy();
+    expect(within(top).getByText(/1 of 1 student · 2 findings/)).toBeTruthy();
+    // the weekly chart: a plain-English summary for screen readers, a legend and a table view
+    expect(screen.getByRole("heading", { name: "Over time" })).toBeTruthy();
+    expect(screen.getAllByLabelText(/3 findings over 2 weeks, 1 of them repeats/).length).toBeGreaterThan(0);
+    expect(screen.getByText("Repeat (same concept as an earlier PR)")).toBeTruthy();
+    expect(screen.getByText(/Most flagged in the week of 9 Nov: SQL injection/)).toBeTruthy();
+    const concepts = screen.getByRole("heading", { name: "Per concept, across the class" }).closest("section") as HTMLElement;
+    expect(within(concepts).getByText(/Repeated by/)).toBeTruthy();
+  });
+
+  it("says plainly when nothing was repeated and when a week range is empty", async () => {
+    signedIn((url) =>
+      url.pathname === "/api/v1/teaching/overview"
+        ? {
+            body: {
+              ...OVERVIEW,
+              topRepeats: [],
+              concepts: [{ ...OVERVIEW.concepts[0], repeatStudents: 0, repeatLogins: [] }],
+              timeline: [OVERVIEW.timeline[0]],
+            },
+          }
+        : undefined,
+    );
+    window.location.hash = "#/teaching";
+    render(<App />);
+    expect(await screen.findByText(/No repeated mistakes in this period/)).toBeTruthy();
+    expect(screen.getAllByLabelText("No findings in the 1 week shown.").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Repeated by/)).toBeNull();
+  });
+
+  it("a student sees their own progress and never classmates' logins", async () => {
+    signedIn((url) =>
+      url.pathname === "/api/v1/teaching/overview" ? { body: { ...OVERVIEW, scope: "self" } } : undefined,
+    );
+    window.location.hash = "#/teaching";
+    const { unmount } = render(<App />);
+    expect(await screen.findByRole("heading", { name: "Your repeated mistakes" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Your progress" })).toBeTruthy();
+    expect(screen.queryByText(/Repeated by/)).toBeNull();
+    unmount();
+
+    signedIn((url) =>
+      url.pathname === "/api/v1/teaching/overview"
+        ? {
+            body: {
+              ...OVERVIEW,
+              scope: "self",
+              students: [],
+              repositories: [],
+              concepts: [],
+              topRepeats: [],
+              options: { installations: [], repositories: [], batches: [] },
+            },
+          }
+        : undefined,
+    );
+    render(<App />);
+    expect(await screen.findByText("None of your pull requests has been reviewed in teaching mode yet")).toBeTruthy();
   });
 
   it("shows the API error with a retry", async () => {
