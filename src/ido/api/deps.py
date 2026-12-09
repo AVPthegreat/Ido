@@ -14,8 +14,6 @@ from ido.core.config import get_settings
 from ido.db.session import get_engine
 from ido.db.session import get_session as _get_session
 
-logger = logging.getLogger("ido.api.health")
-
 # re-export so routers can Depends(get_session) from one place
 get_session = _get_session
 
@@ -39,15 +37,9 @@ class ComponentHealth:
 
 def _down(name: str, exc: Exception) -> ComponentHealth:
     """/readyz is public: anonymous callers get the exception type only. The
-    message (hosts, ports, user names) goes to the API log."""
+    message (host, port, database user) goes to the API log (red team,
+    docs/BREAK_REPORT.md)."""
     log.warning("readiness check failed: %s: %s: %s", name, type(exc).__name__, exc)
-    return ComponentHealth(name, False, type(exc).__name__)
-
-
-def _down(name: str, exc: Exception) -> ComponentHealth:
-    """/readyz is unauthenticated: it names the failure's class only. The message
-    (host, port, database user) goes to the log (red team, docs/BREAK_REPORT.md)."""
-    logger.warning("readiness: %s down: %s: %s", name, type(exc).__name__, exc)
     return ComponentHealth(name, False, type(exc).__name__)
 
 
