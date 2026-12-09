@@ -1,0 +1,48 @@
+{
+  "number": 11,
+  "title": "Add student lookup and average marks",
+  "author": {
+    "login": "demo-student-asha",
+    "id": 7101
+  },
+  "days_ago": 20,
+  "later": [
+    "ignored",
+    "fixed"
+  ],
+  "diff": "diff --git a/app/students.py b/app/students.py\nnew file mode 100644\n--- /dev/null\n+++ b/app/students.py\n@@ -0,0 +1,13 @@\n+import sqlite3\n+\n+\n+def find_student(conn, name):\n+    query = \"SELECT id, name, email FROM students WHERE name = '\" + name + \"'\"\n+    return conn.execute(query).fetchall()\n+\n+\n+def average(marks):\n+    total = 0\n+    for i in range(1, len(marks) + 1):\n+        total += marks[i]\n+    return total / len(marks)\n",
+  "model_answer": {
+    "summary": "Two issues: the student search builds SQL from user text, and the average loop reads past the end of the list.",
+    "injection_flag": false,
+    "findings": [
+      {
+        "file_path": "app/students.py",
+        "line_start": 5,
+        "line_end": 6,
+        "category": "security",
+        "severity": "high",
+        "title": "Student search builds its SQL query from the name the user typed",
+        "description": "The name goes straight into the SQL text (CWE-89). If someone searches for a name containing a quote, they can add their own SQL and read every student's email. Corrected version:\n```python\nquery = \"SELECT id, name, email FROM students WHERE name = ?\"\nreturn conn.execute(query, (name,)).fetchall()\n```",
+        "evidence": [
+          "query = \"SELECT id, name, email FROM students WHERE name = '\" + name + \"'\""
+        ],
+        "suggested_fix": "Which part of this query is your own text, and which part came from the user? Look up how your database library lets you pass values separately from the SQL.",
+        "confidence": 0.94
+      },
+      {
+        "file_path": "app/students.py",
+        "line_start": 11,
+        "line_end": 12,
+        "category": "correctness",
+        "severity": "high",
+        "title": "The average loop starts at 1 and goes one past the end of marks",
+        "description": "Python lists start at index 0, so the first mark is skipped and the last index is out of range (CWE-193). Any call raises IndexError.",
+        "evidence": [
+          "for i in range(1, len(marks) + 1):"
+        ],
+        "suggested_fix": "```suggestion\n    for i in range(0, len(marks)):\n```",
+        "confidence": 0.93
+      }
+    ]
+  }
+}

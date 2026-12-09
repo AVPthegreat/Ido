@@ -66,12 +66,29 @@ def test_spend_endpoint(client: TestClient) -> None:
     assert data["month_by_model_role"][0]["calls"] == 1
 
 
-def test_readyz_reports_llm_configuration() -> None:
+def test_readyz_is_status_only_and_check_config_has_the_setup(monkeypatch, capsys) -> None:
+    """The public /readyz names no setup (LLM, pipeline, env vars);
+    `ido check-config` does."""
+    import sys
+
     from ido.api.deps import ComponentHealth, db_readiness, redis_readiness
+    from ido.cli import main
+    from ido.core.config import get_settings
 
     app = create_app()
     app.dependency_overrides[db_readiness] = lambda: ComponentHealth("postgres", True)
     app.dependency_overrides[redis_readiness] = lambda: ComponentHealth("redis", True)
-    body = TestClient(app).get("/readyz").json()
-    assert body["info"]["llm"].startswith("not configured")
-    assert body["info"]["pipeline"] == "single"  # pinned by the test env
+    response = TestClient(app).get("/readyz")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "checks": {"postgres": "ok", "redis": "ok"}}
+    assert "IDO_" not in response.text
+
+    monkeypatch.setattr(sys, "argv", ["ido", "check-config"])
+    get_settings.cache_clear()
+    try:
+        main()
+    finally:
+        get_settings.cache_clear()
+    out = capsys.readouterr().out
+    assert "pipeline              = single" in out  # pinned by the test env
+    assert "static_only           = False" in out

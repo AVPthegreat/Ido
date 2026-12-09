@@ -28,7 +28,11 @@ P0-3). **Off by default.** Turn it on with `IDO_MONEYGUARD_ENABLED=true`.
      `LOW` about a PR it did not fully read (review round 3).
    - `LOW`: other findings or candidates, or the PR touches money or schema
      code and no rule fired
-   - `NONE`: no payment, money or migration code changed
+   - `NONE`: no payment, money or migration code changed. Money words in
+     documentation files (`.md`, `.markdown`, `.mdx`, `.rst`, `.adoc`,
+     `.asciidoc`) do not count: a README saying "every amount is in paise" is
+     prose, not code. A migration stays a migration whatever its extension,
+     and `requirements.txt` adding a payment SDK still counts.
 
    Example: `**Money/data risk: HIGH** · 1 money/data finding(s) on changed lines: Migration drops a column (data is lost) (`alembic/versions/7c1d.py:5`). 2 possible money/data issue(s) from lower-confidence rules went to the verifier. The money review confirmed 3 finding(s).`
    The line is trusted text: rule titles go through `one_line()` and PR paths

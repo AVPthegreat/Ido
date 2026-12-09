@@ -9,7 +9,9 @@ Two backends, both fail closed (no isolation available -> nothing runs):
   docker  a throwaway container: --network none, --read-only root,
           all capabilities dropped, no-new-privileges, nobody user, memory /
           CPU / pids limits, repo mounted read-only. Needs a docker CLI the
-          worker may use and an image per language (settings).
+          worker may use and an image per language (settings). With
+          IDO_PROOF_DOCKER_RUNTIME=runsc the container runs under gVisor (its
+          own user-space kernel); if Docker does not list runsc, nothing runs.
 
 The command's stdout+stderr go to ONE file in the scratch dir whose size is
 capped by RLIMIT_FSIZE (jail) or read back truncated (both), so a test that
@@ -524,12 +526,17 @@ def run_docker(
     env: dict[str, str],
     limits: SandboxLimits,
     docker_bin: str = "docker",
+    runtime: str = "",
 ) -> SandboxResult:
     """Run argv in a throwaway container. `repo` is mounted read-only at /work,
     /scratch is a size-capped tmpfs, each (host, target) mount read-only.
 
     `scratch` (host) only holds the result channel: a directory mounted at
-    /ido-result whose file comes back as SandboxResult.result."""
+    /ido-result whose file comes back as SandboxResult.result.
+
+    runtime: the OCI runtime (`--runtime=<value>`, e.g. runsc for gVisor);
+    "" leaves Docker's default. Docker refuses an unknown runtime (exit 125),
+    which comes back as an error: the command never runs under another one."""
     scratch.mkdir(parents=True, exist_ok=True)
     os.chmod(scratch, 0o777)  # the container runs as nobody
     # the runner reads the nonce and deletes the file before the test loads
@@ -543,6 +550,7 @@ def run_docker(
         docker_bin,
         "run",
         "--rm",
+        *([f"--runtime={runtime}"] if runtime else []),
         "--name",
         name,
         "--network",
@@ -629,7 +637,14 @@ def run_docker(
         output=output,
         timed_out=timed_out,
         duration_s=round(time.monotonic() - start, 3),
-        isolation=["container", "network-none", "read-only", "cap-drop-all", "tmpfs-scratch"],
+        isolation=[
+            "container",
+            *([f"runtime-{runtime}"] if runtime else []),
+            "network-none",
+            "read-only",
+            "cap-drop-all",
+            "tmpfs-scratch",
+        ],
         result=result_text,
         nonce=nonce,
     )
@@ -666,3 +681,81 @@ def jail_probe(require_landlock: bool = True, options: JailOptions | None = None
     if problem:
         log.warning("proof sandbox unavailable, proofs will be skipped: %s", problem)
     return problem
+
+
+_RUNTIME_CHECK_TTL_S = 60.0
+_runtime_checks: dict[tuple[str, str], tuple[float, str, str]] = {}
+
+# what a runtime check found (stored in Redis by the proof worker, shown by
+# `ido check-config`; never with Docker's own error text)
+RUNTIME_OK = "ok"
+RUNTIME_MISSING = "missing"
+RUNTIME_CANNOT_CHECK = "cannot-check"
+
+
+def docker_runtimes(docker_bin: str = "docker") -> set[str]:
+    """Runtime names `docker info` lists. Raises RuntimeError when the docker
+    CLI or daemon cannot answer."""
+    try:
+        proc = subprocess.run(  # noqa: S603 - argv list, no shell
+            [docker_bin, "info", "--format", "{{json .Runtimes}}"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+        )
+    except FileNotFoundError:
+        raise RuntimeError(f"docker CLI not found ({docker_bin})") from None
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("docker info did not answer within 15 s") from None
+    if proc.returncode != 0:
+        raise RuntimeError(f"docker info failed: {proc.stderr.strip()[-200:]}")
+    try:
+        runtimes = json.loads(proc.stdout or "null")
+    except json.JSONDecodeError:
+        raise RuntimeError("docker info returned no runtime list") from None
+    if not isinstance(runtimes, dict):
+        raise RuntimeError("docker info returned no runtime list")
+    return set(runtimes)
+
+
+def docker_runtime_check(runtime: str, docker_bin: str = "docker") -> tuple[str, str]:
+    """(state, problem) for running containers under `runtime` ("" = Docker's
+    default): state is RUNTIME_OK (problem ''), RUNTIME_MISSING or
+    RUNTIME_CANNOT_CHECK. Fail closed: a runtime Docker does not list means
+    no proof runs, never a fallback to runc. Answers are kept 60 s (one call
+    per proof job and per worker maintenance), and a problem is logged once
+    per change."""
+    if not runtime:
+        return RUNTIME_OK, ""
+    key = (docker_bin, runtime)
+    now = time.monotonic()
+    cached = _runtime_checks.get(key)
+    if cached is not None and now - cached[0] < _RUNTIME_CHECK_TTL_S:
+        return cached[1], cached[2]
+    try:
+        listed = docker_runtimes(docker_bin)
+    except RuntimeError as exc:
+        state = RUNTIME_CANNOT_CHECK
+        problem = f"cannot check for docker runtime {runtime!r}: {exc}"
+    else:
+        if runtime in listed:
+            state, problem = RUNTIME_OK, ""
+        else:
+            state = RUNTIME_MISSING
+            problem = (
+                f"docker runtime {runtime!r} is not installed (docker info lists "
+                f"{', '.join(sorted(listed)) or 'none'}); see docs/DEPLOY.md, gVisor"
+            )
+    if problem and (cached is None or cached[2] != problem):
+        log.warning("proof sandbox unavailable, proofs will be skipped: %s", problem)
+    _runtime_checks[key] = (now, state, problem)
+    return state, problem
+
+
+def docker_runtime_problem(runtime: str, docker_bin: str = "docker") -> str:
+    """'' when Docker can run containers under `runtime`, else why not (see
+    docker_runtime_check)."""
+    return docker_runtime_check(runtime, docker_bin)[1]

@@ -2,7 +2,8 @@
 
   GET /api/v1/concepts                  public: every concept (title, summary, explanation, example)
   GET /api/v1/concepts/{id}             public: one concept (404 if unknown)
-  GET /api/v1/teaching/overview         read: students, concepts, repeats, trend (JSON)
+  GET /api/v1/teaching/overview         read: students, concepts, repeats, trend,
+                                        top repeated mistakes, weekly timeline (JSON)
   GET /api/v1/teaching/overview/export  read: the same as CSV, one row per student and concept
 
 The glossary is public on purpose: a student follows the link in a PR comment
@@ -110,6 +111,38 @@ class ConceptTotalOut(ApiModel):
     posted: int
     students: int
     repeat_students: int
+    repeat_logins: list[str] = Field(
+        description="students who were flagged for this concept in two or more pull requests "
+        "(at most 50, sorted; the rest are counted in repeatLoginsMore)"
+    )
+    repeat_logins_more: int = Field(description="repeating students not listed in repeatLogins")
+
+
+class TopRepeatOut(ApiModel):
+    concept: str
+    title: str
+    repeat_students: int
+    students: int
+    posted: int
+    logins: list[str] = Field(description="at most 50; the rest are counted in moreLogins")
+    more_logins: int
+
+
+class WeekConceptOut(ApiModel):
+    concept: str
+    title: str
+    posted: int
+
+
+class WeekOut(ApiModel):
+    week_start_utc: str = Field(description="Monday (UTC) that starts the week")
+    posted: int
+    repeats: int = Field(
+        description="findings on a concept the same student was flagged for in an earlier PR"
+    )
+    pull_requests: int
+    students: int
+    top_concepts: list[WeekConceptOut]
 
 
 class TeachingRepoOut(ApiModel):
@@ -143,6 +176,12 @@ class FacultyOut(ApiModel):
     options: FacultyOptions
     students: list[StudentOut]
     concepts: list[ConceptTotalOut]
+    top_repeats: list[TopRepeatOut] = Field(
+        description="concepts ranked by how many students repeat them (at most 10)"
+    )
+    timeline: list[WeekOut] = Field(
+        description="one entry per UTC week of the window, oldest first"
+    )
 
 
 @router.get("/concepts", response_model=ConceptList, tags=["teaching"], summary="Concept glossary")

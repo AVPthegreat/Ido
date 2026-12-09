@@ -1,0 +1,45 @@
+diff --git a/alembic/versions/0002_drop_legacy_wallet.py b/alembic/versions/0002_drop_legacy_wallet.py
+new file mode 100644
+index 0000000..2d8b636
+--- /dev/null
++++ b/alembic/versions/0002_drop_legacy_wallet.py
+@@ -0,0 +1,17 @@
++"""drop the legacy wallet balance
++
++Revision ID: 0002
++"""
++
++from alembic import op
++
++revision = "0002"
++down_revision = "0001"
++
++
++def upgrade() -> None:
++    op.drop_column("users", "legacy_wallet_balance")
++
++
++def downgrade() -> None:
++    pass
+diff --git a/shop/payments/razorpay_webhook.py b/shop/payments/razorpay_webhook.py
+new file mode 100644
+index 0000000..52c3e13
+--- /dev/null
++++ b/shop/payments/razorpay_webhook.py
+@@ -0,0 +1,16 @@
++import json
++
++from fastapi import APIRouter, Request
++
++from shop.payments.orders import Order
++
++router = APIRouter()
++
++
++@router.post("/payments/razorpay/webhook")
++async def razorpay_webhook(request: Request) -> dict:
++    payload = json.loads(await request.body())
++    if payload["event"] == "payment.captured":
++        entity = payload["payload"]["payment"]["entity"]
++        await Order.mark_paid(entity["order_id"])
++    return {"status": "ok"}

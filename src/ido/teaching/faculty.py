@@ -14,6 +14,12 @@ Scope (the same rule as /stats/spend and /stats/acceptance, plus one more):
   repositories and batch in the filter choices;
 - optional filters: one installation, one repository, one batch.
 
+Over time: `timeline` has one bucket per UTC week (Monday start) of the
+window, empty weeks included, with the findings posted, how many of them were
+a repeat (a concept the same student was already flagged for in an earlier
+pull request) and the week's most flagged concepts. `top_repeats` ranks the
+concepts by how many students repeat them, with those students' logins.
+
 Cost: one GROUP BY query over the window (repository, author, PR, concept,
 category, outcome, day); everything else is arithmetic on its rows.
 """
@@ -22,9 +28,9 @@ from __future__ import annotations
 
 import csv
 import io
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -54,6 +60,9 @@ _DECIDED = ("accepted", "fixed", "dismissed", "rejected", "ignored")
 # of the window is called a trend; smaller moves are "steady"
 TREND_DELTA = 0.15
 MIN_DECIDED_PER_HALF = 2
+MAX_REPEAT_LOGINS = 50  # logins listed per concept; the rest are counted
+TOP_REPEATS = 10
+TOP_CONCEPTS_PER_WEEK = 3
 
 
 def _counts() -> dict[str, int]:
@@ -189,6 +198,8 @@ def faculty_overview(
     }
     g = glossary()
     students: dict[str, _Student] = {}
+    # (day, pr id, student key, concept, findings): the input of the timeline
+    events: list[tuple[str, int, str, str, int]] = []
 
     if repos:
         concept = CONCEPT_SQL.label("concept")
@@ -248,6 +259,7 @@ def faculty_overview(
             c["posted"] += n
             c[out] += n
             c["prs"].add(int(pr_id))
+            events.append((str(day_v)[:10], int(pr_id), key, cid, n))
             half = st.first if str(day_v)[:10] < midpoint else st.second
             half.posted += n
             half.prs.add(int(pr_id))
@@ -257,7 +269,7 @@ def faculty_overview(
                     half.acted += n
 
     concept_totals: dict[str, dict[str, Any]] = defaultdict(
-        lambda: {"posted": 0, "students": 0, "repeat_students": 0}
+        lambda: {"posted": 0, "students": 0, "repeat_students": 0, "repeat_logins": []}
     )
     rows: list[dict[str, Any]] = []
     for st in students.values():
@@ -278,7 +290,9 @@ def faculty_overview(
             tot = concept_totals[cid]
             tot["posted"] += c["posted"]
             tot["students"] += 1
-            tot["repeat_students"] += 1 if repeat else 0
+            if repeat:
+                tot["repeat_students"] += 1
+                tot["repeat_logins"].append(st.login)
         decided = sum(st.counts[k] for k in _DECIDED)
         rows.append(
             {
@@ -306,6 +320,15 @@ def faculty_overview(
         ),
         key=lambda r: (-r["posted"], r["concept"]),
     )
+    for r in concept_rows:
+        logins = sorted(r["repeat_logins"], key=str.lower)
+        # a large class: the first MAX_REPEAT_LOGINS names and a count of the rest
+        r["repeat_logins"] = logins[:MAX_REPEAT_LOGINS]
+        r["repeat_logins_more"] = len(logins) - len(r["repeat_logins"])
+    top_repeats = sorted(
+        (r for r in concept_rows if r["repeat_students"]),
+        key=lambda r: (-r["repeat_students"], -r["posted"], r["concept"]),
+    )[:TOP_REPEATS]
     return {
         "scope": "self"
         if self_only
@@ -339,7 +362,72 @@ def faculty_overview(
         },
         "students": rows,
         "concepts": concept_rows,
+        "top_repeats": [
+            {
+                "concept": r["concept"],
+                "title": r["title"],
+                "repeat_students": r["repeat_students"],
+                "students": r["students"],
+                "posted": r["posted"],
+                "logins": r["repeat_logins"],  # already capped
+                "more_logins": r["repeat_logins_more"],
+            }
+            for r in top_repeats
+        ],
+        "timeline": _timeline(events, window_start.date(), now.date(), g),
     }
+
+
+def _week(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+def _timeline(
+    events: list[tuple[str, int, str, str, int]], start: date, end: date, g: Any
+) -> list[dict[str, Any]]:
+    """One bucket per UTC week (Monday start) from the window's first week to
+    this week, empty weeks included so a chart shows the gaps.
+
+    A finding is a repeat when the same student was flagged for the same
+    concept in an earlier pull request (earlier day, or the same day and a
+    lower pull request id), within the window."""
+    weeks: dict[date, dict[str, Any]] = {}
+    w = _week(start)
+    while w <= end:
+        weeks[w] = {"posted": 0, "repeats": 0, "prs": set(), "students": set(), "c": Counter()}
+        w += timedelta(days=7)
+    first_pr: dict[tuple[str, str], int] = {}
+    for day_s, pr_id, student, cid, n in sorted(events, key=lambda e: (e[0], e[1])):
+        try:
+            d = date.fromisoformat(day_s)
+        except ValueError:
+            continue
+        bucket = weeks.get(_week(d))
+        if bucket is None:  # outside the window (cannot happen with the query's filter)
+            continue
+        seen = first_pr.setdefault((student, cid), pr_id)
+        bucket["posted"] += n
+        bucket["repeats"] += n if seen != pr_id else 0
+        bucket["prs"].add(pr_id)
+        bucket["students"].add(student)
+        bucket["c"][cid] += n
+    out = []
+    for w, b in weeks.items():
+        top = sorted(b["c"].items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_CONCEPTS_PER_WEEK]
+        out.append(
+            {
+                "week_start_utc": w.isoformat(),
+                "posted": b["posted"],
+                "repeats": b["repeats"],
+                "pull_requests": len(b["prs"]),
+                "students": len(b["students"]),
+                "top_concepts": [
+                    {"concept": cid, "title": (c.title if (c := g.get(cid)) else cid), "posted": n}
+                    for cid, n in top
+                ],
+            }
+        )
+    return out
 
 
 CSV_COLUMNS = [

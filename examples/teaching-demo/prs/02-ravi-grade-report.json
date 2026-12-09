@@ -1,0 +1,48 @@
+{
+  "number": 12,
+  "title": "Export the grade report",
+  "author": {
+    "login": "demo-student-ravi",
+    "id": 7102
+  },
+  "days_ago": 13,
+  "later": [
+    "fixed",
+    "ignored"
+  ],
+  "diff": "diff --git a/app/report.py b/app/report.py\nnew file mode 100644\n--- /dev/null\n+++ b/app/report.py\n@@ -0,0 +1,10 @@\n+def export_report(rows, path):\n+    out = open(path, \"w\")\n+    for row in rows:\n+        out.write(\",\".join(row) + \"\\n\")\n+\n+\n+def load_grade(text):\n+    try:\n+        return int(text)\n+    except:\n+        pass\n",
+  "model_answer": {
+    "summary": "The report file is never closed and a bare except hides bad grades.",
+    "injection_flag": false,
+    "findings": [
+      {
+        "file_path": "app/report.py",
+        "line_start": 2,
+        "line_end": 2,
+        "category": "correctness",
+        "severity": "medium",
+        "title": "The report file is opened but never closed",
+        "description": "The file handle stays open until the program exits (CWE-772), so the last rows may never be written to disk.",
+        "evidence": [
+          "out = open(path, \"w\")"
+        ],
+        "suggested_fix": "What guarantees that a file is closed even when the loop stops early? Python has a statement made for this.",
+        "confidence": 0.86
+      },
+      {
+        "file_path": "app/report.py",
+        "line_start": 9,
+        "line_end": 10,
+        "category": "correctness",
+        "severity": "medium",
+        "title": "A bare except hides every error and returns None for a bad grade",
+        "description": "A typo in a grade silently becomes None (CWE-396 style swallowing, CWE-755), and the report shows an empty cell instead of failing.",
+        "evidence": [
+          "except:"
+        ],
+        "suggested_fix": "",
+        "confidence": 0.84
+      }
+    ]
+  }
+}

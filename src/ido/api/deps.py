@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import logging
 from dataclasses import dataclass
 
 import redis as redis_lib
@@ -15,6 +16,8 @@ from ido.db.session import get_session as _get_session
 
 # re-export so routers can Depends(get_session) from one place
 get_session = _get_session
+
+log = logging.getLogger("ido.api.deps")
 
 __all__ = [
     "ComponentHealth",
@@ -29,7 +32,15 @@ __all__ = [
 class ComponentHealth:
     name: str
     ok: bool
-    detail: str = "ok"
+    detail: str = "ok"  # public (/readyz): "ok" or the exception TYPE only
+
+
+def _down(name: str, exc: Exception) -> ComponentHealth:
+    """/readyz is public: anonymous callers get the exception type only. The
+    message (host, port, database user) goes to the API log (red team,
+    docs/BREAK_REPORT.md)."""
+    log.warning("readiness check failed: %s: %s: %s", name, type(exc).__name__, exc)
+    return ComponentHealth(name, False, type(exc).__name__)
 
 
 def db_readiness() -> ComponentHealth:
@@ -37,7 +48,7 @@ def db_readiness() -> ComponentHealth:
         with get_engine().connect() as conn:
             conn.execute(text("SELECT 1"))
     except Exception as exc:  # noqa: BLE001 - any failure means "down"
-        return ComponentHealth("postgres", False, f"{type(exc).__name__}: {exc}"[:200])
+        return _down("postgres", exc)
     return ComponentHealth("postgres", True)
 
 
@@ -48,7 +59,7 @@ def redis_readiness() -> ComponentHealth:
         )
         client.ping()
     except Exception as exc:  # noqa: BLE001
-        return ComponentHealth("redis", False, f"{type(exc).__name__}: {exc}"[:200])
+        return _down("redis", exc)
     return ComponentHealth("redis", True)
 
 

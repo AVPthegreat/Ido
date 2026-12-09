@@ -428,6 +428,38 @@ class TestGatesAndCaps:
         assert "landlock missing" in rows["F-NOSB1"].proof["reason"]
         assert meta["skipped"] == 1
 
+    def test_runsc_missing_fails_closed(self, db_session, monkeypatch) -> None:
+        """IDO_PROOF_DOCKER_RUNTIME=runsc but Docker has no runsc: skipped, no
+        model call, no container (never a silent fallback to runc)."""
+        import subprocess
+
+        from ido.proof import sandbox
+
+        monkeypatch.setattr("ido.proof.stage.shutil.which", lambda name: f"/usr/bin/{name}")
+        monkeypatch.setattr(
+            sandbox.subprocess,
+            "run",
+            lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, stdout='{"runc":{}}', stderr=""),
+        )
+        monkeypatch.setattr(sandbox, "_runtime_checks", {})
+        monkeypatch.setattr(
+            "ido.proof.stage.run_docker", lambda *a, **k: pytest.fail("ran without runsc")
+        )
+        g = _gated("F-NORUNSC", "src/shop/refund.py")
+        llm = _proof_llm(PY_TEST)
+        meta, rows, _ = _run(
+            db_session,
+            [g],
+            llm,
+            proof_sandbox="docker",
+            proof_docker_runtime="runsc",
+            proof_docker_image_python="python:3.12-slim",
+        )
+        assert llm.calls == []
+        assert rows["F-NORUNSC"].proof_status == "skipped"
+        assert "docker runtime 'runsc' is not installed" in rows["F-NORUNSC"].proof["reason"]
+        assert meta["skipped"] == 1
+
     def test_only_high_and_critical(self, db_session, monkeypatch) -> None:
         monkeypatch.setattr("ido.proof.stage.jail_probe", lambda *_a: "")
         g = _gated("F-MED01", "src/shop/refund.py", severity="medium")

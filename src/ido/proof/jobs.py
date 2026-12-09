@@ -90,6 +90,7 @@ from ido.proof.stage import (
     severity_of,
 )
 from ido.repo_config import RepoConfig
+from ido.review.check_run import update_check_run_with_proofs
 from ido.review.poster import (
     UNKNOWN_HEAD,
     comment_key,
@@ -1102,6 +1103,16 @@ def run_proof_job_with(
             head_sha=head_sha,
         ),
     )
+    # the same check run, edited: "Ido: N issues, M proven" (never re-run,
+    # conclusion untouched)
+    final["check_run_updated"] = update_check_run_with_proofs(
+        session,
+        github,
+        review=review,
+        repo_full_name=repo,
+        proven=proven,
+        tried=total,
+    )
     _transition(session, review, expect="done", meta=final)
     return final
 
@@ -1137,8 +1148,11 @@ def run_proof_job(review_id: str) -> None:
     from ido.db.session import get_session_factory
     from ido.llm.budget import BudgetGuard, budget_router
     from ido.llm.router import build_router
+    from ido.proof.runtime_status import publish_runtime_check
     from ido.review.jobs import build_github_client
 
+    # the stage checks the docker runtime again (cached 60 s): report it too
+    publish_runtime_check(get_settings())
     session = get_session_factory()()
     try:
         review = session.get(Review, int(review_id))
@@ -1202,7 +1216,7 @@ def proof_workers(settings: Settings, connection: object) -> int:
 
 def proof_worker_warning(settings: Settings, *, connection: object | None = None) -> str:
     """'' when proof is off or a worker serves the proof queue; otherwise the
-    warning `ido check-config` and /readyz show (queued proofs would wait,
+    warning `ido check-config` shows (queued proofs would wait,
     then be swept as "did not finish")."""
     if not settings.proof_enabled:
         return ""

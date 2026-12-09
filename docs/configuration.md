@@ -184,6 +184,57 @@ agents again. Now:
 | `IDO_FORCED_REVIEW_COOLDOWN_MINUTES` | `10` | A forced review of a head reviewed by force this recently is skipped; `0` = off. |
 | `IDO_REVIEW_DEBOUNCE_MINUTES` | `15` | A queued review defers only to a newer job enqueued within this window. |
 
+Two jobs of one PR that run at the same time on the same head (a duplicate delivery, a `/ido review` while the webhook review runs) never both review: the one that started first does, the other closes and is re-queued only if the first one dies. "Started first" is decided under a per-PR lock (`pg_advisory_xact_lock` on Postgres; a process-local lock on sqlite, which is single-process dev/test only), so two workers starting together can never each defer to the other. A running job older than `IDO_JOB_TIMEOUT_SECONDS` does not count.
+
+Before a review is posted, its row is claimed (`status='posting'`, covered by the same unique index as `posted`), so a forced `/ido review` and a webhook job on one head can never both post. A `posting` claim older than `IDO_JOB_TIMEOUT_SECONDS` is a crashed worker's and can be reclaimed.
+
+A failed post frees its claim only when the error proves GitHub created nothing (a 4xx answer, or a connection that never opened). A read timeout, a 5xx, a job timeout or a killed worker may have posted the review, so the claim stays. Every reclaim (the RQ retry of the same job, or a later job after `IDO_JOB_TIMEOUT_SECONDS`) first lists the PR's reviews: a review on the claimed head whose body is the claimed summary is adopted as posted (audit `post_claim_adopted`) and nothing is posted again. If GitHub cannot be read, the reclaim stops and the job retries later. The review POST itself is never resent on a 5xx by the HTTP backoff (only 403/429 rate limits are waited out), and it carries `commit_id` = the reviewed head.
+
+The "is a newer push already queued?" check reads RQ job status from Redis while the per-PR start lock is held; all those reads share one 0.5 s budget (an unreachable Redis counts as "not queued": the job reviews).
+
+## API rate limits across replicas
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `IDO_API_RATE_LIMIT_BACKEND` | `memory` | `memory`: per-process window (one API container). `redis`: one sliding window in `IDO_REDIS_URL` shared by every API replica; while Redis is unreachable the in-memory window is used and a warning is logged (at most once a minute). After a Redis failure Redis is not tried again for 30 s (circuit breaker), so a dead Redis does not add a 0.5 s timeout to every request. |
+| `IDO_API_TRUSTED_IP_HEADER` | *(empty)* | Header a trusted reverse proxy sets to the real client IP (`x-real-ip` or `x-forwarded-for`), used for the per-IP auth-failure and sign-in buckets. Empty = the socket peer. Set it only when every request reaches Ido through that proxy: any client can send any header. |
+
+How the header is read (same rule for `IDO_PRODFIX_TRUSTED_IP_HEADER`): the **rightmost** comma-separated entry is used, because that is the one the trusted proxy wrote; entries to its left came from the client and can be forged. A value that is not an IP address is ignored (the socket peer is used). Only ONE proxy may sit in front of Ido for this to be right; with a chain (CDN → nginx → Ido), have the last proxy put the real client address in `X-Real-IP` and use that.
+
+nginx (appends the address it saw to whatever the client sent; the rightmost entry is the real one):
+
+```nginx
+location / {
+    proxy_pass http://ido-api:8000;
+    proxy_set_header X-Real-IP $remote_addr;                       # IDO_API_TRUSTED_IP_HEADER=x-real-ip
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;  # or =x-forwarded-for
+}
+```
+
+Caddy (v2 `reverse_proxy` sets `X-Forwarded-For` to the client address it saw, and drops a client-sent value unless `trusted_proxies` says otherwise):
+
+```caddy
+ido.example.com {
+    reverse_proxy ido-api:8000 {
+        header_up X-Real-IP {remote_host}   # IDO_API_TRUSTED_IP_HEADER=x-real-ip
+    }
+}
+```
+
+## Webhook body cap and database timeouts
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `IDO_DB_CONNECT_TIMEOUT_SECONDS` | `5` | Postgres connect timeout; `0` = the driver's (none). A hung database fails a request or job instead of hanging it. |
+| `IDO_DB_STATEMENT_TIMEOUT_MS` | `60000` | Postgres `statement_timeout` for the app's own connections (migrations are not limited); `0` = off. |
+| `IDO_CHECK_INCOMPLETE_CONCLUSION` | `failure` | Check-run conclusion when a review did not fully run (model down, budget, PR too big, items dropped from the model's answer): `failure`, `neutral` or `action_required`. Branch protection counts `neutral` as a pass. |
+| `IDO_WEBHOOK_MAX_BODY_BYTES` | `26214400` (25 MB, GitHub's own cap) | Larger GitHub webhook bodies get 413 before the signature check; a chunked body is capped while it is read. |
+
+The statement timeout is sent as the libpq `options` startup parameter (`-c statement_timeout=…`). An `options=` already in `IDO_DATABASE_URL` is kept (the URL's own `-c` settings come after, so they win), and a `connect_timeout` in the URL wins over `IDO_DB_CONNECT_TIMEOUT_SECONDS`.
+
+- **Connection poolers.** PgBouncer and Supavisor (transaction mode) refuse the `options` startup parameter ("unsupported startup parameter: options"), so the app cannot connect. Behind one, set `IDO_DB_STATEMENT_TIMEOUT_MS=0` and put the limit on the database role instead: `ALTER ROLE ido SET statement_timeout = '60s';`.
+- **Lock waits count.** `statement_timeout` includes time spent waiting for a lock, so a row lock (`SELECT … FOR UPDATE`) or the per-PR review start lock that is held for more than 60 s now cancels the waiting statement (the job fails and RQ retries it) instead of waiting forever.
+
 The day, month and per-installation caps (`IDO_MAX_USD_PER_DAY` and friends) still apply on top.
 
 ## Repository context beyond the diff

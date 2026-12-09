@@ -9,7 +9,7 @@ Spec endpoints (Base URL /api/v1):
 Additions (same auth and error rules): GET /me, /repositories/{id},
 /jobs/{id}, /findings, /findings/{id}, /findings/{id}/resolutions,
 /pull-requests/{id}/audit, /audit-events, /stats/summary, /stats/benchmark, /stats/spend,
-/stats/acceptance, /stats/overview, /audit-events/facets.
+/stats/acceptance, /stats/overview, /stats/trust, /audit-events/facets.
 (/metrics/summary and /metrics/benchmark stay as deprecated aliases: ad blockers block
 URLs containing "metrics", so the dashboard uses the /stats paths.)
 
@@ -61,6 +61,7 @@ from ido.api.v1.schemas import (
     ResolveResponse,
     SpendOut,
     SummaryOut,
+    TrustOut,
 )
 from ido.audit.service import audit
 from ido.core.config import get_settings
@@ -75,7 +76,7 @@ from ido.db.models import (
     Review,
     ReviewJob,
 )
-from ido.db.models_human import FindingState, FindingStatus, Resolution, Scope
+from ido.db.models_human import FindingState, FindingStatus, Resolution, Role, Scope
 from ido.installations import service as installations
 from ido.queue.enqueue import enqueue_review_job
 from ido.resolution.service import ResolutionError, apply_resolution
@@ -360,7 +361,7 @@ def list_pull_requests(
         )
     }
     return PullRequestList(
-        data=views.pull_requests_out(session, prs, repos),
+        data=views.pull_requests_out(session, prs, repos, admin=_is_admin(principal)),
         pagination=views.paginate(total, page, per_page),
     )
 
@@ -398,7 +399,7 @@ def get_pull_request(
     principal: Principal = Depends(READ),
 ) -> PullRequestDetail:
     pr, repo = _get_pr(session, principal, pr_id)
-    base = views.pull_requests_out(session, [pr], {repo.id: repo})[0]
+    base = views.pull_requests_out(session, [pr], {repo.id: repo}, admin=_is_admin(principal))[0]
     jobs = session.scalars(
         select(ReviewJob)
         .where(ReviewJob.pull_request_id == pr.id)
@@ -409,7 +410,7 @@ def get_pull_request(
     latest = session.get(Review, latest_id) if latest_id else None
     return PullRequestDetail(
         **base.model_dump(),
-        jobs=[views.job_out(j) for j in jobs],
+        jobs=[views.job_out(j, admin=_is_admin(principal)) for j in jobs],
         latest_review=views.review_out(latest, views.review_modes(session, [latest])[latest.id])
         if latest
         else None,
@@ -564,7 +565,7 @@ def reanalyze(
         session.rollback()
         raise ApiError(503, "QUEUE_UNAVAILABLE", "The review queue is unavailable.") from None
     session.commit()
-    return ReanalyzeOut(status="enqueued", job=views.job_out(job))
+    return ReanalyzeOut(status="enqueued", job=views.job_out(job, admin=_is_admin(principal)))
 
 
 @router.get(
@@ -630,6 +631,11 @@ def _pr_audit_condition(session: Session, pr: PullRequest) -> Any:
 # --- jobs --------------------------------------------------------------------------------
 
 
+def _is_admin(principal: Principal) -> bool:
+    """Only a REPO_ADMIN sees a job's raw error line; other roles get its category."""
+    return principal.role == Role.repo_admin.value
+
+
 @router.get("/jobs/{job_id}", response_model=JobOut, tags=["analysis"], summary="Job status")
 def get_job(
     job_id: str,
@@ -644,7 +650,7 @@ def get_job(
     if job is None:
         raise _not_found("Job")
     _get_pr(session, principal, job.pull_request_id)
-    return views.job_out(job)
+    return views.job_out(job, admin=_is_admin(principal))
 
 
 # --- findings + resolution ----------------------------------------------------------------
@@ -1091,6 +1097,22 @@ def stats_overview(
     from ido.api.v1.overview import overview
 
     return OverviewOut.model_validate(overview(session, principal, days=days))
+
+
+@router.get(
+    "/stats/trust",
+    response_model=TrustOut,
+    tags=["stats"],
+    summary="Trust: findings posted and proven, clean-PR silence, cost and speed, money risk",
+)
+def stats_trust(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    days: int = Query(default=30, ge=1, le=365, description="Window in UTC days, today included"),
+) -> TrustOut:
+    from ido.api.v1.trust import trust_overview
+
+    return TrustOut.model_validate(trust_overview(session, principal, days=days))
 
 
 @router.get(

@@ -704,3 +704,86 @@ class OverviewOut(ApiModel):
     time_to_review: TimeToReview
     spend_tracking_since: str | None
     first_review_at: str | None
+
+
+# --- /stats/trust (docs/trust.md) -------------------------------------------------------
+
+
+class TrustVerdicts(ApiModel):
+    accepted: int
+    dismissed: int
+    rejected: int
+    decided: int
+
+
+class TrustSkipped(ApiModel):
+    sandbox_unavailable: int
+    budget: int
+    no_runner: int
+    other: int
+
+
+class TrustProof(ApiModel):
+    serious: int
+    proven: int
+    not_proven: int
+    error: int
+    skipped: int
+    time_budget_stopped: int
+    not_attempted: int
+    skipped_by_reason: TrustSkipped
+    human_verdicts: TrustVerdicts
+    precision: float | None
+
+
+class TrustFindings(ApiModel):
+    posted: int
+    by_severity: dict[str, int]
+    proof: TrustProof
+
+
+class TrustSilence(ApiModel):
+    reviewed_pull_requests: int
+    silent_pull_requests: int
+    silent_share: float | None
+    posted_reviews: int
+    nothing_found_reviews: int
+    incomplete_reviews: int
+
+
+class TrustLatency(ApiModel):
+    count: int
+    p50_minutes: float | None
+    p90_minutes: float | None
+
+
+class TrustCost(ApiModel):
+    ai_reviews: int
+    total_usd: float
+    median_usd: float | None
+    time_to_first_comment: TrustLatency
+
+
+class TrustMoneyLevels(ApiModel):
+    high: int
+    incomplete: int
+    low: int
+    none: int
+    other: int  # a level this page does not know (a newer guard, or bad data)
+
+
+class TrustMoneyGuard(ApiModel):
+    reviewed_pull_requests: int
+    checked_pull_requests: int
+    by_level: TrustMoneyLevels
+
+
+class TrustOut(ApiModel):
+    scope: Literal["all", "repositories"]
+    days: int
+    window_start_utc: str
+    generated_at_utc: str
+    findings: TrustFindings
+    silence: TrustSilence
+    cost: TrustCost
+    money_guard: TrustMoneyGuard

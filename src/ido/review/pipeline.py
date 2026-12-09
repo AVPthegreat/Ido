@@ -14,7 +14,6 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ido.audit.service import audit
@@ -43,6 +42,7 @@ from ido.review.agents import run_reviewer
 from ido.review.check_run import publish_check_run
 from ido.review.context import build_context
 from ido.review.diffmodel import parse_files
+from ido.review.post_claim import claim_post, settle_failed_post
 from ido.review.poster import (
     Receipt,
     format_inline_comment,
@@ -223,6 +223,7 @@ def _run_single(
     budget: BudgetGuard | None,
 ) -> PipelineResult:
     from ido.review.degrade import (
+        contract_loss_note,
         empty_agent_result,
         llm_skip_reason,
         record_stop,
@@ -435,6 +436,9 @@ def _run_single(
             agent = empty_agent_result("budget" if isinstance(exc, BudgetExceeded) else "LLM down")
             degraded_note = stop_note(exc, stage="reviewer")
             record_stop(session, job_id=job.id, exc=exc, stage="reviewer")
+        else:
+            # salvage dropped items or kept nothing: incomplete, never "found nothing"
+            degraded_note = contract_loss_note([agent.usage])
     if budget is not None:
         budget.flush(session)
     drafts = agent.output.findings
@@ -557,7 +561,11 @@ def _run_single(
                 # files cut by the review budget were not read: not a full baseline
                 "truncated": ctx.truncated,
             },
-            "degraded": "static_only" if degraded_note else None,
+            "degraded": (
+                ("partial" if degraded_note.startswith("Partial") else "static_only")
+                if degraded_note
+                else None
+            ),
             "repo_context": {
                 **repo_ctx_meta,
                 **extra_cost(int(repo_ctx_meta.get("tokens") or 0), [agent.usage]),
@@ -749,12 +757,15 @@ def _run_single(
     review.summary = summary
     job.usage = usage_with_budget(agent.usage.cost_dict(), budget)
 
-    already = session.scalar(
-        select(Review).where(
-            Review.pull_request_id == pull_request.id,
-            Review.commit_sha == head_sha,
-            Review.status == ReviewStatus.posted.value,
-        )
+    # pre-post claim (review/post_claim.py): a second job on this head (a forced
+    # `/ido review` next to the webhook review) stops HERE, before any GitHub call
+    already = claim_post(
+        session,
+        review,
+        job=job,
+        github=github,
+        repo_full_name=repo_full_name,
+        pr_number=pull_request.number,
     )
     if already is not None:
         review.status = ReviewStatus.skipped.value
@@ -775,42 +786,49 @@ def _run_single(
     posted_inline = build_inline(postable)
     outcome = None
     try:
-        outcome = post_review(
-            github,
-            repo_full_name=repo_full_name,
-            pr_number=pull_request.number,
-            summary=summary,
-            inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
-        )
-    except GitHubError as exc:
-        if exc.status != 422:
-            raise
-        # Stale position despite G1: re-anchor once from the freshest files,
-        # retry once, then degrade gracefully (review failed, no crash).
-        audit(
-            session,
-            actor=ACTOR,
-            action="post_stale_422",
-            entity_type="review",
-            entity_id=review.id,
-            job_id=job.id,
-            payload={"attempt": 1},
-        )
-        fresh_files = parse_files(github.get_pull_files(repo_full_name, pull_request.number))
-        reanchor_422 = reanchor(postable, fresh_files, current_head_sha=head_sha)
-        _apply_reanchor(session, job, rows, reanchor_422, head_sha, action="finding_422")
-        postable = reanchor_422.kept + reanchor_422.reanchored
-        summary = compose_summary(postable)
-        review.summary = summary
-        posted_inline = build_inline(postable)
-        session.commit()
-        outcome = post_review(  # one retry; a second 422 propagates to job failure
-            github,
-            repo_full_name=repo_full_name,
-            pr_number=pull_request.number,
-            summary=summary,
-            inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
-        )
+        try:
+            outcome = post_review(
+                github,
+                repo_full_name=repo_full_name,
+                pr_number=pull_request.number,
+                summary=summary,
+                inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
+                commit_id=head_sha,
+            )
+        except GitHubError as exc:
+            if exc.status != 422:
+                raise
+            # Stale position despite G1: re-anchor once from the freshest files,
+            # retry once, then degrade gracefully (review failed, no crash).
+            audit(
+                session,
+                actor=ACTOR,
+                action="post_stale_422",
+                entity_type="review",
+                entity_id=review.id,
+                job_id=job.id,
+                payload={"attempt": 1},
+            )
+            fresh_files = parse_files(github.get_pull_files(repo_full_name, pull_request.number))
+            reanchor_422 = reanchor(postable, fresh_files, current_head_sha=head_sha)
+            _apply_reanchor(session, job, rows, reanchor_422, head_sha, action="finding_422")
+            postable = reanchor_422.kept + reanchor_422.reanchored
+            summary = compose_summary(postable)
+            review.summary = summary
+            posted_inline = build_inline(postable)
+            session.commit()
+            outcome = post_review(  # one retry; a second 422 propagates to job failure
+                github,
+                repo_full_name=repo_full_name,
+                pr_number=pull_request.number,
+                summary=summary,
+                inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
+                commit_id=head_sha,
+            )
+    except BaseException as exc:
+        # a 4xx frees the head; an unclear outcome keeps it (post_claim.py)
+        settle_failed_post(session, review, exc, job=job)
+        raise
 
     if outcome.posted:
         review.status = ReviewStatus.posted.value
@@ -859,6 +877,9 @@ def _run_single(
             receipt=lambda: receipt(postable),
             enabled=settings.check_run_enabled,
             fail_on=settings.check_run_fail_on,
+            incomplete=bool(degraded_note) and not settings.static_only,
+            incomplete_conclusion=settings.check_incomplete_conclusion,
+            review=review,
         )
     else:
         review.status = ReviewStatus.failed.value

@@ -99,6 +99,16 @@ def main() -> None:
     demo.add_argument("--dir", default=None, help="Build the demo repo here (default: temp dir)")
     demo.add_argument("--out", default=None, help="Also write the markdown report to this file")
 
+    teach_demo = sub.add_parser(
+        "teaching-demo",
+        help="Offline teaching-mode showcase: student PRs -> tutor comments + faculty view "
+        "(canned model answers, temp database, no network)",
+    )
+    teach_demo.add_argument(
+        "--dir", default=None, help="Sample directory (default: examples/teaching-demo)"
+    )
+    teach_demo.add_argument("--json", action="store_true", help="Print JSON instead of text")
+
     eval_run = sub.add_parser(
         "eval", help="Benchmark Ido on the labelled known-bug PR dataset (spec BR-010)"
     )
@@ -164,6 +174,9 @@ def main() -> None:
     from ido import cli_martian
 
     cli_martian.register(sub)
+    from ido import cli_demo_day
+
+    cli_demo_day.register(sub)
     mcp_cmd = sub.add_parser(
         "mcp", help="Ido's MCP context server (for Claude Code / Desktop or any MCP client)"
     )
@@ -174,7 +187,7 @@ def main() -> None:
 
     if cli_access.dispatch(args) or cli_prodfix.dispatch(args):
         return
-    if cli_martian.dispatch(args):
+    if cli_martian.dispatch(args) or cli_demo_day.dispatch(args):
         return
     if args.command == "check-config":
         from ido.core.config import get_settings
@@ -194,6 +207,7 @@ def main() -> None:
         print(f"llm.model             = {settings.llm_model or '<unset>'}")
         print(f"admin_token           = {_mask(settings.admin_token)}")
         print(f"pipeline              = {settings.pipeline}")
+        print(f"static_only           = {settings.static_only}")
         from ido.llm.router import ROLES, model_for_role
 
         for role in ROLES:
@@ -205,13 +219,25 @@ def main() -> None:
             f"${settings.max_usd_per_installation_day:.2f}/installation/day"
         )
         print(f"proof.enabled         = {settings.proof_enabled}")
+        from ido.proof.stage import proof_sandbox_warning, sandbox_label
+
+        print(f"proof.sandbox         = {sandbox_label(settings)}")
+        from ido.proof.stage import runtime_report
+
+        runtime = runtime_report(settings)  # one Redis read, shared with the warning
+        _, runtime_check = runtime
+        if runtime_check:
+            print(f"proof.runtime_check   = {runtime_check}")
         if settings.proof_enabled:
             from ido.proof.jobs import proof_queue_name, proof_worker_warning
 
             print(f"proof.queue           = {proof_queue_name(settings)}")
-            warning = proof_worker_warning(settings)
-            if warning:
-                print(f"WARNING: {warning}")
+            for warning in (
+                proof_worker_warning(settings),
+                proof_sandbox_warning(settings, report=runtime),
+            ):
+                if warning:
+                    print(f"WARNING: {warning}")
 
     elif args.command == "review-local":
         from ido.review.local import run_local_review
@@ -267,6 +293,10 @@ def main() -> None:
         if args.out:
             Path(args.out).write_text(report, encoding="utf-8")
             print(f"\nreport written to {args.out}")
+    elif args.command == "teaching-demo":
+        from ido.teaching.showcase import main as teaching_demo
+
+        raise SystemExit(teaching_demo(args.dir, as_json=args.json))
     elif args.command == "eval" and args.action == "run":
         from ido.bench.runner import run_bench
 

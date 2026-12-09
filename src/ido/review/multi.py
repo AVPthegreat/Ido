@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import time
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ido.audit.service import audit
@@ -51,6 +50,7 @@ from ido.review.pipeline import (
     _apply_reanchor,
     _kill_switch_skip,
 )
+from ido.review.post_claim import claim_post, settle_failed_post
 from ido.review.poster import (
     Receipt,
     format_inline_comment,
@@ -93,7 +93,13 @@ def run_multi_pipeline(
     router: ModelRouter | None = None,
     budget: BudgetGuard | None = None,
 ) -> PipelineResult:
-    from ido.review.degrade import llm_skip_reason, record_stop, stop_note, usage_with_budget
+    from ido.review.degrade import (
+        contract_loss_note,
+        llm_skip_reason,
+        record_stop,
+        stop_note,
+        usage_with_budget,
+    )
     from ido.review.judge import run_judge
     from ido.review.specialists import run_specialists_routed
     from ido.review.triage import TriageResult, run_triage, selected_specialists
@@ -850,6 +856,16 @@ def run_multi_pipeline(
         )
         session.commit()
 
+    # a model answer that lost items to the contract salvage (or kept nothing) makes
+    # the review incomplete: never "found nothing", never a green check
+    if not degraded_note:
+        degraded_note = contract_loss_note(
+            [a.usage for a in specialist_results.values()]
+            + [
+                verifier_result.usage if verifier_result is not None else None,
+                judge_result.usage if judge_result is not None else None,
+            ]
+        )
     # static findings join the stored set and lead the post list
     posted = fusion.attach(
         gate, posted, max_inline=max_inline, severity_allowed=cfg.severity_allowed
@@ -1115,12 +1131,15 @@ def run_multi_pipeline(
         review.summary = summary
         session.commit()
 
-    already = session.scalar(
-        select(Review).where(
-            Review.pull_request_id == pull_request.id,
-            Review.commit_sha == head_sha,
-            Review.status == ReviewStatus.posted.value,
-        )
+    # pre-post claim (review/post_claim.py): a second job on this head (a forced
+    # `/ido review` next to the webhook review) stops HERE, before any GitHub call
+    already = claim_post(
+        session,
+        review,
+        job=job,
+        github=github,
+        repo_full_name=repo_full_name,
+        pr_number=pull_request.number,
     )
     if already is not None:
         review.status = ReviewStatus.skipped.value
@@ -1147,48 +1166,55 @@ def run_multi_pipeline(
         for g in posted
     ]
     try:
-        outcome = post_review(
-            github,
-            repo_full_name=repo_full_name,
-            pr_number=pull_request.number,
-            summary=summary,
-            inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
-        )
-    except GitHubError as exc:
-        if exc.status != 422:
-            raise
-        audit(
-            session,
-            actor=ACTOR,
-            action="post_stale_422",
-            entity_type="review",
-            entity_id=review.id,
-            job_id=job.id,
-            payload={"attempt": 1},
-        )
-        fresh_files = parse_files(github.get_pull_files(repo_full_name, pull_request.number))
-        reanchor_422 = reanchor(posted, fresh_files, current_head_sha=head_sha)
-        _apply_reanchor(session, job, rows, reanchor_422, head_sha, action="finding_422")
-        posted = reanchor_422.kept + reanchor_422.reanchored
-        summary = compose_summary(posted)
-        review.summary = summary
-        posted_inline = [
-            (
-                g.draft.file_path,
-                g.draft.line_start,
-                format_inline_comment(g, cfg.teaching),
-                g.external_key,
+        try:
+            outcome = post_review(
+                github,
+                repo_full_name=repo_full_name,
+                pr_number=pull_request.number,
+                summary=summary,
+                inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
+                commit_id=head_sha,
             )
-            for g in posted
-        ]
-        session.commit()
-        outcome = post_review(
-            github,
-            repo_full_name=repo_full_name,
-            pr_number=pull_request.number,
-            summary=summary,
-            inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
-        )
+        except GitHubError as exc:
+            if exc.status != 422:
+                raise
+            audit(
+                session,
+                actor=ACTOR,
+                action="post_stale_422",
+                entity_type="review",
+                entity_id=review.id,
+                job_id=job.id,
+                payload={"attempt": 1},
+            )
+            fresh_files = parse_files(github.get_pull_files(repo_full_name, pull_request.number))
+            reanchor_422 = reanchor(posted, fresh_files, current_head_sha=head_sha)
+            _apply_reanchor(session, job, rows, reanchor_422, head_sha, action="finding_422")
+            posted = reanchor_422.kept + reanchor_422.reanchored
+            summary = compose_summary(posted)
+            review.summary = summary
+            posted_inline = [
+                (
+                    g.draft.file_path,
+                    g.draft.line_start,
+                    format_inline_comment(g, cfg.teaching),
+                    g.external_key,
+                )
+                for g in posted
+            ]
+            session.commit()
+            outcome = post_review(
+                github,
+                repo_full_name=repo_full_name,
+                pr_number=pull_request.number,
+                summary=summary,
+                inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
+                commit_id=head_sha,
+            )
+    except BaseException as exc:
+        # a 4xx frees the head; an unclear outcome keeps it (post_claim.py)
+        settle_failed_post(session, review, exc, job=job)
+        raise
 
     if outcome.posted:
         review.status = ReviewStatus.posted.value
@@ -1238,6 +1264,9 @@ def run_multi_pipeline(
             receipt=lambda: receipt(posted),
             enabled=settings.check_run_enabled,
             fail_on=settings.check_run_fail_on,
+            incomplete=bool(degraded_note) and not settings.static_only,
+            incomplete_conclusion=settings.check_incomplete_conclusion,
+            review=review,
         )
     else:
         review.status = ReviewStatus.failed.value

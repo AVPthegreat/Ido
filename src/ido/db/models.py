@@ -39,6 +39,7 @@ class JobStatus(enum.StrEnum):
 
 class ReviewStatus(enum.StrEnum):
     draft = "draft"
+    posting = "posting"  # claimed: this job is posting it right now (pre-post claim)
     posted = "posted"
     failed = "failed"
     skipped = "skipped"
@@ -167,14 +168,18 @@ class Delivery(Base):
 class Review(Base):
     __tablename__ = "reviews"
     __table_args__ = (
+        # one review per head that is posted OR being posted (the pre-post claim,
+        # alembic review_0001): a second poster fails before its GitHub call
         sa.Index(
-            "ix_reviews_posted_unique",
+            "ix_reviews_post_claim_unique",
             "pull_request_id",
             "commit_sha",
             unique=True,
-            postgresql_where=sa.text("status = 'posted'"),
-            sqlite_where=sa.text("status = 'posted'"),
+            postgresql_where=sa.text("status IN ('posted', 'posting')"),
+            sqlite_where=sa.text("status IN ('posted', 'posting')"),
         ),
+        # the Trust page window scan (alembic trust_0001)
+        sa.Index("ix_reviews_status_created", "status", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -189,6 +194,7 @@ class Review(Base):
     models: Mapped[dict] = mapped_column(JSONVariant, default=dict)
     comment_id: Mapped[int | None] = mapped_column(sa.BigInteger, default=None)
     status: Mapped[str] = mapped_column(sa.Text, default=ReviewStatus.draft.value)
+    claimed_at: Mapped[datetime | None] = mapped_column(default=None)  # 'posting' since
     created_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
 
 

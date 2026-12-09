@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from ido.api.deps import get_session
 from ido.api.v1.errors import ApiError
-from ido.api.v1.ratelimit import limiter
+from ido.api.v1.ratelimit import client_ip, limiter
 from ido.core.config import get_settings
 from ido.db.models_human import ROLE_SCOPES, ApiKey, Role, Scope, User
 
@@ -156,7 +156,7 @@ def revoke_api_key(session: Session, prefix: str) -> bool:
 
 
 def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    return client_ip(request)  # socket peer, or IDO_API_TRUSTED_IP_HEADER when set
 
 
 def _fail(request: Request, message: str) -> ApiError:

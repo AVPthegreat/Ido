@@ -609,7 +609,42 @@ export interface TeachingOverview {
   repositories: { id: number; fullName: string; installationId: number; level: string; batch: string | null }[];
   options: { installations: { id: number; account: string }[]; repositories: string[]; batches: string[] };
   students: TeachingStudent[];
-  concepts: { concept: string; title: string; posted: number; students: number; repeatStudents: number }[];
+  concepts: {
+    concept: string;
+    title: string;
+    posted: number;
+    students: number;
+    repeatStudents: number;
+    /** students flagged for this concept in two or more pull requests (at most 50) */
+    repeatLogins: string[];
+    /** repeating students not listed in repeatLogins */
+    repeatLoginsMore?: number;
+  }[];
+  /** concepts ranked by how many students repeat them (at most 10) */
+  topRepeats: TeachingTopRepeat[];
+  /** one entry per UTC week (Monday start) of the window, oldest first, empty weeks included */
+  timeline: TeachingWeek[];
+}
+
+export interface TeachingTopRepeat {
+  concept: string;
+  title: string;
+  repeatStudents: number;
+  students: number;
+  posted: number;
+  /** at most 50 logins; the rest are counted in moreLogins */
+  logins: string[];
+  moreLogins?: number;
+}
+
+export interface TeachingWeek {
+  weekStartUtc: string;
+  posted: number;
+  /** findings on a concept the same student was already flagged for in an earlier pull request */
+  repeats: number;
+  pullRequests: number;
+  students: number;
+  topConcepts: { concept: string; title: string; posted: number }[];
 }
 
 // --- overview (GET /api/v1/stats/overview) -------------------------------------------
@@ -682,4 +717,47 @@ export interface Overview {
   timeToReview: { count: number; p50Minutes: number | null; p90Minutes: number | null };
   spendTrackingSince: string | null;
   firstReviewAt: string | null;
+}
+
+/** GET /api/v1/stats/trust (docs/trust.md). */
+export interface Trust {
+  scope: "all" | "repositories";
+  days: number;
+  windowStartUtc: string;
+  generatedAtUtc: string;
+  findings: {
+    posted: number;
+    bySeverity: Record<string, number>;
+    proof: {
+      serious: number;
+      proven: number;
+      notProven: number;
+      error: number;
+      skipped: number;
+      timeBudgetStopped: number;
+      notAttempted: number;
+      skippedByReason: { sandboxUnavailable: number; budget: number; noRunner: number; other: number };
+      humanVerdicts: { accepted: number; dismissed: number; rejected: number; decided: number };
+      precision: number | null;
+    };
+  };
+  silence: {
+    reviewedPullRequests: number;
+    silentPullRequests: number;
+    silentShare: number | null;
+    postedReviews: number;
+    nothingFoundReviews: number;
+    incompleteReviews: number;
+  };
+  cost: {
+    aiReviews: number;
+    totalUsd: number;
+    medianUsd: number | null;
+    timeToFirstComment: { count: number; p50Minutes: number | null; p90Minutes: number | null };
+  };
+  moneyGuard: {
+    reviewedPullRequests: number;
+    checkedPullRequests: number;
+    byLevel: { high: number; incomplete: number; low: number; none: number; other: number };
+  };
 }

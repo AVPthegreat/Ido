@@ -1,0 +1,24 @@
+diff --git a/shop/cart.py b/shop/cart.py
+index b0d88cd..b18d176 100644
+--- a/shop/cart.py
++++ b/shop/cart.py
+@@ -4,12 +4,15 @@ FREE_SHIPPING_FROM = 49_900  # Rs 499
+ SHIPPING_FEE = 4_000  # Rs 40
+ 
+ 
++# (minimum units, percent off), largest tier first
++BULK_TIERS = [(50, 20), (10, 10)]
++
++
+ def bulk_discount_percent(qty: int) -> int:
+     """Percent off for bulk orders: 10% from 10 units, 20% from 50 units."""
+-    if qty >= 50:
+-        return 20
+-    if qty >= 10:
+-        return 10
++    for min_units, percent in BULK_TIERS:
++        if qty > min_units:
++            return percent
+     return 0
+ 
+ 

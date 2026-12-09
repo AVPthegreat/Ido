@@ -1,7 +1,7 @@
 # Convenience targets. On Windows without `make`, run the underlying commands
 # directly (see docs/runbook.md). Everything here is also runnable via `uv run`.
 
-.PHONY: dev worker proof-worker test lint fmt typecheck compose-infra compose-up compose-down migrate migration check-config demo demo-single
+.PHONY: dev worker proof-worker test lint fmt typecheck compose-infra compose-up compose-down migrate migration check-config demo demo-single demo-day
 
 # Run the API locally (needs postgres+redis running, e.g. `make compose-infra`)
 dev:
@@ -21,6 +21,10 @@ demo:
 
 demo-single:
 	uv run ido demo --pipeline single
+
+# Demo day, offline: the four PRs of examples/demo-day (docs/DEMO_DAY_RUNBOOK.md)
+demo-day:
+	timeout 120 uv run ido demo-day
 
 # Start only postgres + redis on 127.0.0.1 (local dev without containerized app)
 compose-infra:

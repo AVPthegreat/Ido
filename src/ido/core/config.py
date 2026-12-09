@@ -12,6 +12,9 @@ from typing import Literal
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# IDO_PROOF_DOCKER_RUNTIME: "" = Docker's default (runc), runsc = gVisor
+PROOF_DOCKER_RUNTIMES = ("", "runc", "runsc")
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -28,6 +31,11 @@ class Settings(BaseSettings):
 
     # Infrastructure
     database_url: str = "postgresql+psycopg://ido:ido@localhost:5432/ido"
+    # Postgres only (red team: a hung database used to hang webhooks and /readyz
+    # until the OS TCP timeout). 0 turns either one off. Migrations (alembic) use
+    # their own engine and are not limited.
+    db_connect_timeout_seconds: int = 5  # env: IDO_DB_CONNECT_TIMEOUT_SECONDS
+    db_statement_timeout_ms: int = 60_000  # env: IDO_DB_STATEMENT_TIMEOUT_MS
     redis_url: str = "redis://localhost:6379/0"
     api_host: str = "0.0.0.0"
     api_port: int = 8000
@@ -98,6 +106,12 @@ class Settings(BaseSettings):
     # (critical | high | medium | low | never); below it the check is "neutral".
     check_run_enabled: bool = False  # env: IDO_CHECK_RUN_ENABLED
     check_run_fail_on: Literal["critical", "high", "medium", "low", "never"] = "critical"
+    # Conclusion when the review did NOT fully run (model down, budget spent, PR too
+    # big, items dropped from the model's answer). Branch protection treats both
+    # `neutral` and `success` as a pass, so the default is `failure`: a required Ido
+    # check must not let an unreviewed PR through (docs/BREAK_REPORT.md row 1).
+    # env: IDO_CHECK_INCOMPLETE_CONCLUSION
+    check_incomplete_conclusion: Literal["failure", "neutral", "action_required"] = "failure"
     # G0: reject findings whose quoted evidence is not in the changed hunks
     review_require_evidence: bool = True
     # G0 policy: "v1" original; "v2" clamps an anchor that spills outside its
@@ -338,6 +352,11 @@ class Settings(BaseSettings):
     proof_python: str = ""  # interpreter with pytest; empty = the worker's own
     proof_node: str = "node"
     proof_docker_bin: str = "docker"
+    # docker backend: the OCI runtime, passed as `docker run --runtime=<value>`.
+    # "" = Docker's default (runc); "runsc" = gVisor, a user-space kernel between
+    # the test and the host kernel. With runsc set and missing from `docker info`
+    # proofs are NOT run (fail closed, never a silent fallback to runc).
+    proof_docker_runtime: str = ""  # env: IDO_PROOF_DOCKER_RUNTIME, "" | runc | runsc
     proof_docker_image_python: str = ""  # docker backend: an image with python + pytest
     proof_docker_image_node: str = ""  # docker backend: e.g. node:22-alpine
     # the image named in the POSTED "run it" command (a maintainer runs the test
@@ -372,7 +391,16 @@ class Settings(BaseSettings):
     api_rate_limit_per_minute: int = 120  # per API key, all requests
     api_write_rate_limit_per_minute: int = 30  # per API key, resolve/reanalyze
     api_auth_failures_per_minute: int = 20  # per client IP, bad/missing keys
+    # memory (default): per process; redis: one window shared by every API replica,
+    # falling back to memory (logged) while Redis is down (api/v1/ratelimit.py)
+    api_rate_limit_backend: Literal["memory", "redis"] = "memory"  # IDO_API_RATE_LIMIT_BACKEND
+    # header a trusted reverse proxy sets to the real client IP (e.g. "x-real-ip");
+    # empty = the socket peer. Never set it without a proxy that overwrites the header.
+    api_trusted_ip_header: str = ""  # env: IDO_API_TRUSTED_IP_HEADER
     api_max_body_bytes: int = 64 * 1024  # /api/v1 JSON bodies (webhooks excluded)
+    # GitHub caps webhook payloads at 25 MB; anything larger is not GitHub, and the
+    # body is read BEFORE its signature can be checked (red team: memory exhaustion)
+    webhook_max_body_bytes: int = 25 * 1024 * 1024  # env: IDO_WEBHOOK_MAX_BODY_BYTES
     cors_origins: str = ""  # comma-separated dashboard origins, e.g. https://ido.example
 
     # "Sign in with GitHub" on the dashboard (src/ido/api/v1/oauth.py). Off
@@ -422,6 +450,18 @@ class Settings(BaseSettings):
     # repository sets no concepts_link_base. Empty: falls back to an absolute
     # IDO_GITHUB_OAUTH_DASHBOARD_URL, else comments carry no link.
     dashboard_public_url: str = ""  # env: IDO_DASHBOARD_PUBLIC_URL
+
+    @field_validator("proof_docker_runtime")
+    @classmethod
+    def _proof_docker_runtime_known(cls, value: str) -> str:
+        """Only Docker's default, runc or runsc (gVisor): any other runtime is
+        refused at load, never guessed at."""
+        value = value.strip()
+        if value not in PROOF_DOCKER_RUNTIMES:
+            raise ValueError(
+                f"IDO_PROOF_DOCKER_RUNTIME must be empty, runc or runsc, not {value!r}"
+            )
+        return value
 
     @field_validator("prodfix_sandbox_timeout_seconds")
     @classmethod
