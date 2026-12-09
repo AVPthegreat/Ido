@@ -18,6 +18,7 @@ import { Repositories } from "./pages/Repositories";
 import { SignIn } from "./pages/SignIn";
 import { TeamPage } from "./pages/Team";
 import { Teaching } from "./pages/Teaching";
+import { Trust } from "./pages/Trust";
 import { Usage } from "./pages/Usage";
 import { SessionProvider, useSession } from "./session";
 
@@ -97,6 +98,9 @@ function Routes() {
       break;
     case "benchmark":
       page = <Benchmark />;
+      break;
+    case "trust":
+      page = <Trust />;
       break;
     default:
       page = (

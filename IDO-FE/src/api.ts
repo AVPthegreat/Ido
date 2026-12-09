@@ -30,6 +30,7 @@ import type {
   TeamList,
   TeamRole,
   TeachingOverview,
+  Trust,
 } from "./types";
 
 const TOKEN_KEY = "ido.apiKey";
@@ -48,6 +49,7 @@ export const PATHS = {
   spend: "/stats/spend",
   acceptance: "/stats/acceptance",
   overview: "/stats/overview",
+  trust: "/stats/trust",
   concepts: "/concepts",
   teaching: "/teaching/overview",
   teachingExport: "/teaching/overview/export",
@@ -274,6 +276,7 @@ export const api = {
   benchmark: (query?: Query) => request<Benchmark>(PATHS.benchmark, { query }),
   spend: (days: number) => request<Spend>(PATHS.spend, { query: { days } }),
   acceptance: (days: number) => request<Acceptance>(PATHS.acceptance, { query: { days } }),
+  trust: (days: number) => request<Trust>(PATHS.trust, { query: { days } }),
   /** The concept glossary is public: students arrive from a link in a PR comment, signed out. */
   concepts: () => request<{ data: Concept[] }>(PATHS.concepts, { token: null }),
   teaching: (query: Query) => request<TeachingOverview>(PATHS.teaching, { query }),

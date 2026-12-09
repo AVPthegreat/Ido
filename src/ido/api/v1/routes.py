@@ -9,7 +9,7 @@ Spec endpoints (Base URL /api/v1):
 Additions (same auth and error rules): GET /me, /repositories/{id},
 /jobs/{id}, /findings, /findings/{id}, /findings/{id}/resolutions,
 /pull-requests/{id}/audit, /audit-events, /stats/summary, /stats/benchmark, /stats/spend,
-/stats/acceptance, /stats/overview, /audit-events/facets.
+/stats/acceptance, /stats/overview, /stats/trust, /audit-events/facets.
 (/metrics/summary and /metrics/benchmark stay as deprecated aliases: ad blockers block
 URLs containing "metrics", so the dashboard uses the /stats paths.)
 
@@ -61,6 +61,7 @@ from ido.api.v1.schemas import (
     ResolveResponse,
     SpendOut,
     SummaryOut,
+    TrustOut,
 )
 from ido.audit.service import audit
 from ido.core.config import get_settings
@@ -1096,6 +1097,22 @@ def stats_overview(
     from ido.api.v1.overview import overview
 
     return OverviewOut.model_validate(overview(session, principal, days=days))
+
+
+@router.get(
+    "/stats/trust",
+    response_model=TrustOut,
+    tags=["stats"],
+    summary="Trust: findings posted and proven, clean-PR silence, cost and speed, money risk",
+)
+def stats_trust(
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(READ),
+    days: int = Query(default=30, ge=1, le=365, description="Window in UTC days, today included"),
+) -> TrustOut:
+    from ido.api.v1.trust import trust_overview
+
+    return TrustOut.model_validate(trust_overview(session, principal, days=days))
 
 
 @router.get(
