@@ -70,3 +70,22 @@ def install_security(app: FastAPI) -> None:
         if get_settings().app_env == "prod":
             headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         return response
+
+
+async def read_capped_body(request: Request, limit: int) -> bytes | None:
+    """The raw body, or None once it is longer than `limit` bytes.
+
+    Unauthenticated callers reach this before the signature check (the HMAC
+    needs the whole body), so neither a lying Content-Length nor a chunked
+    stream may make the API buffer more than `limit` bytes."""
+    length = request.headers.get("content-length")
+    if length is not None and (not length.isdigit() or int(length) > limit):
+        return None
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)

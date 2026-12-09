@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ido.api.deps import get_session
+from ido.api.security import read_capped_body
 from ido.core.config import get_settings
 from ido.db.models import PullRequest, Repository
 from ido.github.webhook import verify_signature
@@ -42,12 +43,15 @@ HANDLED_EVENTS = {
 async def github_webhook(
     request: Request, session: Session = Depends(get_session)
 ) -> JSONResponse | dict[str, str]:
-    raw = await request.body()
     settings = get_settings()
 
     if not settings.github_webhook_secret:
         # Fail closed: an unverified webhook is worse than a rejected one.
         return JSONResponse(status_code=503, content={"error": "webhook secret not configured"})
+
+    raw = await read_capped_body(request, settings.webhook_max_body_bytes)
+    if raw is None:
+        return JSONResponse(status_code=413, content={"error": "payload too large"})
 
     signature = request.headers.get("x-hub-signature-256")
     if not verify_signature(settings.github_webhook_secret, raw, signature):
@@ -60,8 +64,11 @@ async def github_webhook(
 
     try:
         payload = json.loads(raw)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, UnicodeDecodeError):
         return JSONResponse(status_code=400, content={"error": "invalid json"})
+    if not isinstance(payload, dict):
+        # signed but not an event object (a JSON list, string, number): not GitHub
+        return JSONResponse(status_code=400, content={"error": "payload is not an object"})
 
     if event == "ping":
         session.close()
@@ -99,6 +106,12 @@ async def github_webhook(
         # Concurrent duplicate delivery lost the insert race — same outcome.
         session.rollback()
         return {"status": "duplicate"}
+    except (KeyError, TypeError, AttributeError):
+        # a signed payload without the fields a pull_request event has: retrying
+        # it can never succeed, so answer 400 instead of a 500 GitHub shows as an outage
+        logger.warning("malformed pull_request payload (delivery %s)", delivery)
+        session.rollback()
+        return JSONResponse(status_code=400, content={"error": "malformed payload"})
     except Exception:
         # Redis down or similar: transaction rolled back inside ingest; let
         # GitHub redeliver rather than acknowledging a lost job.
@@ -157,18 +170,23 @@ def _handle_issue_comment(session: Session, payload: dict) -> JSONResponse | dic
     if command is None and resolution_command is None:
         session.commit()
         return {"status": "ignored", "reason": "not an /ido command"}
-    if resolution_command is not None and (comment.get("user") or {}).get("type") == "Bot":
-        session.commit()  # never act on a bot's comment (incl. Ido's own replies)
+    if (comment.get("user") or {}).get("type") == "Bot":
+        # never act on a bot's comment: Ido's own replies quote finding and fix
+        # keys, and a CI bot may echo attacker text such as "/ido approve FX-…"
+        session.commit()
         return {"status": "ignored", "reason": "bot comment"}
 
-    repo = session.scalar(
-        select(Repository).where(Repository.full_name == payload["repository"]["full_name"])
+    full_name = (payload.get("repository") or {}).get("full_name")
+    repo = (
+        session.scalar(select(Repository).where(Repository.full_name == full_name))
+        if isinstance(full_name, str)
+        else None
     )
     pr = (
         session.scalar(
             select(PullRequest).where(
                 PullRequest.repository_id == repo.id,
-                PullRequest.number == issue["number"],
+                PullRequest.number == issue.get("number"),
             )
         )
         if repo is not None

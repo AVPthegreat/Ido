@@ -184,6 +184,14 @@ agents again. Now:
 | `IDO_FORCED_REVIEW_COOLDOWN_MINUTES` | `10` | A forced review of a head reviewed by force this recently is skipped; `0` = off. |
 | `IDO_REVIEW_DEBOUNCE_MINUTES` | `15` | A queued review defers only to a newer job enqueued within this window. |
 
+Two jobs of one PR that run at the same time on the same head (a duplicate delivery, a `/ido review` while the webhook review runs) never both review: the one that started first does, the other closes and is re-queued only if the first one dies. A running job older than `IDO_JOB_TIMEOUT_SECONDS` does not count.
+
+## Webhook body cap
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `IDO_WEBHOOK_MAX_BODY_BYTES` | `26214400` (25 MB, GitHub's own cap) | Larger GitHub webhook bodies get 413 before the signature check; a chunked body is capped while it is read. |
+
 The day, month and per-installation caps (`IDO_MAX_USD_PER_DAY` and friends) still apply on top.
 
 ## Repository context beyond the diff

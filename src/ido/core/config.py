@@ -373,6 +373,9 @@ class Settings(BaseSettings):
     api_write_rate_limit_per_minute: int = 30  # per API key, resolve/reanalyze
     api_auth_failures_per_minute: int = 20  # per client IP, bad/missing keys
     api_max_body_bytes: int = 64 * 1024  # /api/v1 JSON bodies (webhooks excluded)
+    # GitHub caps webhook payloads at 25 MB; anything larger is not GitHub, and the
+    # body is read BEFORE its signature can be checked (red team: memory exhaustion)
+    webhook_max_body_bytes: int = 25 * 1024 * 1024  # env: IDO_WEBHOOK_MAX_BODY_BYTES
     cors_origins: str = ""  # comma-separated dashboard origins, e.g. https://ido.example
 
     # "Sign in with GitHub" on the dashboard (src/ido/api/v1/oauth.py). Off

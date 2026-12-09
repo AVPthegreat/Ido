@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ido.api.deps import get_session
+from ido.api.security import read_capped_body
 from ido.api.v1.auth import Principal, require
 from ido.api.v1.errors import ApiError, ErrorResponse
 from ido.api.v1.schemas import ApiModel
@@ -760,11 +761,9 @@ async def billing_webhook(
     if provider is None:
         # billing off for this provider (no keys, or live keys without IDO_BILLING_LIVE)
         return JSONResponse(status_code=404, content={"error": "not found"})
-    length = request.headers.get("content-length", "")
-    if length and (not length.isdigit() or int(length) > MAX_WEBHOOK_BYTES):
-        return JSONResponse(status_code=413, content={"error": "too large"})
-    raw = await request.body()
-    if len(raw) > MAX_WEBHOOK_BYTES:
+    # capped while reading: a chunked body has no Content-Length to check first
+    raw = await read_capped_body(request, MAX_WEBHOOK_BYTES)
+    if raw is None:
         return JSONResponse(status_code=413, content={"error": "too large"})
     try:
         event = provider.verify_and_parse(raw, request.headers, utcnow_naive())
