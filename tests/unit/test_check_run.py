@@ -186,3 +186,38 @@ def test_settings_validate_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("IDO_CHECK_RUN_FAIL_ON", "urgent")
     with pytest.raises(ValidationError):
         Settings()
+
+
+class TestIncompleteReviewNeverPasses:
+    """Review of PR #47: GitHub branch protection treats `neutral` like `success`,
+    so an incomplete review must conclude `failure` by default."""
+
+    def test_default_is_failure_with_and_without_findings(self) -> None:
+        empty = build_check_run([], incomplete=True)
+        assert empty.conclusion == "failure"
+        assert empty.title == "Ido: review incomplete"
+        # a medium finding below fail_on=critical used to give `neutral`
+        some = build_check_run([_g("medium")], incomplete=True)
+        assert some.conclusion == "failure"
+        assert some.title == "Ido: review incomplete, 1 issue (1 medium)"
+
+    @pytest.mark.parametrize("choice", ["failure", "neutral", "action_required"])
+    def test_setting_is_honoured(self, choice: str) -> None:
+        assert build_check_run([], incomplete=True, incomplete_conclusion=choice).conclusion == (
+            choice
+        )
+
+    def test_a_failing_finding_still_fails(self) -> None:
+        run = build_check_run([_g("critical")], incomplete=True, incomplete_conclusion="neutral")
+        assert run.conclusion == "failure"
+
+    def test_bad_setting_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            build_check_run([], incomplete=True, incomplete_conclusion="success")
+
+    def test_settings_default_and_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from ido.core.config import Settings
+
+        assert Settings().check_incomplete_conclusion == "failure"
+        monkeypatch.setenv("IDO_CHECK_INCOMPLETE_CONCLUSION", "action_required")
+        assert Settings().check_incomplete_conclusion == "action_required"

@@ -320,3 +320,62 @@ class TestOversizedAnswersKeepTheirFindings:
         completion = _scripted('{"findings": "nope"}', "[]")
         parsed, usage = _client(completion).structured(system="s", user="u", schema=ReviewerOutput)
         assert parsed.findings == [] and usage.degraded is True
+
+
+class TestCodeIsNeverCut:
+    """Review of PR #47: salvage() cut every over-long string, code included. A cut
+    patch is a corrupt diff; a cut suggested fix is broken code in a suggestion."""
+
+    def test_overlong_suggested_fix_is_dropped_not_cut(self) -> None:
+        payload = _ok_payload()
+        payload["findings"][0]["suggested_fix"] = "fix_line()\n" * 400  # > 2,000 chars
+        payload["findings"][0]["description"] = "d" * 5000
+        completion = _scripted(json.dumps(payload))
+        parsed, usage = _client(completion).structured(system="s", user="u", schema=ReviewerOutput)
+        (f,) = parsed.findings
+        assert f.suggested_fix == ""  # dropped whole, never half a fix
+        assert f.description.endswith("…")  # prose is still trimmed
+        assert f.evidence == ["for i in range(0, n + 1):"]
+        assert len(completion.calls) == 1 and usage.dropped_items == 0
+
+    def test_evidence_keeps_whole_quotes_only(self) -> None:
+        payload = _ok_payload()
+        quotes = [f"line_{i} = compute({i})" for i in range(9)]
+        payload["findings"][0]["evidence"] = quotes
+        completion = _scripted(json.dumps(payload))
+        parsed, _ = _client(completion).structured(system="s", user="u", schema=ReviewerOutput)
+        kept = parsed.findings[0].evidence
+        assert kept and all(q in quotes for q in kept)
+
+    def test_a_cut_patch_never_reaches_git_apply(self, monkeypatch) -> None:
+        from ido.fixes import worker
+        from ido.llm.schema import PatchOutput
+
+        body = "".join(f"-old_{i}\n+new_{i}\n" for i in range(2000))
+        patch = "--- a/src/a.py\n+++ b/src/a.py\n@@ -1,2000 +1,2000 @@\n" + body
+        assert len(patch) > 20000
+        payload = {"patch": patch}
+        assert PatchOutput.model_fields["patch"].metadata  # the limit is real
+
+        def no_git(*a, **k):
+            raise AssertionError("a cut patch reached git apply")
+
+        monkeypatch.setattr(worker, "_git_apply", no_git)
+        monkeypatch.setattr(worker, "validate_patch", no_git)
+        target = worker.FixTarget(
+            external_key="F-1",
+            severity="high",
+            category="correctness",
+            title="t",
+            description="d",
+            suggested_fix="",
+            file_path="src/a.py",
+            line_start=1,
+            line_end=1,
+        )
+        completion = _scripted(json.dumps(payload))
+        proposal = worker.propose_patch(
+            _client(completion), target=target, original="old\n", max_lines=50
+        )
+        assert proposal.patch == ""  # the documented "no safe fix" answer
+        assert proposal.checks == []

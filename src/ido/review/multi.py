@@ -93,7 +93,13 @@ def run_multi_pipeline(
     router: ModelRouter | None = None,
     budget: BudgetGuard | None = None,
 ) -> PipelineResult:
-    from ido.review.degrade import llm_skip_reason, record_stop, stop_note, usage_with_budget
+    from ido.review.degrade import (
+        contract_loss_note,
+        llm_skip_reason,
+        record_stop,
+        stop_note,
+        usage_with_budget,
+    )
     from ido.review.judge import run_judge
     from ido.review.specialists import run_specialists_routed
     from ido.review.triage import TriageResult, run_triage, selected_specialists
@@ -850,6 +856,16 @@ def run_multi_pipeline(
         )
         session.commit()
 
+    # a model answer that lost items to the contract salvage (or kept nothing) makes
+    # the review incomplete: never "found nothing", never a green check
+    if not degraded_note:
+        degraded_note = contract_loss_note(
+            [a.usage for a in specialist_results.values()]
+            + [
+                verifier_result.usage if verifier_result is not None else None,
+                judge_result.usage if judge_result is not None else None,
+            ]
+        )
     # static findings join the stored set and lead the post list
     posted = fusion.attach(
         gate, posted, max_inline=max_inline, severity_allowed=cfg.severity_allowed
@@ -1239,6 +1255,7 @@ def run_multi_pipeline(
             enabled=settings.check_run_enabled,
             fail_on=settings.check_run_fail_on,
             incomplete=bool(degraded_note) and not settings.static_only,
+            incomplete_conclusion=settings.check_incomplete_conclusion,
         )
     else:
         review.status = ReviewStatus.failed.value

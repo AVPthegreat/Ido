@@ -56,29 +56,69 @@ def run_review_job(job_id: str) -> None:
             logger.info("job %s already succeeded — idempotent skip", job_id)
             return
 
-        job.status = JobStatus.running.value
-        job.attempt += 1
-        job.started_at = utcnow()
-        try:
-            from rq import get_current_job
+        # Start and the "do I defer?" decision are ONE step per PR, under a lock
+        # (review of PR #47): two same-head jobs starting at once could each defer
+        # to the other and leave the head unreviewed. First to start wins.
+        from ido.review.incremental import review_start_lock, superseded_by
 
-            rq_current = get_current_job()
-            job.worker_id = rq_current.id if rq_current else "inline"
-        except Exception:  # noqa: BLE001 - not running under RQ (direct call/tests)
-            job.worker_id = "inline"
-        audit(
-            session,
-            actor=ACTOR,
-            action="job_started",
-            entity_type="review_job",
-            entity_id=job.id,
-            job_id=job.id,
-            payload={"attempt": job.attempt},
-        )
-        session.commit()
+        paused = get_settings().paused
+        with review_start_lock(session, job.pull_request_id):
+            job.status = JobStatus.running.value
+            job.attempt += 1
+            job.started_at = utcnow()
+            try:
+                from rq import get_current_job
+
+                rq_current = get_current_job()
+                job.worker_id = rq_current.id if rq_current else "inline"
+            except Exception:  # noqa: BLE001 - not running under RQ (direct call/tests)
+                job.worker_id = "inline"
+            audit(
+                session,
+                actor=ACTOR,
+                action="job_started",
+                entity_type="review_job",
+                entity_id=job.id,
+                job_id=job.id,
+                payload={"attempt": job.attempt},
+            )
+            session.flush()
+            # Debounce: a newer push of the same PR is already queued or running
+            # (it reviews the newest head), or the same head is already being
+            # reviewed: this job closes without a review.
+            newer = None if paused else superseded_by(session, job)
+            if newer is not None:
+                job.status = JobStatus.succeeded.value
+                job.finished_at = utcnow()
+                job.error = None
+                audit(
+                    session,
+                    actor=ACTOR,
+                    action="job_superseded",
+                    entity_type="review_job",
+                    entity_id=job.id,
+                    job_id=job.id,
+                    payload={
+                        "newer_job_id": str(newer.id),
+                        "newer_commit_sha": newer.commit_sha,
+                    },
+                )
+                # marker on the winning job: if it dies, the latest head is re-queued
+                audit(
+                    session,
+                    actor=ACTOR,
+                    action="job_deferred_to",
+                    entity_type="review_job",
+                    entity_id=newer.id,
+                    job_id=job.id,
+                    payload={"closed_job_id": str(job.id)},
+                )
+            session.commit()  # releases the Postgres advisory lock
+        if newer is not None:
+            return
 
         # Global pause: mark the job done without reviewing (audited).
-        if get_settings().paused:
+        if paused:
             job.status = JobStatus.succeeded.value
             job.finished_at = utcnow()
             job.error = None
@@ -90,37 +130,6 @@ def run_review_job(job_id: str) -> None:
                 entity_id=job.id,
                 job_id=job.id,
                 payload={},
-            )
-            session.commit()
-            return
-
-        # Debounce: a newer push of the same PR is already queued or running;
-        # it reviews the newest head, so this job closes without a review.
-        from ido.review.incremental import superseded_by
-
-        newer = superseded_by(session, job)
-        if newer is not None:
-            job.status = JobStatus.succeeded.value
-            job.finished_at = utcnow()
-            job.error = None
-            audit(
-                session,
-                actor=ACTOR,
-                action="job_superseded",
-                entity_type="review_job",
-                entity_id=job.id,
-                job_id=job.id,
-                payload={"newer_job_id": str(newer.id), "newer_commit_sha": newer.commit_sha},
-            )
-            # marker on the newer job: if it dies, the latest head is re-queued
-            audit(
-                session,
-                actor=ACTOR,
-                action="job_deferred_to",
-                entity_type="review_job",
-                entity_id=newer.id,
-                job_id=job.id,
-                payload={"closed_job_id": str(job.id)},
             )
             session.commit()
             return

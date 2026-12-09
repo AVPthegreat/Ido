@@ -3,7 +3,8 @@
 Off by default (`IDO_CHECK_RUN_ENABLED`): the GitHub App needs the
 "Checks: read and write" permission (docs/DEPLOY.md). The conclusion is
 `success` on a clean review, `failure` when a finding is at or above
-`IDO_CHECK_RUN_FAIL_ON` (default `critical`), else `neutral`. A failed
+`IDO_CHECK_RUN_FAIL_ON` (default `critical`), else `neutral`. A review that
+did not fully run concludes `IDO_CHECK_INCOMPLETE_CONCLUSION` (default `failure`). A failed
 check-run call never fails the review: it is audited and the review stands.
 """
 
@@ -35,6 +36,8 @@ logger = logging.getLogger(__name__)
 
 CHECK_NAME = "Ido"
 FAIL_ON_CHOICES = (*SEVERITY_ORDER, "never")
+INCOMPLETE_CHOICES = ("failure", "neutral", "action_required")
+INCOMPLETE_TITLE = "Ido: review incomplete"
 MAX_ANNOTATIONS = 50  # GitHub's per-request limit
 ACTOR = "ido-worker"  # same actor as the review pipeline
 
@@ -76,16 +79,27 @@ def build_check_run(
     fail_on: str = "critical",
     receipt: Receipt | None = None,
     incomplete: bool = False,
+    incomplete_conclusion: str = "failure",
 ) -> CheckRun:
-    """``incomplete``: the AI stage did not run (model down, budget, too big). Such a
-    run never concludes ``success``: a required Ido check must not go green on a
-    review that did not happen (red team, docs/BREAK_REPORT.md)."""
+    """``incomplete``: the AI stage did not fully run (model down, budget, too big,
+    items dropped from the answer). Such a run never concludes ``success`` and
+    never ``neutral`` unless configured: GitHub branch protection counts both as a
+    pass, and a required Ido check must not let an unreviewed PR through (red team,
+    docs/BREAK_REPORT.md). ``incomplete_conclusion`` is
+    ``IDO_CHECK_INCOMPLETE_CONCLUSION`` (failure | neutral | action_required)."""
+    if incomplete_conclusion not in INCOMPLETE_CHOICES:
+        raise ValueError(
+            f"check_incomplete_conclusion must be one of {list(INCOMPLETE_CHOICES)}: "
+            f"{incomplete_conclusion!r}"
+        )
     counts = severity_counts(postable)
     rank = _fail_rank(fail_on)
-    if not postable:
-        conclusion = "neutral" if incomplete else "success"
-    elif rank >= 0 and any(counts[s] for s in SEVERITY_ORDER[: rank + 1]):
+    if postable and rank >= 0 and any(counts[s] for s in SEVERITY_ORDER[: rank + 1]):
         conclusion = "failure"
+    elif incomplete:
+        conclusion = incomplete_conclusion
+    elif not postable:
+        conclusion = "success"
     else:
         conclusion = "neutral"
 
@@ -125,7 +139,11 @@ def build_check_run(
             }
         )
     return CheckRun(
-        title="Ido: review incomplete" if incomplete and not postable else check_title(counts),
+        title=(
+            (INCOMPLETE_TITLE + (f", {check_title(counts)[5:]}" if postable else ""))
+            if incomplete
+            else check_title(counts)
+        ),
         conclusion=conclusion,
         summary="\n".join(lines),
         annotations=annotations,
@@ -144,6 +162,7 @@ def publish_check_run(
     enabled: bool,
     fail_on: str,
     incomplete: bool = False,
+    incomplete_conclusion: str = "failure",
 ) -> dict | None:
     """Create the completed check run; None when off or when it could not be created.
 
@@ -158,7 +177,13 @@ def publish_check_run(
         return None
     try:
         rcpt = receipt() if callable(receipt) else receipt
-        check = build_check_run(postable, fail_on=fail_on, receipt=rcpt, incomplete=incomplete)
+        check = build_check_run(
+            postable,
+            fail_on=fail_on,
+            receipt=rcpt,
+            incomplete=incomplete,
+            incomplete_conclusion=incomplete_conclusion,
+        )
         resp = github.create_check_run(
             repo_full_name,
             name=CHECK_NAME,

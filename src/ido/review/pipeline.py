@@ -223,6 +223,7 @@ def _run_single(
     budget: BudgetGuard | None,
 ) -> PipelineResult:
     from ido.review.degrade import (
+        contract_loss_note,
         empty_agent_result,
         llm_skip_reason,
         record_stop,
@@ -435,6 +436,9 @@ def _run_single(
             agent = empty_agent_result("budget" if isinstance(exc, BudgetExceeded) else "LLM down")
             degraded_note = stop_note(exc, stage="reviewer")
             record_stop(session, job_id=job.id, exc=exc, stage="reviewer")
+        else:
+            # salvage dropped items or kept nothing: incomplete, never "found nothing"
+            degraded_note = contract_loss_note([agent.usage])
     if budget is not None:
         budget.flush(session)
     drafts = agent.output.findings
@@ -557,7 +561,11 @@ def _run_single(
                 # files cut by the review budget were not read: not a full baseline
                 "truncated": ctx.truncated,
             },
-            "degraded": "static_only" if degraded_note else None,
+            "degraded": (
+                ("partial" if degraded_note.startswith("Partial") else "static_only")
+                if degraded_note
+                else None
+            ),
             "repo_context": {
                 **repo_ctx_meta,
                 **extra_cost(int(repo_ctx_meta.get("tokens") or 0), [agent.usage]),
@@ -860,6 +868,7 @@ def _run_single(
             enabled=settings.check_run_enabled,
             fail_on=settings.check_run_fail_on,
             incomplete=bool(degraded_note) and not settings.static_only,
+            incomplete_conclusion=settings.check_incomplete_conclusion,
         )
     else:
         review.status = ReviewStatus.failed.value

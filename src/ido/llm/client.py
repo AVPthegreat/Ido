@@ -8,10 +8,12 @@ Design:
 - Structured output = JSON contract in the prompt + strict pydantic
   validation. On a contract violation the reply is first SALVAGED (`salvage`:
   over-long strings and lists trimmed to the contract, single invalid list
-  items dropped), so one 3,000-character description cannot wipe out every
-  other finding of the review; only if that fails do we make exactly ONE
+  items dropped; code fields never cut), so one 3,000-character description
+  cannot wipe out every other finding of the review; only if that fails do we make exactly ONE
   repair re-ask with the validation errors appended, then degrade gracefully
-  (empty result, `usage.degraded=True`, never a crash).
+  (empty result, `usage.degraded=True`, never a crash). Items lost on the way
+  are counted in `usage.dropped_items`; the pipelines treat degraded or any
+  dropped item as an INCOMPLETE review.
 - Transport: per-call timeout; retries with exponential backoff + jitter on
   429 / 5xx / connection errors / timeouts; auth and bad-request errors fail
   at once. After retries, an optional IDO_LLM_FALLBACK_MODEL gets one try.
@@ -71,6 +73,11 @@ def _max_length(field: Any) -> int | None:
     return None
 
 
+def _is_code(field: Any) -> bool:
+    extra = getattr(field, "json_schema_extra", None)
+    return isinstance(extra, dict) and bool(extra.get("ido_code"))
+
+
 def _item_model(annotation: Any) -> type[BaseModel] | None:
     """`X` for a `list[X]` field whose items are pydantic models."""
     if get_origin(annotation) is not list:
@@ -83,7 +90,11 @@ def _item_model(annotation: Any) -> type[BaseModel] | None:
 
 def _fit(model: type[BaseModel], data: Any, dropped: list[int] | None = None) -> Any:
     """`data` trimmed to `model`'s length limits; invalid list items dropped
-    (one entry appended to `dropped` per item lost, trimmed lists included)."""
+    (one entry appended to `dropped` per item lost, trimmed lists included).
+
+    Code fields (``CODE_FIELD`` in ido.llm.schema) are never cut: an over-long one
+    is removed so it falls back to its default (no fix, or "no safe fix" for a
+    patch); an over-long list of quotes keeps whole quotes only."""
     dropped = [] if dropped is None else dropped
     if not isinstance(data, dict):
         return data
@@ -95,6 +106,9 @@ def _fit(model: type[BaseModel], data: Any, dropped: list[int] | None = None) ->
         value = out[key]
         limit = _max_length(field)
         if isinstance(value, str) and limit is not None and len(value) > limit:
+            if _is_code(field):
+                del out[key]  # never half a patch: the field's default instead
+                continue
             value = value[: max(0, limit - 1)] + "…"
         elif isinstance(value, list):
             item_model = _item_model(field.annotation)
@@ -316,7 +330,13 @@ class LiteLLMClient:
             else:
                 # items would be lost: ask once more, keep the salvage as the floor
                 parsed, total_usage, clean = self._repair(
-                    messages, content, first_error, schema, total_usage, floor=salvaged
+                    messages,
+                    content,
+                    first_error,
+                    schema,
+                    total_usage,
+                    floor=salvaged,
+                    floor_dropped=dropped,
                 )
         except (LLMError, json.JSONDecodeError) as first_error:
             parsed, total_usage, clean = self._repair(
@@ -338,9 +358,15 @@ class LiteLLMClient:
         schema: type[T],
         total_usage: LLMUsage,
         floor: T | None = None,
+        floor_dropped: int = 0,
     ) -> tuple[T, LLMUsage, bool]:
         """One repair re-ask, then the best salvage (`floor` or the re-ask's own),
-        then an empty result. Returns (parsed, usage, clean)."""
+        then an empty result. Returns (parsed, usage, clean).
+
+        A salvage that dropped list items sets ``usage.dropped_items``: the caller
+        must not present the result as a complete review (an answer whose every
+        item is invalid salvages to an EMPTY, valid object; a PR can prompt for
+        that)."""
         messages.append({"role": "assistant", "content": content})
         messages.append(
             {
@@ -363,13 +389,17 @@ class LiteLLMClient:
             return parsed, total_usage, True
         except (LLMError, json.JSONDecodeError, ValidationError):
             pass
-        rescued, _ = salvage(schema, second) if second is not None else (None, 0)
-        best = rescued if rescued is not None else floor
+        rescued, rescued_dropped = salvage(schema, second) if second is not None else (None, 0)
+        best, lost = (rescued, rescued_dropped) if rescued is not None else (floor, floor_dropped)
         if best is not None:
             logger.warning(
-                "model %s broke the %s contract twice; trimmed", self.model, schema.__name__
+                "model %s broke the %s contract twice; trimmed (%d item(s) dropped)",
+                self.model,
+                schema.__name__,
+                lost,
             )
             total_usage.repaired = True
+            total_usage.dropped_items += lost
             return best, total_usage, False
         # Graceful degradation: empty result, never a crash.
         logger.warning("model %s broke the %s contract twice", self.model, schema.__name__)

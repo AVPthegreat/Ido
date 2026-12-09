@@ -261,7 +261,8 @@ def test_model_down_never_turns_the_ido_check_green(db_session, monkeypatch, pip
     run_review_job(str(job.id))
     checks = [c for c in gh.calls if c["op"] == "create_check_run"]
     assert len(checks) == 1
-    assert checks[0]["conclusion"] != "success"
+    # neutral counts as a pass in branch protection too (review of PR #47)
+    assert checks[0]["conclusion"] == "failure"
     assert checks[0]["output"]["title"] == "Ido: review incomplete"
 
 
@@ -270,4 +271,4 @@ def test_static_only_mode_is_a_choice_not_an_incomplete_review() -> None:
 
     assert build_check_run([], incomplete=False).conclusion == "success"
     run = build_check_run([], incomplete=True)
-    assert run.conclusion == "neutral" and "not an all-clear" in run.summary
+    assert run.conclusion == "failure" and "not an all-clear" in run.summary

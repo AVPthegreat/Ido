@@ -914,7 +914,9 @@ class TestOutcomeObservation:
         first = job(SHA_A, 10)
         run_review_job(str(first.id))
 
-        # push 2 arrives twice: the older job is debounced, the newer reviews incrementally
+        # push 2 arrives twice (same head): the first to start reviews incrementally,
+        # the duplicate finds the head reviewed and skips without an AI call
+        # (review of PR #47: same-head jobs are decided by start order, not enqueue order)
         state.update(
             llm=FakeLLM([_resp(NONE_DEREF)]),
             gh=FakeGitHubClient(pull=_pull(SHA_B), files=FILES_B, compares=compares),
@@ -929,12 +931,13 @@ class TestOutcomeObservation:
         run_review_job(str(again.id))
 
         by_job = dict(seen)
-        assert str(debounced.id) not in by_job  # closed before any review
         db_session.expire_all()
-        inc = db_session.scalar(select(Review).where(Review.review_job_id == newest.id))
+        inc = db_session.scalar(select(Review).where(Review.review_job_id == debounced.id))
         assert inc.models["incremental"]["mode"] == "incremental"
         assert inc.status == ReviewStatus.posted.value
-        assert by_job[str(newest.id)]["skipped"] == 0  # the incremental review judged
+        assert by_job[str(debounced.id)]["skipped"] == 0  # the incremental review judged
+        assert by_job[str(newest.id)]["skipped"] == 1  # the duplicate judged nothing
+        assert len(state["llm"].calls) == 1  # one model call for the head, not two
         assert by_job[str(again.id)]["skipped"] == 1  # a skipped review judges nothing
 
 
@@ -1020,12 +1023,15 @@ class TestSameHeadRace:
         )
         assert marker is not None  # if `first` dies, the head is re-queued
 
-    def test_the_first_starter_still_reviews(self, db_session, monkeypatch) -> None:
+    def test_queued_in_redis_same_head_job_does_not_make_the_starter_defer(
+        self, db_session, monkeypatch
+    ) -> None:
+        """Review of PR #47: RQ reports the duplicate "started" while its row still
+        says queued. The job that takes the start lock first must review; it used to
+        defer to the duplicate, which then deferred back (head never reviewed)."""
         from ido.review.jobs import run_review_job
 
         pr, _ = _seed(db_session)
-        # a newer same-head job is already running but started AFTER this one will
-        self._running(db_session, pr, started=timedelta(minutes=1))
         older = ReviewJob(
             pull_request_id=pr.id,
             trigger="webhook",
@@ -1034,21 +1040,81 @@ class TestSameHeadRace:
         )
         db_session.add(older)
         db_session.commit()
+        newer = self._queued(db_session, pr)
         llm = FakeLLM([_resp(UNUSED_IMPORT)])
-        self._wire(monkeypatch, llm)
+        gh = self._wire(monkeypatch, llm)
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: True)
 
         run_review_job(str(older.id))
+        assert len(llm.calls) == 1  # reviewed: it did not defer to an unstarted job
+        run_review_job(str(newer.id))
+        assert len(llm.calls) == 1  # the duplicate costs no second model call
+        assert len([c for c in gh.calls if c["op"] == "post_review"]) == 1
 
-        assert len(llm.calls) == 1  # reviewed: the later starter defers to it
+    def test_simultaneous_start_reviews_the_head_exactly_once(
+        self, db_session, monkeypatch
+    ) -> None:
+        """Explicit interleaving: while job A is deciding, job B starts in another
+        worker (thread). Without the start lock each deferred to the other."""
+        import threading
 
-    def test_exactly_one_of_two_running_jobs_defers(self, db_session) -> None:
-        from ido.review.incremental import superseded_by
+        from ido.review import incremental
+        from ido.review.jobs import run_review_job
 
         pr, _ = _seed(db_session)
-        a = self._running(db_session, pr, started=timedelta(seconds=-10))
-        b = self._running(db_session, pr, started=timedelta(seconds=-5))
-        assert superseded_by(db_session, a) is None
-        assert superseded_by(db_session, b) == a
+        a = ReviewJob(
+            pull_request_id=pr.id,
+            trigger="webhook",
+            commit_sha=SHA_A,
+            enqueued_at=utcnow_naive() - timedelta(minutes=5),
+        )
+        db_session.add(a)
+        db_session.commit()
+        b = self._queued(db_session, pr)
+        llm = FakeLLM(selector=lambda call: _resp(UNUSED_IMPORT))
+        gh = self._wire(monkeypatch, llm)
+        fired = threading.Event()
+        errors: list[BaseException] = []
+
+        def run_b() -> None:
+            try:
+                run_review_job(str(b.id))
+            except BaseException as exc:  # noqa: BLE001 - surfaced below
+                errors.append(exc)
+
+        worker_b = threading.Thread(target=run_b)
+
+        def b_starts_now() -> None:
+            # A is mid-decision: B's worker picks up its job right now
+            if fired.is_set():
+                return
+            fired.set()
+            worker_b.start()
+            worker_b.join(timeout=1.0)  # with the lock B waits; without it, B decides now
+
+        real_running = incremental._running_same_head
+
+        def running_hook(session, job, now):
+            if job.id == a.id:
+                b_starts_now()
+            return real_running(session, job, now)
+
+        def redis_hook(jid) -> bool:
+            b_starts_now()
+            return True  # RQ says "started" for B
+
+        monkeypatch.setattr(incremental, "_running_same_head", running_hook)
+        monkeypatch.setattr(incremental, "queued_in_redis", redis_hook)
+
+        run_review_job(str(a.id))
+        worker_b.join(timeout=30)
+        assert not worker_b.is_alive() and not errors
+        assert fired.is_set()
+        assert len(llm.calls) == 1  # the head was reviewed, once
+        assert len([c for c in gh.calls if c["op"] == "post_review"]) == 1
+        db_session.expire_all()
+        statuses = {db_session.get(ReviewJob, j.id).status for j in (a, b)}
+        assert statuses == {JobStatus.succeeded.value}
 
     def test_a_stale_running_row_does_not_block(self, db_session, monkeypatch) -> None:
         from ido.review.jobs import run_review_job

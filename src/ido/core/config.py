@@ -103,6 +103,12 @@ class Settings(BaseSettings):
     # (critical | high | medium | low | never); below it the check is "neutral".
     check_run_enabled: bool = False  # env: IDO_CHECK_RUN_ENABLED
     check_run_fail_on: Literal["critical", "high", "medium", "low", "never"] = "critical"
+    # Conclusion when the review did NOT fully run (model down, budget spent, PR too
+    # big, items dropped from the model's answer). Branch protection treats both
+    # `neutral` and `success` as a pass, so the default is `failure`: a required Ido
+    # check must not let an unreviewed PR through (docs/BREAK_REPORT.md row 1).
+    # env: IDO_CHECK_INCOMPLETE_CONCLUSION
+    check_incomplete_conclusion: Literal["failure", "neutral", "action_required"] = "failure"
     # G0: reject findings whose quoted evidence is not in the changed hunks
     review_require_evidence: bool = True
     # G0 policy: "v1" original; "v2" clamps an anchor that spills outside its

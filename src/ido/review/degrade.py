@@ -66,6 +66,29 @@ def stop_note(exc: BudgetExceeded | LLMError, *, stage: str) -> str:
     return llm_down_note(stage=stage)
 
 
+def contract_loss_note(usages: list[LLMUsage | None]) -> str:
+    """The note when a model answer broke the output contract and salvage dropped
+    items (``usage.dropped_items``) or nothing could be kept (``usage.degraded``).
+
+    The review is INCOMPLETE then: an answer whose every finding is invalid
+    salvages to an empty, valid object, and a PR can prompt for that. It must
+    never read as "found nothing" or turn the Ido check green (review of PR #47).
+    Starts with "Partial" so the review is stored as degraded="partial".
+    """
+    real = [u for u in usages if u is not None]
+    lost = sum(u.dropped_items for u in real)
+    if not lost and not any(u.degraded for u in real):
+        return ""
+    what = f"{lost} item(s) of its answer were invalid and dropped" if lost else (
+        "its answer could not be used"
+    )
+    return (
+        "Partial AI review: the language model broke the output contract and "
+        f"{what}. Findings below (if any) are what could be kept; this is not a "
+        "complete review."
+    )
+
+
 def oversize_note(*, lines: int, files: int, max_lines: int, max_files: int) -> str:
     return (
         f"This PR changes {lines} line(s) in {files} file(s), over the full-review limit "
