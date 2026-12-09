@@ -67,9 +67,13 @@ from ido.proof.runners import (
 )
 from ido.proof.sandbox import (
     DOCKER_RESULT_NAME,
+    RUNTIME_CANNOT_CHECK,
+    RUNTIME_MISSING,
+    RUNTIME_OK,
     JailOptions,
     SandboxLimits,
     SandboxResult,
+    docker_runtime_check,
     jail_probe,
     run_docker,
     run_jail,
@@ -109,6 +113,7 @@ class ProofConfig:
     python: str = ""
     node: str = "node"
     docker_bin: str = "docker"
+    docker_runtime: str = ""  # "" = Docker's default (runc), runsc = gVisor
     docker_image_python: str = ""
     docker_image_node: str = ""
     posted_image_python: str = DEFAULT_POSTED_IMAGE_PYTHON
@@ -135,6 +140,7 @@ class ProofConfig:
             python=s.proof_python,
             node=s.proof_node or "node",
             docker_bin=s.proof_docker_bin or "docker",
+            docker_runtime=s.proof_docker_runtime.strip(),
             docker_image_python=s.proof_docker_image_python,
             docker_image_node=s.proof_docker_image_node,
             posted_image_python=s.proof_posted_image_python,
@@ -182,13 +188,93 @@ def proof_gate(settings: Settings, cfg: RepoConfig) -> str:
     return ""
 
 
+def docker_runtime_state(pc: ProofConfig) -> tuple[str, str]:
+    """(state, problem) of the docker runtime check, run here (the proof
+    worker): see ido.proof.sandbox.docker_runtime_check."""
+    if not shutil.which(pc.docker_bin):
+        return RUNTIME_CANNOT_CHECK, f"docker CLI not found ({pc.docker_bin})"
+    return docker_runtime_check(pc.docker_runtime, pc.docker_bin)
+
+
 def sandbox_unavailable(pc: ProofConfig) -> str:
     """'' when the configured sandbox can run here, else why not (fail closed)."""
     if pc.sandbox == "jail":
         return jail_probe(pc.require_landlock, pc.jail_options())
     if pc.sandbox == "docker":
-        return "" if shutil.which(pc.docker_bin) else f"docker CLI not found ({pc.docker_bin})"
+        return docker_runtime_state(pc)[1]
     return f"unknown sandbox backend {pc.sandbox!r} (jail | docker)"
+
+
+NOT_CHECKED = "not checked yet (the proof worker reports it)"
+RUNTIME_UNKNOWN = "unknown"
+
+
+def runtime_report(settings: Settings, *, connection: object | None = None) -> tuple[str, str]:
+    """(state, words) of what the proof worker last reported about
+    IDO_PROOF_DOCKER_RUNTIME; ('', '') when there is no runtime to check.
+    state is ok | missing | cannot-check | unknown (no report, stale, Redis
+    down). Reads Redis only, never runs docker (this is the API / CLI process,
+    which has no docker). No Docker error text: the worker logs that."""
+    from ido.proof.runtime_status import read_runtime_status
+
+    pc = ProofConfig.from_settings(settings)
+    if pc.sandbox != "docker" or not pc.docker_runtime:
+        return "", ""
+    try:
+        status = read_runtime_status(settings, connection=connection)
+    except Exception as exc:  # noqa: BLE001 - a health check never raises
+        return RUNTIME_UNKNOWN, (
+            f"unknown (could not read the proof worker's report: {type(exc).__name__})"
+        )
+    if status is None:
+        return RUNTIME_UNKNOWN, NOT_CHECKED
+    when = f"checked by the proof worker {int(status.age_s() // 60)} min ago"
+    if status.state == RUNTIME_OK:
+        return status.state, f"ok ({when})"
+    if status.state == RUNTIME_MISSING:
+        return status.state, f"not installed ({when}; details in the proof worker log)"
+    return status.state, f"could not check ({when}; details in the proof worker log)"
+
+
+def proof_sandbox_warning(
+    settings: Settings,
+    *,
+    connection: object | None = None,
+    report: tuple[str, str] | None = None,
+) -> str:
+    """'' unless proof is on and the sandbox settings will not work as
+    written; then the warning `ido check-config` shows:
+    IDO_PROOF_DOCKER_RUNTIME set for the jail backend (ignored), or a docker
+    runtime the proof worker did not report as installed (proofs are skipped,
+    never run under runc instead). Reads the worker's report from Redis;
+    never runs docker or the jail probe here. report: runtime_report()'s
+    result when the caller already has it (one Redis read, not two)."""
+    if not settings.proof_enabled:
+        return ""
+    pc = ProofConfig.from_settings(settings)
+    if pc.docker_runtime and pc.sandbox != "docker":
+        return (
+            f"IDO_PROOF_DOCKER_RUNTIME={pc.docker_runtime} is ignored: the proof sandbox is "
+            f"{pc.sandbox} (set IDO_PROOF_SANDBOX=docker to use it)"
+        )
+    state, text = report if report is not None else runtime_report(settings, connection=connection)
+    if state in ("", RUNTIME_OK):
+        return ""
+    return (
+        f"IDO_PROOF_DOCKER_RUNTIME={pc.docker_runtime}: {text}. Proofs run only when the "
+        "proof worker finds it installed (fail closed, never under runc instead)."
+    )
+
+
+def sandbox_label(settings: Settings) -> str:
+    """The proof sandbox as `ido check-config` prints it."""
+    pc = ProofConfig.from_settings(settings)
+    if pc.sandbox != "docker":
+        return pc.sandbox
+    runtime = pc.docker_runtime or "default (runc)"
+    if pc.docker_runtime == "runsc":
+        runtime += ", gVisor"
+    return f"docker, runtime {runtime}"
 
 
 def severity_of(g: GatedFinding) -> str:
@@ -272,6 +358,7 @@ def run_test(
             env={**spec.env, "IDO_PROOF_RESULT_PATH": f"/ido-result/{DOCKER_RESULT_NAME}"},
             limits=pc.limits(),
             docker_bin=pc.docker_bin,
+            runtime=pc.docker_runtime,
         )
     else:
         spec = _spec(

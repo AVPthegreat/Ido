@@ -36,7 +36,7 @@ RQ, only the review id on the queue, no retry):
   a proof job that holds its worker for up to about 7 minutes (budget + RQ grace) never delays
   another tenant's review. Without a proof worker the proof jobs wait on the queue (the
   reviews are posted and unaffected) and are swept as "did not finish" after the budget + 180 s
-  (see "No proof is ever stuck"). `ido check-config` and `/readyz` (`warnings`) say so when
+  (see "No proof is ever stuck"). `ido check-config` says so (`WARNING`) when
   `IDO_PROOF_ENABLED=true` and no worker listens on the proof queue, and `/metrics` exports
   `ido_proof_queue_workers` (alert on 0).
 - One job per review, within a time budget (`IDO_PROOF_JOB_BUDGET_SECONDS`, default 300 s; the
@@ -75,7 +75,7 @@ RQ, only the review id on the queue, no retry):
   sets that PR's summary line to "Proof tests did not finish". So a review worker never makes
   a GitHub call for a proof and stays free for reviews (chosen over doing the edits on every
   worker with a cap). If no proof worker runs, rows stay `swept` and the summary keeps
-  "running" until one starts (`ido check-config` and `/readyz` warn about the missing worker).
+  "running" until one starts (`ido check-config` warns about the missing worker).
   Each step handles at most `IDO_PROOF_SWEEP_MAX_ROWS` rows (default 20) and the whole sweep
   stops after `IDO_PROOF_SWEEP_MAX_SECONDS` (default 30); the rest waits for the next sweep.
   For a **suspended or removed installation, a removed tenant, or a repository removed from
@@ -232,6 +232,7 @@ Two switches, both off by default:
 | `IDO_PROOF_PYTHON` | the worker's Python | interpreter with pytest for Python proofs (the image ships `/opt/proof/bin/python`) |
 | `IDO_PROOF_NODE` | `node` | Node.js 22+ for JS/TS proofs (Node 24+ needs `IDO_PROOF_MEMORY_MB` of at least 1536: see "Node version and IDO_PROOF_MEMORY_MB") |
 | `IDO_PROOF_DOCKER_IMAGE_PYTHON` / `_NODE` | empty | docker backend: images to run in (e.g. `node:22-alpine`; the Python image needs pytest) |
+| `IDO_PROOF_DOCKER_RUNTIME` | empty | docker backend: the OCI runtime (`docker run --runtime=`). Empty = Docker's default (runc), `runc`, or `runsc` (gVisor, see below). Anything else: Ido refuses to start. `runsc` set but not listed by `docker info` = nothing runs |
 | `IDO_LLM_MODEL_PROOF` | `anthropic/claude-sonnet-5-5` | ProofAgent model |
 | `IDO_PROOF_JOB_BUDGET_SECONDS` | `300` | time budget of the proof job that runs after the review is posted (minimum 30) |
 | `IDO_PROOF_QUEUE` | `proof` | RQ queue of the proof job; served by a separate worker with `IDO_WORKER_QUEUES=proof`. Never put it in the review worker's queues |
@@ -330,6 +331,74 @@ capabilities dropped, `no-new-privileges`, user `nobody`, memory / CPU / pids li
 repository mounted read-only, `/tmp` and the scratch dir on tmpfs of `IDO_PROOF_DISK_MB`, the
 result channel a separate Ido-owned mount. Use it where the worker may run containers (not inside
 the default Compose deployment, which has no docker socket and should not get one).
+
+### gVisor: docker + runsc
+
+There is no separate `gvisor` backend: gVisor is the docker backend with
+`IDO_PROOF_SANDBOX=docker` and `IDO_PROOF_DOCKER_RUNTIME=runsc`. Every container flag above
+stays exactly as it is; Ido only adds `--runtime=runsc`. How to install it: [DEPLOY.md](DEPLOY.md#9-proofs-under-gvisor-optional).
+
+**What it adds.** With runc (and with the `jail`) the test's system calls go straight to the
+host kernel; seccomp and namespaces narrow them, but one exploitable kernel bug reachable from
+an allowed call is enough to leave the sandbox. Under runsc the test talks to gVisor's Sentry, a
+kernel written in Go that runs in user space; the Sentry itself uses a small, seccomp-filtered
+set of host calls. The test still reaches the host kernel, but only through the system calls
+the Sentry makes on its behalf, filtered by the Sentry's own seccomp policy (with directfs, on by
+default in current runsc, that includes opening and reading files of the container's mounts
+directly, rather than through a separate gofer process). A Linux kernel bug in, say, a
+file-system or socket path is then reachable only if the Sentry's filtered calls hit it, not
+from any call the test chooses. `dmesg` inside the container prints gVisor's own boot lines,
+which is the quick way to see it is on.
+
+**What it does not change.**
+- It is still Ido's container configuration: no network, read-only root and repository,
+  `nobody`, limits. A mistake there (a writable mount, a secret in an env var) is just as open
+  under gVisor.
+- A bug in gVisor itself, or in the host calls it does make, is still an escape path (smaller,
+  not zero). It is not a VM: same host, same docker daemon.
+- Side channels (CPU timing, Spectre-class) and resource exhaustion inside the limits are not
+  addressed.
+- It protects the worker from the test, not the result from the PR: what the threat model
+  below says about forged results applies unchanged.
+- **The proof worker with a docker socket is effectively root on the host.** Anyone who can
+  call the Docker API can start a privileged container with `/` mounted. runsc makes the test
+  safer (it has to escape gVisor first), but the docker backend itself makes a compromise of
+  the worker process worse than with the `jail`, which needs no daemon and no socket. Do not
+  give the socket to any other Ido process. Reduce it with one of: a socket proxy that allows
+  only the calls the worker makes (`docker run` = container create / start / attach / wait,
+  `docker kill`, `docker rm`, `docker info`; everything else, above all image pulls, exec,
+  volumes and privileged or host-mount options, refused); a rootless Docker daemon for the
+  worker; or a dedicated worker host (or VM) with nothing else on it.
+
+Tested: `tests/integration/test_proof_gvisor_limits.py` runs a fork bomb (must stop at
+`--pids-limit`) and a write past `--ulimit fsize` (must fail with EFBIG) under `--runtime=runsc`.
+It is skipped unless `docker info` lists runsc and the proof image is present locally; it has
+not run yet on a host with runsc.
+
+**Fail closed.** With `runsc` configured, the proof worker asks `docker info` before each proof
+job (the answer is kept 60 s). If runsc is not listed, or docker does not answer, every finding
+of the job is `skipped` with `sandbox unavailable: docker runtime 'runsc' is not installed ...`
+and the worker logs it. Ido never falls back to runc; and if runsc disappears between the check
+and the run, `docker run` itself refuses the unknown runtime and the run is an error, not a
+result.
+
+**Where the state shows.** Only the proof worker has docker, so only it checks: when it starts,
+at every maintenance step (`IDO_PROOF_SWEEP_SECONDS`) and before each proof job. It stores the
+result in Redis (`ok`, `missing` or `cannot-check`, with the time; never Docker's error text,
+which stays in the worker log). `ido check-config` prints it (`proof.runtime_check = ok
+(checked by the proof worker 3 min ago)`) and, unless it is `ok`, a `WARNING`; it never runs
+docker (one Redis read, 1 s timeouts). The public `/readyz` does not show it. No report, one
+older than 10 minutes (or two maintenance intervals, if longer), or one dated more than 60 s in
+the future, reads as `not checked yet (the proof worker reports it)`.
+`IDO_PROOF_DOCKER_RUNTIME` set while `IDO_PROOF_SANDBOX` is not `docker` is warned as ignored.
+`ido check-config` also prints the backend and runtime (`proof.sandbox = docker, runtime runsc,
+gVisor`).
+
+**Speed.** Each run pays for starting a Sentry (container start-up is slower than runc), and
+system calls and file I/O cost more, so import-heavy test runs (pytest collecting many modules)
+slow down most; CPU-bound code runs at about native speed. Measure on your host before demo
+traffic: the proof job budget (`IDO_PROOF_JOB_BUDGET_SECONDS`) is shared by every proof of a
+review, so a slower run means fewer findings proved per review, never a slower review.
 
 ### Node version and IDO_PROOF_MEMORY_MB
 

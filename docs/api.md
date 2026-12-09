@@ -8,7 +8,7 @@ The full, always-current contract is the OpenAPI document the running API serves
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/healthz` | process liveness, no I/O |
-| GET | `/readyz` | Postgres + Redis readiness (503 on failure), whether an LLM is configured, the pipeline |
+| GET | `/readyz` | Postgres + Redis readiness (503 on failure). Public, so only the status and, for a failed check, the exception type (`down: ConnectionError`); the setup is `ido check-config`'s and the error messages are in the API log |
 | POST | `/api/webhooks/github` (also `/api/v1/webhooks/github`) | GitHub webhooks, HMAC-verified on the raw body |
 | POST | `/api/webhooks/errors/{key_id}` | production errors (off by default): signed with that repository's own key, timestamped, the repository comes from the key ([prodfix.md](prodfix.md)) |
 | GET | `/api/eval/bench/latest` | the newest **measured** benchmark summary per configuration (`eval/results/bench/latest.json`); 404 before any run; fake-provider runs never appear |
