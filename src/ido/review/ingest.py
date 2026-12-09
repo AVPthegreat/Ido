@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ido.audit.service import audit
 from ido.db.models import Delivery, Installation, PullRequest, Repository, ReviewJob, utcnow
+from ido.github.webhook_payloads import GHOST_LOGIN
 from ido.queue.enqueue import enqueue_review_job
 
 ACTOR = "ido-api"
@@ -44,14 +45,14 @@ def upsert_installation(session: Session, payload: dict) -> Installation:
     if installation is None:
         installation = Installation(
             installation_id=inst_data["id"],
-            account_login=inst_data.get("account", {}).get("login", "unknown"),
-            account_type=inst_data.get("account", {}).get("type", "Organization"),
+            account_login=(inst_data.get("account") or {}).get("login") or "unknown",
+            account_type=(inst_data.get("account") or {}).get("type") or "Organization",
         )
         session.add(installation)
     else:
-        installation.account_login = inst_data.get("account", {}).get(
-            "login", installation.account_login
-        )
+        installation.account_login = (inst_data.get("account") or {}).get(
+            "login"
+        ) or installation.account_login
     session.flush()
     return installation
 
@@ -64,7 +65,7 @@ def upsert_repository(session: Session, payload: dict, installation: Installatio
             github_repo_id=repo_data["id"],
             installation_id=installation.id,
             full_name=repo_data["full_name"],
-            default_branch=repo_data.get("default_branch", "main"),
+            default_branch=repo_data.get("default_branch") or "main",
         )
         session.add(repo)
     else:
@@ -87,28 +88,33 @@ def upsert_pull_request(session: Session, payload: dict, repository: Repository)
             PullRequest.repository_id == repository.id, PullRequest.number == number
         )
     )
-    head_sha = pr_data.get("head", {}).get("sha", "")
+    head = pr_data.get("head") or {}
+    base = pr_data.get("base") or {}
+    # a PR by a deleted account has "user": null (GitHub shows "ghost")
+    user = pr_data.get("user")
+    author_login = (user or {}).get("login") or (GHOST_LOGIN if user is None else "")
+    head_sha = head.get("sha") or ""
     if pr is None:
         pr = PullRequest(
             repository_id=repository.id,
             number=number,
             head_sha=head_sha,
-            base_sha=pr_data.get("base", {}).get("sha", ""),
-            head_ref=pr_data.get("head", {}).get("ref", ""),
-            base_ref=pr_data.get("base", {}).get("ref", ""),
-            state=pr_data.get("state", "open"),
-            author_login=pr_data.get("user", {}).get("login", ""),
-            author_github_id=_account_id(pr_data.get("user")),
-            title=pr_data.get("title", ""),
+            base_sha=base.get("sha") or "",
+            head_ref=head.get("ref") or "",
+            base_ref=base.get("ref") or "",
+            state=pr_data.get("state") or "open",
+            author_login=author_login,
+            author_github_id=_account_id(user),
+            title=pr_data.get("title") or "",
         )
         session.add(pr)
     else:
         if pr.author_github_id is None:  # rows from before teaching_0001
-            pr.author_github_id = _account_id(pr_data.get("user"))
+            pr.author_github_id = _account_id(user)
         pr.head_sha = head_sha or pr.head_sha
-        pr.base_sha = pr_data.get("base", {}).get("sha", pr.base_sha)
-        pr.state = pr_data.get("state", pr.state)
-        pr.title = pr_data.get("title", pr.title)
+        pr.base_sha = base.get("sha") or pr.base_sha
+        pr.state = pr_data.get("state") or pr.state
+        pr.title = pr_data.get("title") or pr.title
         pr.updated_at = utcnow()
     session.flush()
     return pr
@@ -148,7 +154,7 @@ def ingest_webhook(session: Session, *, payload: dict, delivery_guid: str) -> Re
     action = payload.get("action", "")
     if action not in PROCESSED_ACTIONS:
         return None
-    if payload.get("pull_request", {}).get("draft") and action != "ready_for_review":
+    if (payload.get("pull_request") or {}).get("draft") and action != "ready_for_review":
         return None  # draft PRs: wait for ready_for_review
 
     installation = upsert_installation(session, payload)

@@ -14,7 +14,6 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ido.audit.service import audit
@@ -43,6 +42,7 @@ from ido.review.agents import run_reviewer
 from ido.review.check_run import publish_check_run
 from ido.review.context import build_context
 from ido.review.diffmodel import parse_files
+from ido.review.post_claim import claim_post, release_claim
 from ido.review.poster import (
     Receipt,
     format_inline_comment,
@@ -757,13 +757,9 @@ def _run_single(
     review.summary = summary
     job.usage = usage_with_budget(agent.usage.cost_dict(), budget)
 
-    already = session.scalar(
-        select(Review).where(
-            Review.pull_request_id == pull_request.id,
-            Review.commit_sha == head_sha,
-            Review.status == ReviewStatus.posted.value,
-        )
-    )
+    # pre-post claim (review/post_claim.py): a second job on this head (a forced
+    # `/ido review` next to the webhook review) stops HERE, before any GitHub call
+    already = claim_post(session, review, job=job)
     if already is not None:
         review.status = ReviewStatus.skipped.value
         audit(
@@ -783,42 +779,46 @@ def _run_single(
     posted_inline = build_inline(postable)
     outcome = None
     try:
-        outcome = post_review(
-            github,
-            repo_full_name=repo_full_name,
-            pr_number=pull_request.number,
-            summary=summary,
-            inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
-        )
-    except GitHubError as exc:
-        if exc.status != 422:
-            raise
-        # Stale position despite G1: re-anchor once from the freshest files,
-        # retry once, then degrade gracefully (review failed, no crash).
-        audit(
-            session,
-            actor=ACTOR,
-            action="post_stale_422",
-            entity_type="review",
-            entity_id=review.id,
-            job_id=job.id,
-            payload={"attempt": 1},
-        )
-        fresh_files = parse_files(github.get_pull_files(repo_full_name, pull_request.number))
-        reanchor_422 = reanchor(postable, fresh_files, current_head_sha=head_sha)
-        _apply_reanchor(session, job, rows, reanchor_422, head_sha, action="finding_422")
-        postable = reanchor_422.kept + reanchor_422.reanchored
-        summary = compose_summary(postable)
-        review.summary = summary
-        posted_inline = build_inline(postable)
-        session.commit()
-        outcome = post_review(  # one retry; a second 422 propagates to job failure
-            github,
-            repo_full_name=repo_full_name,
-            pr_number=pull_request.number,
-            summary=summary,
-            inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
-        )
+        try:
+            outcome = post_review(
+                github,
+                repo_full_name=repo_full_name,
+                pr_number=pull_request.number,
+                summary=summary,
+                inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
+            )
+        except GitHubError as exc:
+            if exc.status != 422:
+                raise
+            # Stale position despite G1: re-anchor once from the freshest files,
+            # retry once, then degrade gracefully (review failed, no crash).
+            audit(
+                session,
+                actor=ACTOR,
+                action="post_stale_422",
+                entity_type="review",
+                entity_id=review.id,
+                job_id=job.id,
+                payload={"attempt": 1},
+            )
+            fresh_files = parse_files(github.get_pull_files(repo_full_name, pull_request.number))
+            reanchor_422 = reanchor(postable, fresh_files, current_head_sha=head_sha)
+            _apply_reanchor(session, job, rows, reanchor_422, head_sha, action="finding_422")
+            postable = reanchor_422.kept + reanchor_422.reanchored
+            summary = compose_summary(postable)
+            review.summary = summary
+            posted_inline = build_inline(postable)
+            session.commit()
+            outcome = post_review(  # one retry; a second 422 propagates to job failure
+                github,
+                repo_full_name=repo_full_name,
+                pr_number=pull_request.number,
+                summary=summary,
+                inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
+            )
+    except BaseException:
+        release_claim(session, review)  # not posted (or unknown): a retry may claim
+        raise
 
     if outcome.posted:
         review.status = ReviewStatus.posted.value

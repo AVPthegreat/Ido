@@ -383,6 +383,12 @@ class Settings(BaseSettings):
     api_rate_limit_per_minute: int = 120  # per API key, all requests
     api_write_rate_limit_per_minute: int = 30  # per API key, resolve/reanalyze
     api_auth_failures_per_minute: int = 20  # per client IP, bad/missing keys
+    # memory (default): per process; redis: one window shared by every API replica,
+    # falling back to memory (logged) while Redis is down (api/v1/ratelimit.py)
+    api_rate_limit_backend: Literal["memory", "redis"] = "memory"  # IDO_API_RATE_LIMIT_BACKEND
+    # header a trusted reverse proxy sets to the real client IP (e.g. "x-real-ip");
+    # empty = the socket peer. Never set it without a proxy that overwrites the header.
+    api_trusted_ip_header: str = ""  # env: IDO_API_TRUSTED_IP_HEADER
     api_max_body_bytes: int = 64 * 1024  # /api/v1 JSON bodies (webhooks excluded)
     # GitHub caps webhook payloads at 25 MB; anything larger is not GitHub, and the
     # body is read BEFORE its signature can be checked (red team: memory exhaustion)

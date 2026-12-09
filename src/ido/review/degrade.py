@@ -79,8 +79,10 @@ def contract_loss_note(usages: list[LLMUsage | None]) -> str:
     lost = sum(u.dropped_items for u in real)
     if not lost and not any(u.degraded for u in real):
         return ""
-    what = f"{lost} item(s) of its answer were invalid and dropped" if lost else (
-        "its answer could not be used"
+    what = (
+        f"{lost} item(s) of its answer were invalid and dropped"
+        if lost
+        else ("its answer could not be used")
     )
     return (
         "Partial AI review: the language model broke the output contract and "

@@ -7,6 +7,7 @@ same enums back the DB columns, so an invalid value cannot reach storage.
 from __future__ import annotations
 
 from pydantic import BaseModel, Field, field_validator
+from pydantic.json_schema import JsonDict
 
 from ido.db.models import FindingCategory, FindingSeverity
 
@@ -18,7 +19,7 @@ MAX_FIX = 2000
 # fix is broken code that could reach `git apply` or a suggestion block. Over its
 # limit such a field is dropped to its default ("" = no fix / "no safe fix"); a
 # list of quotes keeps whole quotes only (review of PR #47).
-CODE_FIELD = {"ido_code": True}
+CODE_FIELD: JsonDict = {"ido_code": True}
 
 
 class FindingDraft(BaseModel):

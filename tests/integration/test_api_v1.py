@@ -12,7 +12,15 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from ido.db.models import AuditEvent, EvalRun, Finding, Installation, PullRequest, Repository
+from ido.db.models import (
+    AuditEvent,
+    EvalRun,
+    Finding,
+    Installation,
+    PullRequest,
+    Repository,
+    ReviewJob,
+)
 
 
 @pytest.fixture
@@ -691,3 +699,36 @@ class TestHardening:
         c, _, _ = env
         resp = c.get("/api/admin/audit")
         assert resp.status_code == 401 and resp.json() == {"detail": "missing bearer token"}
+
+
+class TestJobErrorByRole:
+    """BREAK_REPORT open item: the raw first line of job.error (internal host names,
+    ports, DB users) went to every role. Only REPO_ADMIN sees it now."""
+
+    RAW = 'OperationalError: connection to server at "db-internal.prod" (10.0.3.7), port 5432'
+
+    def _failed_job(self, s) -> ReviewJob:
+        job = ReviewJob(
+            pull_request_id=_pr_id(s, 42), trigger="webhook", status="failed", error=self.RAW
+        )
+        s.add(job)
+        s.commit()
+        return job
+
+    @pytest.mark.parametrize("role", ["VIEWER", "REVIEWER"])
+    def test_non_admins_get_the_category(self, env, role) -> None:
+        c, s, _ = env
+        job = self._failed_job(s)
+        token = _key(s, role.lower(), role)
+        body = c.get(f"/api/v1/jobs/{job.id}", headers=_h(token)).json()
+        assert body["error"] == "an internal error"
+        pr = c.get(f"/api/v1/pull-requests/{job.pull_request_id}", headers=_h(token)).json()
+        assert all("10.0.3.7" not in (j["error"] or "") for j in pr["jobs"])
+        assert "db-internal" not in json.dumps(pr)
+
+    def test_admin_gets_the_first_line(self, env) -> None:
+        c, s, _ = env
+        job = self._failed_job(s)
+        token = _key(s, "boss", "REPO_ADMIN")
+        body = c.get(f"/api/v1/jobs/{job.id}", headers=_h(token)).json()
+        assert body["error"] == self.RAW

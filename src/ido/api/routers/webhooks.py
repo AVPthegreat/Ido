@@ -24,6 +24,7 @@ from ido.api.security import read_capped_body
 from ido.core.config import get_settings
 from ido.db.models import PullRequest, Repository
 from ido.github.webhook import verify_signature
+from ido.github.webhook_payloads import pull_request_shape_error
 from ido.installations.service import handle_installation_event, touch_installation
 from ido.review.ingest import ingest_webhook, record_delivery
 
@@ -77,6 +78,15 @@ async def github_webhook(
         session.commit()
         return {"status": "ignored", "event": event}
 
+    if event == "pull_request":
+        # shape first, BEFORE ingest: a wrong shape can never succeed on a retry
+        # (400); an error inside ingest is a real bug or outage (500, logged)
+        shape_error = pull_request_shape_error(payload)
+        if shape_error is not None:
+            logger.warning("%s (delivery %s)", shape_error, delivery)
+            session.rollback()
+            return JSONResponse(status_code=400, content={"error": "malformed payload"})
+
     if not record_delivery(
         session,
         delivery_guid=delivery,
@@ -106,12 +116,6 @@ async def github_webhook(
         # Concurrent duplicate delivery lost the insert race — same outcome.
         session.rollback()
         return {"status": "duplicate"}
-    except (KeyError, TypeError, AttributeError):
-        # a signed payload without the fields a pull_request event has: retrying
-        # it can never succeed, so answer 400 instead of a 500 GitHub shows as an outage
-        logger.warning("malformed pull_request payload (delivery %s)", delivery)
-        session.rollback()
-        return JSONResponse(status_code=400, content={"error": "malformed payload"})
     except Exception:
         # Redis down or similar: transaction rolled back inside ingest; let
         # GitHub redeliver rather than acknowledging a lost job.

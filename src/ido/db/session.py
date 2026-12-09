@@ -20,15 +20,32 @@ _session_factory: sessionmaker[Session] | None = None
 
 def connect_args(database_url: str) -> dict[str, object]:
     """Driver options: a bounded connect and statement time on Postgres, so a
-    slow or hung database fails a request or a job visibly instead of hanging it."""
+    slow or hung database fails a request or a job visibly instead of hanging it.
+
+    ``connect_args`` REPLACE the same keys of the URL's query string in
+    SQLAlchemy, so an ``options=`` already in ``IDO_DATABASE_URL`` (a
+    ``search_path``, say) is kept: the statement timeout goes first and the URL's
+    own ``-c`` settings after it, so an explicit ``statement_timeout`` in the URL
+    still wins. A ``connect_timeout`` in the URL wins over the setting too.
+
+    Poolers such as PgBouncer or Supavisor (transaction mode) refuse the
+    ``options`` startup parameter: set ``IDO_DB_STATEMENT_TIMEOUT_MS=0`` there and
+    put the timeout on the role instead (docs/configuration.md)."""
     if not database_url.startswith("postgresql"):
         return {}
+    from sqlalchemy.engine import make_url
+
     settings = get_settings()
+    query = make_url(database_url).query
     args: dict[str, object] = {}
-    if settings.db_connect_timeout_seconds > 0:
+    if settings.db_connect_timeout_seconds > 0 and "connect_timeout" not in query:
         args["connect_timeout"] = settings.db_connect_timeout_seconds
     if settings.db_statement_timeout_ms > 0:
-        args["options"] = f"-c statement_timeout={settings.db_statement_timeout_ms}"
+        existing = query.get("options")
+        if isinstance(existing, tuple):
+            existing = " ".join(existing)
+        ours = f"-c statement_timeout={settings.db_statement_timeout_ms}"
+        args["options"] = f"{ours} {existing}".strip() if existing else ours
     return args
 
 

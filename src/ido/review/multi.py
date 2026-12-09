@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import time
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ido.audit.service import audit
@@ -51,6 +50,7 @@ from ido.review.pipeline import (
     _apply_reanchor,
     _kill_switch_skip,
 )
+from ido.review.post_claim import claim_post, release_claim
 from ido.review.poster import (
     Receipt,
     format_inline_comment,
@@ -1131,13 +1131,9 @@ def run_multi_pipeline(
         review.summary = summary
         session.commit()
 
-    already = session.scalar(
-        select(Review).where(
-            Review.pull_request_id == pull_request.id,
-            Review.commit_sha == head_sha,
-            Review.status == ReviewStatus.posted.value,
-        )
-    )
+    # pre-post claim (review/post_claim.py): a second job on this head (a forced
+    # `/ido review` next to the webhook review) stops HERE, before any GitHub call
+    already = claim_post(session, review, job=job)
     if already is not None:
         review.status = ReviewStatus.skipped.value
         audit(
@@ -1163,48 +1159,52 @@ def run_multi_pipeline(
         for g in posted
     ]
     try:
-        outcome = post_review(
-            github,
-            repo_full_name=repo_full_name,
-            pr_number=pull_request.number,
-            summary=summary,
-            inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
-        )
-    except GitHubError as exc:
-        if exc.status != 422:
-            raise
-        audit(
-            session,
-            actor=ACTOR,
-            action="post_stale_422",
-            entity_type="review",
-            entity_id=review.id,
-            job_id=job.id,
-            payload={"attempt": 1},
-        )
-        fresh_files = parse_files(github.get_pull_files(repo_full_name, pull_request.number))
-        reanchor_422 = reanchor(posted, fresh_files, current_head_sha=head_sha)
-        _apply_reanchor(session, job, rows, reanchor_422, head_sha, action="finding_422")
-        posted = reanchor_422.kept + reanchor_422.reanchored
-        summary = compose_summary(posted)
-        review.summary = summary
-        posted_inline = [
-            (
-                g.draft.file_path,
-                g.draft.line_start,
-                format_inline_comment(g, cfg.teaching),
-                g.external_key,
+        try:
+            outcome = post_review(
+                github,
+                repo_full_name=repo_full_name,
+                pr_number=pull_request.number,
+                summary=summary,
+                inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
             )
-            for g in posted
-        ]
-        session.commit()
-        outcome = post_review(
-            github,
-            repo_full_name=repo_full_name,
-            pr_number=pull_request.number,
-            summary=summary,
-            inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
-        )
+        except GitHubError as exc:
+            if exc.status != 422:
+                raise
+            audit(
+                session,
+                actor=ACTOR,
+                action="post_stale_422",
+                entity_type="review",
+                entity_id=review.id,
+                job_id=job.id,
+                payload={"attempt": 1},
+            )
+            fresh_files = parse_files(github.get_pull_files(repo_full_name, pull_request.number))
+            reanchor_422 = reanchor(posted, fresh_files, current_head_sha=head_sha)
+            _apply_reanchor(session, job, rows, reanchor_422, head_sha, action="finding_422")
+            posted = reanchor_422.kept + reanchor_422.reanchored
+            summary = compose_summary(posted)
+            review.summary = summary
+            posted_inline = [
+                (
+                    g.draft.file_path,
+                    g.draft.line_start,
+                    format_inline_comment(g, cfg.teaching),
+                    g.external_key,
+                )
+                for g in posted
+            ]
+            session.commit()
+            outcome = post_review(
+                github,
+                repo_full_name=repo_full_name,
+                pr_number=pull_request.number,
+                summary=summary,
+                inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
+            )
+    except BaseException:
+        release_claim(session, review)  # not posted (or unknown): a retry may claim
+        raise
 
     if outcome.posted:
         review.status = ReviewStatus.posted.value

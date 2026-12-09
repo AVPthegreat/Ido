@@ -184,7 +184,16 @@ agents again. Now:
 | `IDO_FORCED_REVIEW_COOLDOWN_MINUTES` | `10` | A forced review of a head reviewed by force this recently is skipped; `0` = off. |
 | `IDO_REVIEW_DEBOUNCE_MINUTES` | `15` | A queued review defers only to a newer job enqueued within this window. |
 
-Two jobs of one PR that run at the same time on the same head (a duplicate delivery, a `/ido review` while the webhook review runs) never both review: the one that started first does, the other closes and is re-queued only if the first one dies. A running job older than `IDO_JOB_TIMEOUT_SECONDS` does not count.
+Two jobs of one PR that run at the same time on the same head (a duplicate delivery, a `/ido review` while the webhook review runs) never both review: the one that started first does, the other closes and is re-queued only if the first one dies. "Started first" is decided under a per-PR lock (`pg_advisory_xact_lock` on Postgres; a process-local lock on sqlite, which is single-process dev/test only), so two workers starting together can never each defer to the other. A running job older than `IDO_JOB_TIMEOUT_SECONDS` does not count.
+
+Before a review is posted, its row is claimed (`status='posting'`, covered by the same unique index as `posted`), so a forced `/ido review` and a webhook job on one head can never both post. A `posting` claim older than `IDO_JOB_TIMEOUT_SECONDS` is a crashed worker's and can be reclaimed.
+
+## API rate limits across replicas
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `IDO_API_RATE_LIMIT_BACKEND` | `memory` | `memory`: per-process window (one API container). `redis`: one sliding window in `IDO_REDIS_URL` shared by every API replica; while Redis is unreachable the in-memory window is used and a warning is logged (at most once a minute). |
+| `IDO_API_TRUSTED_IP_HEADER` | *(empty)* | Header a trusted reverse proxy sets to the real client IP (e.g. `x-real-ip`), used for the per-IP auth-failure and sign-in buckets. Empty = the socket peer. Never set it unless the proxy **overwrites** that header: any client can send any header. |
 
 ## Webhook body cap and database timeouts
 
@@ -192,7 +201,13 @@ Two jobs of one PR that run at the same time on the same head (a duplicate deliv
 |---|---|---|
 | `IDO_DB_CONNECT_TIMEOUT_SECONDS` | `5` | Postgres connect timeout; `0` = the driver's (none). A hung database fails a request or job instead of hanging it. |
 | `IDO_DB_STATEMENT_TIMEOUT_MS` | `60000` | Postgres `statement_timeout` for the app's own connections (migrations are not limited); `0` = off. |
+| `IDO_CHECK_INCOMPLETE_CONCLUSION` | `failure` | Check-run conclusion when a review did not fully run (model down, budget, PR too big, items dropped from the model's answer): `failure`, `neutral` or `action_required`. Branch protection counts `neutral` as a pass. |
 | `IDO_WEBHOOK_MAX_BODY_BYTES` | `26214400` (25 MB, GitHub's own cap) | Larger GitHub webhook bodies get 413 before the signature check; a chunked body is capped while it is read. |
+
+The statement timeout is sent as the libpq `options` startup parameter (`-c statement_timeout=…`). An `options=` already in `IDO_DATABASE_URL` is kept (the URL's own `-c` settings come after, so they win), and a `connect_timeout` in the URL wins over `IDO_DB_CONNECT_TIMEOUT_SECONDS`.
+
+- **Connection poolers.** PgBouncer and Supavisor (transaction mode) refuse the `options` startup parameter ("unsupported startup parameter: options"), so the app cannot connect. Behind one, set `IDO_DB_STATEMENT_TIMEOUT_MS=0` and put the limit on the database role instead: `ALTER ROLE ido SET statement_timeout = '60s';`.
+- **Lock waits count.** `statement_timeout` includes time spent waiting for a lock, so a row lock (`SELECT … FOR UPDATE`) or the per-PR review start lock that is held for more than 60 s now cancels the waiting statement (the job fails and RQ retries it) instead of waiting forever.
 
 The day, month and per-installation caps (`IDO_MAX_USD_PER_DAY` and friends) still apply on top.
 

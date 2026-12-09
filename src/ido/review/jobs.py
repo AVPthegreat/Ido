@@ -373,7 +373,23 @@ def _observe_outcomes(
 
 
 def on_review_job_death(rq_job, connection, exc_type, exc_value, traceback) -> None:
-    """RQ on_failure callback: retries exhausted → dead + one polite note."""
+    """RQ on_failure callback: retries exhausted → dead + one polite note.
+
+    RQ 2.x calls ``on_failure`` on EVERY failed attempt, before it decides on a
+    retry (``rq.worker.base`` runs ``execute_failure_callback`` and only then
+    ``handle_job_failure``, which consumes ``retries_left``). With retries left
+    this attempt is not the last one: marking the job dead and posting the note
+    here would announce a failure that the retry may still fix (review of PR #47).
+    """
+    retries_left = getattr(rq_job, "retries_left", None)
+    if isinstance(retries_left, int) and retries_left > 0:
+        logger.info(
+            "review job %s failed, %d retr%s left: not dead yet",
+            getattr(rq_job, "args", None),
+            retries_left,
+            "y" if retries_left == 1 else "ies",
+        )
+        return
     session = get_session_factory()()
     try:
         job_id = rq_job.args[0]
