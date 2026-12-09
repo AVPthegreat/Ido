@@ -21,7 +21,8 @@ Risk levels (authoritative findings only; candidates count once posted):
   low         other findings or candidates, or the PR touches money or
               migration code and the rules found nothing (the model pass
               still looks at it)
-  none        nothing money- or schema-related changed
+  none        nothing money- or schema-related changed (money words in
+              documentation files such as README.md do not count)
 
 Exceptions demote, never suppress (Ted's rule, review round 3): a hit on a
 table or column the same migration created just before, a retried Razorpay
@@ -83,6 +84,10 @@ _MONEY_WORDS = re.compile(
     re.I,
 )
 _HIGH = {FindingSeverity.critical, FindingSeverity.high}
+# prose files: money words in documentation describe code, they are not code,
+# so they never make a PR money relevant on their own (a migration by path or
+# content marker still counts, and a rule that applies to the path still runs)
+_DOCS_PATH = re.compile(r"\.(md|markdown|mdx|rst|adoc|asciidoc)$", re.I)
 
 
 @dataclass
@@ -387,6 +392,8 @@ def _is_migration(fdiff: FileDiff, ruleset: RuleSet) -> bool:
 def is_money_relevant(fdiff: FileDiff, ruleset: RuleSet) -> bool:
     if _is_migration(fdiff, ruleset):
         return True
+    if _DOCS_PATH.search(fdiff.new_path):
+        return False
     if _MONEY_WORDS.search(fdiff.new_path):
         return True
     return any(_MONEY_WORDS.search(text) for _, text in fdiff.changed_texts)

@@ -90,6 +90,7 @@ from ido.proof.stage import (
     severity_of,
 )
 from ido.repo_config import RepoConfig
+from ido.review.check_run import update_check_run_with_proofs
 from ido.review.poster import (
     UNKNOWN_HEAD,
     comment_key,
@@ -1101,6 +1102,16 @@ def run_proof_job_with(
             stale_sha=editor.stale_head if proven else "",
             head_sha=head_sha,
         ),
+    )
+    # the same check run, edited: "Ido: N issues, M proven" (never re-run,
+    # conclusion untouched)
+    final["check_run_updated"] = update_check_run_with_proofs(
+        session,
+        github,
+        review=review,
+        repo_full_name=repo,
+        proven=proven,
+        tried=total,
     )
     _transition(session, review, expect="done", meta=final)
     return final

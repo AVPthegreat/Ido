@@ -1,0 +1,44 @@
+diff --git a/README.md b/README.md
+index 0004188..45ff3fb 100644
+--- a/README.md
++++ b/README.md
+@@ -7,3 +7,8 @@ hook and a tiny browser cart. It is the sample repository for Ido's demo day
+ ```
+ python -m pytest -q tests
+ ```
++
++## Prices
++
++Every amount in `shop/` is in paise (1 rupee = 100 paise). The browser cart
++formats them in rupees in `web/cart.js`; reports divide by 100.
+diff --git a/app.py b/app.py
+index 5127276..4f8c590 100644
+--- a/app.py
++++ b/app.py
+@@ -1,11 +1,11 @@
+ """Shop dashboard entry point (served by the web framework in production)."""
+ 
+-from shop.reports import average_order_value, orders_on
++from shop.reports import average_order_value, orders_for_day
+ 
+ ORDERS: list[dict] = [{"day": "2026-12-10", "amount": 89_900}]
+ 
+ 
+ def daily_report(day: str) -> dict:
+     """GET /report?day=YYYY-MM-DD"""
+-    orders = orders_on(ORDERS, day)
++    orders = orders_for_day(ORDERS, day)
+     return {"day": day, "aov": average_order_value(orders)}
+diff --git a/shop/reports.py b/shop/reports.py
+index 9da1c4d..88bd013 100644
+--- a/shop/reports.py
++++ b/shop/reports.py
+@@ -1,7 +1,7 @@
+ """Daily order reports for the shop dashboard."""
+ 
+ 
+-def orders_on(orders: list[dict], day: str) -> list[dict]:
++def orders_for_day(orders: list[dict], day: str) -> list[dict]:
+     return [o for o in orders if o["day"] == day]
+ 
+ 

@@ -1266,6 +1266,7 @@ def run_multi_pipeline(
             fail_on=settings.check_run_fail_on,
             incomplete=bool(degraded_note) and not settings.static_only,
             incomplete_conclusion=settings.check_incomplete_conclusion,
+            review=review,
         )
     else:
         review.status = ReviewStatus.failed.value

@@ -269,6 +269,7 @@ WRITERS = [
     "post_issue_comment",
     "post_review",
     "reply_to_review_comment",  # #38 proof
+    "update_check_run",  # proof job: "Ido: N issues, M proven" (output only)
     "update_review",  # #38 proof: the summary's final count
     "update_review_comment",  # #38 proof: PROVEN / not proven edits
 ]
@@ -310,6 +311,26 @@ def test_check_run_output_goes_through_the_guard(monkeypatch: pytest.MonkeyPatch
         "o/r", name="Ido", head_sha="s", conclusion="neutral", output=_HOSTILE_OUTPUT
     )
     _assert_check_output_safe(sent[0]["output"])
+
+
+def test_check_run_update_goes_through_the_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeGitHubClient()
+    fake.create_check_run("o/r", name="Ido", head_sha="s", conclusion="failure", output={})
+    fake.update_check_run("o/r", 77777777, output=_HOSTILE_OUTPUT)
+    _assert_check_output_safe(fake.calls[-1]["output"])
+    assert fake.check_runs_created[77777777]["conclusion"] == "failure"
+
+    sent: list[Any] = []
+
+    def fake_request(_method: str, _path: str, *, json_body: Any = None, **__: Any) -> dict:
+        sent.append(json_body)
+        return {}
+
+    real = GitHubClient(pat_token="t")
+    monkeypatch.setattr(real, "_request_json", fake_request)
+    real.update_check_run("o/r", 5, output=_HOSTILE_OUTPUT)
+    _assert_check_output_safe(sent[0]["output"])
+    assert set(sent[0]) == {"output"}  # never a conclusion or status
 
 
 def test_merge_commit_title_cannot_close_an_issue(monkeypatch: pytest.MonkeyPatch) -> None:

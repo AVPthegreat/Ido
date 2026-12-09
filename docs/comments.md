@@ -211,3 +211,13 @@ error (GitHub, settings, a bug) is logged and audited as `check_run_failed` (`ch
 on success). The posted review is committed before the check run is attempted, so a worker
 retry finds it and never posts the review twice. To make Ido block
 merges, mark the **Ido** check as required in the branch protection rules.
+
+**After the proof job.** When the deferred proof job (`.ido.yml` `proof: true`) finishes, it
+edits the **same** check run: the title becomes `Ido: N issues, M proven` (e.g. `Ido: 2 issues,
+1 proven`) and the summary gets a first line `Proof tests: M of K proven.` The edit is one
+`PATCH /check-runs/{id}` carrying only `output`: the check is never re-run or re-created, and
+its conclusion is never changed (a `failure` stays a `failure`, even when 0 findings are
+proven). The check run id is stored in `reviews.models["check_run"]` when it is created; a
+review without a check run (feature off, the create call failed) gets no edit. The edit is
+audited as `check_run_updated` or, on any error, `check_run_update_failed` (the proof job still
+finishes and the check stays as first published). A re-run of the proof job sends nothing.

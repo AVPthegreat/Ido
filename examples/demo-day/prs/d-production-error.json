@@ -1,0 +1,11 @@
+{
+  "error_type": "ZeroDivisionError",
+  "message": "division by zero",
+  "environment": "production",
+  "platform": "python",
+  "frames": [
+    {"file": "/srv/app/shop/reports.py", "line": 11, "function": "average_order_value"},
+    {"file": "/srv/app/app.py", "line": 11, "function": "daily_report"},
+    {"file": "/usr/lib/python3.12/site-packages/flask/app.py", "line": 880, "function": "dispatch_request"}
+  ]
+}
