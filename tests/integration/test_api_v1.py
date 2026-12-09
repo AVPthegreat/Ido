@@ -231,7 +231,8 @@ class TestRepositoriesAndPRs:
         assert prs[42]["findingCounts"]["open"] == 2
         assert prs[43]["reviewState"] == "AGENT_REVIEW_RUNNING"
         assert prs[8]["reviewState"] == "ANALYSIS_FAILED"
-        assert prs[8]["latestJob"]["error"] == "LLM provider unavailable after 3 attempts"
+        # a VIEWER gets the failure category, never the raw error (BREAK_REPORT R11)
+        assert prs[8]["latestJob"]["error"] == "the AI model did not answer"
         assert prs[7]["reviewState"] == "UNDER_HUMAN_REVIEW"
         assert prs[42]["htmlUrl"] == "https://github.com/ido-demo/payments-api/pull/42"
 
