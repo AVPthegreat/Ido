@@ -402,6 +402,32 @@ def on_review_job_death(rq_job, connection, exc_type, exc_value, traceback) -> N
         session.close()
 
 
+# exception class name (the prefix of ReviewJob.error) -> what a PR may be told
+_PUBLIC_REASONS = (
+    (
+        ("LLMError", "Timeout", "APIConnectionError", "RateLimitError", "ServiceUnavailable"),
+        "the AI model did not answer",
+    ),
+    (("BudgetExceeded",), "the spend limit for reviews was reached"),
+    (("GitHubError",), "the GitHub API returned an error"),
+    (("JobTimeoutException",), "the review ran out of time"),
+)
+
+
+def public_failure_reason(error: str | None) -> str:
+    """A category for the public PR note, never the exception text itself.
+
+    Red team (docs/BREAK_REPORT.md): the note used to quote ``job.error``, so a
+    database or network error put internal host names, users and URLs into a
+    comment on a possibly public repository. The full error stays in the job
+    row, the audit log and the dashboard; the note carries the job reference."""
+    name = (error or "").split(":", 1)[0].strip()
+    for names, reason in _PUBLIC_REASONS:
+        if any(n in name for n in names):
+            return reason
+    return "an internal error"
+
+
 def _post_failure_note(session: Session, job: ReviewJob) -> None:
     """One polite PR note per (PR, commit) — 'at most once' via audit check."""
     from ido.db.models import AuditEvent
@@ -433,7 +459,8 @@ def _post_failure_note(session: Session, job: ReviewJob) -> None:
     )
     body = sanitize_comment(
         "Ido could not complete this review after several attempts "
-        f"({code_span(job.error or 'unknown error', 300)}). No findings were posted.\n\n"
+        f"({public_failure_reason(job.error)}; reference {code_span(str(job.id)[:8], 20)}). "
+        "No findings were posted.\n\n"
         "Re-request with a new push, or comment `/ido review` once available."
     )
     github.post_issue_comment(repo.full_name, pr.number, body)
