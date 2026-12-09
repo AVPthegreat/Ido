@@ -56,7 +56,7 @@ class LLMUsage(BaseModel):
     cost_usd: float = 0.0  # computed by ido.llm.pricing; 0 for cache hits and fakes
     latency_ms: float = 0.0
     calls: int = 0  # provider round-trips behind this result (repair re-ask = 2)
-    repaired: bool = False  # the first answer broke the contract, the re-ask fixed it
+    repaired: bool = False  # the first answer broke the contract; trimming or the re-ask fixed it
     degraded: bool = False  # both answers broke the contract: empty result returned
 
     def __add__(self, other: LLMUsage) -> LLMUsage:

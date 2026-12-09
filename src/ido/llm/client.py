@@ -6,9 +6,12 @@ Design:
 - `LiteLLMClient` calls `litellm.completion`, so the provider is one model
   string away ("anthropic/claude-haiku-5-5", "openai/gpt-4o-mini", ...).
 - Structured output = JSON contract in the prompt + strict pydantic
-  validation. On a contract violation we make exactly ONE repair re-ask with
-  the validation errors appended, then degrade gracefully (empty result,
-  `usage.degraded=True`, never a crash).
+  validation. On a contract violation the reply is first SALVAGED (`salvage`:
+  over-long strings and lists trimmed to the contract, single invalid list
+  items dropped), so one 3,000-character description cannot wipe out every
+  other finding of the review; only if that fails do we make exactly ONE
+  repair re-ask with the validation errors appended, then degrade gracefully
+  (empty result, `usage.degraded=True`, never a crash).
 - Transport: per-call timeout; retries with exponential backoff + jitter on
   429 / 5xx / connection errors / timeouts; auth and bad-request errors fail
   at once. After retries, an optional IDO_LLM_FALLBACK_MODEL gets one try.
@@ -28,7 +31,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Protocol, TypeVar
+from typing import Any, Protocol, TypeVar, get_args, get_origin
 
 from pydantic import BaseModel, ValidationError
 
@@ -58,6 +61,70 @@ def _extract_json(content: str) -> dict:
     if start == -1 or end <= start:
         raise LLMError(f"no JSON object in completion: {content[:120]!r}")
     return json.loads(text[start : end + 1])
+
+
+def _max_length(field: Any) -> int | None:
+    for meta in getattr(field, "metadata", ()):
+        limit = getattr(meta, "max_length", None)
+        if isinstance(limit, int):
+            return limit
+    return None
+
+
+def _item_model(annotation: Any) -> type[BaseModel] | None:
+    """`X` for a `list[X]` field whose items are pydantic models."""
+    if get_origin(annotation) is not list:
+        return None
+    args = get_args(annotation)
+    if args and isinstance(args[0], type) and issubclass(args[0], BaseModel):
+        return args[0]
+    return None
+
+
+def _fit(model: type[BaseModel], data: Any, dropped: list[int] | None = None) -> Any:
+    """`data` trimmed to `model`'s length limits; invalid list items dropped
+    (one entry appended to `dropped` per item lost, trimmed lists included)."""
+    dropped = [] if dropped is None else dropped
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for name, field in model.model_fields.items():
+        key = field.alias or name
+        if key not in out:
+            continue
+        value = out[key]
+        limit = _max_length(field)
+        if isinstance(value, str) and limit is not None and len(value) > limit:
+            value = value[: max(0, limit - 1)] + "…"
+        elif isinstance(value, list):
+            item_model = _item_model(field.annotation)
+            if item_model is not None:
+                kept = []
+                for item in value:
+                    fitted = _fit(item_model, item, dropped)
+                    try:
+                        item_model.model_validate(fitted)
+                    except ValidationError:
+                        dropped.append(1)  # this one item is broken, not the whole answer
+                        continue
+                    kept.append(fitted)
+                value = kept
+            if limit is not None and len(value) > limit:
+                if item_model is not None:
+                    dropped.extend([1] * (len(value) - limit))
+                value = value[:limit]
+        out[key] = value
+    return out
+
+
+def salvage(schema: type[T], data: Any) -> tuple[T | None, int]:
+    """(the contract-valid part of a reply that broke the contract or None,
+    how many list items it had to drop)."""
+    dropped: list[int] = []
+    try:
+        return schema.model_validate(_fit(schema, data, dropped)), len(dropped)
+    except ValidationError:
+        return None, len(dropped)
 
 
 class LLMClient(Protocol):
@@ -234,32 +301,27 @@ class LiteLLMClient:
         clean = True
 
         try:
-            parsed = schema.model_validate(_extract_json(content))
-        except (LLMError, json.JSONDecodeError, ValidationError) as first_error:
-            # One repair re-ask: show the model its contract violations.
-            messages.append({"role": "assistant", "content": content})
-            messages.append(
-                {
-                    "role": "user",
-                    "content": (
-                        "Your previous reply violated the output contract:\n"
-                        f"{str(first_error)[:2000]}\n\n"
-                        "Return ONLY the corrected JSON object matching the contract. "
-                        "No prose, no markdown fences."
-                    ),
-                }
-            )
-            content, usage2 = self._chat(messages, 0.0)
-            total_usage = usage + usage2
-            try:
-                parsed = schema.model_validate(_extract_json(content))
+            raw = _extract_json(content)
+            parsed = schema.model_validate(raw)
+        except ValidationError as first_error:
+            salvaged, dropped = salvage(schema, raw)
+            if salvaged is not None and not dropped:
+                # only too long: trimmed, no second (paid) call
+                logger.warning(
+                    "model %s broke the %s contract; trimmed to it", self.model, schema.__name__
+                )
+                parsed = salvaged
                 total_usage.repaired = True
-            except (LLMError, json.JSONDecodeError, ValidationError):
-                # Graceful degradation: empty result, never a crash.
-                logger.warning("model %s broke the %s contract twice", self.model, schema.__name__)
-                parsed = schema()
-                total_usage.degraded = True
-                clean = False
+                clean = False  # never cache a trimmed answer
+            else:
+                # items would be lost: ask once more, keep the salvage as the floor
+                parsed, total_usage, clean = self._repair(
+                    messages, content, first_error, schema, total_usage, floor=salvaged
+                )
+        except (LLMError, json.JSONDecodeError) as first_error:
+            parsed, total_usage, clean = self._repair(
+                messages, content, first_error, schema, total_usage
+            )
 
         if self.cache_enabled and clean:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -267,6 +329,52 @@ class LiteLLMClient:
                 json.dumps({"parsed": parsed.model_dump(mode="json")}), encoding="utf-8"
             )
         return parsed, total_usage
+
+    def _repair(
+        self,
+        messages: list[dict[str, str]],
+        content: str,
+        first_error: Exception,
+        schema: type[T],
+        total_usage: LLMUsage,
+        floor: T | None = None,
+    ) -> tuple[T, LLMUsage, bool]:
+        """One repair re-ask, then the best salvage (`floor` or the re-ask's own),
+        then an empty result. Returns (parsed, usage, clean)."""
+        messages.append({"role": "assistant", "content": content})
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    "Your previous reply violated the output contract:\n"
+                    f"{str(first_error)[:2000]}\n\n"
+                    "Return ONLY the corrected JSON object matching the contract. "
+                    "No prose, no markdown fences."
+                ),
+            }
+        )
+        content, usage2 = self._chat(messages, 0.0)
+        total_usage = total_usage + usage2
+        second: Any = None
+        try:
+            second = _extract_json(content)
+            parsed = schema.model_validate(second)
+            total_usage.repaired = True
+            return parsed, total_usage, True
+        except (LLMError, json.JSONDecodeError, ValidationError):
+            pass
+        rescued, _ = salvage(schema, second) if second is not None else (None, 0)
+        best = rescued if rescued is not None else floor
+        if best is not None:
+            logger.warning(
+                "model %s broke the %s contract twice; trimmed", self.model, schema.__name__
+            )
+            total_usage.repaired = True
+            return best, total_usage, False
+        # Graceful degradation: empty result, never a crash.
+        logger.warning("model %s broke the %s contract twice", self.model, schema.__name__)
+        total_usage.degraded = True
+        return schema(), total_usage, False
 
 
 class NoLLM:
