@@ -443,7 +443,7 @@ def seed_demo(session: Session) -> str:
         "dead",
         enqueued=55,
         took=0.2,
-        error="LLM provider unavailable after 3 attempts",
+        error="LLMError: LLM provider unavailable after 3 attempts",
     )
     session.flush()
     return (

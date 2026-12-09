@@ -12,7 +12,15 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from ido.db.models import AuditEvent, EvalRun, Finding, Installation, PullRequest, Repository
+from ido.db.models import (
+    AuditEvent,
+    EvalRun,
+    Finding,
+    Installation,
+    PullRequest,
+    Repository,
+    ReviewJob,
+)
 
 
 @pytest.fixture
@@ -223,7 +231,8 @@ class TestRepositoriesAndPRs:
         assert prs[42]["findingCounts"]["open"] == 2
         assert prs[43]["reviewState"] == "AGENT_REVIEW_RUNNING"
         assert prs[8]["reviewState"] == "ANALYSIS_FAILED"
-        assert prs[8]["latestJob"]["error"] == "LLM provider unavailable after 3 attempts"
+        # a VIEWER gets the failure category, never the raw error (BREAK_REPORT R11)
+        assert prs[8]["latestJob"]["error"] == "the AI model did not answer"
         assert prs[7]["reviewState"] == "UNDER_HUMAN_REVIEW"
         assert prs[42]["htmlUrl"] == "https://github.com/ido-demo/payments-api/pull/42"
 
@@ -691,3 +700,36 @@ class TestHardening:
         c, _, _ = env
         resp = c.get("/api/admin/audit")
         assert resp.status_code == 401 and resp.json() == {"detail": "missing bearer token"}
+
+
+class TestJobErrorByRole:
+    """BREAK_REPORT open item: the raw first line of job.error (internal host names,
+    ports, DB users) went to every role. Only REPO_ADMIN sees it now."""
+
+    RAW = 'OperationalError: connection to server at "db-internal.prod" (10.0.3.7), port 5432'
+
+    def _failed_job(self, s) -> ReviewJob:
+        job = ReviewJob(
+            pull_request_id=_pr_id(s, 42), trigger="webhook", status="failed", error=self.RAW
+        )
+        s.add(job)
+        s.commit()
+        return job
+
+    @pytest.mark.parametrize("role", ["VIEWER", "REVIEWER"])
+    def test_non_admins_get_the_category(self, env, role) -> None:
+        c, s, _ = env
+        job = self._failed_job(s)
+        token = _key(s, role.lower(), role)
+        body = c.get(f"/api/v1/jobs/{job.id}", headers=_h(token)).json()
+        assert body["error"] == "an internal error"
+        pr = c.get(f"/api/v1/pull-requests/{job.pull_request_id}", headers=_h(token)).json()
+        assert all("10.0.3.7" not in (j["error"] or "") for j in pr["jobs"])
+        assert "db-internal" not in json.dumps(pr)
+
+    def test_admin_gets_the_first_line(self, env) -> None:
+        c, s, _ = env
+        job = self._failed_job(s)
+        token = _key(s, "boss", "REPO_ADMIN")
+        body = c.get(f"/api/v1/jobs/{job.id}", headers=_h(token)).json()
+        assert body["error"] == self.RAW

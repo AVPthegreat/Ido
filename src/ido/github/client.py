@@ -88,7 +88,13 @@ class GitHubClient:
         return headers
 
     def _request(
-        self, method: str, path: str, *, json_body: dict | None = None, is_write: bool = False
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: dict | None = None,
+        is_write: bool = False,
+        retry_server_errors: bool = True,
     ) -> httpx.Response:
         url = f"{self.base_url}{path}"
 
@@ -98,12 +104,29 @@ class GitHubClient:
         sem_key = (
             f"installation:{self.installation_id}" if self.installation_id is not None else "pat"
         )
-        return request_with_backoff(do_request, is_write=is_write, sem_key=sem_key)
+        return request_with_backoff(
+            do_request,
+            is_write=is_write,
+            sem_key=sem_key,
+            retry_server_errors=retry_server_errors,
+        )
 
     def _request_json(
-        self, method: str, path: str, *, json_body: dict | None = None, is_write: bool = False
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: dict | None = None,
+        is_write: bool = False,
+        retry_server_errors: bool = True,
     ) -> Any:
-        resp = self._request(method, path, json_body=json_body, is_write=is_write)
+        resp = self._request(
+            method,
+            path,
+            json_body=json_body,
+            is_write=is_write,
+            retry_server_errors=retry_server_errors,
+        )
         if resp.status_code >= 400:
             raise GitHubError(resp.status_code, resp.text[:300])
         return resp.json()
@@ -252,17 +275,36 @@ class GitHubClient:
         body: str,
         comments: list[dict],  # [{path, line, body}]
         event: str = "COMMENT",
+        commit_id: str = "",
     ) -> dict:
+        """Create a review. Not idempotent: a 5xx is NOT resent here (GitHub may
+        have created the review before failing); the caller decides (post_claim)."""
+        json_body: dict = {
+            "body": guard(body, where="review_summary"),
+            "comments": _guarded_comments(comments),
+            "event": event,
+        }
+        if commit_id:
+            json_body["commit_id"] = commit_id  # the head the positions were built on
         return self._request_json(
             "POST",
             f"/repos/{repo_full_name}/pulls/{number}/reviews",
-            json_body={
-                "body": guard(body, where="review_summary"),
-                "comments": _guarded_comments(comments),
-                "event": event,
-            },
+            json_body=json_body,
             is_write=True,
+            retry_server_errors=False,
         )
+
+    def list_reviews(self, repo_full_name: str, number: int, *, max_pages: int = 10) -> list[dict]:
+        """The PR's reviews, oldest first (post_claim looks for an unclear post)."""
+        out: list[dict] = []
+        for page in range(1, max_pages + 1):
+            batch = self._request_json(
+                "GET", f"/repos/{repo_full_name}/pulls/{number}/reviews?per_page=100&page={page}"
+            )
+            out.extend(batch)
+            if len(batch) < 100:
+                break
+        return out
 
     def create_check_run(
         self,

@@ -7,6 +7,7 @@ same enums back the DB columns, so an invalid value cannot reach storage.
 from __future__ import annotations
 
 from pydantic import BaseModel, Field, field_validator
+from pydantic.json_schema import JsonDict
 
 from ido.db.models import FindingCategory, FindingSeverity
 
@@ -14,6 +15,11 @@ MAX_TITLE = 120
 MAX_DESCRIPTION = 2000
 MAX_EVIDENCE_ITEMS = 6
 MAX_FIX = 2000
+# Fields that hold code. salvage() (ido.llm.client) never cuts one: a cut patch or
+# fix is broken code that could reach `git apply` or a suggestion block. Over its
+# limit such a field is dropped to its default ("" = no fix / "no safe fix"); a
+# list of quotes keeps whole quotes only (review of PR #47).
+CODE_FIELD: JsonDict = {"ido_code": True}
 
 
 class FindingDraft(BaseModel):
@@ -26,8 +32,10 @@ class FindingDraft(BaseModel):
     severity: FindingSeverity
     title: str = Field(min_length=3, max_length=MAX_TITLE)
     description: str = Field(min_length=1, max_length=MAX_DESCRIPTION)
-    evidence: list[str] = Field(default_factory=list, max_length=MAX_EVIDENCE_ITEMS)
-    suggested_fix: str = Field(default="", max_length=MAX_FIX)
+    evidence: list[str] = Field(
+        default_factory=list, max_length=MAX_EVIDENCE_ITEMS, json_schema_extra=CODE_FIELD
+    )
+    suggested_fix: str = Field(default="", max_length=MAX_FIX, json_schema_extra=CODE_FIELD)
     confidence: float = Field(ge=0.0, le=1.0)
 
     @field_validator("line_end")
@@ -56,8 +64,11 @@ class LLMUsage(BaseModel):
     cost_usd: float = 0.0  # computed by ido.llm.pricing; 0 for cache hits and fakes
     latency_ms: float = 0.0
     calls: int = 0  # provider round-trips behind this result (repair re-ask = 2)
-    repaired: bool = False  # the first answer broke the contract, the re-ask fixed it
+    repaired: bool = False  # the first answer broke the contract; trimming or the re-ask fixed it
     degraded: bool = False  # both answers broke the contract: empty result returned
+    # list items (findings, verdicts, ...) salvage() had to drop from the answer that
+    # was used: the result is incomplete even when it is not "degraded"
+    dropped_items: int = 0
 
     def __add__(self, other: LLMUsage) -> LLMUsage:
         return LLMUsage(
@@ -71,6 +82,7 @@ class LLMUsage(BaseModel):
             calls=self.calls + other.calls,
             repaired=self.repaired or other.repaired,
             degraded=self.degraded or other.degraded,
+            dropped_items=self.dropped_items + other.dropped_items,
         )
 
     def cost_dict(self) -> dict[str, int | str | bool]:
@@ -159,4 +171,4 @@ class PatchOutput(BaseModel):
     telling the developer anything).
     """
 
-    patch: str = Field(default="", max_length=20000)
+    patch: str = Field(default="", max_length=20000, json_schema_extra=CODE_FIELD)

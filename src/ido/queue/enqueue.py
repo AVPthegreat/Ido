@@ -30,6 +30,7 @@ def enqueue_review_job(job_id: str) -> str:
         job_id,
         retry=Retry(max=3, interval=[15, 60, 180]),
         on_failure="ido.review.jobs.on_review_job_death",
+        on_stopped="ido.review.jobs.on_review_job_stopped",  # a stop is never retried
         job_timeout=settings.job_timeout_seconds,
         job_id=review_rq_job_id(job_id),
     )
