@@ -1,0 +1,60 @@
+{
+  "about": "Static benchmark numbers for the Trust page. Every value is copied from the committed result file named in `source`, at the path in `path` (a dict step is a key; an object step picks the list item whose fields match). tests/unit/test_trust_benchmarks.py fails if a value here differs from its file, or if a real Martian result exists while Martian still says pending.",
+  "repoUrl": "https://github.com/AVPthegreat/Ido/blob/main/",
+  "metrics": {
+    "precision": "Precision",
+    "recall": "Recall",
+    "f1": "F1",
+    "fpr_clean_prs": "Clean PRs with a comment",
+    "cost_usd_per_review": "Model cost per review"
+  },
+  "blocks": [
+    {
+      "id": "real_v2",
+      "title": "real_v2: 407 real pull requests, 7 languages",
+      "about": "305 pull requests re-introduce a bug the project later fixed; 102 are ordinary changes with no known bug. Our own dataset: compare rows with each other, not with other benchmarks.",
+      "measured": "13-14 Nov 2026",
+      "source": "eval/results/real_v2/summary.json",
+      "report": "docs/report/real_world_v2.md",
+      "rows": [
+        {
+          "name": "Ido, multi-agent (default)",
+          "path": ["runs", { "label": "multi" }, "overall"],
+          "values": { "precision": 0.7934, "recall": 0.7934, "f1": 0.7934, "fpr_clean_prs": 0.1275, "cost_usd_per_review": 0.01367 }
+        },
+        {
+          "name": "Ido, single agent (Sonnet)",
+          "path": ["runs", { "label": "single Sonnet" }, "overall"],
+          "values": { "precision": 0.7814, "recall": 0.7967, "f1": 0.789, "fpr_clean_prs": 0.098, "cost_usd_per_review": 0.01185 }
+        },
+        {
+          "name": "PR-Agent (open source), same pull requests",
+          "path": ["runs", { "label": "PR-Agent" }, "overall"],
+          "values": { "precision": 0.4384, "recall": 0.9803, "f1": 0.6059, "fpr_clean_prs": 0.7451, "cost_usd_per_review": 0.01284 }
+        }
+      ]
+    },
+    {
+      "id": "h2h",
+      "title": "Live on GitHub: the 87 real_v1 pull requests",
+      "about": "The same 87 pull requests opened on a public repository with Ido installed; only comments placed on a line were scored. 60 carry a real security bug, 27 are clean.",
+      "measured": "13-14 Nov 2026",
+      "source": "eval/results/h2h/summary.json",
+      "report": "docs/report/head_to_head.md",
+      "rows": [
+        {
+          "name": "Ido on GitHub",
+          "path": ["tools", "Ido", "all"],
+          "values": { "precision": 0.8627, "recall": 0.7333, "f1": 0.7928, "fpr_clean_prs": 0.1481 }
+        }
+      ]
+    }
+  ],
+  "martian": {
+    "status": "pending",
+    "title": "Martian Code Review Bench (public, 50 pull requests, their judge)",
+    "resultGlob": "eval/results/martian/*-real/martian.json",
+    "doc": "docs/benchmark-martian.md",
+    "note": "The harness is merged; the real run has not happened yet. No score is shown until a real result file is committed."
+  }
+}
