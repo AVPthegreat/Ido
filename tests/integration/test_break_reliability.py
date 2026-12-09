@@ -209,3 +209,36 @@ def test_readyz_names_the_failure_without_internals(monkeypatch) -> None:
     health = deps.db_readiness()
     assert not health.ok and health.detail == "Boom"
     assert "10.0.3.7" not in health.detail and "ido_prod" not in health.detail
+
+
+class TestSlowPostgres:
+    def test_postgres_gets_a_connect_and_statement_timeout(self, monkeypatch) -> None:
+        from ido.db.session import connect_args
+
+        args = connect_args("postgresql+psycopg://u:p@db:5432/ido")
+        assert args == {"connect_timeout": 5, "options": "-c statement_timeout=60000"}
+
+    def test_timeouts_can_be_turned_off_and_sqlite_gets_none(self, monkeypatch) -> None:
+        from ido.core.config import get_settings
+        from ido.db.session import connect_args
+
+        assert connect_args("sqlite:///x.db") == {}
+        monkeypatch.setenv("IDO_DB_CONNECT_TIMEOUT_SECONDS", "0")
+        monkeypatch.setenv("IDO_DB_STATEMENT_TIMEOUT_MS", "0")
+        get_settings.cache_clear()
+        assert connect_args("postgresql+psycopg://u:p@db/ido") == {}
+
+    def test_the_engine_is_built_with_them(self, monkeypatch) -> None:
+        from ido.db import session as db_session
+
+        seen: dict = {}
+        monkeypatch.setenv("IDO_DATABASE_URL", "postgresql+psycopg://u:p@db:5432/ido")
+        from ido.core.config import get_settings
+
+        get_settings.cache_clear()
+        monkeypatch.setattr(db_session, "_engine", None)
+        monkeypatch.setattr(
+            db_session, "create_engine", lambda url, **kw: seen.update(kw) or object()
+        )
+        db_session.get_engine()
+        assert seen["connect_args"]["connect_timeout"] == 5

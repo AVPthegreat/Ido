@@ -18,10 +18,25 @@ _engine: Engine | None = None
 _session_factory: sessionmaker[Session] | None = None
 
 
+def connect_args(database_url: str) -> dict[str, object]:
+    """Driver options: a bounded connect and statement time on Postgres, so a
+    slow or hung database fails a request or a job visibly instead of hanging it."""
+    if not database_url.startswith("postgresql"):
+        return {}
+    settings = get_settings()
+    args: dict[str, object] = {}
+    if settings.db_connect_timeout_seconds > 0:
+        args["connect_timeout"] = settings.db_connect_timeout_seconds
+    if settings.db_statement_timeout_ms > 0:
+        args["options"] = f"-c statement_timeout={settings.db_statement_timeout_ms}"
+    return args
+
+
 def get_engine() -> Engine:
     global _engine
     if _engine is None:
-        _engine = create_engine(get_settings().database_url, pool_pre_ping=True)
+        url = get_settings().database_url
+        _engine = create_engine(url, pool_pre_ping=True, connect_args=connect_args(url))
     return _engine
 
 

@@ -186,10 +186,12 @@ agents again. Now:
 
 Two jobs of one PR that run at the same time on the same head (a duplicate delivery, a `/ido review` while the webhook review runs) never both review: the one that started first does, the other closes and is re-queued only if the first one dies. A running job older than `IDO_JOB_TIMEOUT_SECONDS` does not count.
 
-## Webhook body cap
+## Webhook body cap and database timeouts
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `IDO_DB_CONNECT_TIMEOUT_SECONDS` | `5` | Postgres connect timeout; `0` = the driver's (none). A hung database fails a request or job instead of hanging it. |
+| `IDO_DB_STATEMENT_TIMEOUT_MS` | `60000` | Postgres `statement_timeout` for the app's own connections (migrations are not limited); `0` = off. |
 | `IDO_WEBHOOK_MAX_BODY_BYTES` | `26214400` (25 MB, GitHub's own cap) | Larger GitHub webhook bodies get 413 before the signature check; a chunked body is capped while it is read. |
 
 The day, month and per-installation caps (`IDO_MAX_USD_PER_DAY` and friends) still apply on top.

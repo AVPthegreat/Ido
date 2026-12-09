@@ -28,6 +28,11 @@ class Settings(BaseSettings):
 
     # Infrastructure
     database_url: str = "postgresql+psycopg://ido:ido@localhost:5432/ido"
+    # Postgres only (red team: a hung database used to hang webhooks and /readyz
+    # until the OS TCP timeout). 0 turns either one off. Migrations (alembic) use
+    # their own engine and are not limited.
+    db_connect_timeout_seconds: int = 5  # env: IDO_DB_CONNECT_TIMEOUT_SECONDS
+    db_statement_timeout_ms: int = 60_000  # env: IDO_DB_STATEMENT_TIMEOUT_MS
     redis_url: str = "redis://localhost:6379/0"
     api_host: str = "0.0.0.0"
     api_port: int = 8000
