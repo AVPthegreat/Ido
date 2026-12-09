@@ -192,3 +192,20 @@ def test_redis_down_at_the_front_door_keeps_the_delivery_redeliverable(
         # Redis back: GitHub's redelivery (same GUID) is processed, not deduped away
         monkeypatch.setattr("ido.review.ingest.enqueue_review_job", lambda j: "rq")
         assert c.post("/api/webhooks/github", content=body, headers=headers).status_code == 202
+
+
+def test_readyz_names_the_failure_without_internals(monkeypatch) -> None:
+    from ido.api import deps
+
+    class Boom(Exception):
+        pass
+
+    def connect():
+        raise Boom('connection to server at "10.0.3.7", port 5432 failed: user "ido_prod"')
+
+    monkeypatch.setattr(
+        deps, "get_engine", lambda: type("E", (), {"connect": staticmethod(connect)})
+    )
+    health = deps.db_readiness()
+    assert not health.ok and health.detail == "Boom"
+    assert "10.0.3.7" not in health.detail and "ido_prod" not in health.detail

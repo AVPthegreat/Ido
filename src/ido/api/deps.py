@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import logging
 from dataclasses import dataclass
 
 import redis as redis_lib
@@ -12,6 +13,8 @@ from sqlalchemy import text
 from ido.core.config import get_settings
 from ido.db.session import get_engine
 from ido.db.session import get_session as _get_session
+
+logger = logging.getLogger("ido.api.health")
 
 # re-export so routers can Depends(get_session) from one place
 get_session = _get_session
@@ -32,12 +35,19 @@ class ComponentHealth:
     detail: str = "ok"
 
 
+def _down(name: str, exc: Exception) -> ComponentHealth:
+    """/readyz is unauthenticated: it names the failure's class only. The message
+    (host, port, database user) goes to the log (red team, docs/BREAK_REPORT.md)."""
+    logger.warning("readiness: %s down: %s: %s", name, type(exc).__name__, exc)
+    return ComponentHealth(name, False, type(exc).__name__)
+
+
 def db_readiness() -> ComponentHealth:
     try:
         with get_engine().connect() as conn:
             conn.execute(text("SELECT 1"))
     except Exception as exc:  # noqa: BLE001 - any failure means "down"
-        return ComponentHealth("postgres", False, f"{type(exc).__name__}: {exc}"[:200])
+        return _down("postgres", exc)
     return ComponentHealth("postgres", True)
 
 
@@ -48,7 +58,7 @@ def redis_readiness() -> ComponentHealth:
         )
         client.ping()
     except Exception as exc:  # noqa: BLE001
-        return ComponentHealth("redis", False, f"{type(exc).__name__}: {exc}"[:200])
+        return _down("redis", exc)
     return ComponentHealth("redis", True)
 
 
