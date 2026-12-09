@@ -31,6 +31,11 @@ class Settings(BaseSettings):
 
     # Infrastructure
     database_url: str = "postgresql+psycopg://ido:ido@localhost:5432/ido"
+    # Postgres only (red team: a hung database used to hang webhooks and /readyz
+    # until the OS TCP timeout). 0 turns either one off. Migrations (alembic) use
+    # their own engine and are not limited.
+    db_connect_timeout_seconds: int = 5  # env: IDO_DB_CONNECT_TIMEOUT_SECONDS
+    db_statement_timeout_ms: int = 60_000  # env: IDO_DB_STATEMENT_TIMEOUT_MS
     redis_url: str = "redis://localhost:6379/0"
     api_host: str = "0.0.0.0"
     api_port: int = 8000
@@ -101,6 +106,12 @@ class Settings(BaseSettings):
     # (critical | high | medium | low | never); below it the check is "neutral".
     check_run_enabled: bool = False  # env: IDO_CHECK_RUN_ENABLED
     check_run_fail_on: Literal["critical", "high", "medium", "low", "never"] = "critical"
+    # Conclusion when the review did NOT fully run (model down, budget spent, PR too
+    # big, items dropped from the model's answer). Branch protection treats both
+    # `neutral` and `success` as a pass, so the default is `failure`: a required Ido
+    # check must not let an unreviewed PR through (docs/BREAK_REPORT.md row 1).
+    # env: IDO_CHECK_INCOMPLETE_CONCLUSION
+    check_incomplete_conclusion: Literal["failure", "neutral", "action_required"] = "failure"
     # G0: reject findings whose quoted evidence is not in the changed hunks
     review_require_evidence: bool = True
     # G0 policy: "v1" original; "v2" clamps an anchor that spills outside its
@@ -380,7 +391,16 @@ class Settings(BaseSettings):
     api_rate_limit_per_minute: int = 120  # per API key, all requests
     api_write_rate_limit_per_minute: int = 30  # per API key, resolve/reanalyze
     api_auth_failures_per_minute: int = 20  # per client IP, bad/missing keys
+    # memory (default): per process; redis: one window shared by every API replica,
+    # falling back to memory (logged) while Redis is down (api/v1/ratelimit.py)
+    api_rate_limit_backend: Literal["memory", "redis"] = "memory"  # IDO_API_RATE_LIMIT_BACKEND
+    # header a trusted reverse proxy sets to the real client IP (e.g. "x-real-ip");
+    # empty = the socket peer. Never set it without a proxy that overwrites the header.
+    api_trusted_ip_header: str = ""  # env: IDO_API_TRUSTED_IP_HEADER
     api_max_body_bytes: int = 64 * 1024  # /api/v1 JSON bodies (webhooks excluded)
+    # GitHub caps webhook payloads at 25 MB; anything larger is not GitHub, and the
+    # body is read BEFORE its signature can be checked (red team: memory exhaustion)
+    webhook_max_body_bytes: int = 25 * 1024 * 1024  # env: IDO_WEBHOOK_MAX_BODY_BYTES
     cors_origins: str = ""  # comma-separated dashboard origins, e.g. https://ido.example
 
     # "Sign in with GitHub" on the dashboard (src/ido/api/v1/oauth.py). Off

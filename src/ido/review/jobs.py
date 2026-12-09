@@ -56,29 +56,69 @@ def run_review_job(job_id: str) -> None:
             logger.info("job %s already succeeded — idempotent skip", job_id)
             return
 
-        job.status = JobStatus.running.value
-        job.attempt += 1
-        job.started_at = utcnow()
-        try:
-            from rq import get_current_job
+        # Start and the "do I defer?" decision are ONE step per PR, under a lock
+        # (review of PR #47): two same-head jobs starting at once could each defer
+        # to the other and leave the head unreviewed. First to start wins.
+        from ido.review.incremental import review_start_lock, superseded_by
 
-            rq_current = get_current_job()
-            job.worker_id = rq_current.id if rq_current else "inline"
-        except Exception:  # noqa: BLE001 - not running under RQ (direct call/tests)
-            job.worker_id = "inline"
-        audit(
-            session,
-            actor=ACTOR,
-            action="job_started",
-            entity_type="review_job",
-            entity_id=job.id,
-            job_id=job.id,
-            payload={"attempt": job.attempt},
-        )
-        session.commit()
+        paused = get_settings().paused
+        with review_start_lock(session, job.pull_request_id):
+            job.status = JobStatus.running.value
+            job.attempt += 1
+            job.started_at = utcnow()
+            try:
+                from rq import get_current_job
+
+                rq_current = get_current_job()
+                job.worker_id = rq_current.id if rq_current else "inline"
+            except Exception:  # noqa: BLE001 - not running under RQ (direct call/tests)
+                job.worker_id = "inline"
+            audit(
+                session,
+                actor=ACTOR,
+                action="job_started",
+                entity_type="review_job",
+                entity_id=job.id,
+                job_id=job.id,
+                payload={"attempt": job.attempt},
+            )
+            session.flush()
+            # Debounce: a newer push of the same PR is already queued or running
+            # (it reviews the newest head), or the same head is already being
+            # reviewed: this job closes without a review.
+            newer = None if paused else superseded_by(session, job)
+            if newer is not None:
+                job.status = JobStatus.succeeded.value
+                job.finished_at = utcnow()
+                job.error = None
+                audit(
+                    session,
+                    actor=ACTOR,
+                    action="job_superseded",
+                    entity_type="review_job",
+                    entity_id=job.id,
+                    job_id=job.id,
+                    payload={
+                        "newer_job_id": str(newer.id),
+                        "newer_commit_sha": newer.commit_sha,
+                    },
+                )
+                # marker on the winning job: if it dies, the latest head is re-queued
+                audit(
+                    session,
+                    actor=ACTOR,
+                    action="job_deferred_to",
+                    entity_type="review_job",
+                    entity_id=newer.id,
+                    job_id=job.id,
+                    payload={"closed_job_id": str(job.id)},
+                )
+            session.commit()  # releases the Postgres advisory lock
+        if newer is not None:
+            return
 
         # Global pause: mark the job done without reviewing (audited).
-        if get_settings().paused:
+        if paused:
             job.status = JobStatus.succeeded.value
             job.finished_at = utcnow()
             job.error = None
@@ -90,37 +130,6 @@ def run_review_job(job_id: str) -> None:
                 entity_id=job.id,
                 job_id=job.id,
                 payload={},
-            )
-            session.commit()
-            return
-
-        # Debounce: a newer push of the same PR is already queued or running;
-        # it reviews the newest head, so this job closes without a review.
-        from ido.review.incremental import superseded_by
-
-        newer = superseded_by(session, job)
-        if newer is not None:
-            job.status = JobStatus.succeeded.value
-            job.finished_at = utcnow()
-            job.error = None
-            audit(
-                session,
-                actor=ACTOR,
-                action="job_superseded",
-                entity_type="review_job",
-                entity_id=job.id,
-                job_id=job.id,
-                payload={"newer_job_id": str(newer.id), "newer_commit_sha": newer.commit_sha},
-            )
-            # marker on the newer job: if it dies, the latest head is re-queued
-            audit(
-                session,
-                actor=ACTOR,
-                action="job_deferred_to",
-                entity_type="review_job",
-                entity_id=newer.id,
-                job_id=job.id,
-                payload={"closed_job_id": str(job.id)},
             )
             session.commit()
             return
@@ -364,7 +373,25 @@ def _observe_outcomes(
 
 
 def on_review_job_death(rq_job, connection, exc_type, exc_value, traceback) -> None:
-    """RQ on_failure callback: retries exhausted → dead + one polite note."""
+    """RQ on_failure callback: retries exhausted → dead + one polite note.
+
+    RQ 2.x calls ``on_failure`` on EVERY failed attempt, before it decides on a
+    retry (``rq.worker.base`` runs ``execute_failure_callback`` and only then
+    ``handle_job_failure``, which consumes ``retries_left``). With retries left
+    this attempt is not the last one: marking the job dead and posting the note
+    here would announce a failure that the retry may still fix (review of PR #47).
+    A STOPPED job (``rq job stop`` / ``send_stop_job_command``) is never retried
+    by RQ, whatever ``retries_left`` says, so it is dead now.
+    """
+    retries_left = getattr(rq_job, "retries_left", None)
+    if isinstance(retries_left, int) and retries_left > 0 and not _rq_stopped(rq_job):
+        logger.info(
+            "review job %s failed, %d retr%s left: not dead yet",
+            getattr(rq_job, "args", None),
+            retries_left,
+            "y" if retries_left == 1 else "ies",
+        )
+        return
     session = get_session_factory()()
     try:
         job_id = rq_job.args[0]
@@ -402,6 +429,56 @@ def on_review_job_death(rq_job, connection, exc_type, exc_value, traceback) -> N
         session.close()
 
 
+class JobStopped(Exception):
+    """The RQ job was stopped by an operator (no retry follows)."""
+
+
+def on_review_job_stopped(rq_job, connection) -> None:
+    """RQ on_stopped callback: a stopped job is not retried, so it is dead now.
+    (RQ 2.12 runs on_stopped, not on_failure, when a work horse is stopped.)"""
+    on_review_job_death(rq_job, connection, JobStopped, JobStopped("stopped by an operator"), None)
+
+
+def _rq_stopped(rq_job) -> bool:
+    """True when RQ reports the job STOPPED (then no retry follows)."""
+    get_status = getattr(rq_job, "get_status", None)
+    status = None
+    if callable(get_status):
+        try:
+            status = get_status(refresh=True)
+        except Exception:  # noqa: BLE001 - Redis hiccup: use the cached status
+            status = getattr(rq_job, "_status", None)
+    else:
+        status = getattr(rq_job, "_status", None)
+    return str(getattr(status, "value", status)) == "stopped"
+
+
+# exception class name (the prefix of ReviewJob.error) -> what a PR may be told
+_PUBLIC_REASONS = (
+    (
+        ("LLMError", "Timeout", "APIConnectionError", "RateLimitError", "ServiceUnavailable"),
+        "the AI model did not answer",
+    ),
+    (("BudgetExceeded",), "the spend limit for reviews was reached"),
+    (("GitHubError",), "the GitHub API returned an error"),
+    (("JobTimeoutException",), "the review ran out of time"),
+)
+
+
+def public_failure_reason(error: str | None) -> str:
+    """A category for the public PR note, never the exception text itself.
+
+    Red team (docs/BREAK_REPORT.md): the note used to quote ``job.error``, so a
+    database or network error put internal host names, users and URLs into a
+    comment on a possibly public repository. The full error stays in the job
+    row, the audit log and the dashboard; the note carries the job reference."""
+    name = (error or "").split(":", 1)[0].strip()
+    for names, reason in _PUBLIC_REASONS:
+        if any(n in name for n in names):
+            return reason
+    return "an internal error"
+
+
 def _post_failure_note(session: Session, job: ReviewJob) -> None:
     """One polite PR note per (PR, commit) — 'at most once' via audit check."""
     from ido.db.models import AuditEvent
@@ -431,9 +508,24 @@ def _post_failure_note(session: Session, job: ReviewJob) -> None:
         if settings.github_token
         else GitHubClient(installation_id=_installation_github_id(session, repo))
     )
+    from ido.db.models import Review, ReviewStatus
+
+    # an unclear post keeps its claim (review/post_claim.py): it may be on GitHub
+    maybe_posted = session.scalar(
+        select(Review.id).where(
+            Review.review_job_id == job.id,
+            Review.status.in_((ReviewStatus.posting.value, ReviewStatus.posted.value)),
+        )
+    )
+    outcome = (
+        "A review may still have been posted above."
+        if maybe_posted is not None
+        else "No findings were posted."
+    )
     body = sanitize_comment(
         "Ido could not complete this review after several attempts "
-        f"({code_span(job.error or 'unknown error', 300)}). No findings were posted.\n\n"
+        f"({public_failure_reason(job.error)}; reference {code_span(str(job.id)[:8], 20)}). "
+        f"{outcome}\n\n"
         "Re-request with a new push, or comment `/ido review` once available."
     )
     github.post_issue_comment(repo.full_name, pr.number, body)

@@ -75,11 +75,11 @@ def set_replay_store(store: ReplayStore | None) -> None:
 
 
 def _trusted_client_ip(request: Request, header: str) -> str | None:
-    """The real client address from the configured proxy header, else None."""
-    if not header:
-        return None
-    value = (request.headers.get(header) or "").split(",")[0].strip()
-    return value[:64] or None
+    """The real client address from the configured proxy header, else None
+    (rightmost list entry, validated: ido.api.v1.ratelimit.trusted_header_ip)."""
+    from ido.api.v1.ratelimit import trusted_header_ip
+
+    return trusted_header_ip(request, header)
 
 
 def _limited(key: str, limit: int) -> JSONResponse | None:

@@ -239,11 +239,20 @@ def open_findings_by_repo_severity(
 # --- jobs / reviews / pull requests ---------------------------------------------
 
 
-def job_out(job: ReviewJob) -> JobOut:
+def job_out(job: ReviewJob, *, admin: bool = False) -> JobOut:
+    """``admin``: the caller is a REPO_ADMIN. Everyone else gets the failure
+    CATEGORY (``public_failure_reason``), never the raw error: its first line can
+    name internal hosts, ports and DB users (BREAK_REPORT open item)."""
     duration = None
     if job.started_at and job.finished_at:
         duration = round((job.finished_at - job.started_at).total_seconds(), 3)
-    error = (job.error or "").strip().splitlines()[0][:300] if job.error else None
+    error: str | None = None
+    if job.error and admin:
+        error = (job.error.strip().splitlines() or [""])[0][:300]
+    elif job.error:
+        from ido.review.jobs import public_failure_reason
+
+        error = public_failure_reason(job.error)
     return JobOut(
         id=str(job.id),
         pull_request_id=job.pull_request_id,
@@ -507,7 +516,11 @@ def finding_counts(findings: Sequence[Finding], states: dict[int, str]) -> Findi
 
 
 def pull_requests_out(
-    session: Session, prs: Sequence[PullRequest], repos: dict[int, Repository]
+    session: Session,
+    prs: Sequence[PullRequest],
+    repos: dict[int, Repository],
+    *,
+    admin: bool = False,
 ) -> list[PullRequestOut]:
     pr_ids = [p.id for p in prs]
     jobs = _latest_jobs(session, pr_ids)
@@ -571,7 +584,7 @@ def pull_requests_out(
                 opened_at=iso(pr.opened_at),
                 updated_at=iso(pr.updated_at),
                 review_state=review_state(session, job, counts),  # type: ignore[arg-type]
-                latest_job=job_out(job) if job else None,
+                latest_job=job_out(job, admin=admin) if job else None,
                 finding_counts=counts,
                 review_count=review_stats.get(pr.id, (0, None, None))[0],
                 first_seen_at=iso(

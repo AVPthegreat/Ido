@@ -34,13 +34,16 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
+import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from ido.audit.service import audit
@@ -412,14 +415,56 @@ def avg_full_review_cost(session: Session, pull_request_id: int) -> float:
     return sum(costs) / len(costs) if costs else 0.0
 
 
-def superseded_by(session: Session, job: ReviewJob) -> ReviewJob | None:
-    """A newer, recent queued/running job of the same PR that makes `job`
-    redundant (debounce).
+# Namespace of the per-PR "review start" advisory lock (any fixed int4; keeps it
+# apart from other advisory locks on the same database).
+_START_LOCK_NS = 0x1D0_5EA
+_local_locks: dict[int, threading.Lock] = {}
+_local_locks_guard = threading.Lock()
 
-    A push-triggered job defers to any newer job; a forced job (manual
-    re-analyze, `/ido review` by a writer) defers only to a newer forced job.
-    Only jobs enqueued within IDO_REVIEW_DEBOUNCE_MINUTES count: a job that
-    never ran (queue lost it) or hangs must not keep the newest head unreviewed.
+
+@contextmanager
+def review_start_lock(session: Session, pull_request_id: int) -> Iterator[None]:
+    """Serialize the "start a review job" decision of one PR (review of PR #47).
+
+    Marking a job running and deciding whether it defers (``superseded_by``) must
+    be ONE step per PR, or two same-head jobs starting together can each defer to
+    the other (RQ says "started" while the row still says "queued") and the head
+    is never reviewed. Under this lock, whoever is already running when a job
+    takes the lock started first, and it wins.
+
+    Postgres: ``pg_advisory_xact_lock``, held until the caller's COMMIT (the
+    caller must commit inside the ``with`` block). Other databases (sqlite in
+    tests and local dev, always a single process): a process-local lock per PR,
+    held for the ``with`` block. Not a cross-process lock; production is Postgres.
+    """
+    bind = session.get_bind()
+    if bind.dialect.name == "postgresql":
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(:ns, :pr)"),
+            {"ns": _START_LOCK_NS, "pr": int(pull_request_id) & 0x7FFFFFFF},
+        )
+        yield
+        return
+    with _local_locks_guard:
+        lock = _local_locks.setdefault(int(pull_request_id), threading.Lock())
+    with lock:
+        yield
+
+
+def superseded_by(session: Session, job: ReviewJob) -> ReviewJob | None:
+    """A queued/running job of the same PR that makes `job` redundant. Call it
+    under ``review_start_lock`` right after marking `job` running.
+
+    Debounce: a push-triggered job defers to any newer job on ANOTHER head; a
+    forced job (manual re-analyze, `/ido review` by a writer) defers only to a
+    newer forced job. Only jobs enqueued within IDO_REVIEW_DEBOUNCE_MINUTES count:
+    a job that never ran (queue lost it) or hangs must not keep the newest head
+    unreviewed.
+
+    Same head: first to start wins (``_running_same_head``). Same-head jobs are
+    never debounce candidates: a queued same-head job (even one RQ already
+    reports "started") has not taken the start lock yet, so it will defer to this
+    one, never the other way round.
     """
     from ido.core.config import get_settings
 
@@ -437,19 +482,73 @@ def superseded_by(session: Session, job: ReviewJob) -> ReviewJob | None:
     if job.trigger in FORCED_TRIGGERS:
         conditions.append(ReviewJob.trigger.in_(FORCED_TRIGGERS))
     candidates = session.scalars(
-        select(ReviewJob).where(*conditions).order_by(ReviewJob.enqueued_at.desc()).limit(5)
+        select(ReviewJob)
+        .where(*conditions)
+        .order_by(ReviewJob.enqueued_at.desc())
+        .limit(5)
+        .execution_options(populate_existing=True)
     ).all()
+    # Redis is read while the per-PR start lock and the transaction are held:
+    # every status read shares one short deadline (a slow or dead Redis costs
+    # at most REDIS_BUDGET_SECONDS here, not seconds per candidate)
+    deadline = time.monotonic() + REDIS_BUDGET_SECONDS
     for newer in candidates:
+        if job.commit_sha and newer.commit_sha == job.commit_sha:
+            continue  # same head: decided by start order below, never by enqueue order
         # a running job is real; a queued row must also be in the queue
         # (saved-but-never-queued when Redis was down = it will never run)
-        if newer.status == JobStatus.running.value or queued_in_redis(newer.id):
+        if newer.status == JobStatus.running.value:
             return newer
-    return None
+        left = deadline - time.monotonic()
+        if left > 0.01 and queued_in_redis(newer.id, timeout=left):
+            return newer
+        # budget spent: not confirmed, so this job reviews (when in doubt, review)
+    return _running_same_head(session, job, db_now)
 
 
-def queued_in_redis(job_id: uuid.UUID | str) -> bool:
+def _running_same_head(session: Session, job: ReviewJob, db_now: datetime) -> ReviewJob | None:
+    """Another job of the same PR already RUNNING on the same head (red team
+    finding: a duplicate delivery or a `/ido review` picked up by a second worker
+    while the first review runs would call the model twice and post twice).
+
+    Exactly one of two concurrent same-head jobs reviews: the one that started
+    first, i.e. the one already running when this job took ``review_start_lock``
+    (lock order, not wall clocks: two workers' clocks can disagree). The other
+    closes and leaves a `job_deferred_to` marker, so it is re-queued if the winner
+    dies (`requeue_superseded`). A running row older than the job timeout is a
+    dead worker's leftover and does not count; a forced job defers only to a
+    forced one (same rule as the debounce)."""
+    from ido.core.config import get_settings
+
+    if job.started_at is None or not job.commit_sha:
+        return None
+    stale = db_now - timedelta(seconds=max(get_settings().job_timeout_seconds, 60))
+    conditions = [
+        ReviewJob.pull_request_id == job.pull_request_id,
+        ReviewJob.id != job.id,
+        ReviewJob.status == JobStatus.running.value,
+        ReviewJob.commit_sha == job.commit_sha,
+        ReviewJob.started_at.is_not(None),
+        ReviewJob.started_at >= stale,
+    ]
+    if job.trigger in FORCED_TRIGGERS:
+        conditions.append(ReviewJob.trigger.in_(FORCED_TRIGGERS))
+    return session.scalars(
+        select(ReviewJob)
+        .where(*conditions)
+        .order_by(ReviewJob.started_at)
+        .limit(1)
+        .execution_options(populate_existing=True)
+    ).first()
+
+
+REDIS_BUDGET_SECONDS = 0.5  # total Redis time of one superseded_by call
+
+
+def queued_in_redis(job_id: uuid.UUID | str, *, timeout: float = REDIS_BUDGET_SECONDS) -> bool:
     """True when the review job is waiting (or retrying) in the RQ queue.
-    Any error answers False: when in doubt, the caller reviews instead."""
+    Any error answers False: when in doubt, the caller reviews instead.
+    `timeout` bounds connect + read together (each gets half)."""
     try:
         import redis as redis_lib
         from rq.job import Job
@@ -457,8 +556,9 @@ def queued_in_redis(job_id: uuid.UUID | str) -> bool:
         from ido.core.config import get_settings
         from ido.queue.enqueue import review_rq_job_id
 
+        half = max(timeout, 0.01) / 2
         conn = redis_lib.Redis.from_url(
-            get_settings().redis_url, socket_timeout=2, socket_connect_timeout=2
+            get_settings().redis_url, socket_timeout=half, socket_connect_timeout=half
         )
         rq_job = Job.fetch(review_rq_job_id(str(job_id)), connection=conn)
         return str(rq_job.get_status()) in {"queued", "scheduled", "deferred", "started"}
