@@ -106,10 +106,22 @@ On each problem, one inline comment:
   configured level;
 - **Hint**: a hint or a guiding question. When the model offers no usable hint, the concept's own
   question is shown instead ("Think about it: ..."). A hint that is really the fix is never shown,
-  not even in part: if the checker had to remove any code from it, or it spells out a line edit
-  ("replace X with Y", "change line 4 ..."), the whole hint is dropped and the concept's question
-  is asked instead (so the words around a removed fix, such as "pass code as a parameter:", do
-  not stay).
+  not even in part. The check fails closed: the whole hint is dropped and the concept's question
+  is asked instead when the checker had to remove any code from it, or when it reads like code or
+  an edit. Outside backticks that means: a call with arguments (`cursor.execute(q)`, `range(1, n)`;
+  a bare name such as `execute()` is fine), an operator or assignment between operands (`i + 1`,
+  `n = 3`, `a < b`, a spaced `- 1`; a hyphen in a word such as f-string is fine), a line starting
+  with `+` (or `-` directly followed by text) as in a plain-text diff, `->`, `=>`, `&&`, `||`, the
+  words "instead" or "should be", change/swap/replace/rewrite/turn/convert/switch followed by
+  to/for/with/into in the same sentence, a line number together with an edit word ("on line 4,
+  swap ...", "line 4 should be ..."), common Hinglish, Spanish, French, German and Portuguese edit
+  words ("se badlo", "lagao", "reemplaza", "au lieu de", "statt"), or any script other than Latin
+  (Ido cannot check it). Inside backticks, a span holding an operator or a call with arguments
+  (`` `+ 1` ``, `` `i < n` ``, `` `(name,)` ``) counts as code. Guiding questions such as "What
+  happens to the loop when the list is empty?" or "Which value does the query trust from the
+  user?" are still shown. The same check runs on **Why this matters** and the verifier's note,
+  sentence by sentence: an offending sentence is dropped (with a short note that it was), the rest
+  of the explanation stays, and a verifier note left empty is not shown.
 - a footer saying when the full fix can be asked for.
 
 Ido never writes the corrected code in teaching mode. The prompt asks for hints only, and a checker
@@ -155,7 +167,8 @@ Invite students with the `student` role so they never see classmates' pull reque
 - a **trend** (improving, steady, slipping): the acted-on rate in the first half of the window against
   the second half, shown once each half has at least two decided findings;
 - **top repeated mistakes**: the concepts ranked by how many students repeat them (up to 10), with
-  those students' logins;
+  those students' logins (at most 50 per concept, sorted; the rest are shown as "+N more" and
+  counted in `moreLogins`, `repeatLoginsMore` in the concept list);
 - **over time**: findings per UTC week (Monday start) across the window, empty weeks included,
   split into first-time findings and repeats (a concept the same student was already flagged for in
   an earlier pull request), with the week's most flagged concepts. A chart with a table view and a
@@ -196,6 +209,7 @@ label:
 | GitHub login and numeric account id of each pull request's author | the GitHub webhook | grouping findings per student; matching a student's own key (by id) |
 | Pull request number, title, branch, commit ids | GitHub | the review itself |
 | Each posted finding: file, lines, the quoted lines of the student's code, the explanation and hint shown, the concept label, the time | the review | the comment, the dashboard, Class insights |
+| The model's own `suggested_fix` for each finding, in `Finding.suggested_fix`: code blocks and long or code-like inline spans are removed before it is stored, but the prose stays as the model wrote it, so it often still describes the corrected code ("replace X with Y", a short call). It is not the hint shown on the pull request (that one passes the stricter check above) | the review | the input to `/ido fix`, and the dashboard after the reveal; the API returns it empty until the reveal window (`reveal_fix_after`) has passed (always empty with `never`), so a student cannot read it early |
 | What happened to each finding (fixed by a later push, resolved, dismissed, ignored, open) | Ido's acceptance tracking | "acted on", trend |
 | The teaching settings: level, batch labels, the `batches` map (batch to student logins), instructor account ids | the `.ido.yml` files | filters, `/ido fix` permission |
 | For students given a dashboard key: their Ido user (login, linked GitHub id, repository allowlist) | the operator or the team admin | access control |
@@ -212,8 +226,8 @@ a retention period should agree it with its operator.
 
 ## Limits
 
-- **Known limit:** a fix written as plain prose (no code formatting, for example "change the plus one
-  to nothing") cannot be fully prevented without a second model check of every comment, which Ido
+- **Known limit:** a fix written as plain prose that avoids every pattern above (for example "the
+  loop goes one step too far; stop it a step sooner") cannot be fully prevented without a second model check of every comment, which Ido
   does not run. The prompt forbids it and faculty can see every comment in the dashboard.
 - Concept labels are chosen without a model (CWE ids first, then keywords in the finding, then a
   default per category), so an unusual finding may get a broader concept than ideal. Findings from

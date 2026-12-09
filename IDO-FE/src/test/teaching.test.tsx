@@ -77,10 +77,10 @@ const OVERVIEW: TeachingOverview = {
     },
   ],
   concepts: [
-    { concept: "sql-injection", title: "SQL injection", posted: 2, students: 1, repeatStudents: 1, repeatLogins: ["alice"] },
+    { concept: "sql-injection", title: "SQL injection", posted: 2, students: 1, repeatStudents: 1, repeatLogins: ["alice"], repeatLoginsMore: 0 },
   ],
   topRepeats: [
-    { concept: "sql-injection", title: "SQL injection", repeatStudents: 1, students: 1, posted: 2, logins: ["alice"] },
+    { concept: "sql-injection", title: "SQL injection", repeatStudents: 1, students: 1, posted: 2, logins: ["alice"], moreLogins: 0 },
   ],
   timeline: [
     { weekStartUtc: "2026-11-02", posted: 0, repeats: 0, pullRequests: 0, students: 0, topConcepts: [] },
@@ -212,6 +212,26 @@ describe("faculty view", () => {
     expect(screen.getByText(/Most flagged in the week of 9 Nov: SQL injection/)).toBeTruthy();
     const concepts = screen.getByRole("heading", { name: "Per concept, across the class" }).closest("section") as HTMLElement;
     expect(within(concepts).getByText(/Repeated by/)).toBeTruthy();
+  });
+
+  it("shows +N more when the API capped a long login list", async () => {
+    signedIn((url) =>
+      url.pathname === "/api/v1/teaching/overview"
+        ? {
+            body: {
+              ...OVERVIEW,
+              topRepeats: [{ ...OVERVIEW.topRepeats[0], repeatStudents: 53, students: 60, logins: ["alice"], moreLogins: 52 }],
+              concepts: [{ ...OVERVIEW.concepts[0], repeatStudents: 53, repeatLogins: ["alice"], repeatLoginsMore: 52 }],
+            },
+          }
+        : undefined,
+    );
+    window.location.hash = "#/teaching";
+    render(<App />);
+    const top = (await screen.findByRole("heading", { name: "Top repeated mistakes" })).closest("section") as HTMLElement;
+    expect(within(top).getByText(/\+52 more/)).toBeTruthy();
+    const concepts = screen.getByRole("heading", { name: "Per concept, across the class" }).closest("section") as HTMLElement;
+    expect(within(concepts).getByText(/\+52 more/)).toBeTruthy();
   });
 
   it("says plainly when nothing was repeated and when a week range is empty", async () => {

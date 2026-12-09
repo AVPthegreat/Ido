@@ -313,7 +313,9 @@ def render(result: ShowcaseResult) -> str:
     for r in o["top_repeats"]:
         out.append(
             f"  {r['title']}: repeated by {r['repeat_students']} of {r['students']} students "
-            f"({', '.join(r['logins'])}), {r['posted']} findings"
+            f"({', '.join(r['logins'])}"
+            + (f" +{r['more_logins']} more" if r.get("more_logins") else "")
+            + f"), {r['posted']} findings"
         )
     out += ["", "Per student:"]
     for st in o["students"]:

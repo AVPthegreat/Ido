@@ -61,6 +61,7 @@ class TestTopRepeatsAndTimeline:
                 "students": 1,
                 "posted": 2,
                 "logins": ["alice"],
+                "moreLogins": 0,
             }
         ]
         sqli = next(x for x in data["concepts"] if x["concept"] == "sql-injection")
@@ -103,6 +104,27 @@ class TestTopRepeatsAndTimeline:
         assert data["students"] == [] and data["topRepeats"] == []
         assert len(data["timeline"]) == _weeks(90)
         assert all(w["posted"] == 0 for w in data["timeline"])
+
+    def test_repeat_logins_are_capped_with_a_count(self, api, monkeypatch) -> None:
+        from ido.teaching import faculty
+
+        assert faculty.MAX_REPEAT_LOGINS == 50
+        monkeypatch.setattr(faculty, "MAX_REPEAT_LOGINS", 3)
+        c, s = api
+        repo = _repo(s, "uni/cs101", teaching={"mode": "teaching"})
+        names = [f"stu{i}" for i in range(5)]
+        for i, login in enumerate(names):
+            for n in range(2):
+                _finding(s, _pr(s, repo, login, gid=1000 + i), "sql-injection", age_days=5 + n)
+        s.commit()
+        data = c.get(OVERVIEW, headers=_key(s, "prof", "REVIEWER", ["uni/cs101"])).json()
+        top = data["topRepeats"][0]
+        assert top["repeatStudents"] == 5
+        assert top["logins"] == ["stu0", "stu1", "stu2"] and top["moreLogins"] == 2
+        concept = next(x for x in data["concepts"] if x["concept"] == "sql-injection")
+        assert concept["repeatLogins"] == ["stu0", "stu1", "stu2"]
+        assert concept["repeatLoginsMore"] == 2
+        assert "stu3" not in str(data["topRepeats"]) and "stu3" not in str(data["concepts"])
 
     def test_csv_columns_unchanged(self, api) -> None:
         c, s = api
@@ -202,8 +224,102 @@ class TestHintIsTheFix:
         assert hint_is_fix("Replacing the plus with a comma works.", 0)
         assert hint_is_fix("Any text at all", 1)  # the checker removed code from it
         assert not hint_is_fix("Which part of this query came from the user?", 0)
-        assert not hint_is_fix("What does range(1, n) produce for n = 3?", 0)
         assert not hint_is_fix("", 0)
+        # fail closed: a call with arguments outside backticks reads as code now
+        assert hint_is_fix("What does range(1, n) produce for n = 3?", 0)
+
+    @pytest.mark.parametrize(
+        "hint",
+        [
+            "Replace cursor.execute(q) with cursor.execute(q, (name,))",
+            "Write cursor.execute('... = ?', (name,)) instead",
+            "Change `+ 1` to `- 1` on the loop bound",
+            "On line 4, swap + 1 for - 1",
+            "Line 4 should be: for i in range(len(a)):",
+            '- query = "SELECT ... n = " + name\n+ query = "SELECT ... n = ?"',
+            "query ko f-string se badlo, placeholder lagao",
+            "f-string hatao aur parameter pass karo",
+            "Reemplaza la f-string por un parámetro",
+            "Remplace la f-string au lieu de concaténer",
+            "प्लेसहोल्डर का उपयोग करें",
+            "Use a placeholder instead.",
+            "Set the bound to MAX_RETRIES - 1.",
+            "Use `i < n` as the loop condition.",
+            "Pass `(name,)` as the second argument.",
+            "The loop should be one shorter.",
+            "Stop at len(marks) and not one past it.",
+            "total = total + mark",
+            "Use a with block -> it closes the file.",
+            "Remove the extra step at line 12.",
+        ],
+    )
+    def test_code_like_or_edit_hints_are_withheld(self, hint: str) -> None:
+        from ido.teaching.comments import hint_is_fix
+
+        assert hint_is_fix(hint, 0)
+
+    @pytest.mark.parametrize(
+        "hint",
+        [
+            "What happens to the loop when the list is empty?",
+            "Which value does the query trust from the user?",
+            "Which value does `range` stop at? Count the attempts by hand.",
+            "Who closes this file? Compare with how you would want export_report to handle it.",
+            "Think about how an f-string builds the query, and what `execute()` does with it.",
+            "Look up parameterised queries in your database library's documentation.",
+            "What guarantees that a file is closed even when the loop stops early?",
+            "- Which input reaches the query?\n- Who controls it?",
+        ],
+    )
+    def test_conceptual_hints_are_still_shown(self, hint: str) -> None:
+        from ido.teaching.comments import hint_is_fix
+
+        assert not hint_is_fix(hint, 0)
+
+    def test_explanation_and_verifier_lose_only_the_edit_sentence(
+        self, db_session, monkeypatch
+    ) -> None:
+        from ido.teaching.comments import DROPPED_NOTE, drop_fix_sentences
+        from tests.integration.test_teaching import RESPONSE, TEACH_FINDING, _single
+
+        text, n = drop_fix_sentences(
+            "The loop makes one attempt too many. Change `+ 1` to `- 1` on the bound.\n\n"
+            "Retries hide real failures."
+        )
+        assert n == 1 and "+ 1" not in text
+        assert text.startswith("The loop makes one attempt too many.")
+        assert "Retries hide real failures." in text and DROPPED_NOTE in text
+        assert drop_fix_sentences("Nothing to drop here.") == ("Nothing to drop here.", 0)
+        bug = "A typo becomes None, and the report shows an empty cell instead of failing."
+        assert drop_fix_sentences(bug) == (bug, 0)
+
+        finding = {
+            **TEACH_FINDING,
+            "description": (
+                "The loop runs one extra time, so a failing task is retried once too often. "
+                "Write range(0, MAX_RETRIES) instead."
+            ),
+            "suggested_fix": "How many times does the loop body run? Count by hand.",
+        }
+        post, _, _ = _single(
+            db_session,
+            "mode: teaching\n",
+            monkeypatch,
+            response={**RESPONSE, "findings": [finding]},
+        )
+        body = post["comments"][0]["body"]
+        assert "retried once too often" in body
+        assert "instead" not in body and "range(0, MAX_RETRIES)" not in body
+        assert DROPPED_NOTE in body
+        assert "**Hint**: How many times does the loop body run?" in body
+
+    def test_verifier_note_drops_the_edit_sentence(self) -> None:
+        from ido.teaching.comments import drop_fix_sentences
+
+        kept, n = drop_fix_sentences(
+            "Confirmed: the bound includes one retry too many. It should be MAX_RETRIES."
+        )
+        assert n == 1 and "should be" not in kept and "one retry too many" in kept
 
     def test_comment_asks_the_concept_question_instead(self, db_session, monkeypatch) -> None:
         from tests.integration.test_teaching import RESPONSE, TEACH_FINDING, _single

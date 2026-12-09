@@ -112,8 +112,10 @@ class ConceptTotalOut(ApiModel):
     students: int
     repeat_students: int
     repeat_logins: list[str] = Field(
-        description="students who were flagged for this concept in two or more pull requests"
+        description="students who were flagged for this concept in two or more pull requests "
+        "(at most 50, sorted; the rest are counted in repeatLoginsMore)"
     )
+    repeat_logins_more: int = Field(description="repeating students not listed in repeatLogins")
 
 
 class TopRepeatOut(ApiModel):
@@ -122,7 +124,8 @@ class TopRepeatOut(ApiModel):
     repeat_students: int
     students: int
     posted: int
-    logins: list[str]
+    logins: list[str] = Field(description="at most 50; the rest are counted in moreLogins")
+    more_logins: int
 
 
 class WeekConceptOut(ApiModel):

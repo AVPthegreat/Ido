@@ -60,6 +60,7 @@ _DECIDED = ("accepted", "fixed", "dismissed", "rejected", "ignored")
 # of the window is called a trend; smaller moves are "steady"
 TREND_DELTA = 0.15
 MIN_DECIDED_PER_HALF = 2
+MAX_REPEAT_LOGINS = 50  # logins listed per concept; the rest are counted
 TOP_REPEATS = 10
 TOP_CONCEPTS_PER_WEEK = 3
 
@@ -320,7 +321,10 @@ def faculty_overview(
         key=lambda r: (-r["posted"], r["concept"]),
     )
     for r in concept_rows:
-        r["repeat_logins"] = sorted(r["repeat_logins"], key=str.lower)
+        logins = sorted(r["repeat_logins"], key=str.lower)
+        # a large class: the first MAX_REPEAT_LOGINS names and a count of the rest
+        r["repeat_logins"] = logins[:MAX_REPEAT_LOGINS]
+        r["repeat_logins_more"] = len(logins) - len(r["repeat_logins"])
     top_repeats = sorted(
         (r for r in concept_rows if r["repeat_students"]),
         key=lambda r: (-r["repeat_students"], -r["posted"], r["concept"]),
@@ -365,7 +369,8 @@ def faculty_overview(
                 "repeat_students": r["repeat_students"],
                 "students": r["students"],
                 "posted": r["posted"],
-                "logins": r["repeat_logins"],
+                "logins": r["repeat_logins"],  # already capped
+                "more_logins": r["repeat_logins_more"],
             }
             for r in top_repeats
         ],

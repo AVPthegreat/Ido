@@ -137,6 +137,11 @@ function StudentRow({ s }: { s: TeachingStudent }) {
 }
 
 /** The concepts most students keep getting wrong, with who repeats them. */
+/** " +N more" after a capped login list (the API lists at most 50 per concept) */
+export function moreText(n: number | undefined): string {
+  return n && n > 0 ? ` +${n} more` : "";
+}
+
 function TopRepeats({ t }: { t: TeachingOverview }) {
   const self = t.scope === "self";
   return (
@@ -168,6 +173,7 @@ function TopRepeats({ t }: { t: TeachingOverview }) {
                   ) : (
                     <>
                       Repeated by: <span className="font-mono">{r.logins.join(", ")}</span>
+                      {moreText(r.moreLogins)}
                     </>
                   )}
                 </p>
@@ -602,6 +608,7 @@ export function Teaching() {
                           {t.scope !== "self" && c.repeatLogins.length > 0 && (
                             <span className="basis-full break-words text-xs text-fg/80">
                               Repeated by <span className="font-mono">{c.repeatLogins.join(", ")}</span>
+                              {moreText(c.repeatLoginsMore)}
                             </span>
                           )}
                         </li>

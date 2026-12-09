@@ -615,8 +615,10 @@ export interface TeachingOverview {
     posted: number;
     students: number;
     repeatStudents: number;
-    /** students flagged for this concept in two or more pull requests */
+    /** students flagged for this concept in two or more pull requests (at most 50) */
     repeatLogins: string[];
+    /** repeating students not listed in repeatLogins */
+    repeatLoginsMore?: number;
   }[];
   /** concepts ranked by how many students repeat them (at most 10) */
   topRepeats: TeachingTopRepeat[];
@@ -630,7 +632,9 @@ export interface TeachingTopRepeat {
   repeatStudents: number;
   students: number;
   posted: number;
+  /** at most 50 logins; the rest are counted in moreLogins */
   logins: string[];
+  moreLogins?: number;
 }
 
 export interface TeachingWeek {
