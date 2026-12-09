@@ -11,14 +11,22 @@ Two backends behind one interface, ``hit(key, limit) -> seconds-to-wait | None``
   minute), so a Redis outage never takes the API down and never lifts the limits
   entirely.
 
+After a Redis failure the limiter stops trying Redis for ``BREAKER_SECONDS``
+(circuit breaker): a dead Redis costs one 0.5 s timeout per 30 s, not one per
+request.
+
 Client IPs (auth-failure and OAuth buckets) come from ``client_ip``: the socket
 peer, unless ``IDO_API_TRUSTED_IP_HEADER`` names the header a trusted reverse
 proxy sets (same pattern as ``IDO_PRODFIX_TRUSTED_IP_HEADER``). A header is never
-trusted unless it is configured: any client can send any header.
+trusted unless it is configured: any client can send any header. For a list
+header (``X-Forwarded-For``) the RIGHTMOST entry is used: it is the one the
+trusted proxy appended; everything left of it came from the client. A value that
+is not an IP address is ignored (socket peer). See docs/configuration.md.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import threading
 import time
@@ -33,6 +41,7 @@ from ido.core.config import get_settings
 logger = logging.getLogger("ido.api.ratelimit")
 
 REDIS_PREFIX = "ido:rl:"
+BREAKER_SECONDS = 30.0  # after a Redis failure, the in-memory window only
 
 
 class Limiter(Protocol):
@@ -109,18 +118,32 @@ class RedisSlidingWindowLimiter:
 
 
 class FallbackLimiter:
-    """Redis first; the in-memory window when Redis fails (logged, rate limited)."""
+    """Redis first; the in-memory window when Redis fails (logged, rate limited).
 
-    def __init__(self, primary: Limiter, fallback: SlidingWindowLimiter) -> None:
+    Circuit breaker: after a failure Redis is skipped for `breaker_seconds`, so
+    an unreachable Redis does not add its timeout to every request."""
+
+    def __init__(
+        self,
+        primary: Limiter,
+        fallback: SlidingWindowLimiter,
+        *,
+        breaker_seconds: float = BREAKER_SECONDS,
+    ) -> None:
         self.primary = primary
         self.fallback = fallback
+        self.breaker_seconds = breaker_seconds
         self._last_warning = 0.0
+        self._open_until = 0.0  # monotonic; Redis is skipped before this
 
     def hit(self, key: str, limit: int) -> float | None:
+        if time.monotonic() < self._open_until:
+            return self.fallback.hit(key, limit)
         try:
             return self.primary.hit(key, limit)
         except Exception as exc:  # noqa: BLE001 - Redis down must not take the API down
             now = time.monotonic()
+            self._open_until = now + self.breaker_seconds
             if now - self._last_warning > 60:
                 self._last_warning = now
                 logger.warning(
@@ -188,20 +211,41 @@ class ConfiguredLimiter:
 limiter = ConfiguredLimiter()
 
 
+def trusted_header_ip(request: Request, header: str) -> str | None:
+    """The client IP from a configured proxy header, else None.
+
+    The RIGHTMOST entry of the (comma-separated, possibly repeated) header: a
+    proxy that appends (nginx ``$proxy_add_x_forwarded_for``) puts the address it
+    saw last; anything to the left was sent by the client and can be forged. A
+    proxy that replaces the header leaves one entry, the same answer. Not an IP
+    address (garbage, a port suffix, an empty header) -> None."""
+    if not header:
+        return None
+    headers: Any = request.headers
+    getlist = getattr(headers, "getlist", None)
+    values = getlist(header) if callable(getlist) else [headers.get(header) or ""]
+    entries = [e.strip() for v in values for e in str(v).split(",") if e.strip()]
+    if not entries:
+        return None
+    candidate = entries[-1][:64]
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return None
+
+
 def client_ip(request: Request, header: str | None = None) -> str:
     """The caller's IP for per-IP buckets.
 
     The socket peer, unless a trusted proxy header is configured
-    (``IDO_API_TRUSTED_IP_HEADER``, e.g. ``x-real-ip``). Behind a reverse proxy the
-    socket peer is the proxy, so without the setting every caller shares one
-    bucket; WITH the setting but without a proxy that overwrites the header,
-    callers could pick their own bucket, so it is off unless configured. For
-    ``X-Forwarded-For`` style lists the first entry is used, which is only safe
-    when the proxy replaces (not appends to) the header.
+    (``IDO_API_TRUSTED_IP_HEADER``, e.g. ``x-real-ip`` or ``x-forwarded-for``).
+    Behind a reverse proxy the socket peer is the proxy, so without the setting
+    every caller shares one bucket; WITH the setting but without a proxy in front
+    that sets the header, callers could pick their own bucket, so it is off unless
+    configured. List headers: the rightmost entry (``trusted_header_ip``).
     """
     name = get_settings().api_trusted_ip_header if header is None else header
-    if name:
-        value = (request.headers.get(name) or "").split(",")[0].strip()
-        if value:
-            return value[:64]
+    ip = trusted_header_ip(request, name) if name else None
+    if ip:
+        return ip
     return request.client.host if request.client else "unknown"

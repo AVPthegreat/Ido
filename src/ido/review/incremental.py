@@ -35,6 +35,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -487,13 +488,21 @@ def superseded_by(session: Session, job: ReviewJob) -> ReviewJob | None:
         .limit(5)
         .execution_options(populate_existing=True)
     ).all()
+    # Redis is read while the per-PR start lock and the transaction are held:
+    # every status read shares one short deadline (a slow or dead Redis costs
+    # at most REDIS_BUDGET_SECONDS here, not seconds per candidate)
+    deadline = time.monotonic() + REDIS_BUDGET_SECONDS
     for newer in candidates:
         if job.commit_sha and newer.commit_sha == job.commit_sha:
             continue  # same head: decided by start order below, never by enqueue order
         # a running job is real; a queued row must also be in the queue
         # (saved-but-never-queued when Redis was down = it will never run)
-        if newer.status == JobStatus.running.value or queued_in_redis(newer.id):
+        if newer.status == JobStatus.running.value:
             return newer
+        left = deadline - time.monotonic()
+        if left > 0.01 and queued_in_redis(newer.id, timeout=left):
+            return newer
+        # budget spent: not confirmed, so this job reviews (when in doubt, review)
     return _running_same_head(session, job, db_now)
 
 
@@ -533,9 +542,13 @@ def _running_same_head(session: Session, job: ReviewJob, db_now: datetime) -> Re
     ).first()
 
 
-def queued_in_redis(job_id: uuid.UUID | str) -> bool:
+REDIS_BUDGET_SECONDS = 0.5  # total Redis time of one superseded_by call
+
+
+def queued_in_redis(job_id: uuid.UUID | str, *, timeout: float = REDIS_BUDGET_SECONDS) -> bool:
     """True when the review job is waiting (or retrying) in the RQ queue.
-    Any error answers False: when in doubt, the caller reviews instead."""
+    Any error answers False: when in doubt, the caller reviews instead.
+    `timeout` bounds connect + read together (each gets half)."""
     try:
         import redis as redis_lib
         from rq.job import Job
@@ -543,8 +556,9 @@ def queued_in_redis(job_id: uuid.UUID | str) -> bool:
         from ido.core.config import get_settings
         from ido.queue.enqueue import review_rq_job_id
 
+        half = max(timeout, 0.01) / 2
         conn = redis_lib.Redis.from_url(
-            get_settings().redis_url, socket_timeout=2, socket_connect_timeout=2
+            get_settings().redis_url, socket_timeout=half, socket_connect_timeout=half
         )
         rq_job = Job.fetch(review_rq_job_id(str(job_id)), connection=conn)
         return str(rq_job.get_status()) in {"queued", "scheduled", "deferred", "started"}

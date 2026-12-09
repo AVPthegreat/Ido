@@ -188,12 +188,38 @@ Two jobs of one PR that run at the same time on the same head (a duplicate deliv
 
 Before a review is posted, its row is claimed (`status='posting'`, covered by the same unique index as `posted`), so a forced `/ido review` and a webhook job on one head can never both post. A `posting` claim older than `IDO_JOB_TIMEOUT_SECONDS` is a crashed worker's and can be reclaimed.
 
+A failed post frees its claim only when the error proves GitHub created nothing (a 4xx answer, or a connection that never opened). A read timeout, a 5xx, a job timeout or a killed worker may have posted the review, so the claim stays. Every reclaim (the RQ retry of the same job, or a later job after `IDO_JOB_TIMEOUT_SECONDS`) first lists the PR's reviews: a review on the claimed head whose body is the claimed summary is adopted as posted (audit `post_claim_adopted`) and nothing is posted again. If GitHub cannot be read, the reclaim stops and the job retries later. The review POST itself is never resent on a 5xx by the HTTP backoff (only 403/429 rate limits are waited out), and it carries `commit_id` = the reviewed head.
+
+The "is a newer push already queued?" check reads RQ job status from Redis while the per-PR start lock is held; all those reads share one 0.5 s budget (an unreachable Redis counts as "not queued": the job reviews).
+
 ## API rate limits across replicas
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `IDO_API_RATE_LIMIT_BACKEND` | `memory` | `memory`: per-process window (one API container). `redis`: one sliding window in `IDO_REDIS_URL` shared by every API replica; while Redis is unreachable the in-memory window is used and a warning is logged (at most once a minute). |
-| `IDO_API_TRUSTED_IP_HEADER` | *(empty)* | Header a trusted reverse proxy sets to the real client IP (e.g. `x-real-ip`), used for the per-IP auth-failure and sign-in buckets. Empty = the socket peer. Never set it unless the proxy **overwrites** that header: any client can send any header. |
+| `IDO_API_RATE_LIMIT_BACKEND` | `memory` | `memory`: per-process window (one API container). `redis`: one sliding window in `IDO_REDIS_URL` shared by every API replica; while Redis is unreachable the in-memory window is used and a warning is logged (at most once a minute). After a Redis failure Redis is not tried again for 30 s (circuit breaker), so a dead Redis does not add a 0.5 s timeout to every request. |
+| `IDO_API_TRUSTED_IP_HEADER` | *(empty)* | Header a trusted reverse proxy sets to the real client IP (`x-real-ip` or `x-forwarded-for`), used for the per-IP auth-failure and sign-in buckets. Empty = the socket peer. Set it only when every request reaches Ido through that proxy: any client can send any header. |
+
+How the header is read (same rule for `IDO_PRODFIX_TRUSTED_IP_HEADER`): the **rightmost** comma-separated entry is used, because that is the one the trusted proxy wrote; entries to its left came from the client and can be forged. A value that is not an IP address is ignored (the socket peer is used). Only ONE proxy may sit in front of Ido for this to be right; with a chain (CDN → nginx → Ido), have the last proxy put the real client address in `X-Real-IP` and use that.
+
+nginx (appends the address it saw to whatever the client sent; the rightmost entry is the real one):
+
+```nginx
+location / {
+    proxy_pass http://ido-api:8000;
+    proxy_set_header X-Real-IP $remote_addr;                       # IDO_API_TRUSTED_IP_HEADER=x-real-ip
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;  # or =x-forwarded-for
+}
+```
+
+Caddy (v2 `reverse_proxy` sets `X-Forwarded-For` to the client address it saw, and drops a client-sent value unless `trusted_proxies` says otherwise):
+
+```caddy
+ido.example.com {
+    reverse_proxy ido-api:8000 {
+        header_up X-Real-IP {remote_host}   # IDO_API_TRUSTED_IP_HEADER=x-real-ip
+    }
+}
+```
 
 ## Webhook body cap and database timeouts
 

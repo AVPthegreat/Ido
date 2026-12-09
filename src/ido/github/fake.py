@@ -23,6 +23,9 @@ class FakeGitHubClient:
         files_by_call: list[list[dict]] | None = None,  # successive files fetches
         file_contents: dict[str, str] | None = None,  # path -> text (.ido.yml tests)
         post_review_errors: list[Exception] | None = None,  # raised by post_review, in order
+        # raised by post_review AFTER the review landed (read timeout, 5xx after write)
+        post_review_landed_errors: list[Exception] | None = None,
+        list_reviews_error: Exception | None = None,  # raised by every list_reviews call
         compares: dict[str, dict] | None = None,  # "base...head" -> compare response
         # code search: term -> paths (repo context); a missing term finds nothing
         search_results: dict[str, list[str]] | None = None,
@@ -48,6 +51,10 @@ class FakeGitHubClient:
         self._files_by_call = list(files_by_call or [])
         self._file_contents = file_contents or {}
         self._post_review_errors = list(post_review_errors or [])
+        self._post_review_landed_errors = list(post_review_landed_errors or [])
+        self._list_reviews_error = list_reviews_error
+        # every review that landed: {id, body, commit_id, user} (list_reviews)
+        self.reviews: list[dict] = []
         self._permissions: dict[str, str] = {}
         self.calls: list[dict] = []
         # ido.prodfix scripting (set the attributes directly in tests)
@@ -91,6 +98,7 @@ class FakeGitHubClient:
         body: str,
         comments: list[dict],
         event: str = "COMMENT",
+        commit_id: str = "",
     ) -> dict:
         # the same render guard as GitHubClient, so tests see what GitHub gets
         body = guard(body, where="review_summary")
@@ -103,6 +111,7 @@ class FakeGitHubClient:
                 "body": body,
                 "comments": comments,
                 "event": event,
+                "commit_id": commit_id,
             }
         )
         if self._post_review_errors:
@@ -112,7 +121,24 @@ class FakeGitHubClient:
         self.review_comments[review_id] = [
             {"id": review_id * 100 + i, **c} for i, c in enumerate(comments, start=1)
         ]
+        head = commit_id or str((self._pull.get("head") or {}).get("sha", ""))
+        self.reviews.append(
+            {
+                "id": review_id,
+                "body": body,
+                "commit_id": head,
+                "user": {"login": "ido-test[bot]", "type": "Bot"},
+            }
+        )
+        if self._post_review_landed_errors:
+            raise self._post_review_landed_errors.pop(0)
         return {"id": review_id}
+
+    def list_reviews(self, repo_full_name: str, number: int, *, max_pages: int = 10) -> list[dict]:
+        self.calls.append({"op": "list_reviews", "repo": repo_full_name, "number": number})
+        if self._list_reviews_error is not None:
+            raise self._list_reviews_error
+        return [dict(r) for r in self.reviews]
 
     def list_review_comments(self, repo_full_name: str, number: int, review_id: int) -> list[dict]:
         self.calls.append(

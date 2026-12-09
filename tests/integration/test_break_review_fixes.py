@@ -20,7 +20,7 @@ from tests.integration.test_break_reliability import FILES, PULL, _job
 @pytest.fixture(autouse=True)
 def _quiet(monkeypatch) -> None:
     monkeypatch.setenv("IDO_CONTEXT_SURROUNDING_LINES", "0")
-    monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: False)
+    monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid, **_: False)
     from ido.core.config import get_settings
 
     get_settings.cache_clear()
@@ -469,7 +469,7 @@ class TestPostClaim:
 
         def flaky(*a, **k):
             if fail.pop() if fail else False:
-                raise GitHubError(502, "bad gateway")
+                raise GitHubError(403, "secondary rate limit")  # refused: nothing created
             return real_post(*a, **k)
 
         monkeypatch.setattr(gh, "post_review", flaky)
@@ -519,10 +519,17 @@ def _migrate(step: str) -> None:
 
     from ido.db.session import get_engine
 
-    with get_engine().connect() as conn:
-        with Operations.context(MigrationContext.configure(conn)):
+    # the way alembic/env.py runs it: a fresh connection with no outer
+    # transaction, and the migration context owning the transaction, so the
+    # Postgres autocommit_block can commit it and run CONCURRENTLY outside it
+    engine = get_engine()
+    engine.dispose()  # no pooled connection still holding a lock on `reviews`
+    with engine.connect() as conn:
+        ctx = MigrationContext.configure(conn)
+        with Operations.context(ctx), ctx.begin_transaction():
             getattr(_claim_migration(), step)()
-        conn.commit()
+        if conn.in_transaction():  # sqlite: non-transactional DDL, autobegun
+            conn.commit()
 
 
 def test_claim_migration_down_and_up(db_session) -> None:

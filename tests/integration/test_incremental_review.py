@@ -497,7 +497,7 @@ class TestLimits:
         from ido.fixes.service import handle_fix_command
 
         monkeypatch.setattr("ido.fixes.service.enqueue_review_job", lambda job_id: "rq")
-        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: True)
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid, **_: True)
         pr, repo = _seed(db_session)
         gh = FakeGitHubClient(pull=_pull(SHA_A), files=FILES_A)
         cmd = parse_command("/ido review")
@@ -531,7 +531,7 @@ class TestDebounce:
         """Which review jobs the (fake) RQ queue holds."""
         self.in_queue: set[str] = set()
         monkeypatch.setattr(
-            "ido.review.incremental.queued_in_redis", lambda jid: str(jid) in self.in_queue
+            "ido.review.incremental.queued_in_redis", lambda jid, **_: str(jid) in self.in_queue
         )
 
     def _job(self, session, pr, sha: str, minutes_ago: int, trigger: str = "webhook"):
@@ -763,7 +763,7 @@ class TestRecheckFixes:
         self, db_session, monkeypatch
     ) -> None:
         pr, repo, older, newer = self._seed_jobs(db_session)
-        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: False)
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid, **_: False)
         llm = FakeLLM([_resp()])
         gh = FakeGitHubClient(pull=_pull(SHA_B), files=FILES_B)
         monkeypatch.setattr("ido.review.jobs.build_router", lambda: ModelRouter.single(llm))
@@ -788,7 +788,7 @@ class TestRecheckFixes:
 
     def test_dead_newer_job_requeues_the_latest_head_once(self, db_session, monkeypatch) -> None:
         pr, repo, older, newer = self._seed_jobs(db_session)
-        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: True)
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid, **_: True)
         monkeypatch.setattr("ido.review.jobs.build_router", lambda: ModelRouter.single(FakeLLM([])))
         monkeypatch.setattr("ido.review.jobs.build_github_client", lambda s, r: FakeGitHubClient())
         queued: list[str] = []
@@ -823,7 +823,7 @@ class TestRecheckFixes:
         db_session.add(lost)
         db_session.commit()
 
-        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: False)
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid, **_: False)
         out = handle_fix_command(
             db_session, gh, command=cmd, repository=repo, pr=pr, commenter="boss"
         )
@@ -838,7 +838,7 @@ class TestRecheckFixes:
         db_session.add(old)
         db_session.commit()
         monkeypatch.setattr(
-            "ido.review.incremental.queued_in_redis", lambda jid: str(jid) == str(old.id)
+            "ido.review.incremental.queued_in_redis", lambda jid, **_: str(jid) == str(old.id)
         )
         out = handle_fix_command(
             db_session, gh, command=cmd, repository=repo, pr=pr, commenter="boss"
@@ -886,7 +886,7 @@ class TestOutcomeObservation:
             return counts
 
         monkeypatch.setattr(outcomes, "observe_after_review", spy)
-        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: True)
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid, **_: True)
         pr, repo = _seed(db_session)
         state: dict = {}
         monkeypatch.setattr(
@@ -996,7 +996,7 @@ class TestSameHeadRace:
 
     def _wire(self, monkeypatch, llm):
         gh = FakeGitHubClient(pull=_pull(SHA_A), files=FILES_A)
-        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: False)
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid, **_: False)
         monkeypatch.setattr("ido.review.jobs.build_router", lambda: ModelRouter.single(llm))
         monkeypatch.setattr("ido.review.jobs.build_github_client", lambda s, r: gh)
         return gh
@@ -1043,7 +1043,7 @@ class TestSameHeadRace:
         newer = self._queued(db_session, pr)
         llm = FakeLLM([_resp(UNUSED_IMPORT)])
         gh = self._wire(monkeypatch, llm)
-        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: True)
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid, **_: True)
 
         run_review_job(str(older.id))
         assert len(llm.calls) == 1  # reviewed: it did not defer to an unstarted job
@@ -1099,7 +1099,7 @@ class TestSameHeadRace:
                 b_starts_now()
             return real_running(session, job, now)
 
-        def redis_hook(jid) -> bool:
+        def redis_hook(jid, **_) -> bool:
             b_starts_now()
             return True  # RQ says "started" for B
 

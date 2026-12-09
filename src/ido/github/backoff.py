@@ -7,8 +7,11 @@ One place owns every sleep:
   - otherwise → exponential backoff with jitter: base * 2^n, capped at max
 
 Retries only on 403/429 (rate/secondary limits) and 5xx; 4xx-otherwise is a
-real error and raises immediately. Per-installation write semaphores cap
-concurrent mutating calls (GitHub's secondary limits are per-integration).
+real error and raises immediately. A non-idempotent write (creating a PR review)
+passes ``retry_server_errors=False``: a 5xx may come AFTER GitHub created the
+object, so resending it could post twice; only 403/429 (nothing created) retry.
+Per-installation write semaphores cap concurrent mutating calls (GitHub's
+secondary limits are per-integration).
 """
 
 from __future__ import annotations
@@ -58,7 +61,12 @@ def retry_delay(
     return exponential * (0.5 + random.random())  # jitter: 50–150%
 
 
-def should_retry(status: int) -> bool:
+RATE_LIMIT_STATUS = {403, 429}  # refused before anything was created
+
+
+def should_retry(status: int, *, server_errors: bool = True) -> bool:
+    if not server_errors:
+        return status in RATE_LIMIT_STATUS
     return status in RETRYABLE_STATUS
 
 
@@ -83,6 +91,7 @@ def request_with_backoff(
     sem_key: str | None = None,
     max_attempts: int = DEFAULT_MAX_ATTEMPTS,
     sleep: bool = True,
+    retry_server_errors: bool = True,
 ) -> httpx.Response:
     """Run `do_request` with backoff. Returns the final response (retryable
     status included) — the caller turns >=400 into its own error type.
@@ -93,7 +102,7 @@ def request_with_backoff(
     response: httpx.Response | None = None
     for attempt in range(max_attempts):
         response = sem_wrap(do_request, sem)
-        if not should_retry(response.status_code):
+        if not should_retry(response.status_code, server_errors=retry_server_errors):
             return response
         if attempt == max_attempts - 1:
             return response

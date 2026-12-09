@@ -49,7 +49,7 @@ PULL = {
 @pytest.fixture(autouse=True)
 def _quiet(monkeypatch) -> None:
     monkeypatch.setenv("IDO_CONTEXT_SURROUNDING_LINES", "0")
-    monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: False)
+    monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid, **_: False)
     from ido.core.config import get_settings
 
     get_settings.cache_clear()

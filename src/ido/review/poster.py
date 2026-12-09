@@ -1119,12 +1119,14 @@ def post_review(
     pr_number: int,
     summary: str,
     inline: list[tuple[str, int, str]],  # (path, line, body) already budgeted
+    commit_id: str = "",
 ) -> PostOutcome:
     resp = client.post_review(
         repo_full_name,
         pr_number,
         body=summary,
         comments=[{"path": path, "line": line, "body": body} for path, line, body in inline],
+        commit_id=commit_id,
     )
     return PostOutcome(posted=True, review_id=int(resp.get("id", 0)))
 

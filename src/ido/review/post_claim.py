@@ -8,19 +8,30 @@ first: status 'posting' is committed before the GitHub call, and the unique
 index (alembic review_0001) covers 'posting' and 'posted', so the second claim
 fails and that job skips without posting.
 
-Crash recovery: a 'posting' row is reclaimed (marked 'failed', audited) when
+Crash recovery: a 'posting' row may be reclaimed when
 - it belongs to an earlier attempt of the SAME job (RQ runs one attempt at a
   time, so that attempt is over), or
 - it is older than IDO_JOB_TIMEOUT_SECONDS (RQ has killed that worker by then).
-A post that raises releases its own claim (`release_claim`), so an RQ retry can
-post; only a killed worker leaves a claim behind.
+
+Unclear outcomes (review of PR #47): a post that fails is released at once
+(`settle_failed_post`) ONLY when the error proves GitHub created nothing: a 4xx
+answer (validation, permission, rate limit) or a connection that never opened.
+A read timeout, a 5xx after the write, a job timeout or a killed worker may have
+posted the review, so the claim is KEPT. Before any reclaim re-posts, the PR's
+reviews are listed (`find_posted_review`): a review on the claimed head whose
+body is exactly the claimed summary (this app's own text) is ADOPTED: the stale
+row becomes 'posted' with that GitHub id, and nothing is posted again. If the
+list itself fails the reclaim stops (the job fails and retries later): an
+unknown outcome is never resolved by posting a second time.
 """
 
 from __future__ import annotations
 
 import logging
 from datetime import timedelta
+from typing import Any, Protocol
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -28,11 +39,53 @@ from sqlalchemy.orm import Session
 from ido.audit.service import audit
 from ido.core.config import get_settings
 from ido.db.models import Review, ReviewJob, ReviewStatus, utcnow_naive
+from ido.github.client import GitHubError
+from ido.github.render_guard import guard
 
 logger = logging.getLogger(__name__)
 
 ACTOR = "ido-worker"
 _HELD = (ReviewStatus.posted.value, ReviewStatus.posting.value)
+
+# connection never opened: the request was not sent, so nothing was created
+_NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
+
+class _ListsReviews(Protocol):
+    def list_reviews(self, repo_full_name: str, number: int) -> list[dict[str, Any]]: ...
+
+
+def post_failed_cleanly(exc: BaseException) -> bool:
+    """True only when `exc` proves the review was NOT created on GitHub."""
+    if isinstance(exc, GitHubError):
+        # 4xx: GitHub refused the request (408 is a timeout: unknown)
+        return 400 <= exc.status < 500 and exc.status != 408
+    return isinstance(exc, _NOT_SENT)
+
+
+def _norm(text: str) -> str:
+    return text.replace("\r\n", "\n").strip()
+
+
+def find_posted_review(
+    github: _ListsReviews,
+    *,
+    repo_full_name: str,
+    pr_number: int,
+    head_sha: str,
+    summary: str | None,
+) -> int | None:
+    """The GitHub id of a review already on `head_sha` with this exact summary
+    (what an unclear earlier post sent), else None. Raises if GitHub can't be read."""
+    if not summary:
+        return None
+    sent = _norm(guard(summary, where="review_summary"))
+    for item in github.list_reviews(repo_full_name, pr_number):
+        if item.get("commit_id") != head_sha:
+            continue
+        if _norm(str(item.get("body") or "")) == sent and isinstance(item.get("id"), int):
+            return int(item["id"])
+    return None
 
 
 def _holder(session: Session, review: Review) -> Review | None:
@@ -61,14 +114,45 @@ def _reclaimable(other: Review, review: Review) -> bool:
     return claimed is None or claimed < stale
 
 
-def claim_post(session: Session, review: Review, *, job: ReviewJob) -> Review | None:
+def claim_post(
+    session: Session,
+    review: Review,
+    *,
+    job: ReviewJob,
+    github: _ListsReviews,
+    repo_full_name: str,
+    pr_number: int,
+) -> Review | None:
     """Claim `review`'s head for posting. None = claimed (status 'posting',
-    committed); else the review that holds the head (posted, or a live claim)."""
+    committed); else the review that holds the head (posted, a live claim, or an
+    earlier claim whose unclear post turned out to have landed: adopted)."""
     session.commit()  # the caller's pending state is kept whatever happens below
     for _ in range(2):
         other = _holder(session, review)
         if other is not None:
             if not _reclaimable(other, review):
+                return other
+            # the earlier post may have landed (timeout, 5xx, killed worker): look first
+            landed = find_posted_review(  # raises when GitHub can't be read: no re-post
+                github,
+                repo_full_name=repo_full_name,
+                pr_number=pr_number,
+                head_sha=other.commit_sha,
+                summary=other.summary,
+            )
+            if landed is not None:
+                other.status = ReviewStatus.posted.value
+                other.comment_id = landed
+                audit(
+                    session,
+                    actor=ACTOR,
+                    action="post_claim_adopted",
+                    entity_type="review",
+                    entity_id=other.id,
+                    job_id=job.id,
+                    payload={"github_review_id": landed, "commit_sha": other.commit_sha},
+                )
+                session.commit()
                 return other
             other.status = ReviewStatus.failed.value
             audit(
@@ -96,8 +180,33 @@ def claim_post(session: Session, review: Review, *, job: ReviewJob) -> Review | 
     return other
 
 
+def settle_failed_post(
+    session: Session, review: Review, exc: BaseException, *, job: ReviewJob
+) -> None:
+    """The post raised. Free the head only if nothing can have been created;
+    otherwise keep the claim (audited) for the next claimer to verify on GitHub."""
+    if post_failed_cleanly(exc):
+        release_claim(session, review)
+        return
+    try:
+        session.rollback()
+        audit(
+            session,
+            actor=ACTOR,
+            action="post_outcome_unknown",
+            entity_type="review",
+            entity_id=review.id,
+            job_id=job.id,
+            payload={"error_type": type(exc).__name__, "commit_sha": review.commit_sha},
+        )
+        session.commit()
+    except Exception:  # noqa: BLE001 - the original error is what matters
+        logger.exception("could not audit the unclear post of review %s", review.id)
+        session.rollback()
+
+
 def release_claim(session: Session, review: Review) -> None:
-    """The post raised: free the head (status 'failed') so a retry can post."""
+    """The post was refused: free the head (status 'failed') so a retry can post."""
     try:
         session.rollback()
         if review.status == ReviewStatus.posting.value:

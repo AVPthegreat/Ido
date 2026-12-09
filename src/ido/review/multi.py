@@ -50,7 +50,7 @@ from ido.review.pipeline import (
     _apply_reanchor,
     _kill_switch_skip,
 )
-from ido.review.post_claim import claim_post, release_claim
+from ido.review.post_claim import claim_post, settle_failed_post
 from ido.review.poster import (
     Receipt,
     format_inline_comment,
@@ -1133,7 +1133,14 @@ def run_multi_pipeline(
 
     # pre-post claim (review/post_claim.py): a second job on this head (a forced
     # `/ido review` next to the webhook review) stops HERE, before any GitHub call
-    already = claim_post(session, review, job=job)
+    already = claim_post(
+        session,
+        review,
+        job=job,
+        github=github,
+        repo_full_name=repo_full_name,
+        pr_number=pull_request.number,
+    )
     if already is not None:
         review.status = ReviewStatus.skipped.value
         audit(
@@ -1166,6 +1173,7 @@ def run_multi_pipeline(
                 pr_number=pull_request.number,
                 summary=summary,
                 inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
+                commit_id=head_sha,
             )
         except GitHubError as exc:
             if exc.status != 422:
@@ -1201,9 +1209,11 @@ def run_multi_pipeline(
                 pr_number=pull_request.number,
                 summary=summary,
                 inline=[(p, ln, body) for p, ln, body, _ in posted_inline],
+                commit_id=head_sha,
             )
-    except BaseException:
-        release_claim(session, review)  # not posted (or unknown): a retry may claim
+    except BaseException as exc:
+        # a 4xx frees the head; an unclear outcome keeps it (post_claim.py)
+        settle_failed_post(session, review, exc, job=job)
         raise
 
     if outcome.posted:

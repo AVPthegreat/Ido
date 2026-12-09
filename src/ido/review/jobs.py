@@ -380,9 +380,11 @@ def on_review_job_death(rq_job, connection, exc_type, exc_value, traceback) -> N
     ``handle_job_failure``, which consumes ``retries_left``). With retries left
     this attempt is not the last one: marking the job dead and posting the note
     here would announce a failure that the retry may still fix (review of PR #47).
+    A STOPPED job (``rq job stop`` / ``send_stop_job_command``) is never retried
+    by RQ, whatever ``retries_left`` says, so it is dead now.
     """
     retries_left = getattr(rq_job, "retries_left", None)
-    if isinstance(retries_left, int) and retries_left > 0:
+    if isinstance(retries_left, int) and retries_left > 0 and not _rq_stopped(rq_job):
         logger.info(
             "review job %s failed, %d retr%s left: not dead yet",
             getattr(rq_job, "args", None),
@@ -425,6 +427,30 @@ def on_review_job_death(rq_job, connection, exc_type, exc_value, traceback) -> N
         session.rollback()
     finally:
         session.close()
+
+
+class JobStopped(Exception):
+    """The RQ job was stopped by an operator (no retry follows)."""
+
+
+def on_review_job_stopped(rq_job, connection) -> None:
+    """RQ on_stopped callback: a stopped job is not retried, so it is dead now.
+    (RQ 2.12 runs on_stopped, not on_failure, when a work horse is stopped.)"""
+    on_review_job_death(rq_job, connection, JobStopped, JobStopped("stopped by an operator"), None)
+
+
+def _rq_stopped(rq_job) -> bool:
+    """True when RQ reports the job STOPPED (then no retry follows)."""
+    get_status = getattr(rq_job, "get_status", None)
+    status = None
+    if callable(get_status):
+        try:
+            status = get_status(refresh=True)
+        except Exception:  # noqa: BLE001 - Redis hiccup: use the cached status
+            status = getattr(rq_job, "_status", None)
+    else:
+        status = getattr(rq_job, "_status", None)
+    return str(getattr(status, "value", status)) == "stopped"
 
 
 # exception class name (the prefix of ReviewJob.error) -> what a PR may be told
@@ -482,10 +508,24 @@ def _post_failure_note(session: Session, job: ReviewJob) -> None:
         if settings.github_token
         else GitHubClient(installation_id=_installation_github_id(session, repo))
     )
+    from ido.db.models import Review, ReviewStatus
+
+    # an unclear post keeps its claim (review/post_claim.py): it may be on GitHub
+    maybe_posted = session.scalar(
+        select(Review.id).where(
+            Review.review_job_id == job.id,
+            Review.status.in_((ReviewStatus.posting.value, ReviewStatus.posted.value)),
+        )
+    )
+    outcome = (
+        "A review may still have been posted above."
+        if maybe_posted is not None
+        else "No findings were posted."
+    )
     body = sanitize_comment(
         "Ido could not complete this review after several attempts "
         f"({public_failure_reason(job.error)}; reference {code_span(str(job.id)[:8], 20)}). "
-        "No findings were posted.\n\n"
+        f"{outcome}\n\n"
         "Re-request with a new push, or comment `/ido review` once available."
     )
     github.post_issue_comment(repo.full_name, pr.number, body)

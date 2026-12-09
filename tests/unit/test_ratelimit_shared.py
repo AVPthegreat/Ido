@@ -136,7 +136,7 @@ class TestClientIp:
 
         monkeypatch.setenv("IDO_API_TRUSTED_IP_HEADER", "x-real-ip")
         get_settings.cache_clear()
-        assert client_ip(_req("10.0.0.1", {"x-real-ip": "1.2.3.4, 9.9.9.9"})) == "1.2.3.4"  # type: ignore[arg-type]
+        assert client_ip(_req("10.0.0.1", {"x-real-ip": "1.2.3.4"})) == "1.2.3.4"  # type: ignore[arg-type]
         assert client_ip(_req("10.0.0.1", {})) == "10.0.0.1"  # type: ignore[arg-type]
 
 

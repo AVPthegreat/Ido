@@ -53,6 +53,17 @@ An independent review of the fixes above found real problems. Each fix has a tes
 | R10 | MEDIUM | (open item) A forced `/ido review` and a webhook job on one head could both post. | Pre-post claim: status `posting` is committed before the GitHub call, under a new unique index on `posted` + `posting` (alembic `review_0001`, additive). A failed post releases its claim; a claim of an earlier attempt of the same job, or older than `IDO_JOB_TIMEOUT_SECONDS`, is reclaimed (audited `post_claim_reclaimed`). | `test_break_review_fixes.py::TestPostClaim`, `test_claim_migration_down_and_up` |
 | R11 | LOW | (open item) `GET /api/v1/jobs/{id}` (and job lists) showed the raw first error line to VIEWERs. | Non-admin roles get `public_failure_reason()`; REPO_ADMIN keeps the first line. | `test_api_v1.py::TestJobErrorByRole` |
 
+## Fixed in the second review round (re-check of d5aaf1d)
+
+| # | Severity | Problem | Fix | Test |
+|---|---|---|---|---|
+| F0 | TEST | `test_claim_migration_down_and_up` failed on real Postgres 16: it ran the migration inside a connection that had already begun a transaction, so alembic's `autocommit_block` (needed for `CREATE INDEX CONCURRENTLY`) asserted. The CLI was fine. | The test now runs the migration like `alembic/env.py`: a fresh connection, the migration context owns the transaction. | `test_break_review_fixes.py::test_claim_migration_down_and_up` (sqlite and Postgres 16) |
+| F1 | MEDIUM | On an UNCLEAR post outcome (read timeout, 5xx after the write, job timeout mid-request, stale reclaim after a killed worker) the claim was released or reclaimed and the retry posted a second review. The HTTP backoff also resent the review POST on a 5xx by itself. | Only an error that proves nothing was created (a 4xx, a connection that never opened) frees the claim. Otherwise it stays (`post_outcome_unknown` audit). Every reclaim lists the PR's reviews first and adopts the one on the claimed head whose body is the claimed summary (`post_claim_adopted`); a failed list stops the reclaim. The review POST is never resent on a 5xx (403/429 still wait) and carries `commit_id`. The failure note no longer says "No findings were posted" while a claim is unclear. | `test_break_fix2_unclear_post.py` (each path, single + multi) |
+| F2 | LOW | `queued_in_redis` (2 s connect + 2 s read, up to 5 jobs) ran under the per-PR start lock and the transaction. | All Redis reads of one `superseded_by` share a 0.5 s budget (connect + read); over it = "not queued" (the job reviews). | `test_break_fix2_misc.py::test_superseded_by_spends_at_most_the_redis_budget`, `...silent_server` |
+| F3 | LOW | `client_ip` took the LEFTMOST `X-Forwarded-For` entry, which the client controls. | The RIGHTMOST entry (the one the trusted proxy appended), validated as an IP, else the socket peer. Same rule for `IDO_PRODFIX_TRUSTED_IP_HEADER`. nginx and Caddy examples in docs/configuration.md. | `test_break_fix2_misc.py::TestTrustedHeaderIp` |
+| F4 | LOW | With Redis down, every request paid the 0.5 s Redis timeout before the in-memory fallback. | Circuit breaker: after a failure Redis is skipped for 30 s. | `test_break_fix2_misc.py::test_breaker_*` |
+| F5 | LOW | `on_review_job_death` returned early whenever retries remained, but RQ never retries a STOPPED job, so a stopped job was never marked dead. | Early return only when retries remain AND the RQ status is not STOPPED. RQ 2.12 runs `on_stopped` (not `on_failure`) for a stopped work horse, so review jobs are also enqueued with `on_stopped=on_review_job_stopped` (dead + note). | `test_break_fix2_misc.py::test_stopped_*`, `test_on_stopped_*` |
+
 ## Attacked and held (no change needed)
 
 - **Signatures:** missing, empty, `sha1=`, wrong case, non-hex, wrong secret and tampered body all get 401
@@ -85,9 +96,9 @@ An independent review of the fixes above found real problems. Each fix has a tes
 |---|---|---|---|
 | LOW | When the render guard rejects the summary, the fallback summary drops the "Review details" caveats. The finding rows are kept. | `src/ido/review/poster.py` `_safe_summary` | This only happens on a guard rejection, which is a hostile-text path. |
 | LOW | The prodfix intake builds the body with `raw += chunk` (quadratic). It is capped at 256 KB, so this is cosmetic. | `src/ido/api/routers/prodfix.py:123` | Could use `read_capped_body`. |
-| INFO | The Postgres paths (the `pg_advisory_xact_lock` start lock across two real workers, the `posting` claim index built CONCURRENTLY, and the statement timeout) were tested on sqlite and with psycopg's conninfo, **not** against a live Postgres. No local test Postgres was available, and the production one was off limits. | `tests/integration/test_incremental_review.py`, `alembic/versions/review_0001_post_claim.py` | Run the suite with `IDO_TEST_POSTGRES_URL` set on a throwaway database, and `alembic upgrade head` there. |
+| INFO | The Postgres paths were run against a throwaway Postgres 16 (`IDO_TEST_POSTGRES_URL`, see "How to re-run"); the `pg_advisory_xact_lock` race between two real worker PROCESSES is still covered by thread interleaving only. | `tests/integration/test_incremental_review.py` | Results below. |
 | LOW | The Redis rate-limit window uses wall-clock time, so replicas need roughly synced clocks (NTP). Under heavy contention a request can be refused slightly early (never admitted over the limit). | `src/ido/api/v1/ratelimit.py` | By design; documented. |
-| LOW | A post that times out on the network may have landed on GitHub. Its claim is released so the RQ retry can post, which can still duplicate the comment in that rare case (as before). A worker killed mid-post blocks the head until its claim is stale (`IDO_JOB_TIMEOUT_SECONDS`). | `src/ido/review/post_claim.py` | Trade-off: a missing review is worse than a rare duplicate. |
+| LOW | A worker killed mid-post (or a post with an unclear outcome whose job then runs out of retries) holds the head until its claim is stale (`IDO_JOB_TIMEOUT_SECONDS`); the next job verifies on GitHub before posting. An adopted review gets no inline-comment ids, check run or proofs from the retry. | `src/ido/review/post_claim.py` | Trade-off: never a duplicate review; a late review in that rare case. |
 
 ## How to re-run
 
@@ -97,4 +108,12 @@ uv run pytest -q tests/integration/test_break_*.py tests/unit/test_break_*.py \
   tests/unit/test_llm.py::TestOversizedAnswersKeepTheirFindings \
   tests/unit/test_llm.py::TestCodeIsNeverCut tests/unit/test_check_run.py \
   tests/unit/test_ratelimit_shared.py tests/integration/test_api_v1.py::TestJobErrorByRole
+
+# the DB tests on a throwaway Postgres 16 (never a real database: it is dropped per test)
+docker run -d --rm --name ido-pg -e POSTGRES_PASSWORD=ido -e POSTGRES_DB=ido_test \
+  -p 127.0.0.1:55433:5432 postgres:16-alpine
+IDO_TEST_POSTGRES_URL=postgresql+psycopg://postgres:ido@127.0.0.1:55433/ido_test \
+  uv run pytest -q tests/integration/test_break_*.py \
+  tests/integration/test_incremental_review.py tests/unit/test_check_run.py \
+  tests/integration/test_api_v1.py
 ```
