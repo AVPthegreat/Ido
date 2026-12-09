@@ -959,3 +959,112 @@ def test_requeue_with_redis_down_marks_the_job_failed(db_session, monkeypatch) -
     assert requeue_superseded(db_session, dead) is None
     new = db_session.scalar(select(ReviewJob).where(ReviewJob.trigger == "retry"))
     assert new is not None and new.status == JobStatus.failed.value
+
+
+class TestSameHeadRace:
+    """Red team (docs/BREAK_REPORT.md): two jobs of one PR on the SAME head,
+    picked up by two workers at once (a duplicate delivery with a new GUID, a
+    `/ido review` while the webhook review runs). Before the fix both called the
+    model and both posted a review; now the one that started first reviews."""
+
+    def _running(self, session, pr, *, started: timedelta, trigger: str = "webhook"):
+        job = ReviewJob(
+            pull_request_id=pr.id,
+            trigger=trigger,
+            commit_sha=SHA_A,
+            enqueued_at=utcnow_naive() - timedelta(minutes=2),
+            status=JobStatus.running.value,
+            started_at=utcnow_naive() + started,
+        )
+        session.add(job)
+        session.commit()
+        return job
+
+    def _queued(self, session, pr, trigger: str = "webhook"):
+        job = ReviewJob(
+            pull_request_id=pr.id,
+            trigger=trigger,
+            commit_sha=SHA_A,
+            enqueued_at=utcnow_naive() - timedelta(minutes=1),
+        )
+        session.add(job)
+        session.commit()
+        return job
+
+    def _wire(self, monkeypatch, llm):
+        gh = FakeGitHubClient(pull=_pull(SHA_A), files=FILES_A)
+        monkeypatch.setattr("ido.review.incremental.queued_in_redis", lambda jid: False)
+        monkeypatch.setattr("ido.review.jobs.build_router", lambda: ModelRouter.single(llm))
+        monkeypatch.setattr("ido.review.jobs.build_github_client", lambda s, r: gh)
+        return gh
+
+    def test_a_later_starter_defers_to_the_running_review(self, db_session, monkeypatch) -> None:
+        from ido.review.jobs import run_review_job
+
+        pr, _ = _seed(db_session)
+        first = self._running(db_session, pr, started=timedelta(seconds=-30))
+        dup = self._queued(db_session, pr)
+        llm = FakeLLM([_resp(UNUSED_IMPORT)])
+        gh = self._wire(monkeypatch, llm)
+
+        run_review_job(str(dup.id))
+
+        db_session.expire_all()
+        assert llm.calls == []  # no second model call (no double charge)
+        assert not [c for c in gh.calls if c["op"] == "post_review"]  # no second review posted
+        assert db_session.get(ReviewJob, dup.id).status == JobStatus.succeeded.value
+        marker = db_session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.action == "job_deferred_to", AuditEvent.entity_id == str(first.id)
+            )
+        )
+        assert marker is not None  # if `first` dies, the head is re-queued
+
+    def test_the_first_starter_still_reviews(self, db_session, monkeypatch) -> None:
+        from ido.review.jobs import run_review_job
+
+        pr, _ = _seed(db_session)
+        # a newer same-head job is already running but started AFTER this one will
+        self._running(db_session, pr, started=timedelta(minutes=1))
+        older = ReviewJob(
+            pull_request_id=pr.id,
+            trigger="webhook",
+            commit_sha=SHA_A,
+            enqueued_at=utcnow_naive() - timedelta(minutes=5),
+        )
+        db_session.add(older)
+        db_session.commit()
+        llm = FakeLLM([_resp(UNUSED_IMPORT)])
+        self._wire(monkeypatch, llm)
+
+        run_review_job(str(older.id))
+
+        assert len(llm.calls) == 1  # reviewed: the later starter defers to it
+
+    def test_exactly_one_of_two_running_jobs_defers(self, db_session) -> None:
+        from ido.review.incremental import superseded_by
+
+        pr, _ = _seed(db_session)
+        a = self._running(db_session, pr, started=timedelta(seconds=-10))
+        b = self._running(db_session, pr, started=timedelta(seconds=-5))
+        assert superseded_by(db_session, a) is None
+        assert superseded_by(db_session, b) == a
+
+    def test_a_stale_running_row_does_not_block(self, db_session, monkeypatch) -> None:
+        from ido.review.jobs import run_review_job
+
+        pr, _ = _seed(db_session)
+        self._running(db_session, pr, started=timedelta(hours=-2))  # dead worker's leftover
+        job = self._queued(db_session, pr)
+        llm = FakeLLM([_resp(UNUSED_IMPORT)])
+        self._wire(monkeypatch, llm)
+        run_review_job(str(job.id))
+        assert len(llm.calls) == 1
+
+    def test_a_forced_job_does_not_defer_to_a_push_review(self, db_session) -> None:
+        from ido.review.incremental import superseded_by
+
+        pr, _ = _seed(db_session)
+        self._running(db_session, pr, started=timedelta(seconds=-10))
+        forced = self._running(db_session, pr, started=timedelta(seconds=-5), trigger="manual")
+        assert superseded_by(db_session, forced) is None

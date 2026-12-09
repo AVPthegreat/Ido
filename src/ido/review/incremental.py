@@ -37,7 +37,7 @@ import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -440,10 +440,63 @@ def superseded_by(session: Session, job: ReviewJob) -> ReviewJob | None:
         select(ReviewJob).where(*conditions).order_by(ReviewJob.enqueued_at.desc()).limit(5)
     ).all()
     for newer in candidates:
+        if _same_head_started_later(newer, job):
+            continue  # it defers to this job instead (below): exactly one of the two reviews
         # a running job is real; a queued row must also be in the queue
         # (saved-but-never-queued when Redis was down = it will never run)
         if newer.status == JobStatus.running.value or queued_in_redis(newer.id):
             return newer
+    return _running_same_head(session, job, db_now)
+
+
+def _start_key(job: ReviewJob) -> tuple[datetime, str] | None:
+    """When a job started (naive UTC) with its id as the tie-break, None before it ran."""
+    if job.started_at is None:
+        return None
+    started = job.started_at
+    if started.tzinfo is not None:
+        started = started.astimezone(UTC).replace(tzinfo=None)
+    return started, str(job.id)
+
+
+def _same_head_started_later(other: ReviewJob, job: ReviewJob) -> bool:
+    """`other` is running on the same head as `job` and started after it."""
+    if other.status != JobStatus.running.value or other.commit_sha != job.commit_sha:
+        return False
+    mine, theirs = _start_key(job), _start_key(other)
+    return mine is not None and theirs is not None and theirs > mine
+
+
+def _running_same_head(session: Session, job: ReviewJob, db_now: datetime) -> ReviewJob | None:
+    """An OLDER job of the same PR already RUNNING on the same head (red team
+    finding: a duplicate delivery or a `/ido review` picked up by a second worker
+    while the first review runs would call the model twice and post twice).
+
+    Exactly one of two concurrent same-head jobs reviews: the one that started
+    first. The other closes and leaves a `job_deferred_to` marker, so it is
+    re-queued if the winner dies (`requeue_superseded`). A running row older than
+    the job timeout is a dead worker's leftover and does not count; a forced job
+    defers only to a forced one (same rule as the debounce)."""
+    from ido.core.config import get_settings
+
+    mine = _start_key(job)
+    if mine is None or not job.commit_sha:
+        return None
+    stale = db_now - timedelta(seconds=max(get_settings().job_timeout_seconds, 60))
+    conditions = [
+        ReviewJob.pull_request_id == job.pull_request_id,
+        ReviewJob.id != job.id,
+        ReviewJob.status == JobStatus.running.value,
+        ReviewJob.commit_sha == job.commit_sha,
+        ReviewJob.started_at.is_not(None),
+        ReviewJob.started_at >= stale,
+    ]
+    if job.trigger in FORCED_TRIGGERS:
+        conditions.append(ReviewJob.trigger.in_(FORCED_TRIGGERS))
+    for other in session.scalars(select(ReviewJob).where(*conditions).limit(5)).all():
+        theirs = _start_key(other)
+        if theirs is not None and theirs < mine:
+            return other
     return None
 
 
