@@ -1238,6 +1238,7 @@ def run_multi_pipeline(
             receipt=lambda: receipt(posted),
             enabled=settings.check_run_enabled,
             fail_on=settings.check_run_fail_on,
+            review=review,
         )
     else:
         review.status = ReviewStatus.failed.value

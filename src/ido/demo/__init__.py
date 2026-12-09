@@ -11,6 +11,9 @@ handling, the judge's ranking, storage, the audit trail and the report. The
 model answers are canned and the report says so: this shows the machinery,
 it is not a measurement of review quality.
 
+`ido.demo.demo_day` (`ido demo-day`) runs the four demo-day PRs of
+examples/demo-day (proof, money guard, clean PR, production fix) the same way.
+
 `ido.demo.seed` (`ido demo-seed`) is separate: a labelled demo dataset for
 the dashboard.
 """

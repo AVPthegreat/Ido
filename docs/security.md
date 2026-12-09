@@ -163,6 +163,7 @@ GitHub clients' write methods, so a new posting path cannot skip it:
 | `update_review` | proof job: the summary's final count (#38) | `guard` |
 | `update_review_comment`, `reply_to_review_comment` | proof job: PROVEN / not proven (#38) | `guard` |
 | `create_check_run` (title, summary, text, annotations) | check run (#40) | `guard_check_output` |
+| `update_check_run` (title, summary) | proof job: "Ido: N issues, M proven" | `guard_check_output` |
 | `create_pull` (title, body) | fix PRs, prodfix PRs (#39) | `guard_title`, `guard` |
 | `create_commit` | fix and prodfix commits | `guard_commit_message` |
 | `merge_pull` (squash commit title **and** message) | prodfix auto-merge (#39) | `guard_commit_message` |
