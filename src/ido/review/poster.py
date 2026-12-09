@@ -70,6 +70,12 @@ _VERDICT = {
     "low": "🔵 Minor notes",
 }
 CLEAN_LINE = "✅ Ido found nothing worth your time in this PR."
+# a degraded review (the AI stage did not run) is never an all-clear (red team,
+# docs/BREAK_REPORT.md: the ⚠️ note was followed by the ✅ line above)
+DEGRADED_CLEAN_LINE = (
+    "ℹ️ No findings from the checks that completed. Part of the review did not run, "
+    "so this is not an all-clear."
+)
 MAX_SUMMARY_CHARS = 12000  # GitHub allows 65536; this keeps a summary phone-sized
 MAX_SUMMARY_ROWS = 10
 _WHY_CHARS = 600
@@ -934,7 +940,7 @@ def format_summary(
         lines += [f"*{one_line(scope_note, 400)}*", ""]
 
     if not postable and not still_open:
-        lines.append(CLEAN_LINE)
+        lines.append(DEGRADED_CLEAN_LINE if degraded_note else CLEAN_LINE)
         if money_line:
             # built by ido.moneyguard: PR paths/titles via code_span()/one_line()
             lines += ["", money_line]
@@ -997,6 +1003,7 @@ def format_summary(
             counts=counts,
             postable=postable,
             notes=[degraded_note, scope_note, coverage_note, static_line, categories_off_note],
+            degraded=bool(degraded_note),
             model_summary=model_summary,
             still_open=still_open or [],
             skipped=[path for path, _ in skipped[:8]],
@@ -1043,10 +1050,11 @@ def _safe_summary(
     receipt: Receipt | None,
     proofs_pending: int = 0,
     money_line: str = "",
+    degraded: bool = False,
 ) -> str:
     """The summary with every untrusted field in a code block (guard fallback)."""
     if not postable and not still_open:
-        lines = [CLEAN_LINE]
+        lines = [DEGRADED_CLEAN_LINE if degraded else CLEAN_LINE]
     else:
         lines = ["### 🔍 Ido review", ""]
         if postable:
