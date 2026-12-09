@@ -22,6 +22,7 @@ from ido.github.fake import FakeGitHubClient
 from ido.github.sanitize import sanitize_comment
 from ido.review.poster import (
     CLEAN_LINE,
+    DEGRADED_CLEAN_LINE,
     SEVERITY_DOT,
     SEVERITY_ORDER,
     Receipt,
@@ -70,12 +71,19 @@ def check_title(counts: dict[str, int]) -> str:
 
 
 def build_check_run(
-    postable: list[GatedFinding], *, fail_on: str = "critical", receipt: Receipt | None = None
+    postable: list[GatedFinding],
+    *,
+    fail_on: str = "critical",
+    receipt: Receipt | None = None,
+    incomplete: bool = False,
 ) -> CheckRun:
+    """``incomplete``: the AI stage did not run (model down, budget, too big). Such a
+    run never concludes ``success``: a required Ido check must not go green on a
+    review that did not happen (red team, docs/BREAK_REPORT.md)."""
     counts = severity_counts(postable)
     rank = _fail_rank(fail_on)
     if not postable:
-        conclusion = "success"
+        conclusion = "neutral" if incomplete else "success"
     elif rank >= 0 and any(counts[s] for s in SEVERITY_ORDER[: rank + 1]):
         conclusion = "failure"
     else:
@@ -90,7 +98,7 @@ def build_check_run(
             "The findings are inline comments on the pull request.",
         ]
     else:
-        lines = [CLEAN_LINE]
+        lines = [DEGRADED_CLEAN_LINE if incomplete else CLEAN_LINE]
     policy = "never fails" if rank < 0 else f"fails on {SEVERITY_ORDER[rank]} and above"
     lines += ["", f"*Check policy: {policy} (`IDO_CHECK_RUN_FAIL_ON`).*"]
     if receipt is not None:
@@ -117,7 +125,7 @@ def build_check_run(
             }
         )
     return CheckRun(
-        title=check_title(counts),
+        title="Ido: review incomplete" if incomplete and not postable else check_title(counts),
         conclusion=conclusion,
         summary="\n".join(lines),
         annotations=annotations,
@@ -135,6 +143,7 @@ def publish_check_run(
     receipt: Receipt | Callable[[], Receipt] | None,
     enabled: bool,
     fail_on: str,
+    incomplete: bool = False,
 ) -> dict | None:
     """Create the completed check run; None when off or when it could not be created.
 
@@ -149,7 +158,7 @@ def publish_check_run(
         return None
     try:
         rcpt = receipt() if callable(receipt) else receipt
-        check = build_check_run(postable, fail_on=fail_on, receipt=rcpt)
+        check = build_check_run(postable, fail_on=fail_on, receipt=rcpt, incomplete=incomplete)
         resp = github.create_check_run(
             repo_full_name,
             name=CHECK_NAME,

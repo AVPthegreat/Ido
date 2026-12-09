@@ -859,6 +859,7 @@ def _run_single(
             receipt=lambda: receipt(postable),
             enabled=settings.check_run_enabled,
             fail_on=settings.check_run_fail_on,
+            incomplete=bool(degraded_note) and not settings.static_only,
         )
     else:
         review.status = ReviewStatus.failed.value

@@ -242,3 +242,32 @@ class TestSlowPostgres:
         )
         db_session.get_engine()
         assert seen["connect_args"]["connect_timeout"] == 5
+
+
+@pytest.mark.parametrize("pipeline", ["single", "multi"])
+def test_model_down_never_turns_the_ido_check_green(db_session, monkeypatch, pipeline) -> None:
+    """A required Ido check used to conclude `success` / "Ido: no issues" when the
+    model was down: a PR could pass branch protection without being reviewed."""
+    from ido.core.config import get_settings
+    from ido.review.jobs import run_review_job
+
+    monkeypatch.setenv("IDO_CHECK_RUN_ENABLED", "true")
+    monkeypatch.setenv("IDO_PIPELINE", pipeline)
+    get_settings.cache_clear()
+    job = _job(db_session)
+    llm = FakeLLM(selector=lambda call: (_ for _ in ()).throw(LLMError("Timeout: 60s")))
+    gh = FakeGitHubClient(pull=PULL, files=FILES)
+    _wire(monkeypatch, llm, gh)
+    run_review_job(str(job.id))
+    checks = [c for c in gh.calls if c["op"] == "create_check_run"]
+    assert len(checks) == 1
+    assert checks[0]["conclusion"] != "success"
+    assert checks[0]["output"]["title"] == "Ido: review incomplete"
+
+
+def test_static_only_mode_is_a_choice_not_an_incomplete_review() -> None:
+    from ido.review.check_run import build_check_run
+
+    assert build_check_run([], incomplete=False).conclusion == "success"
+    run = build_check_run([], incomplete=True)
+    assert run.conclusion == "neutral" and "not an all-clear" in run.summary
