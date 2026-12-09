@@ -97,7 +97,13 @@ Commands are from docs/DEPLOY.md §6-7. `DC` means
 4. If the downgrade fails, restore the backup:
    `DC exec -T postgres pg_restore -U ido -d ido --clean < /var/backups/ido-pre-demoday-<date>.dump`.
 
-## Test record (integration branch)
+## Test record (integration branch, 9 Dec 2026)
 
-See the PR description for the numbers: sqlite full suite, Postgres 16 DB-heavy suite, IDO-FE,
-`ido demo-day --check` and `examples/teaching-demo/run.sh`.
+| Check | Result |
+|---|---|
+| `uv run pytest` (sqlite; run as `tests/unit` + `tests/integration`) | 4150 passed, 1 skipped + 1525 passed, 24 skipped: **5675 passed, 25 skipped, 0 failed** |
+| Postgres 16 (`IDO_TEST_POSTGRES_URL`): `test_break_*`, `test_incremental_review`, `test_api_v1*`, `test_api_trust`, `test_teaching*`, `test_proof_*` (integration + unit), `test_check_run*` | **1013 passed, 3 skipped, 0 failed** |
+| Alembic on Postgres 16: upgrade heads -> downgrade proof_0003 -> upgrade heads | OK, single head `demoday_0001` |
+| `ruff check`, `ruff format --check`, `mypy src` | clean (204 source files) |
+| IDO-FE `npx tsc -b` / `npx vitest run` / `npm run build` | OK / 110 passed (13 files) / OK (existing >500 kB chunk warning) |
+| `uv run ido demo-day --check`, `examples/teaching-demo/run.sh` | exit 0, exit 0 |
