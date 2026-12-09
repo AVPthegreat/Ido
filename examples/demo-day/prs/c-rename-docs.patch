@@ -1,0 +1,30 @@
+diff --git a/README.md b/README.md
+index 0004188..19be6de 100644
+--- a/README.md
++++ b/README.md
+@@ -7,3 +7,8 @@ hook and a tiny browser cart. It is the sample repository for Ido's demo day
+ ```
+ python -m pytest -q tests
+ ```
++
++## Prices
++
++Every amount in `shop/` is in paise (1 rupee = 100 paise). The browser cart
++formats them with `formatRupees` in `web/cart.js`.
+diff --git a/web/cart.js b/web/cart.js
+index 4ae82b5..53fcda2 100644
+--- a/web/cart.js
++++ b/web/cart.js
+@@ -1,10 +1,10 @@
+ // Browser cart widget: renders the cart total for the checkout page.
+ 
+-function fmt(paise) {
++function formatRupees(paise) {
+   return "Rs " + (paise / 100).toFixed(2);
+ }
+ 
+ export function renderTotal(lines) {
+   const total = lines.reduce((sum, line) => sum + line.price * line.qty, 0);
+-  return `Total: ${fmt(total)}`;
++  return `Total: ${formatRupees(total)}`;
+ }

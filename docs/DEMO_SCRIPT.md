@@ -1,5 +1,9 @@
 # Ido demo video script (5 to 7 minutes)
 
+> For the 12 Dec demo day (90-second live part: proven bug, money guard, clean PR, production
+> fix) use [DEMO_DAY_RUNBOOK.md](DEMO_DAY_RUNBOOK.md) and `uv run ido demo-day`. This script is the
+> longer walkthrough video.
+
 Two speakers: **A** (Anant: product, backend, deployment) and **P** (Pranjal: agents, static analysis,
 evaluation). Swap freely, but each of you should present the part you own.
 

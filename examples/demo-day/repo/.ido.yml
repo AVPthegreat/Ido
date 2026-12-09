@@ -1,0 +1,6 @@
+# Ido settings for the demo-day sample repository (read from the default branch).
+proof: true
+prodfix:
+  auto_merge: true
+  test_command: "python -m pytest -q -p no:cacheprovider tests"
+  required_checks: ["test"]
