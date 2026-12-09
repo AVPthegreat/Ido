@@ -171,7 +171,7 @@ function Silence({ t }: { t: TrustData }) {
       title="2 · Pull requests with no inline comments"
       explain="A reviewer that comments on everything gets muted. When Ido finds nothing it posts one “Nothing found” line with a receipt (findings, cost, model, time) and no inline comments. Ido cannot tell here which of your pull requests were really clean, so this is not a false-alarm rate: the share of known-clean pull requests that still got a comment is in the Benchmarks block (5)."
     >
-      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Tile
           label="Pull requests with no inline comments"
           value={s.silentShare !== null ? pct(s.silentShare, 0) : "no reviews"}
@@ -183,6 +183,12 @@ function Silence({ t }: { t: TrustData }) {
           value={s.nothingFoundReviews}
           hint={`Of ${s.postedReviews} posted reviews: the run kept no finding`}
           source={{ doc: "nothing-found" }}
+        />
+        <Tile
+          label="Incomplete reviews"
+          value={s.incompleteReviews}
+          hint={`Of ${s.postedReviews} posted reviews: Ido could not finish (model down, budget spent, pull request too big). Not counted as “Nothing found” or as no inline comments`}
+          source={{ doc: "incomplete-reviews" }}
         />
         <Tile
           label="Reviews posted"

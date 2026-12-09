@@ -747,6 +747,7 @@ export interface Trust {
     silentShare: number | null;
     postedReviews: number;
     nothingFoundReviews: number;
+    incompleteReviews: number;
   };
   cost: {
     aiReviews: number;

@@ -18,7 +18,10 @@ definition with its exact query; in short:
    got zero inline comments in the window (a review can still list findings
    in its summary only). "Nothing found" reviews: posted reviews whose run
    stored no finding that passed the gate (`findings.gate_status = passed`),
-   so the summary is the one-line verdict plus the receipt.
+   so the summary is the one-line verdict plus the receipt. Incomplete
+   reviews (`models.degraded` set: the model was down, the budget ran out,
+   items were dropped) are their own number and are never counted as
+   "nothing found" or as silent.
 3. cost and speed: model spend attributed to review jobs exactly like
    /stats/spend (one review = one job's calls in the window). Time to first
    comment: per pull request reviewed in the window, its first
@@ -120,7 +123,9 @@ def trust_overview(session: Session, principal: Principal, *, days: int = 30) ->
     verdicts = {"accepted": 0, "dismissed": 0, "rejected": 0}
     posted_reviews = 0
     nothing_found = 0
+    incomplete_reviews = 0
     reviewed_prs: set[int] = set()
+    complete_prs: set[int] = set()  # PRs with at least one complete (not degraded) review
     commented_prs: set[int] = set()
     review_costs: list[float] = []
     first_comment_minutes: list[float] = []
@@ -134,17 +139,31 @@ def trust_overview(session: Session, principal: Principal, *, days: int = 30) ->
         )
 
         # --- posted reviews in the window: silence, money level, time-budget stops.
-        # Only the two JSON fields used are selected, never the whole `models` blob.
+        # Only the JSON fields used are selected, never the whole `models` blob.
+        # `degraded` ("partial" | "static_only", pipeline.py) marks a review that did
+        # not fully run: it is counted as incomplete, never as "nothing found" or silent.
         level_col = Review.models[("money_risk", "level")].as_string()
         stopped_col = Review.models[("proof", "budget_stopped_keys")]
+        degraded_col = Review.models["degraded"].as_string()
         stopped_keys: set[str] = set()
-        for review_id, pr_id, created, level, stopped in session.execute(
-            select(Review.id, Review.pull_request_id, Review.created_at, level_col, stopped_col)
+        for review_id, pr_id, created, level, stopped, degraded in session.execute(
+            select(
+                Review.id,
+                Review.pull_request_id,
+                Review.created_at,
+                level_col,
+                stopped_col,
+                degraded_col,
+            )
             .join(PullRequest, PullRequest.id == Review.pull_request_id)
             .where(*in_scope)
         ).all():
             posted_reviews += 1
             reviewed_prs.add(int(pr_id))
+            if degraded:
+                incomplete_reviews += 1
+            else:
+                complete_prs.add(int(pr_id))
             if isinstance(stopped, list):
                 stopped_keys.update(str(k) for k in stopped)
             if level is not None:  # None: the guard did not run on this review
@@ -161,17 +180,21 @@ def trust_overview(session: Session, principal: Principal, *, days: int = 30) ->
             .distinct()
         ).all():
             commented_prs.add(int(pr_id))
-        # "nothing found": the run stored no finding that passed the gate
+        # "nothing found": a complete run that stored no finding that passed the gate
         found_reviews = int(
             session.scalar(
                 select(func.count(func.distinct(Review.id)))
                 .join(PullRequest, PullRequest.id == Review.pull_request_id)
                 .join(Finding, Finding.review_id == Review.id)
-                .where(*in_scope, Finding.gate_status == GateStatus.passed.value)
+                .where(
+                    *in_scope,
+                    Finding.gate_status == GateStatus.passed.value,
+                    func.coalesce(degraded_col, "") == "",
+                )
             )
             or 0
         )
-        nothing_found = posted_reviews - found_reviews
+        nothing_found = posted_reviews - incomplete_reviews - found_reviews
 
         # --- findings posted, by severity and proof outcome, with human verdicts
         reason = Finding.proof["reason"].as_string()
@@ -282,7 +305,10 @@ def trust_overview(session: Session, principal: Principal, *, days: int = 30) ->
 
     decided = sum(verdicts.values())
     reviewed = len(reviewed_prs)
-    silent = reviewed - len(commented_prs & reviewed_prs)
+    # silence: only PRs with a complete review; a PR whose reviews all degraded is
+    # not "silent", Ido never fully looked at it
+    silence_reviewed = len(complete_prs)
+    silent = silence_reviewed - len(commented_prs & complete_prs)
     money_counts = {k: 0 for k in RISK_LEVELS}
     for _at, _rid, lvl in money_latest.values():
         money_counts[lvl if lvl in money_counts else "other"] += 1
@@ -303,11 +329,12 @@ def trust_overview(session: Session, principal: Principal, *, days: int = 30) ->
             },
         },
         "silence": {
-            "reviewed_pull_requests": reviewed,
+            "reviewed_pull_requests": silence_reviewed,
             "silent_pull_requests": silent,
-            "silent_share": _share(silent, reviewed),
+            "silent_share": _share(silent, silence_reviewed),
             "posted_reviews": posted_reviews,
             "nothing_found_reviews": nothing_found,
+            "incomplete_reviews": incomplete_reviews,
         },
         "cost": {
             "ai_reviews": n_cost,

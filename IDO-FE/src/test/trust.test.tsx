@@ -39,7 +39,7 @@ const EMPTY: Trust = {
       precision: null,
     },
   },
-  silence: { reviewedPullRequests: 0, silentPullRequests: 0, silentShare: null, postedReviews: 0, nothingFoundReviews: 0 },
+  silence: { reviewedPullRequests: 0, silentPullRequests: 0, silentShare: null, postedReviews: 0, nothingFoundReviews: 0, incompleteReviews: 0 },
   cost: { aiReviews: 0, totalUsd: 0, medianUsd: null, timeToFirstComment: { count: 0, p50Minutes: null, p90Minutes: null } },
   moneyGuard: { reviewedPullRequests: 0, checkedPullRequests: 0, byLevel: { high: 0, incomplete: 0, low: 0, none: 0, other: 0 } },
 };
@@ -63,7 +63,7 @@ const FULL: Trust = {
       precision: 0.5,
     },
   },
-  silence: { reviewedPullRequests: 4, silentPullRequests: 3, silentShare: 0.75, postedReviews: 5, nothingFoundReviews: 3 },
+  silence: { reviewedPullRequests: 4, silentPullRequests: 3, silentShare: 0.75, postedReviews: 6, nothingFoundReviews: 3, incompleteReviews: 2 },
   // reviews ran, but no spend row and no review_posted event: "not measured", never 0
   cost: { aiReviews: 0, totalUsd: 0, medianUsd: null, timeToFirstComment: { count: 0, p50Minutes: null, p90Minutes: null } },
   moneyGuard: { reviewedPullRequests: 4, checkedPullRequests: 3, byLevel: { high: 1, incomplete: 0, low: 1, none: 0, other: 1 } },
@@ -82,6 +82,13 @@ describe("trust page", () => {
     );
     expect(screen.getByText("50%")).toBeTruthy(); // proof precision
     expect(screen.getByText("75%")).toBeTruthy(); // silent share
+    // incomplete reviews are their own tile, never folded into "Nothing found"
+    const incomplete = screen.getByText("Incomplete reviews").closest("div")!;
+    expect(within(incomplete).getByText("2")).toBeTruthy();
+    expect(within(incomplete).getByText(/Not counted as “Nothing found” or as no inline comments/)).toBeTruthy();
+    expect(within(incomplete).getByRole("link", { name: /How it is counted/ }).getAttribute("href")).toMatch(
+      /docs\/trust\.md#incomplete-reviews$/,
+    );
     expect(screen.getAllByText("not measured")).toHaveLength(4); // median, p50, p90, and the h2h benchmark cost
     expect(screen.getByRole("row", { name: /Skipped: sandbox unavailable 1/ })).toBeTruthy();
     expect(screen.getByText("Run pending.")).toBeTruthy();

@@ -748,6 +748,7 @@ class TrustSilence(ApiModel):
     silent_share: float | None
     posted_reviews: int
     nothing_found_reviews: int
+    incomplete_reviews: int
 
 
 class TrustLatency(ApiModel):

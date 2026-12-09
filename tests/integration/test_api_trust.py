@@ -19,7 +19,18 @@ from tests.integration.test_api_dashboard import _h, _job, _key, _pr, _repo, env
 URL = "/api/v1/stats/trust"
 
 
-def _posted(s, pr, *, at=None, findings=(), money=None, proof_meta=None, cost=None, delay=None):
+def _posted(
+    s,
+    pr,
+    *,
+    at=None,
+    findings=(),
+    money=None,
+    proof_meta=None,
+    cost=None,
+    delay=None,
+    degraded=None,
+):
     """A posted review. findings: dicts with severity, proof_status, reason, human,
     posted (inline comment), key. delay: minutes from enqueue to the review_posted event."""
     at = at or utcnow_naive()
@@ -29,6 +40,8 @@ def _posted(s, pr, *, at=None, findings=(), money=None, proof_meta=None, cost=No
         models["money_risk"] = {"level": money}
     if proof_meta is not None:
         models["proof"] = proof_meta
+    if degraded is not None:
+        models["degraded"] = degraded
     review = Review(
         review_job_id=job.id,
         pull_request_id=pr.id,
@@ -290,6 +303,31 @@ def test_nothing_found_means_no_finding_passed_the_gate(env) -> None:  # noqa: F
     assert sil["nothingFoundReviews"] == 2  # not 3: the summary-only finding counts
 
 
+def test_degraded_review_is_incomplete_not_nothing_found_or_silent(env) -> None:  # noqa: F811
+    client, s = env
+    repo = _repo(s, "o/a", 1)
+    now = utcnow_naive()
+    _posted(s, _pr(s, repo, 1), at=now)  # complete, nothing found, silent
+    _posted(s, _pr(s, repo, 2), at=now, degraded="partial")  # no findings: incomplete
+    _posted(s, _pr(s, repo, 3), at=now, degraded="static_only")
+    # degraded with a passed summary-only finding: still incomplete, never "found" twice
+    _posted(
+        s,
+        _pr(s, repo, 4),
+        at=now,
+        degraded="partial",
+        findings=[{"severity": "low", "posted": False}],
+    )
+    s.commit()
+    sil = client.get(URL, headers=_h(_admin(s))).json()["silence"]
+    assert sil["postedReviews"] == 4
+    assert sil["incompleteReviews"] == 3
+    assert sil["nothingFoundReviews"] == 1  # only the complete one
+    assert sil["reviewedPullRequests"] == 1  # degraded-only PRs are not in the silence count
+    assert sil["silentPullRequests"] == 1
+    assert sil["silentShare"] == 1.0
+
+
 def test_unknown_money_level_is_other(env) -> None:  # noqa: F811
     client, s = env
     repo = _repo(s, "o/a", 1)
@@ -311,6 +349,7 @@ def test_reads_only_the_json_fields_it_uses(env) -> None:  # noqa: F811
         findings=[{"severity": "high", "key": "F-stop"}],
         proof_meta={"enabled": True, "budget_stopped_keys": ["F-stop"], "big": "x" * 5000},
         money="incomplete",
+        degraded="partial",
     )
     s.commit()
     statements: list[str] = []
@@ -326,6 +365,7 @@ def test_reads_only_the_json_fields_it_uses(env) -> None:  # noqa: F811
         event.remove(engine, "before_cursor_execute", grab)
     assert body["findings"]["proof"]["timeBudgetStopped"] == 1
     assert body["moneyGuard"]["byLevel"]["incomplete"] == 1
+    assert body["silence"]["incompleteReviews"] == 1
     trust_sql = [x for x in statements if "reviews" in x and "pull_requests" in x]
     assert trust_sql
     for sql in trust_sql:

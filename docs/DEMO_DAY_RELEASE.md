@@ -25,7 +25,7 @@ Integration-only changes:
 
 | Env | Default | Changes behaviour on deploy? |
 |---|---|---|
-| `IDO_CHECK_INCOMPLETE_CONCLUSION` | `failure` (`neutral`, `action_required`) | **Yes**, if `IDO_CHECK_RUN_ENABLED=true`: a review that did not fully run (model down, budget spent, PR too big, items dropped) concludes `failure` instead of `success`. A required Ido check now blocks such PRs. |
+| `IDO_CHECK_INCOMPLETE_CONCLUSION` | `failure` (`neutral`, `action_required`) | **Yes**, if `IDO_CHECK_RUN_ENABLED=true`: a review that did not fully run (model down, budget spent, PR too big, items dropped) concludes `failure` instead of `success` or `neutral` (findings below `IDO_CHECK_RUN_FAIL_ON` used to conclude `neutral`). A required Ido check now blocks such PRs. |
 | `IDO_DB_CONNECT_TIMEOUT_SECONDS` | `5` (0 = off) | **Yes** (Postgres): a connection attempt fails after 5 s. |
 | `IDO_DB_STATEMENT_TIMEOUT_MS` | `60000` (0 = off) | **Yes** (Postgres): any statement over 60 s is cancelled. Alembic is not limited. |
 | `IDO_WEBHOOK_MAX_BODY_BYTES` | `26214400` (25 MB, GitHub's own cap) | **Yes**, in practice only for non-GitHub traffic: larger webhook bodies get 413. |

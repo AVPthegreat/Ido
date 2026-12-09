@@ -101,33 +101,53 @@ the Benchmarks block (section 5).
 ### Silence
 
 ```
-reviewed = distinct p.id over posted reviews in the window
+reviewed = distinct p.id over posted, complete reviews in the window
+           (complete: reviews.models->>'degraded' IS NULL)
 commented = distinct p.id over posted reviews in the window that have
             a finding with comment_id IS NOT NULL
-silent_share = (reviewed - commented) / reviewed      (null when reviewed = 0)
+silent_share = (reviewed - commented ∩ reviewed) / reviewed   (null when reviewed = 0)
 ```
 
 A pull request is silent when none of its posted reviews in the window carried an
 inline comment (a review can still list findings in its summary only, e.g. repeats or
-severities below the repository's threshold). "Reviews posted" is the count of posted
-reviews in the window.
+severities below the repository's threshold). A pull request whose posted reviews in the
+window are all [incomplete](#incomplete-reviews) is left out of `reviewed`: Ido never
+fully looked at it, so its lack of comments says nothing. "Reviews posted" is the count
+of all posted reviews in the window, incomplete ones included.
 
 ### Nothing found
 
-Posted reviews in the window whose run kept no finding: no stored `findings` row with
-`gate_status = 'passed'` (gate- or verifier-rejected and verifier-uncertain findings are
+Posted, complete reviews in the window whose run kept no finding: no stored `findings`
+row with `gate_status = 'passed'` (gate- or verifier-rejected and verifier-uncertain findings are
 never posted). "No inline comment" is not used here: a finding listed only in the
 summary is still a finding.
 
 ```sql
 nothing_found = posted reviews in the window
-              - count(DISTINCT r.id) over posted reviews in the window
+              - incomplete_reviews
+              - count(DISTINCT r.id) over posted, complete reviews in the window
                 JOIN findings f ON f.review_id = r.id AND f.gate_status = 'passed'
 ```
 
 Such a review's summary is the one-line "Nothing found" verdict plus the receipt (`N findings · cost $x · model y · Ts`,
 `ido.review.poster.Receipt`). Reviews posted before the receipt shipped are
 counted too; their summary has no receipt line.
+
+### Incomplete reviews
+
+Posted reviews in the window that did not fully run: the pipeline set
+`reviews.models.degraded` to `"partial"` (some files or items were not reviewed: model
+down mid-run, budget spent, pull request too big, items dropped) or `"static_only"` (only
+the static checks ran). Read as one JSON path, never the whole `models` blob.
+
+```sql
+incomplete_reviews = count(r.id) over posted reviews in the window
+                     WHERE r.models->>'degraded' IS NOT NULL
+```
+
+An incomplete review is never counted as "Nothing found" (even with no finding: Ido did
+not look at everything) and never makes its pull request silent. API:
+`silence.incomplete_reviews`; page: the "Incomplete reviews" tile in block 2.
 
 ## 3. Cost and speed
 
